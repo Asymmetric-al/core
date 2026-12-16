@@ -693,7 +693,9 @@ export function ContributionDetailSheet({
           isActionPending={isActionPending}
           held={held}
           onSendReceipt={onSendReceipt}
-          linkedResend={linkedResend}
+          linkedResend={
+            !actionAvailability || canSendReceipt ? linkedResend : undefined
+          }
           contribution={contribution}
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}

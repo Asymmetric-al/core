@@ -329,20 +329,28 @@ describe("effectiveContributionStatus", () => {
 });
 
 describe("planBulkReceipt", () => {
-  it("sends only gifts the server would receipt and names why the rest are skipped", () => {
-    const ready = makeMobileContribution({ id: "ready" });
+  function postedGift(overrides: Partial<Contribution> = {}) {
+    return makeMobileContribution({
+      isLineBasedGift: true,
+      stagedGiftStatus: "posted",
+      ...overrides,
+    });
+  }
 
-    const pending = makeMobileContribution({
+  it("sends only gifts the server would receipt and names why the rest are skipped", () => {
+    const ready = postedGift({ id: "ready" });
+
+    const pending = postedGift({
       id: "pending",
       status: "pending",
     });
 
-    const processing = makeMobileContribution({
+    const processing = postedGift({
       id: "processing",
       status: "processing",
     });
 
-    const noRecord = makeMobileContribution({
+    const noRecord = postedGift({
       id: "no-record",
       stagedGiftId: null,
     });
@@ -361,9 +369,9 @@ describe("planBulkReceipt", () => {
   });
 
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {
-    const base = makeMobileContribution({ id: "suppressed" });
+    const base = postedGift({ id: "suppressed" });
 
-    const suppressed = makeMobileContribution({
+    const suppressed = postedGift({
       id: "suppressed",
       receiptStatus: "not_sent",
       shared: {
@@ -373,7 +381,7 @@ describe("planBulkReceipt", () => {
       } as Contribution["shared"],
     });
 
-    const notRequired = makeMobileContribution({
+    const notRequired = postedGift({
       id: "not-required",
       receiptStatus: "not_sent",
       shared: { ...base.shared, receiptStatus: "not_sent" },
@@ -388,20 +396,20 @@ describe("planBulkReceipt", () => {
   });
 
   it("keeps gifts whose receipt was already sent apart from first sends", () => {
-    const fresh = makeMobileContribution({ id: "fresh" });
+    const fresh = postedGift({ id: "fresh" });
 
-    const sent = makeMobileContribution({
+    const sent = postedGift({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
     });
 
-    const failed = makeMobileContribution({
+    const failed = postedGift({
       id: "failed",
       receiptStatus: "failed",
     });
 
-    const sentButPending = makeMobileContribution({
+    const sentButPending = postedGift({
       id: "sent-pending",
       receiptStatus: "sent",
       receiptSent: true,
@@ -421,9 +429,9 @@ describe("planBulkReceipt", () => {
   });
 
   it("sends already-sent gifts again only when resends are included", () => {
-    const fresh = makeMobileContribution({ id: "fresh" });
+    const fresh = postedGift({ id: "fresh" });
 
-    const sent = makeMobileContribution({
+    const sent = postedGift({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
@@ -441,7 +449,7 @@ describe("planBulkReceipt", () => {
   });
 
   it("reports nothing skipped when every gift is ready", () => {
-    const plan = planBulkReceipt([makeMobileContribution()]);
+    const plan = planBulkReceipt([postedGift()]);
     expect(plan.ready).toHaveLength(1);
     expect(plan.alreadySent).toEqual([]);
     expect(plan.skipped).toEqual([]);

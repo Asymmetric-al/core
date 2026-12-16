@@ -349,6 +349,13 @@ export function getContributionReceiptSendBlock(input: {
     };
   }
 
+  if (input.isLineBasedGift !== true) {
+    return {
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+      nextStep: "Check the gift's receipt history before contacting the donor.",
+    };
+  }
+
   return null;
 }
 

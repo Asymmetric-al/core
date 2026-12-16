@@ -422,7 +422,8 @@ describe("contribution operations detail read model", () => {
       }),
       expect.objectContaining({
         actionType: "resend_receipt",
-        available: true,
+        available: false,
+        blockedReason: "Receipts cannot be sent for gifts in the older format.",
       }),
       expect.objectContaining({
         actionType: "refund",

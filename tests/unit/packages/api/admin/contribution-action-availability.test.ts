@@ -51,7 +51,7 @@ describe("admin/contribution-operations/action-availability", () => {
       blockedReason: null,
       nextStep: null,
     });
-    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(true);
+    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(false);
 
     const failed = buildContributionActionAvailability({
       stagedGift: {
@@ -121,6 +121,7 @@ describe("admin/contribution-operations/action-availability", () => {
           receiptStatus: "sent",
         },
         paymentStatus,
+        isLineBasedGift: true,
         refund: {
           amountCents: 1200,
           refundedAmountCents: 0,
