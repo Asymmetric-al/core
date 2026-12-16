@@ -1,3 +1,4 @@
+import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidateTag } from "next/cache";
 import * as cacheTags from "../../../../../packages/api/src/shared/cache-tags";
@@ -14,11 +15,11 @@ vi.mock("next/cache", () => ({
 }));
 
 const revalidateTagMock = vi.mocked(revalidateTag);
-let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null;
+let consoleErrorSpy: MockInstance<typeof console.error> | null = null;
 
 /** The tag strings passed to revalidateTag, in call order. */
 function revalidatedTags(): string[] {
-  return revalidateTagMock.mock.calls.map(([tag]) => tag as string);
+  return revalidateTagMock.mock.calls.map(([tag]) => tag);
 }
 
 /** Every revalidation must use stale-while-revalidate ("max") semantics. */

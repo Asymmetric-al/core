@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FIXTURE_ROLES,
@@ -51,7 +51,7 @@ function patchCandidate(
 ): void {
   input.candidates = input.candidates.map((candidate) =>
     candidate.candidate_id === candidateId
-      ? ({ ...candidate, ...patch } as CandidateLock)
+      ? { ...candidate, ...patch }
       : candidate,
   );
 }
@@ -595,9 +595,11 @@ describe("freezeRendererQualificationCharter", () => {
     expect(
       issueCodes(
         mutated((input) => {
+          const first = input.requalification_triggers[0];
+          assert.isDefined(first);
           input.requalification_triggers = [
             ...input.requalification_triggers,
-            input.requalification_triggers[0]!,
+            first,
           ];
         }),
       ),
@@ -811,9 +813,10 @@ describe("freezeRendererQualificationCharter", () => {
 
     const zoneLessPrince = zoneLessReset.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
-    ) as CandidateLock & {
-      substitution_reset: { superseded_frozen_at: string };
-    };
+    );
+
+    assert.isDefined(zoneLessPrince);
+    assert.exists(zoneLessPrince.substitution_reset);
 
     zoneLessPrince.substitution_reset.superseded_frozen_at =
       "2026-07-22T12:00:00";
@@ -823,9 +826,10 @@ describe("freezeRendererQualificationCharter", () => {
 
     const reusedPrince = reusedIdentity.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
-    ) as CandidateLock & {
-      substitution_reset: { superseded_charter_id: string };
-    };
+    );
+
+    assert.isDefined(reusedPrince);
+    assert.exists(reusedPrince.substitution_reset);
 
     reusedPrince.substitution_reset.superseded_charter_id =
       reusedIdentity.charter_id;
@@ -835,9 +839,10 @@ describe("freezeRendererQualificationCharter", () => {
 
     const paddedReusedPrince = paddedReusedIdentity.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
-    ) as CandidateLock & {
-      substitution_reset: { superseded_charter_id: string };
-    };
+    );
+
+    assert.isDefined(paddedReusedPrince);
+    assert.exists(paddedReusedPrince.substitution_reset);
 
     paddedReusedPrince.substitution_reset.superseded_charter_id = `${paddedReusedIdentity.charter_id} `;
     expect(issueCodes(paddedReusedIdentity)).toContain(
@@ -1311,19 +1316,20 @@ describe("freezeRendererQualificationCharter", () => {
       draft.budgets = [];
     });
 
+    let caught: unknown;
+
     try {
       freezeRendererQualificationCharter(input);
       expect.unreachable("invalid charter must not freeze");
     } catch (error) {
-      expect(error).toBeInstanceOf(RendererCharterValidationError);
-
-      const codes = (error as RendererCharterValidationError).issues.map(
-        (item) => item.code,
-      );
-
-      expect(codes).toContain("gates_incomplete");
-      expect(codes).toContain("budget_unbounded");
+      caught = error;
     }
+
+    expect(caught).toBeInstanceOf(RendererCharterValidationError);
+    assert.instanceOf(caught, RendererCharterValidationError);
+    const codes = caught.issues.map((item) => item.code);
+    expect(codes).toContain("gates_incomplete");
+    expect(codes).toContain("budget_unbounded");
   });
 });
 
@@ -1348,15 +1354,19 @@ describe("verifyRendererQualificationCharter", () => {
             "operator-prince";
         },
         (charter) => {
-          (
-            charter.open_corpus[0].fixture as { facts_digest: string }
-          ).facts_digest = syntheticDigest("tampered");
+          const first = charter.open_corpus[0];
+          assert.isDefined(first);
+          first.fixture.facts_digest = syntheticDigest("tampered");
         },
         (charter) => {
-          (charter.gates[0] as { pass_rule: string }).pass_rule = "relaxed";
+          const gate = charter.gates[0];
+          assert.isDefined(gate);
+          gate.pass_rule = "relaxed";
         },
         (charter) => {
-          (charter.budgets[0] as { limit: number }).limit = 999_999;
+          const budget = charter.budgets[0];
+          assert.isDefined(budget);
+          budget.limit = 999_999;
         },
         (charter) => {
           (charter as { charter_version: string }).charter_version = "1.0.1";
@@ -1774,11 +1784,10 @@ describe("protocol-fixed fields are pinned at freeze", () => {
     }
 
     expect(thrown).toBeInstanceOf(RendererCharterValidationError);
-    expect(
-      (thrown as RendererCharterValidationError).issues.map(
-        (issue) => issue.code,
-      ),
-    ).toContain("corpus_invalid");
+    assert.instanceOf(thrown, RendererCharterValidationError);
+    expect(thrown.issues.map((issue) => issue.code)).toContain(
+      "corpus_invalid",
+    );
   });
 
   it("keeps the protocol baseline immutable against in-place input mutation", () => {
@@ -1788,14 +1797,16 @@ describe("protocol-fixed fields are pinned at freeze", () => {
 
     const firstGate = input.gates[0];
     expect(firstGate).toBeDefined();
-    (firstGate as { pass_rule: string }).pass_rule = "always passes";
+    assert.isDefined(firstGate);
+    firstGate.pass_rule = "always passes";
 
     expect(issueCodes(input)).toContain("protocol_fixed_field_changed");
     expect(PHASE_18_QUALIFICATION_GATES[0]?.pass_rule).toBe(baselineRule);
 
+    const baselineGate = PHASE_18_QUALIFICATION_GATES[0];
+    assert.isDefined(baselineGate);
     expect(() => {
-      (PHASE_18_QUALIFICATION_GATES[0] as { pass_rule: string }).pass_rule =
-        "always passes";
+      baselineGate.pass_rule = "always passes";
     }).toThrow(TypeError);
   });
 });

@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -32,7 +33,11 @@ const SHA_V1 = "a".repeat(64);
 const SHA_V2 = "b".repeat(64);
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined> & {
+  id?: string | null;
+  party_id?: string | null;
+  fact_reason?: string;
+};
 
 type Person = {
   key: string;
@@ -107,6 +112,8 @@ const PEOPLE = [
 ];
 
 function people(list: Person[] = PEOPLE) {
+  const linked = list.filter((person) => person.donorId);
+
   return {
     profiles: list.map((person) => ({
       id: person.profileId,
@@ -119,20 +126,16 @@ function people(list: Person[] = PEOPLE) {
       phone: null,
       avatar_url: null,
     })),
-    account_links: list
-      .filter((person) => person.donorId)
-      .map((person) => ({
-        tenant_id: person.tenantId,
-        user_id: person.userId,
-        party_id: `party-${person.key}`,
-      })),
-    donors: list
-      .filter((person) => person.donorId)
-      .map((person) => ({
-        id: person.donorId,
-        tenant_id: person.tenantId,
-        party_id: `party-${person.key}`,
-      })),
+    account_links: linked.map((person) => ({
+      tenant_id: person.tenantId,
+      user_id: person.userId,
+      party_id: `party-${person.key}`,
+    })),
+    donors: linked.map((person) => ({
+      id: person.donorId,
+      tenant_id: person.tenantId,
+      party_id: `party-${person.key}`,
+    })),
   };
 }
 
@@ -142,7 +145,7 @@ function facts(input: {
   giftId?: string;
   version: number;
   donorId: string | null;
-}): Row {
+}) {
   return {
     id: input.id,
     tenant_id: input.tenantId ?? TENANT_A,
@@ -161,7 +164,7 @@ function fileRow(input: {
   status: "pending" | "rendering" | "ready";
   reason?: string | null;
   sha?: string;
-}): Row {
+}) {
   const tenantId = input.tenantId ?? TENANT_A;
   const ready = input.status === "ready";
 
@@ -182,7 +185,13 @@ function fileRow(input: {
 const keyOf = (fileId: string, tenantId = TENANT_A) =>
   `gift-files/${tenantId}/${fileId}.pdf`;
 
-function world(extra: { facts?: Row[]; files?: Row[] } = {}) {
+type ReceiptTables = Record<string, Row[]> &
+  ReturnType<typeof people> & {
+    gift_receipt_facts: Row[];
+    gift_receipt_files: Row[];
+  };
+
+function world(extra: { facts?: Row[]; files?: Row[] } = {}): ReceiptTables {
   return {
     ...people(),
     gift_receipt_facts: [
@@ -206,7 +215,7 @@ function world(extra: { facts?: Row[]; files?: Row[] } = {}) {
       }),
       ...(extra.files ?? []),
     ],
-  } as Record<string, Row[]>;
+  };
 }
 
 function reassigned() {
@@ -259,7 +268,10 @@ function fakeClient(input: {
 
           return builder;
         },
-        in: (column: string, values: readonly string[]) => {
+        in: (
+          column: "id" | "party_id" | "fact_reason",
+          values: readonly string[],
+        ) => {
           rows = rows.filter((row) => values.includes(String(row[column])));
           filters[column] = values;
 
@@ -421,7 +433,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     const party = "00000000-0000-4000-8000-000000000779";
     const fund = "00000000-0000-4000-8000-000000000778";
     tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
-    const entry1 = tables.gift_receipt_facts![0];
+    const entry1 = tables.gift_receipt_facts[0];
     assert.isDefined(entry1);
     entry1.lines_snapshot = [
       {
@@ -475,7 +487,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       String(PDF_BYTES.byteLength),
     );
     expect(response.headers.get("etag")).toBe(`"${SHA_V1}"`);
-    expect(response.headers.get("location")).toBe(null);
+    expect(response.headers.get("location")).toBeNull();
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PDF_BYTES);
     expect(client.downloads).toEqual([keyOf(FILE_V1)]);
 
@@ -547,13 +559,13 @@ describe("AL-2681 P4b donor receipt-file route", () => {
 
   it("(rule 1) a login with no donor record, with two, or with no profile gets the unknown-id 404", async () => {
     const twoDonors = world();
-    twoDonors.donors!.push({
+    twoDonors.donors.push({
       id: "00000000-0000-4000-8000-0000000000a9",
       tenant_id: TENANT_A,
       party_id: "party-a",
     });
     const noProfile = world();
-    noProfile.profiles = noProfile.profiles!.filter(
+    noProfile.profiles = noProfile.profiles.filter(
       (row) => row.id !== DONOR_A.profileId,
     );
 
@@ -673,7 +685,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     "answers the owner of a file not made (%s, %s) with one 409, never the bucket",
     async (reason, status) => {
       const tables = world();
-      tables.gift_receipt_files = tables.gift_receipt_files!.filter(
+      tables.gift_receipt_files = tables.gift_receipt_files.filter(
         (row) => row.id !== FILE_V1,
       );
 
@@ -788,17 +800,17 @@ describe("AL-2681 P4b donor receipt-file route", () => {
 
   it("(note 6) each refusal, the 409 and the download read exactly the tables their own path permits, with no function and no write", async () => {
     const twoDonors = world();
-    twoDonors.donors!.push({
+    twoDonors.donors.push({
       id: "00000000-0000-4000-8000-0000000000a9",
       tenant_id: TENANT_A,
       party_id: "party-a",
     });
     const noProfile = world();
-    noProfile.profiles = noProfile.profiles!.filter(
+    noProfile.profiles = noProfile.profiles.filter(
       (row) => row.id !== DONOR_A.profileId,
     );
     const notMade = world();
-    notMade.gift_receipt_files = notMade.gift_receipt_files!.filter(
+    notMade.gift_receipt_files = notMade.gift_receipt_files.filter(
       (row) => row.id !== FILE_V1,
     );
     notMade.gift_receipt_files.push(

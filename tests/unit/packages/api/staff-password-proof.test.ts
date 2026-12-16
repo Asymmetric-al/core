@@ -31,7 +31,11 @@ const email = "staff@localhost.test";
 const handlers = () =>
   import("../../../../packages/api/src/auth/staff-password-proof");
 
-function req(path: string, body?: unknown, host = "localhost:3130") {
+function req(
+  path: string,
+  body?: { password: string },
+  host = "localhost:3130",
+) {
   return new NextRequest(`http://${host}/api/admin/staff-session/${path}`, {
     method: body ? "POST" : "GET",
     headers: {
@@ -40,7 +44,7 @@ function req(path: string, body?: unknown, host = "localhost:3130") {
       "content-type": "application/json",
       "x-forwarded-for": "127.0.0.1",
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(body && { body: JSON.stringify(body) }),
   });
 }
 

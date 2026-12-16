@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { buildFixtureContestInput } from "./renderer-qualification-test-fixture";
 import {
@@ -44,7 +44,9 @@ describe("renderer qualification verification boundary", () => {
       "a candidate missing its finalizer",
       (draft: MutableRecord) => {
         const candidates = draft.candidates as MutableRecord[];
-        delete candidates[0]!.finalizer;
+        const first = candidates[0];
+        assert.isDefined(first);
+        delete first.finalizer;
       },
     ],
   ])("returns structure_invalid for %s", (_label, mutate) => {
@@ -62,12 +64,17 @@ describe("renderer qualification verification boundary", () => {
       loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince"),
     ).toThrow(QualificationHarnessError);
 
+    let caught: unknown;
+
     try {
       loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince");
       expect.unreachable("a malformed charter must fail closed");
     } catch (error) {
-      expect((error as QualificationHarnessError).code).toBe("charter_invalid");
+      caught = error;
     }
+
+    assert.instanceOf(caught, QualificationHarnessError);
+    expect(caught.code).toBe("charter_invalid");
   });
 
   it("binds serializer provenance into the frozen charter, digest, and manifest", () => {

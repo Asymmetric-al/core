@@ -573,10 +573,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
     const sent5 = sent[0];
     assert.isDefined(sent5);
 
-    const outbound = JSON.stringify([
-      [...sent5.headers.entries()],
-      sent[0]!.body,
-    ]);
+    const outbound = JSON.stringify([[...sent5.headers.entries()], sent5.body]);
 
     for (const value of Object.values(caller)) {
       expect(outbound).not.toContain(value);

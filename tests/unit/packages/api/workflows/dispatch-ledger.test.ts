@@ -674,8 +674,13 @@ describe("workflow dispatch ledger (#288)", () => {
       const { table, client } = ledgerTable();
       let landed = 0;
       table.beforeWrite = () => {
-        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false)) {
-          landed += 1;
+        if (landed < 6) {
+          const first = table.rows[0];
+          assert.isDefined(first);
+
+          if (table.refusedElsewhere(first.id, 1, false)) {
+            landed += 1;
+          }
         }
       };
 
@@ -851,7 +856,9 @@ describe("workflow dispatch ledger (#288)", () => {
     async (_own, answer) => {
       const { table, client } = ledgerTable();
       table.beforeWrite = () => {
-        Object.assign(table.rows[0]!, {
+        const first = table.rows[0];
+        assert.isDefined(first);
+        Object.assign(first, {
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-other"],
@@ -943,7 +950,9 @@ describe("workflow dispatch ledger (#288)", () => {
     async (_own, answer, error) => {
       const { table, client } = ledgerTable();
       table.beforeWrite = () => {
-        Object.assign(table.rows[0]!, {
+        const first = table.rows[0];
+        assert.isDefined(first);
+        Object.assign(first, {
           status: "processing",
           dispatch_attempts: 1,
         });
@@ -1021,8 +1030,10 @@ describe("workflow dispatch ledger (#288)", () => {
       idempotencyKey: "donation-saga/outbox-2",
     });
     const [later, longest] = table.rows;
-    Object.assign(later!, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
-    Object.assign(longest!, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
+    assert.isDefined(later);
+    assert.isDefined(longest);
+    Object.assign(later, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
+    Object.assign(longest, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
     const dispatcher = vi.fn(async () => ACCEPTED);
 
     const scan = await runDispatchRecoveryScan(
@@ -1033,11 +1044,11 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
+        envelope: expect.objectContaining({ dispatchRequestId: longest.id }),
       }),
     );
-    expect(longest!.status).toBe("dispatched");
-    expect(later!.status).toBe("pending");
+    expect(longest.status).toBe("dispatched");
+    expect(later.status).toBe("pending");
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {
@@ -1091,7 +1102,18 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const queriedTables: string[] = [];
 
     const rpc = vi.fn(
-      async (name: string, args: Record<string, unknown> = {}) => {
+      async (
+        name: string,
+        args: {
+          p_attempt_already_counted?: boolean;
+          p_dispatched?: boolean;
+          p_error_code?: unknown;
+          p_error_message?: unknown;
+          p_event_ids?: string[];
+          p_request_id?: string;
+          p_retry_backoff_seconds?: unknown;
+        } = {},
+      ) => {
         if (name === "acquire_workflow_work_claim") {
           return {
             data: {
@@ -1153,7 +1175,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 status: "dispatched",
                 dispatch_attempts: attempts,
                 event_ids: Array.isArray(args.p_event_ids)
-                  ? [...(args.p_event_ids as string[])]
+                  ? [...args.p_event_ids]
                   : [],
                 dispatched_at: nowIso,
                 last_error_code: null,
@@ -1203,10 +1225,10 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "workflow_dispatch_requests") {
         return {
           select: () => {
-            const filters: [string, unknown][] = [];
+            const filters: [keyof WorkflowDispatchRequestRow, unknown][] = [];
 
             const chain = {
-              eq: (col: string, val: unknown) => {
+              eq: (col: keyof WorkflowDispatchRequestRow, val: unknown) => {
                 filters.push([col, val]);
 
                 return chain;
@@ -1217,9 +1239,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 }
 
                 const matches = filters.every(
-                  ([col, val]) =>
-                    (currentRow as unknown as Record<string, unknown>)[col] ===
-                    val,
+                  ([col, val]) => currentRow[col] === val,
                 );
 
                 return matches
@@ -1231,26 +1251,25 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
             return chain;
           },
           update: (patch: Partial<WorkflowDispatchRequestRow>) => {
-            const eqFilters: [string, unknown][] = [];
-            let inFilter: [string, unknown[]] | null = null;
+            const eqFilters: [keyof WorkflowDispatchRequestRow, unknown][] = [];
+
+            let inFilter: [keyof WorkflowDispatchRequestRow, unknown[]] | null =
+              null;
 
             const chain = {
-              eq: (col: string, val: unknown) => {
+              eq: (col: keyof WorkflowDispatchRequestRow, val: unknown) => {
                 eqFilters.push([col, val]);
 
                 return chain;
               },
-              in: (col: string, vals: unknown[]) => {
+              in: (col: keyof WorkflowDispatchRequestRow, vals: unknown[]) => {
                 inFilter = [col, vals];
 
                 return chain;
               },
               select: () => ({
                 maybeSingle: async () => {
-                  const rowRecord = currentRow as unknown as Record<
-                    string,
-                    unknown
-                  >;
+                  const rowRecord = currentRow;
 
                   const eqMatches = eqFilters.every(
                     ([col, val]) => rowRecord[col] === val,
@@ -1278,10 +1297,10 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "email_inbound_messages") {
         return {
           select: () => {
-            const filters: [string, unknown][] = [];
+            const filters: [keyof (typeof inboundRows)[number], unknown][] = [];
 
             const chain = {
-              eq: (col: string, val: unknown) => {
+              eq: (col: keyof (typeof inboundRows)[number], val: unknown) => {
                 filters.push([col, val]);
 
                 return chain;
@@ -1289,11 +1308,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
               maybeSingle: async () => {
                 const found =
                   inboundRows.find((row) =>
-                    filters.every(
-                      ([col, val]) =>
-                        (row as unknown as Record<string, unknown>)[col] ===
-                        val,
-                    ),
+                    filters.every(([col, val]) => row[col] === val),
                   ) ?? null;
 
                 return { data: found, error: null };

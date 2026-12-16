@@ -38,7 +38,14 @@ function largeTenant(
   } = {},
 ) {
   const memberships: FakeMembership[] = [];
-  const profiles: Record<string, unknown>[] = [];
+
+  const profiles: {
+    id: string;
+    user_id: string;
+    email: string;
+    display_name: string;
+    full_name: null;
+  }[] = [];
 
   for (let n = 1; n <= DONORS; n += 1) {
     memberships.push({
@@ -102,8 +109,9 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
     expect(members.at(-1)?.profileId).toBe(ADMIN.profile);
     // Three full pages, then the empty page that ends the read.
     expect(client.calls).toEqual(
-      Array(Math.ceil((DONORS + 1) / TENANT_MEMBER_PAGE_SIZE) + 1).fill(
-        "rpc:tenant_member_profiles",
+      Array.from(
+        { length: Math.ceil((DONORS + 1) / TENANT_MEMBER_PAGE_SIZE) + 1 },
+        () => "rpc:tenant_member_profiles",
       ),
     );
   });

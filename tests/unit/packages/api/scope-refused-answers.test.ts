@@ -13,7 +13,7 @@ import type { AuthContext } from "../../../../packages/auth/context";
  * other reason does not. The status and body stay as they were.
  */
 
-const h = vi.hoisted(() => ({ auth: vi.fn() }));
+const h = vi.hoisted(() => ({ auth: vi.fn<() => Promise<AuthContext>>() }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -32,13 +32,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     ),
     error: null,
   }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
 }));
 
 vi.mock("@supabase/ssr", () => ({

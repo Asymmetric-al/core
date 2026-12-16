@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FIXTURE_BUDGETS,
@@ -154,7 +154,9 @@ describe("renderer qualification budget contract", () => {
 
   it("rejects duplicate and extra metrics", () => {
     const duplicate = buildFixtureContestInput();
-    duplicate.budgets = [...duplicate.budgets, duplicate.budgets[0]!];
+    const firstBudget = duplicate.budgets[0];
+    assert.isDefined(firstBudget);
+    duplicate.budgets = [...duplicate.budgets, firstBudget];
     expect(issueCodes(duplicate, "budgets")).toContain("budget_unbounded");
 
     const extra = buildFixtureContestInput();
@@ -253,9 +255,9 @@ describe("renderer qualification budget contract", () => {
         "CPU time summed across all cores for one hostile or malformed attempt at maximum admitted bounds",
     });
 
-    for (const shape of ["short", "medium", "long"] as const) {
+    for (const size of ["short", "medium", "long"] as const) {
       expect(
-        definitions.get(`${shape}_item_cost_usd_per_thousand_documents`)?.unit,
+        definitions.get(`${size}_item_cost_usd_per_thousand_documents`)?.unit,
       ).toBe("USD per 1,000 documents");
     }
   });
@@ -307,9 +309,9 @@ describe("renderer qualification budget contract", () => {
 
       const duplicate = buildFixtureContestInput();
 
-      const approval = duplicate.approvals.find(
-        (entry) => entry.role === role,
-      )!;
+      const approval = duplicate.approvals.find((entry) => entry.role === role);
+
+      assert.isDefined(approval);
 
       duplicate.approvals = [...duplicate.approvals, approval];
       expect(issueCodes(duplicate, "approvals")).toContain(

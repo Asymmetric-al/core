@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { loadDonorReceiptFiles } from "../../../../../packages/api/src/receipt-files/donor-file-states";
 
@@ -12,7 +12,20 @@ const minutesBefore = (minutes: number) =>
 
 const OTHER_DONOR = "00000000-0000-4000-8000-0000000000b3";
 
-type Row = Record<string, unknown>;
+type Row = {
+  id?: string;
+  tenant_id?: string;
+  posted_gift_id?: string;
+  donor_id?: string;
+  receipt_number?: number;
+  facts_version?: number;
+  facts_id?: string;
+  template_version?: number;
+  status?: string;
+  claimed_at?: string | null;
+  pending_reason?: string | null;
+  receipt_file_reissue_pending?: boolean | string;
+};
 
 const gift = (n: number) =>
   `00000000-0000-4000-8000-${String(200_000 + n).padStart(12, "0")}`;
@@ -23,7 +36,7 @@ const factsId = (n: number, version = 1) =>
 function facts(
   n: number,
   input: { version?: number; donorId?: string; tenantId?: string } = {},
-): Row {
+) {
   const version = input.version ?? 1;
 
   return {
@@ -36,6 +49,10 @@ function facts(
   };
 }
 
+function defaultClaimTime(status: string) {
+  return status === "rendering" ? minutesBefore(2) : null;
+}
+
 function file(
   n: number,
   input: {
@@ -46,7 +63,7 @@ function file(
     tenantId?: string;
     claimedAt?: string | null;
   },
-): Row {
+) {
   return {
     tenant_id: input.tenantId ?? TENANT,
     receipt_file_reissue_pending: false,
@@ -57,9 +74,7 @@ function file(
       input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
     claimed_at:
       input.claimedAt === undefined
-        ? input.status === "rendering"
-          ? minutesBefore(2)
-          : null
+        ? defaultClaimTime(input.status)
         : input.claimedAt,
   };
 }
@@ -138,7 +153,8 @@ function fakeClient(tables: Record<string, Row[]>) {
       const answer: Row[] = [];
 
       for (const [fId, fileRow] of latestFiles) {
-        const fact = ownFactsById.get(fId)!;
+        const fact = ownFactsById.get(fId);
+        assert.isDefined(fact);
         answer.push({
           posted_gift_id: fact.posted_gift_id,
           facts_id: fact.id,
@@ -150,8 +166,8 @@ function fakeClient(tables: Record<string, Row[]>) {
         });
       }
 
-      return new Promise((settle) => {
-        setTimeout(settle, 0);
+      return new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
       }).then(() => {
         flight.open -= 1;
 
@@ -355,6 +371,8 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
 
   it("(item 3) asks one group of 100 gifts after another, never all at once", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
+    const first = ids[0];
+    assert.isDefined(first);
 
     const { files, client } = await load(
       {
@@ -373,6 +391,8 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
 
   it("reads through donor_own_receipt_file_states in deduplicated groups of at most 100 ids with zero direct table reads", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
+    const first = ids[0];
+    assert.isDefined(first);
 
     const { files, client } = await load(
       {
@@ -381,7 +401,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
           file(index + 1, { status: "ready" }),
         ),
       },
-      [...ids, ids[0]!],
+      [...ids, first],
     );
 
     expect(files.size).toBe(250);

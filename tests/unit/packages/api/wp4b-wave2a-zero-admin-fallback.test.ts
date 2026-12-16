@@ -1,3 +1,5 @@
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,7 +51,9 @@ vi.mock("@asym/auth/context", async (orig) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
+    ...(await orig<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
@@ -82,29 +86,33 @@ function makeAuth(role: "missionary" | "donor" | "staff") {
 }
 
 function makeChain(result: { data: unknown; error: unknown }) {
-  const singleData = Array.isArray(result.data)
+  const singleData: unknown = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
 
-  const chain: Record<string, unknown> = {
-    select: () => chain,
-    eq: () => chain,
-    neq: () => chain,
-    gt: () => chain,
-    in: () => chain,
-    is: () => chain,
-    gte: () => chain,
-    order: () => chain,
-    range: () => chain,
-    limit: () => chain,
-    upsert: () => chain,
-    single: async () => ({ data: singleData, error: result.error }),
-    maybeSingle: async () => ({ data: singleData, error: result.error }),
-    then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve(result).then(resolve),
-  };
+  class Query extends SupabaseQuery<typeof result> {
+    select = () => this;
+    eq = () => this;
+    neq = () => this;
+    gt = () => this;
+    in = () => this;
+    is = () => this;
+    gte = () => this;
+    order = () => this;
+    range = () => this;
+    limit = () => this;
+    upsert = () => this;
 
-  return chain;
+    single = async () => ({ data: singleData, error: result.error });
+
+    maybeSingle = async () => ({ data: singleData, error: result.error });
+
+    protected result() {
+      return Promise.resolve(result);
+    }
+  }
+
+  return new Query();
 }
 
 beforeEach(() => {
@@ -574,7 +582,11 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
     );
 
     expect(response.status).toBe(403);
-    const body = (await response.json()) as Record<string, unknown>;
+
+    const body = z
+      .object({ limited: z.unknown().optional() })
+      .parse(await response.json());
+
     expect(body.limited).toBeUndefined();
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });

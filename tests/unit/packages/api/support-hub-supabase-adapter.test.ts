@@ -6,7 +6,15 @@
  * we use `runWithSupportHubTenant` to establish the tenant context that
  * `tenantId()` reads from AsyncLocalStorage.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { runWithSupportHubRequestContext } from "../../../../packages/api/src/admin/support-hub/request-context";
 import { supabaseSupportHubAdapter } from "../../../../packages/api/src/admin/support-hub/adapter/supabase";
@@ -15,49 +23,38 @@ import { fetchSupportConversations } from "../../../../packages/database/collect
 import { supportApiGet } from "../../../../apps/admin/features/support-hub/lib/api-client";
 
 function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
-  const queryBuilder: Record<string, unknown> = {};
+  class Query {
+    private chain() {
+      return vi.fn<(...args: unknown[]) => Query>().mockReturnValue(this);
+    }
 
-  const methods = [
-    "select",
-    "eq",
-    "is",
-    "in",
-    "order",
-    "limit",
-    "range",
-    "maybeSingle",
-    "single",
-    "insert",
-    "update",
-    "upsert",
-    "delete",
-    "filter",
-  ];
+    select = this.chain();
+    eq = this.chain();
+    is = this.chain();
+    in = this.chain();
+    order = this.chain();
+    limit = this.chain();
+    range = this.chain();
+    maybeSingle = this.chain();
+    single = this.chain();
+    insert = this.chain();
+    update = this.chain();
+    upsert = this.chain();
+    delete = this.chain();
+    filter = this.chain();
 
-  Object.assign(
-    queryBuilder,
-    Object.fromEntries(
-      methods.map((name) => [name, vi.fn().mockReturnValue(queryBuilder)]),
-    ),
-  );
+    then = (resolve: (v: unknown) => void) => {
+      resolve(resolveWith);
 
-  (queryBuilder as Record<string, unknown>).then = (
-    resolve: (v: unknown) => void,
-  ) => {
-    resolve(resolveWith);
+      return Promise.resolve(resolveWith);
+    };
+  }
 
-    return Promise.resolve(resolveWith);
-  };
-
-  return queryBuilder as typeof queryBuilder & {
-    [K in (typeof methods)[number]]: ReturnType<
-      typeof vi.fn<(...args: unknown[]) => typeof queryBuilder>
-    >;
-  } & { then: (resolve: (v: unknown) => void) => Promise<unknown> };
+  return new Query();
 }
 
 function buildFromSpy(qb: ReturnType<typeof createQueryMock>) {
-  return vi.fn().mockReturnValue(qb);
+  return vi.fn<(table: string) => typeof qb>().mockReturnValue(qb);
 }
 
 let activeSessionClient: { from: ReturnType<typeof vi.fn> } | null = null;
@@ -79,11 +76,11 @@ function runWithSupportHubTenant<T>(
 const TENANT = "tenant-test-001";
 
 describe("supabaseSupportHubAdapter — SQL filters", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe("listMessages", () => {
@@ -236,52 +233,50 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
   });
 
   describe("conversations.list", () => {
-    it("applies eq('status', ...) when status is not 'all'", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
+    function captureConversationQuery() {
+      let conversations: ReturnType<typeof createQueryMock> | null = null;
 
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
+      const fromSpy = vi.fn((table: string) => {
+        const query = createQueryMock({ data: [], error: null });
+
         if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
+          conversations = query;
         }
 
-        return createQueryMock({ data: [], error: null });
+        return query;
       });
 
       setClient(fromSpy);
+
+      return () => conversations;
+    }
+
+    it("applies eq('status', ...) when status is not 'all'", async () => {
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "open" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("status", "open");
+      assert.isNotNull(convQb);
+      expect(convQb.eq).toHaveBeenCalledWith("status", "open");
     });
 
     it("does NOT add a status eq filter when status is 'all'", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "all" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
+      assert.isNotNull(convQb);
 
       // eq should have been called for tenant_id but NOT for status.
-      const eqStatusCalls = convQb!.eq.mock.calls.filter(
+      const eqStatusCalls = convQb.eq.mock.calls.filter(
         (c: unknown[]) => c[0] === "status",
       );
 
@@ -289,19 +284,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
     });
 
     it("applies eq('inbox_id', ...) when inboxId is provided", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
@@ -310,24 +293,14 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("inbox_id", "inbox-1");
+      assert.isNotNull(convQb);
+      expect(convQb.eq).toHaveBeenCalledWith("inbox_id", "inbox-1");
     });
 
     it("applies is('assignee_agent_id', null) when assigneeAgentId is null", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
@@ -336,24 +309,14 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.is).toHaveBeenCalledWith("assignee_agent_id", null);
+      assert.isNotNull(convQb);
+      expect(convQb.is).toHaveBeenCalledWith("assignee_agent_id", null);
     });
 
     it("applies eq('assignee_agent_id', id) when assigneeAgentId is a string", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
@@ -362,36 +325,28 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("assignee_agent_id", "agent-42");
+      assert.isNotNull(convQb);
+      expect(convQb.eq).toHaveBeenCalledWith("assignee_agent_id", "agent-42");
     });
 
     it("does NOT add assignee filter when assigneeAgentId is undefined", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
+      const getConversationQuery = captureConversationQuery();
 
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "all" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
+      assert.isNotNull(convQb);
 
-      const isAssigneeCalls = convQb!.is.mock.calls.filter(
+      const isAssigneeCalls = convQb.is.mock.calls.filter(
         (c: unknown[]) => c[0] === "assignee_agent_id",
       );
 
-      const eqAssigneeCalls = convQb!.eq.mock.calls.filter(
+      const eqAssigneeCalls = convQb.eq.mock.calls.filter(
         (c: unknown[]) => c[0] === "assignee_agent_id",
       );
 
@@ -475,11 +430,13 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
       vi.stubGlobal(
         "fetch",
-        vi.fn().mockImplementation(
-          async () =>
-            new Response(JSON.stringify({ conversations }), {
+        vi.fn().mockImplementation(async () =>
+          Response.json(
+            { conversations },
+            {
               headers: { "Content-Type": "application/json" },
-            }),
+            },
+          ),
         ),
       );
 

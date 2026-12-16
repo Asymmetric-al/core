@@ -20,7 +20,7 @@ const sendEmailMock = vi.hoisted(() =>
 );
 
 vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/email")>()),
   sendEmail: sendEmailMock,
 }));
 
@@ -36,7 +36,16 @@ const PRODUCTION = { configured: true, mode: "production" };
 const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
-function claimedRow(overrides: Record<string, unknown> = {}) {
+function claimedRow(
+  overrides: {
+    id?: string;
+    storage_key?: string;
+    stored?: boolean;
+    attempt?: number;
+    template_version?: number;
+    replaces_prior?: boolean;
+  } = {},
+) {
   return {
     id: FILE,
     tenant_id: TENANT,
@@ -73,10 +82,20 @@ function claimedRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-type Call = { fn: string; args: Record<string, unknown> };
+type Call = {
+  fn: string;
+  args: {
+    p_file_id?: string;
+    p_reason?: string;
+    p_limit?: number;
+    p_sha256?: string;
+    p_byte_size?: number;
+    p_claim_token?: string;
+  };
+};
 
 const lastWork = (fake: { rpcCalls: Call[] }) =>
-  fake.rpcCalls.filter((c) => c.fn !== "gift_receipt_file_claim").at(-1);
+  fake.rpcCalls.findLast((c) => c.fn !== "gift_receipt_file_claim");
 
 function fileAt(index: number) {
   const id = `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`;
@@ -98,9 +117,16 @@ function loggingRenderer(log: string[], advance?: () => void) {
 }
 
 function fakeClient(options: {
-  rows?: unknown[];
+  rows?: {
+    id: string;
+    lines?: unknown;
+    facts?: unknown;
+    template_version?: number;
+    replaces_prior?: unknown;
+    claim_token?: unknown;
+  }[];
   objects?: Record<string, Uint8Array>;
-  finish?: Record<string, unknown>;
+  finish?: { outcome: string };
   claimError?: { message: string };
 }) {
   const objects = new Map(Object.entries(options.objects ?? {}));
@@ -122,7 +148,7 @@ function fakeClient(options: {
       tables.push(table);
       throw new Error(`the receipt-file job reads no table (${table})`);
     },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+    rpc: vi.fn(async (fn: string, args: Call["args"] = {}) => {
       rpcCalls.push({ fn, args });
 
       if (fn === "gift_receipt_file_hold") {
@@ -135,7 +161,7 @@ function fakeClient(options: {
         }
 
         const taken = queue.splice(0, Number(args.p_limit));
-        const ids = taken.map((row) => (row as { id: string }).id);
+        const ids = taken.map((row) => row.id);
         log.push(`claim ${String(args.p_limit)} -> ${ids.join(",") || "none"}`);
 
         return { data: { rows: taken }, error: null };
@@ -330,7 +356,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(calls).toHaveLength(0);
     expect(result).toMatchObject({ outcome: "ran", ready: 1, failed: 0 });
     expect(fake.storageCalls.map((c) => c.op)).toEqual(["download"]);
-    expect(lastWork(fake)!.args).toMatchObject({
+    expect(lastWork(fake)?.args).toMatchObject({
       p_sha256: sha(STORED),
       p_byte_size: STORED.byteLength,
     });
@@ -351,7 +377,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
     expect(calls).toHaveLength(1);
     expect(fake.objects.get(KEY)).toEqual(STORED);
-    expect(lastWork(fake)!.args).toMatchObject({
+    expect(lastWork(fake)?.args).toMatchObject({
       p_sha256: sha(STORED),
     });
   });
@@ -731,7 +757,11 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
   });
 
   it("(note 6) an empty claim ends the run", async () => {
-    const rows = [fileAt(0), fileAt(1)];
+    const rows: [ReturnType<typeof fileAt>, ReturnType<typeof fileAt>] = [
+      fileAt(0),
+      fileAt(1),
+    ];
+
     const fake = fakeClient({ rows });
 
     const result = await runReceiptFileJob({
@@ -741,8 +771,8 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
     expect(result).toMatchObject({ outcome: "ran", claimed: 2, ready: 2 });
     expect(fake.log.filter((entry) => entry.startsWith("claim"))).toEqual([
-      `claim 1 -> ${rows[0]!.id}`,
-      `claim 1 -> ${rows[1]!.id}`,
+      `claim 1 -> ${rows[0].id}`,
+      `claim 1 -> ${rows[1].id}`,
       "claim 1 -> none",
     ]);
   });
@@ -785,8 +815,9 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       env: ON,
     });
 
+    assert.isNotNull(renderer);
     await expect(
-      renderer!.render({
+      renderer.render({
         html: "<p>x</p>",
         title: "Gift receipt 41",
         fileId: FILE,
@@ -811,8 +842,9 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       env: ON,
     });
 
+    assert.isNotNull(watermarked);
     await expect(
-      watermarked!.render({
+      watermarked.render({
         html: "<p>x</p>",
         title: "t",
         fileId: FILE,

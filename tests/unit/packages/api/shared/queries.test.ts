@@ -17,8 +17,8 @@ import {
   memberRow,
 } from "../../../../fixtures/fake-service-client";
 
-function createSingleChainMock<T>(result: {
-  data: T | null;
+function createSingleChainMock(result: {
+  data: { id: string } | null;
   error: { message: string } | null;
 }) {
   const single = vi.fn().mockResolvedValue(result);
@@ -38,7 +38,7 @@ function createSingleChainMock<T>(result: {
  * `tenant_id`; the old assertions on that filter become assertions on the
  * membership read and on profiles read by id alone.
  */
-const memberRead = (args: Record<string, unknown>) => [
+const memberRead = (args: { p_profile_ids?: string[] }) => [
   "tenant_member_profiles",
   {
     p_tenant_id: "tenant-1",
@@ -108,7 +108,7 @@ describe("api/shared/queries", () => {
     id: string,
     tenant_id: string,
     party_id: string | null,
-    extra: Record<string, unknown> = {},
+    extra: { profile_id?: string } = {},
   ) => ({ id, tenant_id, party_id, name: `name of ${id}`, ...extra });
 
   const elsewhere = {
@@ -116,11 +116,13 @@ describe("api/shared/queries", () => {
     donors: [donorRow("donor-elsewhere", "tenant-2", "party-elsewhere")],
   };
 
+  type LookupRow = ReturnType<typeof link> | ReturnType<typeof donorRow>;
+
   const world = (
     links: ReturnType<typeof link>[],
     donors: ReturnType<typeof donorRow>[],
   ) =>
-    strictTableClient({
+    strictTableClient<LookupRow>({
       account_links: [...elsewhere.links, ...links],
       donors: [...elsewhere.donors, ...donors],
     });
@@ -217,7 +219,7 @@ describe("api/shared/queries", () => {
 
     await expect(
       findOwnDonor(
-        strictTableClient(tables, {
+        strictTableClient<LookupRow>(tables, {
           failures: { account_links: { message: "link down" } },
         }) as never,
         person,
@@ -225,7 +227,7 @@ describe("api/shared/queries", () => {
     ).rejects.toThrow("link down");
     await expect(
       findOwnDonor(
-        strictTableClient(tables, {
+        strictTableClient<LookupRow>(tables, {
           failures: { donors: { message: "donors down" } },
         }) as never,
         person,

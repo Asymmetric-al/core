@@ -27,65 +27,55 @@ const ROUTES: readonly (readonly [string, string, () => Promise<Handler>])[] = [
   [
     "/api/auth/session",
     "GET",
-    async () =>
-      (await import("../../../../packages/api/src/auth/session"))
-        .GET as Handler,
+    async () => (await import("../../../../packages/api/src/auth/session")).GET,
   ],
   [
     "/api/auth/sign-in",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/sign-in"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/sign-in")).POST,
   ],
   [
     "/api/auth/password",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/password"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/password")).POST,
   ],
   [
     "/api/auth/signout",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/signout"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/signout")).POST,
   ],
   [
     "/api/auth/other-sessions",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/other-sessions"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/other-sessions")).POST,
   ],
   [
     "/api/auth/demo-account",
     "GET",
     async () =>
-      (await import("../../../../packages/api/src/auth/demo-account"))
-        .GET as Handler,
+      (await import("../../../../packages/api/src/auth/demo-account")).GET,
   ],
   [
     "/api/auth/demo-account",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/demo-account"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/demo-account")).POST,
   ],
   [
     "/api/auth/activity",
     "GET",
     async () =>
-      (await import("../../../../packages/api/src/auth/activity"))
-        .GET as Handler,
+      (await import("../../../../packages/api/src/auth/activity")).GET,
   ],
   [
     "/api/auth/activity",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/activity"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/activity")).POST,
   ],
 ];
 
@@ -100,9 +90,9 @@ function requestOn(host: string, path: string, method: string, headers = {}) {
       cookie: "sb-local-db-auth-token=fixture",
       ...headers,
     },
-    ...(method === "POST"
-      ? { body: JSON.stringify({ email: "a@example.test", password: "x" }) }
-      : {}),
+    ...(method === "POST" && {
+      body: JSON.stringify({ email: "a@example.test", password: "x" }),
+    }),
   });
 }
 

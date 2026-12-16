@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadGiftHolds } from "../../../../../packages/api/src/shared/line-based-gifts";
 
-function holdsClient(rows: Record<string, unknown>[]) {
+function holdsClient(rows: ReturnType<typeof hold>[]) {
   const query = {
     select: () => query,
     eq: () => query,

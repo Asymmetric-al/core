@@ -13,7 +13,6 @@ import {
   verifyRendererQualificationCharter,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type {
-  FrozenRendererQualificationCharter,
   RendererQualificationCharterInput,
   SyntheticCorpusProof,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
@@ -112,8 +111,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     expect(
       issueCodes({
         ...input,
-        synthetic_corpus_proof:
-          proofWithSourcePath as unknown as SyntheticCorpusProof,
+        synthetic_corpus_proof: proofWithSourcePath,
       }),
     ).toContain("corpus_synthetic_proof_invalid");
   });
@@ -196,9 +194,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
       charter: frozenFields,
     });
 
-    const result = verifyRendererQualificationCharter(
-      charter as FrozenRendererQualificationCharter,
-    );
+    const result = verifyRendererQualificationCharter(charter);
 
     expect(result.valid).toBe(false);
     expect(result.failures.map((failure) => failure.code)).toContain(

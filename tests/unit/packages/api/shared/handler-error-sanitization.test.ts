@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
 import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
 import { POST as cleanupDemoUsersPOST } from "../../../../../packages/api/src/auth/cleanup-demo-users";
@@ -22,9 +23,13 @@ const state = vi.hoisted(() => ({
   adminClient: vi.fn(),
 }));
 
-vi.mock("@asym/env", () => ({
-  serverEnv: { CRON_SECRET: "cron-secret-value" },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("CRON_SECRET", "cron-secret-value");
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock("@asym/auth/staff-session", () => ({
   readStaffSession: async () => ({
@@ -95,7 +100,7 @@ function makeAdminAuth(): AuthContext {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  } satisfies AuthContext;
 }
 
 function roleRequest() {
@@ -206,10 +211,9 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
         expect(rawBody).not.toContain("secret@example.test");
         expect(rawBody).not.toContain(rawMessage);
 
-        const parsed = JSON.parse(rawBody) as {
-          error: string;
-          code?: string;
-        };
+        const parsed = z
+          .object({ error: z.string(), code: z.string().optional() })
+          .parse(JSON.parse(rawBody));
 
         expect(parsed.error.length).toBeGreaterThan(0);
 
@@ -241,7 +245,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
 
     const response = await changeRolePOST(roleRequest());
     expect(response.status).toBe(403);
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toMatchObject({
       code: "FRESH_PROOF_REQUIRED",
       error: "Confirm your identity to continue.",

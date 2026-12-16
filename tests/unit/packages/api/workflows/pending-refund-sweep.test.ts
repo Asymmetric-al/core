@@ -279,7 +279,7 @@ describe("a bounded legacy refund sweep per tick", () => {
 
     const uuid = vi
       .spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValue("0035" as never);
+      .mockReturnValue("0035");
 
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: workflowClient,

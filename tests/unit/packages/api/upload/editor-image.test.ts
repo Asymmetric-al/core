@@ -28,7 +28,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.client,
   }),
 );
@@ -159,21 +161,30 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     ],
     [
       "no public config",
-      () => (vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ""), req()),
+      () => {
+        vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+
+        return req();
+      },
       503,
     ],
     [
       "unresolved session",
-      () => (h.auth.mockResolvedValue(ctx("staff", false)), req()),
+      () => {
+        h.auth.mockResolvedValue(ctx("staff", false));
+
+        return req();
+      },
       401,
     ],
     ["unknown purpose", () => req({ purpose: "covers" }), 400],
     [
       "the retired feed purpose, from a missionary",
-      () => (
-        h.auth.mockResolvedValue(ctx("missionary")),
-        req({ purpose: "feed" })
-      ),
+      () => {
+        h.auth.mockResolvedValue(ctx("missionary"));
+
+        return req({ purpose: "feed" });
+      },
       400,
     ],
     [
@@ -183,15 +194,20 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     ],
     [
       "donor care-thread",
-      () => (h.auth.mockResolvedValue(ctx("donor")), req()),
+      () => {
+        h.auth.mockResolvedValue(ctx("donor"));
+
+        return req();
+      },
       403,
     ],
     [
       "missionary care-note",
-      () => (
-        h.auth.mockResolvedValue(ctx("missionary")),
-        req({ purpose: "care-note" })
-      ),
+      () => {
+        h.auth.mockResolvedValue(ctx("missionary"));
+
+        return req({ purpose: "care-note" });
+      },
       403,
     ],
     ["missing file", () => req({ file: "not a file" }), 400],

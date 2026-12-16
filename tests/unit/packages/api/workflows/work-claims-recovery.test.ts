@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { describe, expect, it, vi } from "vitest";
 
 import { TENANT_A, TENANT_B, recoverableRow } from "./recovery-fixtures";
@@ -57,41 +58,36 @@ interface ScanClientOptions {
 type Call = [string, ...unknown[]];
 
 function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
-  const query: Record<string, unknown> = {};
+  class RecordedQuery extends SupabaseQuery<{ data: unknown[]; error: null }> {
+    private record(method: string) {
+      return (...args: unknown[]) => {
+        calls.push([method, ...args]);
 
-  for (const method of [
-    "select",
-    "in",
-    "lte",
-    "eq",
-    "neq",
-    "is",
-    "not",
-    "order",
-    "limit",
-  ]) {
-    query[method] = (...args: unknown[]) => {
-      calls.push([method, ...args]);
+        return this;
+      };
+    }
 
-      return query;
-    };
+    select = this.record("select");
+    in = this.record("in");
+    lte = this.record("lte");
+    eq = this.record("eq");
+    neq = this.record("neq");
+    is = this.record("is");
+    not = this.record("not");
+    order = this.record("order");
+    limit = this.record("limit");
+
+    single = () =>
+      Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
+
+    maybeSingle = this.single;
+
+    protected result() {
+      return Promise.resolve({ data: answer(calls), error: null });
+    }
   }
 
-  const one = () =>
-    Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
-
-  query.single = one;
-  query.maybeSingle = one;
-  query.then = (
-    onFulfilled?: (value: { data: unknown[]; error: null }) => unknown,
-    onRejected?: (reason: unknown) => unknown,
-  ) =>
-    Promise.resolve({ data: answer(calls), error: null }).then(
-      onFulfilled,
-      onRejected,
-    );
-
-  return query;
+  return new RecordedQuery();
 }
 
 const asksInbound = (calls: Call[]) =>
@@ -175,7 +171,9 @@ function createScanClientMock(options: ScanClientOptions) {
 
       if (
         table === "tenant_email_settings" &&
-        (options.deferredOutcomeFails || options.deferredInboxes)
+        (options.deferredOutcomeFails === true ||
+          options.deferredOutcomeFails === "both" ||
+          options.deferredInboxes)
       ) {
         return [TENANT_A, TENANT_B].map((tenantId) => ({
           id: tenantId,
@@ -259,7 +257,8 @@ function createScanClientMock(options: ScanClientOptions) {
       if (
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
         (fn === "mark_tenant_email_settings_inbound_proven" &&
-          options.deferredOutcomeFails &&
+          (options.deferredOutcomeFails === true ||
+            options.deferredOutcomeFails === "both") &&
           (args.p_settings_id === TENANT_A ||
             options.deferredOutcomeFails === "both"))
       ) {

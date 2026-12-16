@@ -18,7 +18,12 @@ import { POST as siteBrand } from "../../../../packages/api/src/admin/sites/bran
 const h = vi.hoisted(() => ({
   user: "00000000-0000-0000-0000-000000000101",
   tenant: "00000000-0000-0000-0000-000000000001",
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (
+      name: string,
+      ...args: unknown[]
+    ) => Promise<{ data: unknown; error: null }>
+  >(),
   from: vi.fn(),
   fetch: vi.fn(),
 }));
@@ -97,14 +102,16 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
 
+      const defaultMethod = body ? "POST" : "GET";
+
       const request = new NextRequest(`http://${host}/api/admin/action`, {
-        method: label === "tax ID" ? "PATCH" : body ? "POST" : "GET",
+        method: label === "tax ID" ? "PATCH" : defaultMethod,
         headers: {
           host,
           "content-type": "application/json",
           origin: `http://${host}`,
         },
-        ...(body ? { body: JSON.stringify(body) } : {}),
+        ...(body && { body: JSON.stringify(body) }),
       });
 
       const answer = await handler(request);

@@ -44,9 +44,9 @@ vi.mock(
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, string | number | string[] | null>;
 
-const gift = (over: Row): Row => ({
+const gift = (over: Row) => ({
   donor_id: null,
   missionary_id: null,
   fund_id: null,
@@ -104,7 +104,7 @@ function donationsDb(rows: Row[] = ROWS) {
           const filters: Row = {};
 
           const q = {
-            eq: (column: string, value: unknown) => {
+            eq: (column: string, value: Row[string]) => {
               filters[column] = value;
 
               return q;
@@ -136,7 +136,7 @@ function donationsDb(rows: Row[] = ROWS) {
           const filters: Row = {};
 
           const q = {
-            eq: (column: string, value: unknown) => {
+            eq: (column: string, value: Row[string]) => {
               filters[column] = value;
 
               return q;
@@ -157,7 +157,18 @@ function donationsDb(rows: Row[] = ROWS) {
   return { client: client as never, reads, updates };
 }
 
-const charge = (paymentIntent: string, over: Row = {}) =>
+type ChargeOverrides = {
+  amount_refunded?: number;
+  currency?: string;
+  livemode?: boolean;
+  refunds?: {
+    object: "list";
+    has_more: boolean;
+    data: { id: string; object: "refund" }[];
+  };
+};
+
+const charge = (paymentIntent: string, over: ChargeOverrides = {}) =>
   ({
     id: "ch_1",
     object: "charge",

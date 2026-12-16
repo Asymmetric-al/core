@@ -1,3 +1,5 @@
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,7 +40,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => mocks.sessionClient,
   }),
 );
@@ -70,8 +74,46 @@ function makeAssignment(role: "donor" | "missionary") {
   };
 }
 
+class FixtureQuery<T> extends SupabaseQuery<T> {
+  private readonly read: () => T;
+
+  constructor(read: () => T) {
+    super();
+    this.read = read;
+  }
+
+  protected result() {
+    return Promise.resolve(this.read());
+  }
+}
+
+function policyQuery(rows: typeof MANIFEST_ROWS) {
+  const filters = new Map<string, unknown>();
+
+  const query = new FixtureQuery(() => ({
+    data: rows.filter(
+      (row) =>
+        row.surface === filters.get("surface") &&
+        row.record_type === filters.get("record_type"),
+    ),
+    error: null,
+  }));
+
+  return Object.assign(query, {
+    select: () => query,
+    is: () => query,
+    eq: (col: string, val: unknown) => {
+      filters.set(col, val);
+
+      return query;
+    },
+  });
+}
+
 function makeChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {
+  const chain = new FixtureQuery(() => result);
+
+  return Object.assign(chain, {
     select: () => chain,
     eq: () => chain,
     neq: () => chain,
@@ -83,13 +125,7 @@ function makeChain(result: { data: unknown; error: unknown }) {
     range: () => chain,
     single: async () => result,
     maybeSingle: async () => result,
-    then: (
-      onFulfilled?: (value: unknown) => unknown,
-      onRejected?: (reason: unknown) => unknown,
-    ) => Promise.resolve(result).then(onFulfilled, onRejected),
-  };
-
-  return chain;
+  });
 }
 
 describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
@@ -116,28 +152,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         }
 
         if (table === "field_policies") {
-          const filters: Record<string, unknown> = {};
-
-          const q: Record<string, unknown> = {
-            select: () => q,
-            eq: (col: string, val: unknown) => {
-              filters[col] = val;
-
-              return q;
-            },
-            is: () => q,
-            then: (ok: (v: unknown) => unknown) =>
-              Promise.resolve({
-                data: MANIFEST_ROWS.filter(
-                  (r) =>
-                    r.surface === filters.surface &&
-                    r.record_type === filters.record_type,
-                ),
-                error: null,
-              }).then(ok),
-          };
-
-          return q;
+          return policyQuery(MANIFEST_ROWS);
         }
 
         return makeChain({ data: [], error: null });
@@ -229,28 +244,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         }
 
         if (table === "field_policies") {
-          const filters: Record<string, unknown> = {};
-
-          const q: Record<string, unknown> = {
-            select: () => q,
-            eq: (col: string, val: unknown) => {
-              filters[col] = val;
-
-              return q;
-            },
-            is: () => q,
-            then: (ok: (v: unknown) => unknown) =>
-              Promise.resolve({
-                data: denyAmountPolicies.filter(
-                  (r) =>
-                    r.surface === filters.surface &&
-                    r.record_type === filters.record_type,
-                ),
-                error: null,
-              }).then(ok),
-          };
-
-          return q;
+          return policyQuery(denyAmountPolicies);
         }
 
         if (table === "account_links") {
@@ -551,9 +545,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      profile: { avatar_url: string | null; first_name: string | null };
-    };
+    const body = z
+      .object({
+        profile: z.object({
+          avatar_url: z.string().nullable(),
+          first_name: z.string().nullable(),
+        }),
+      })
+      .parse(await res.json());
 
     expect(body.profile.first_name).toBe("Multi");
     expect(body.profile.avatar_url).toBe("https://cdn.example/legacy.png");

@@ -39,7 +39,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.client,
   }),
 );
@@ -68,9 +70,13 @@ async function encodedForm(file: File) {
   form.set("bucket", "profiles");
   const encoded = new Request(URL, { method: "POST", body: form });
 
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  const contentType = encoded.headers.get("content-type");
+  assert.isNotNull(contentType);
+
   return {
-    bytes: new Uint8Array(await encoded.arrayBuffer()),
-    contentType: encoded.headers.get("content-type")!,
+    bytes,
+    contentType,
   };
 }
 
@@ -83,7 +89,9 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
     {
       pull(controller) {
         if (remaining <= 0) {
-          return controller.close();
+          controller.close();
+
+          return;
         }
 
         const size = Math.min(chunkBytes, remaining);
@@ -242,7 +250,8 @@ describe("#2308 upload body cap", () => {
       expect(h.upload).toHaveBeenCalledOnce();
       const firstCall = h.upload.mock.calls[0];
       assert.isDefined(firstCall);
-      const stored = firstCall[2] as File;
+      const stored: unknown = firstCall[2];
+      assert.instanceOf(stored, File);
       expect(stored.size).toBe(MAX_PROFILE_IMAGE_BYTES);
     },
   );

@@ -1,3 +1,5 @@
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,7 +49,9 @@ vi.mock("@asym/auth/context", async (orig) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
+    ...(await orig<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
@@ -83,26 +87,30 @@ function makeAuth(role: Role) {
 }
 
 function makeChain(result: { data: unknown; error: unknown; count?: number }) {
-  const singleData = Array.isArray(result.data)
+  const singleData: unknown = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
 
-  const chain: Record<string, unknown> = {
-    select: () => chain,
-    eq: () => chain,
-    neq: () => chain,
-    in: () => chain,
-    gte: () => chain,
-    order: () => chain,
-    range: () => chain,
-    limit: () => chain,
-    single: async () => ({ data: singleData, error: result.error }),
-    maybeSingle: async () => ({ data: singleData, error: result.error }),
-    then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve(result).then(resolve),
-  };
+  class Query extends SupabaseQuery<typeof result> {
+    select = (_columns: string) => this;
+    eq = () => this;
+    neq = () => this;
+    in = () => this;
+    gte = () => this;
+    order = () => this;
+    range = () => this;
+    limit = () => this;
 
-  return chain;
+    single = async () => ({ data: singleData, error: result.error });
+
+    maybeSingle = async () => ({ data: singleData, error: result.error });
+
+    protected result() {
+      return Promise.resolve(result);
+    }
+  }
+
+  return new Query();
 }
 
 const AUTHOR_ROW = {
@@ -227,10 +235,18 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     const list = await index.GET(request("/api/admin/comments"));
     expect(list.status).toBe(200);
 
-    const listed = (await list.json()) as {
-      comments: { author: { id: string; full_name: string } | null }[];
-      total: number;
-    };
+    const listed = z
+      .object({
+        comments: z.array(
+          z.object({
+            author: z
+              .looseObject({ id: z.string(), full_name: z.string() })
+              .nullable(),
+          }),
+        ),
+        total: z.number(),
+      })
+      .parse(await list.json());
 
     expect(listed.total).toBe(1);
     expect(listed.comments[0]?.author).toMatchObject({
@@ -457,11 +473,11 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     const selects: string[] = [];
     mocks.sessionFrom.mockImplementation(() => {
       const chain = makeChain({ data: null, error: null });
-      const select = chain.select as () => unknown;
+      const select = chain.select;
       chain.select = (columns: string) => {
         selects.push(columns);
 
-        return select();
+        return select(columns);
       };
 
       return chain;

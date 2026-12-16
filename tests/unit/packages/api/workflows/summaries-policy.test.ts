@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import type { Json } from "@asym/database/types";
 import { assert, describe, expect, it, vi } from "vitest";
 

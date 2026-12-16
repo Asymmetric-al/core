@@ -336,7 +336,7 @@ describe("renderer qualification validator evidence contract", () => {
       const rules = input.evidence_rules as EvidenceRulesWithWarningPolicy;
       const policy = rules.validator_warning_policy;
 
-      if (!policy) {
+      if (policy === undefined || policy === null) {
         throw new Error("Fixture is missing the warning policy");
       }
 
@@ -354,7 +354,7 @@ describe("renderer qualification validator evidence contract", () => {
       policyException.evidence_rules as EvidenceRulesWithWarningPolicy
     ).validator_warning_policy;
 
-    if (!policy) {
+    if (policy === undefined || policy === null) {
       throw new Error("Fixture is missing the warning policy");
     }
 

@@ -19,7 +19,7 @@ const bytes = (...values: (number | string)[]) =>
     ),
   );
 
-const VALID: Record<ProfileImageType, Uint8Array[]> = {
+const VALID: Record<ProfileImageType, [Uint8Array, ...Uint8Array[]]> = {
   "image/jpeg": [bytes(0xff, 0xd8, 0xff, 0xe0), bytes(0xff, 0xd8, 0xff, 0xdb)],
   "image/png": [bytes(0x89, "PNG\r\n\u001A\n", 0, 0, 0, 0x0d)],
   "image/gif": [bytes("GIF87a"), bytes("GIF89a", 1, 0)],
@@ -59,7 +59,7 @@ describe("#2308 C13 image signature sniffer (B)", () => {
   it.each(TYPES)("rejects empty and short buffers for %s", (type) => {
     expect(matchesImageSignature(new Uint8Array(), type)).toBe(false);
     const [sample] = VALID[type];
-    expect(matchesImageSignature(sample!.slice(0, 2), type)).toBe(false);
+    expect(matchesImageSignature(sample.slice(0, 2), type)).toBe(false);
   });
 
   it("needs the WEBP marker at offset 8, not just RIFF", () => {

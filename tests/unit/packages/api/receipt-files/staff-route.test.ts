@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -25,7 +26,7 @@ const FILE_V2 = "00000000-0000-4000-8000-000000000402";
 const SHA_V1 = "a".repeat(64);
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined>;
 
 function fakeClient(input: {
   printedWorker?: string | null;
@@ -98,7 +99,7 @@ function fakeClient(input: {
   };
 }
 
-function policy(tenantId: string, pdfCapability: string | null = null): Row {
+function policy(tenantId: string, pdfCapability: string | null = null) {
   return {
     tenant_id: tenantId,
     default_choice: null,
@@ -117,7 +118,7 @@ function fileRow(input: {
   status: "pending" | "rendering" | "ready";
   reason?: string | null;
   templateVersion?: number;
-}): Row {
+}) {
   const tenantId = input.tenantId ?? TENANT_A;
   const ready = input.status === "ready";
 
@@ -252,11 +253,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     async (field, id, status) => {
       const { GET_RECEIPT_FILE_PDF } = await routes();
 
-      const tables: Record<string, Row[]> = baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-      ]);
+      const tables: Record<string, Row[]> & { gift_receipt_facts: Row[] } =
+        baseTables([
+          fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+        ]);
 
-      const entry1 = tables.gift_receipt_facts![0];
+      const entry1 = tables.gift_receipt_facts[0];
       assert.isDefined(entry1);
       entry1.lines_snapshot = [{ line_number: 1, [field]: id }];
       tables.funds = [{ tenant_id: TENANT_A, id, missionary_id: null }];
@@ -287,11 +289,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     const fund = "00000000-0000-4000-8000-000000000778";
     const party = "00000000-0000-4000-8000-000000000779";
 
-    const tables: Record<string, Row[]> = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ]);
+    const tables: Record<string, Row[]> & { gift_receipt_facts: Row[] } =
+      baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]);
 
-    const entry2 = tables.gift_receipt_facts![0];
+    const entry2 = tables.gift_receipt_facts[0];
     assert.isDefined(entry2);
     entry2.lines_snapshot = [
       { line_number: 1, fund_id: fund, label: "Historical private name" },
@@ -329,11 +332,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       const { GET_RECEIPT_FILE_PDF } = await routes();
       const fund = "00000000-0000-4000-8000-000000000778";
 
-      const tables: Record<string, Row[]> = baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-      ]);
+      const tables: Record<string, Row[]> & { gift_receipt_facts: Row[] } =
+        baseTables([
+          fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+        ]);
 
-      const entry3 = tables.gift_receipt_facts![0];
+      const entry3 = tables.gift_receipt_facts[0];
       assert.isDefined(entry3);
       entry3.lines_snapshot = [
         { line_number: 1, fund_id: fund, restriction_class: "unrestricted" },
@@ -361,11 +365,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     const worker = "00000000-0000-4000-8000-000000000777";
     const party = "00000000-0000-4000-8000-000000000779";
 
-    const tables: Record<string, Row[]> = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ]);
+    const tables: Record<string, Row[]> & { gift_receipt_facts: Row[] } =
+      baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]);
 
-    const entry4 = tables.gift_receipt_facts![0];
+    const entry4 = tables.gift_receipt_facts[0];
     assert.isDefined(entry4);
     entry4.lines_snapshot = [{ line_number: 1, missionary_id: worker }];
     tables.missionaries = [

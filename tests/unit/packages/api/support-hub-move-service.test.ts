@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,11 +14,17 @@ const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 const BATCH_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 interface MoveTables {
-  conversations?: Record<string, Record<string, unknown> | null>;
-  destination?: Record<string, unknown> | null;
-  agent?: Record<string, unknown> | null;
+  conversations?: Record<string, ReturnType<typeof conversationRow> | null>;
+  destination?: { id: string; tenant_id: string } | null;
+  agent?: { id: string; is_active: boolean } | null;
   agentError?: { code: string };
-  batch?: Record<string, unknown> | null;
+  batch?: {
+    id: string;
+    tenant_id: string;
+    destination_inbox_id: string;
+    reason: string;
+    items: { conversationId: string; status: string; code?: string }[];
+  } | null;
   acquire?: { acquired: boolean; claim_id?: string }[];
 }
 
@@ -26,8 +33,8 @@ function createMoveClientMock(tables: MoveTables) {
   let conversationLookupId: string | null = null;
 
   function chainFor(table: string) {
-    const filters: Record<string, unknown> = {};
-    const builder: Record<string, unknown> = {};
+    const filters = new Map<string, unknown>();
+    const builder = {};
 
     const handler = {
       get(_t: unknown, prop: string) {
@@ -41,7 +48,7 @@ function createMoveClientMock(tables: MoveTables) {
             if (table === "support_conversations") {
               const row =
                 tables.conversations?.[
-                  String(filters.id ?? conversationLookupId)
+                  String(filters.get("id") ?? conversationLookupId)
                 ] ?? null;
 
               return Promise.resolve({ data: row, error: null });
@@ -74,7 +81,7 @@ function createMoveClientMock(tables: MoveTables) {
 
         return (...args: unknown[]) => {
           if (prop === "eq" && typeof args[0] === "string") {
-            filters[args[0] as string] = args[1];
+            filters.set(args[0], args[1]);
 
             if (args[0] === "id" && table === "support_conversations") {
               conversationLookupId = String(args[1]);
@@ -86,7 +93,7 @@ function createMoveClientMock(tables: MoveTables) {
       },
     };
 
-    const proxy = new Proxy(builder, handler as ProxyHandler<object>);
+    const proxy = new Proxy(builder, handler);
 
     return proxy;
   }
@@ -129,17 +136,31 @@ function createMoveClientMock(tables: MoveTables) {
   return { client: { from, rpc } as never, writes, rpc };
 }
 
+const auditRow = z.looseObject({
+  verb: z.string(),
+  metadata: z.looseObject({}),
+});
+
 function auditRowsFrom(
   writes: { table: string; op: string; values?: unknown }[],
-): { verb: string; metadata: Record<string, unknown> }[] {
+) {
   return writes
     .filter((write) => write.table === "support_audit_log")
     .flatMap((write) =>
-      Array.isArray(write.values) ? write.values : [write.values],
-    ) as { verb: string; metadata: Record<string, unknown> }[];
+      z
+        .array(auditRow)
+        .parse(Array.isArray(write.values) ? write.values : [write.values]),
+    );
 }
 
-function conversationRow(overrides: Record<string, unknown> = {}) {
+function conversationRow(
+  overrides: {
+    id?: string;
+    inbox_id?: string;
+    status?: string;
+    assignee_agent_id?: string | null;
+  } = {},
+) {
   return {
     id: "conv-1",
     tenant_id: TENANT_ID,
@@ -206,13 +227,13 @@ describe("audited support conversation move (#296)", () => {
 
     expect(audits).toHaveLength(1);
 
-    const markerRows = audits[0]?.values as {
-      verb: string;
-      conversation_id: string;
-      metadata: Record<string, unknown>;
-    }[];
+    const markers = audits[0]?.values;
+    expect(Array.isArray(markers)).toBe(true);
 
-    expect(Array.isArray(markerRows)).toBe(true);
+    const markerRows = z
+      .array(auditRow.extend({ conversation_id: z.string() }))
+      .parse(markers);
+
     expect(markerRows).toHaveLength(2);
 
     const movedFrom = markerRows.find(

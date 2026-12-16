@@ -21,7 +21,8 @@ import {
 } from "../../../../../packages/api/src/shared/http-errors";
 
 const mocks = vi.hoisted(() => ({
-  captureError: vi.fn(),
+  captureError:
+    vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>(),
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({
@@ -195,7 +196,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(rlsError, rlsError.message);
     expect(response.status).toBe(403);
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toEqual({
       error: "You do not have permission to perform this action.",
     });
@@ -238,7 +239,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(dbError);
     expect(response.status).toBe(403);
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toEqual({
       error: "You do not have permission to perform this action.",
     });

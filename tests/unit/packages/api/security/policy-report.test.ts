@@ -1,3 +1,4 @@
+import type { MockInstance } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,9 +22,9 @@ const ROUTES = {
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 
-let warn: ReturnType<typeof vi.spyOn>;
-let log: ReturnType<typeof vi.spyOn>;
-let error: ReturnType<typeof vi.spyOn>;
+let warn: MockInstance<typeof console.warn>;
+let log: MockInstance<typeof console.log>;
+let error: MockInstance<typeof console.error>;
 
 beforeEach(() => {
   warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
@@ -48,7 +49,7 @@ function report(body: unknown, type = "application/csp-report") {
   });
 }
 
-function legacy(fields: Record<string, unknown>) {
+function legacy(fields: Record<string, string>) {
   return {
     "csp-report": {
       "document-uri":
