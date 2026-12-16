@@ -282,7 +282,13 @@ await build({
     react(),
   ],
   resolve: {
-    alias: { "@": resolve(repositoryRoot, "packages/ui") },
+    alias: {
+      "@/features/mission-control": resolve(
+        repositoryRoot,
+        "apps/admin/features/mission-control",
+      ),
+      "@": resolve(repositoryRoot, "packages/ui"),
+    },
     dedupe: ["react", "react-dom"],
   },
   css: { postcss: { plugins: [] } },

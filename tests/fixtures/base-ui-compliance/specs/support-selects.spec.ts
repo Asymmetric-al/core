@@ -95,7 +95,23 @@ test("support intake validation/reset and server GET FormData", async ({
   });
 
   await requireHeldRoute(pendingRoute).fulfill({
-    json: { id: "fixture-ticket" },
+    status: 201,
+    json: {
+      id: "fixture-ticket",
+      subject: "Receipt help",
+      contactId: "contact-1",
+      contactEmail: "ada@example.test",
+      contactEmailSnapshot: "ada@example.test",
+      contactName: "Ada Lovelace",
+      contactNameSnapshot: "Ada Lovelace",
+      queueId: "donor_care",
+      status: "open",
+      priority: "normal",
+      channel: "form",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+      summary: "Please resend the receipt.",
+      tags: [],
+    },
   });
   await expect(intake.getByText("Created ticket fixture-ticket")).toBeVisible();
   expect(

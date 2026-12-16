@@ -6,6 +6,7 @@ import {
   parseFaqBlock,
   parseHeroBlock,
   parseImpactStatsBlock,
+  parseMediaFeatureBlock,
   parseRichTextBlock,
   parseTestimonialBlock,
 } from "../../../../packages/ui/components/public/blocks/block-data";
@@ -70,6 +71,24 @@ describe("public block data readers", () => {
         .openInNewTab,
     ).toBe(true);
     expect(parseCallToActionBlock({ buttonLabel: "Give" }).action).toBeNull();
+  });
+
+  it("keeps whitespace in image alternatives and ignores non-text links and alternatives", () => {
+    const assetId = "00000000-0000-4000-8000-0000000000af";
+
+    const hero = parseHeroBlock({
+      backgroundImageId: assetId,
+      backgroundImageAlt: "  ",
+      primaryCtaLabel: "Give",
+      primaryCtaHref: ["/give"],
+    });
+
+    expect(hero.releaseImage).toEqual({ assetId, alt: "  " });
+    expect(hero.primaryAction).toBeNull();
+    expect(
+      parseMediaFeatureBlock({ mediaId: assetId, mediaAlt: 42 }).releaseImage,
+    ).toEqual({ assetId, alt: "" });
+    expect(parseCallToActionBlock({ buttonHref: ["/give"] }).action).toBeNull();
   });
 
   it("reads list items only from object entries of a list", () => {

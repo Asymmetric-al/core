@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import type { Metadata } from "next";
 
+import { isObjectValue } from "@/lib/value-guards";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import {
   buildWebStudioPreviewModel,
@@ -209,10 +210,11 @@ export default async function WebStudioAuthenticatedPreviewPage({
 
   const preview = buildWebStudioPreviewModel({ collection, doc });
 
-  const renderedContent = renderPublicCmsPageContent(
-    preview.content,
-    preview.id,
-  );
+  const content = preview.content;
+
+  const renderedContent = isObjectValue(content)
+    ? renderPublicCmsPageContent(content, preview.id)
+    : null;
 
   const renderedBlocks = renderPublicBlocks(preview.layout, {
     keyPrefix: preview.id,

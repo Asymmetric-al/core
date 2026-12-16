@@ -1,12 +1,14 @@
 import { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
 
+import { z } from "zod";
+
 import type { MediaItem } from "@asym/database/types";
 
 export type AccessLevel = "view" | "comment";
 
-export type PostStatus = "published" | "draft";
+export type PostStatus = NonNullable<Post["status"]>;
 
-export type ReviewState = "submitted" | "approved" | "rejected" | "withdrawn";
+export type ReviewState = NonNullable<Post["review_state"]>;
 
 /** The kinds of update a missionary can share (stored values). */
 export const POST_TYPES = [
@@ -19,7 +21,7 @@ export const POST_TYPES = [
 export type PostType = (typeof POST_TYPES)[number];
 
 /** Post types read in sentence case ("Prayer request"). */
-export function postTypeLabel(postType: string) {
+export function postTypeLabel(postType: Post["post_type"]) {
   return postType === "Prayer Request" ? "Prayer request" : postType;
 }
 
@@ -31,16 +33,16 @@ export const VISIBILITY_LABELS: Record<Visibility, string> = {
   partners: "Partners only",
 };
 
-export function normalizeVisibility(value: string): Visibility {
+export function normalizeVisibility(value: Post["visibility"]): Visibility {
   return value === "partners_only" || value === "partners"
     ? "partners"
     : "public";
 }
 
 export type WorkerFeedUiState = {
-  postType: string;
+  postType: Post["post_type"];
   postTitle: string;
-  postContent: string;
+  postContent: Post["content"];
   activeTab: PostStatus;
   isLoading: boolean;
   isSaving: boolean;
@@ -52,44 +54,69 @@ export type WorkerFeedUiState = {
   isLoadingRequests: boolean;
 };
 
-export interface FollowerRequest {
-  id: string;
-  donor_id: string | null;
-  name: string;
-  avatar_url: string | null;
-  is_donor: boolean;
-  access_level: AccessLevel;
-  status: "pending" | "approved" | "rejected";
-  created_at: string;
-  initials: string;
-}
+const followerRequest = z.looseObject({
+  id: z.string(),
+  donor_id: z.string().nullish(),
+  name: z.string().nullish(),
+  avatar_url: z.string().nullish(),
+  is_donor: z.boolean().nullish(),
+  access_level: z.string().nullish(),
+  status: z.string().nullish(),
+  created_at: z.string().nullish(),
+  initials: z.string().nullish(),
+});
 
-export interface Post {
-  id: string;
-  post_type: string;
-  /** Author-supplied headline (what donors see first); older rows may lack one. */
-  title?: string | null;
-  content: string;
-  created_at: string;
-  likes_count?: number;
-  updated_at?: string | null;
-  prayers_count?: number;
-  comments?: FeedComment[];
-  media?: MediaItem[];
-  isPinned?: boolean;
-  /** "public" or "partners_only" as stored. */
-  visibility: string;
-  status: PostStatus;
-  review_state?: ReviewState;
-  review_reason?: string | null;
-  user_liked?: boolean;
-  user_prayed?: boolean;
-  author?: {
-    id: string;
-    avatar_url: string | null;
-  };
-  post_author_public_name?: string | null;
-}
+export type FollowerRequest = z.infer<typeof followerRequest>;
+
+export const followerResponse = z.looseObject({
+  requests: z.array(followerRequest).nullish(),
+});
+
+const mediaItem: z.ZodType<MediaItem> = z.looseObject({
+  url: z.string(),
+  type: z.enum(["image", "video"]),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+
+export const postRow = z.looseObject({
+  id: z.string(),
+  post_type: z.string().nullish(),
+  title: z.string().nullish(),
+  content: z.string().nullish(),
+  created_at: z.string().nullish(),
+  updated_at: z.string().nullish(),
+  media: z.array(mediaItem).nullish(),
+  visibility: z.string().nullish(),
+  status: z.enum(["published", "draft"]).nullish(),
+  review_state: z
+    .enum(["submitted", "approved", "rejected", "withdrawn"])
+    .nullish(),
+  review_reason: z.string().nullish(),
+  author: z
+    .looseObject({
+      id: z.string().nullish(),
+      avatar_url: z.string().nullish(),
+    })
+    .nullish(),
+  post_author_public_name: z.string().nullish(),
+  like_count: z.number().nullish(),
+  likes_count: z.number().nullish(),
+  prayer_count: z.number().nullish(),
+  prayers_count: z.number().nullish(),
+  fires_count: z.number().nullish(),
+  comment_count: z.number().nullish(),
+  user_liked: z.boolean().nullish(),
+  user_prayed: z.boolean().nullish(),
+  user_fired: z.boolean().nullish(),
+  comments: z.array(z.unknown()).nullish(),
+});
+
+export type Post = z.infer<typeof postRow>;
+
+export const postsResponse = z.looseObject({
+  posts: z.array(postRow).nullish(),
+});
 
 export interface FeedCommentAuthor {
   full_name?: string;
@@ -136,7 +163,9 @@ type CanonicalJsonValue =
 
 type CanonicalJsonObject = { readonly [key: string]: CanonicalJsonValue };
 
-function isStringValue(value: string | null | undefined): value is string {
+export function isStringValue(
+  value: string | null | undefined,
+): value is string {
   return typeof value === "string";
 }
 
@@ -202,7 +231,11 @@ function sortedJson(value: CanonicalJsonValue) {
   return JSON.stringify(canonicalizeJson(value));
 }
 
-function storedContent(content: string): CanonicalJsonValue {
+function storedContent(content: Post["content"]): CanonicalJsonValue {
+  if (!isStringValue(content)) {
+    return content;
+  }
+
   try {
     const parsed: unknown = JSON.parse(content);
 
@@ -220,7 +253,13 @@ export function holdsSavedWords(row: Post, saved: SavedWords) {
   return (
     (row.title?.trim() || null) === (saved.title?.trim() || null) &&
     sortedJson(storedContent(row.content)) ===
-      sortedJson(storedContent(normalizeStoredPostContent(saved.content))) &&
+      sortedJson(
+        storedContent(
+          isStringValue(saved.content)
+            ? normalizeStoredPostContent(saved.content)
+            : saved.content,
+        ),
+      ) &&
     row.post_type === saved.post_type &&
     normalizeVisibility(row.visibility) ===
       normalizeVisibility(saved.visibility) &&

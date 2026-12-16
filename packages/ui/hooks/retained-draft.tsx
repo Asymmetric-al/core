@@ -20,7 +20,9 @@ export type RetainedDraftOwner = {
   contextId: string;
 };
 
-type DraftEntry<Value> = { value: Value; revision: number; dirty: boolean };
+type DraftWrite<Value> = { value: Value; dirty: boolean };
+
+type DraftEntry<Value> = DraftWrite<Value> & { revision: number };
 
 type DraftUpdateOptions = { dirty?: boolean };
 
@@ -33,8 +35,30 @@ export type RetainedDraftSave<Value> = DraftEntry<Value> & {
   canDispatch: () => boolean;
 };
 
+type DraftRevision = { dirty: boolean; revision: number };
+
+export function createDraftResource<Value>(name: string) {
+  const values = new WeakMap<DraftRevision, { value: Value }>();
+
+  return {
+    name,
+    read: (revision: DraftRevision) => {
+      const stored = values.get(revision);
+
+      return stored ? { ...revision, value: stored.value } : null;
+    },
+    write: ({ value, ...revision }: DraftEntry<Value>) => {
+      values.set(revision, { value });
+
+      return revision;
+    },
+  };
+}
+
+type DraftResource<Value> = ReturnType<typeof createDraftResource<Value>>;
+
 class DraftStore {
-  private readonly entries = new Map<string, DraftEntry<unknown>>();
+  private readonly entries = new Map<string, DraftRevision>();
   private readonly saves = new Set<RetainedDraftSave<unknown>>();
   private readonly generations = new Map<string, number>();
   private readonly unreadable = new Set<string>();
@@ -121,28 +145,24 @@ class DraftStore {
     this.writable = writable;
     this.publish();
   }
-  read<Value>(resource: string) {
-    if (!this.active || this.unreadable.has(resource)) {
-      return null;
-    }
+  read<Value>(draft: DraftResource<Value>) {
+    const revision = this.entries.get(draft.name);
 
-    return (
-      (this.entries.get(resource) as DraftEntry<Value> | undefined) ?? null
-    );
+    return revision && this.canRead(draft.name) ? draft.read(revision) : null;
   }
-  update<Value>(
-    resource: string,
-    value: Value,
-    options: DraftUpdateOptions = {},
-  ) {
+  update<Value>(draft: DraftResource<Value>, write: DraftWrite<Value>): void {
+    const resource = draft.name;
+
     if (!this.canWrite(resource)) {
       return;
     }
 
-    const dirty = options.dirty ?? true;
-    this.entries.set(resource, { value, revision: ++this.sequence, dirty });
+    this.entries.set(
+      resource,
+      draft.write({ ...write, revision: ++this.sequence }),
+    );
 
-    if (dirty) {
+    if (write.dirty) {
       this.automaticBlocked.delete(resource);
     }
 
@@ -181,10 +201,11 @@ class DraftStore {
     this.publish();
   }
   beginSave<Value>(
-    resource: string,
+    draft: DraftResource<Value>,
     options: DraftSaveOptions = {},
   ): RetainedDraftSave<Value> | null {
-    const entry = this.read<Value>(resource);
+    const resource = draft.name;
+    const entry = this.read(draft);
 
     if (
       !entry ||
@@ -225,34 +246,32 @@ class DraftStore {
     return save;
   }
   finishSave<Value>(
+    draft: DraftResource<Value>,
     save: RetainedDraftSave<Value>,
     saved: boolean,
     rebase?: (value: Value) => Value,
     options: { retain?: boolean } = {},
   ) {
-    if (!this.saves.delete(save)) {
+    if (draft.name !== save.resource || !this.saves.delete(save)) {
       return false;
     }
 
-    const current = this.read<Value>(save.resource);
+    const current = this.read(draft);
 
     const matches =
       saved && save.isCurrent() && current?.revision === save.revision;
 
-    if (matches && options.retain) {
-      this.entries.set(save.resource, {
-        ...current,
-        value: rebase ? rebase(current.value) : current.value,
-        dirty: false,
-      });
-    } else if (matches) {
+    if (matches && !options.retain) {
       this.entries.delete(save.resource);
     } else if (saved && save.isCurrent() && current) {
-      this.entries.set(save.resource, {
-        ...current,
-        value: rebase ? rebase(current.value) : current.value,
-        dirty: true,
-      });
+      this.entries.set(
+        save.resource,
+        draft.write({
+          ...current,
+          value: rebase ? rebase(current.value) : current.value,
+          dirty: !matches,
+        }),
+      );
     }
 
     this.publish();
@@ -391,7 +410,8 @@ export function SessionRetainedDraftProvider({
   );
 }
 
-export function useRetainedDraft<Value>(resource: string) {
+export function useRetainedDraft<Value>(draft: DraftResource<Value>) {
+  const resource = draft.name;
   const store = useContext(DraftContext);
 
   if (!store) {
@@ -401,21 +421,21 @@ export function useRetainedDraft<Value>(resource: string) {
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
 
   const update = useCallback(
-    (value: Value, options?: DraftUpdateOptions) =>
-      store.update(resource, value, options),
-    [store, resource],
+    (value: Value, options: DraftUpdateOptions = {}) =>
+      store.update(draft, { value, dirty: options.dirty ?? true }),
+    [store, draft],
   );
 
   const read = useCallback(
-    () => store.read<Value>(resource)?.value ?? null,
-    [store, resource],
+    () => store.read(draft)?.value ?? null,
+    [store, draft],
   );
 
   const discard = useCallback(() => store.discard(resource), [store, resource]);
 
   const beginSave = useCallback(
-    (options?: DraftSaveOptions) => store.beginSave<Value>(resource, options),
-    [store, resource],
+    (options?: DraftSaveOptions) => store.beginSave(draft, options),
+    [store, draft],
   );
 
   const finishSave = useCallback(
@@ -424,8 +444,8 @@ export function useRetainedDraft<Value>(resource: string) {
       saved: boolean,
       rebase?: (value: Value) => Value,
       options?: { retain?: boolean },
-    ) => store.finishSave(save, saved, rebase, options),
-    [store],
+    ) => store.finishSave(draft, save, saved, rebase, options),
+    [store, draft],
   );
 
   const revokeWrite = useCallback(

@@ -3,14 +3,19 @@
 import { refreshPendingFollowRequestCount } from "@asym/database/hooks";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAskAgainWhile } from "@asym/lib/hooks/use-ask-again-while";
-import { fetchJsonResult, fetchResult } from "@asym/lib/http/fetch-result";
+import {
+  fetchDecodedJsonResult,
+  fetchResult,
+} from "@asym/lib/http/fetch-result";
 import { isPostContentEmpty } from "@asym/ui/components/shadcn/rich-text-editor";
-import { useRetainedDraft } from "@asym/ui/hooks";
+import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
   boundLedger,
+  followerResponse,
+  postsResponse,
   recordDraftMove,
   rememberGone,
   holdsSavedWords,
@@ -21,10 +26,10 @@ import {
 } from "./feed-model";
 import {
   boundRevision,
+  savedAnswer,
   isHeldSave,
   writeExistingPost,
 } from "./post-write-queue";
-import type { SavedAnswer } from "./post-write-queue";
 
 import type {
   DraftMove,
@@ -59,17 +64,20 @@ function publishedFeedErrorMessage(failure: FetchFailure): string {
 }
 
 function fetchFollowerRequests() {
-  return fetchJsonResult<{ requests?: FollowerRequest[] }>(
+  return fetchDecodedJsonResult(
     "/api/follower-requests?status=pending",
+    (body) => followerResponse.parse(body),
   );
 }
+
+type ReadStatus = Post["status"];
 
 type WorkerFeedPageViewModel = {
   canRead: boolean;
   canWrite: boolean;
-  postType: string;
+  postType: Post["post_type"];
   postTitle: string;
-  postContent: string;
+  postContent: Post["content"];
   activeTab: PostStatus;
   isLoading: boolean;
   isSaving: boolean;
@@ -79,9 +87,9 @@ type WorkerFeedPageViewModel = {
   selectedMedia: MediaItem[];
   isUploading: boolean;
   isLoadingRequests: boolean;
-  setPostType: (value: SetStateAction<string>) => void;
+  setPostType: (value: SetStateAction<Post["post_type"]>) => void;
   setPostTitle: (value: SetStateAction<string>) => void;
-  setPostContent: (value: SetStateAction<string>) => void;
+  setPostContent: (value: SetStateAction<Post["content"]>) => void;
   setActiveTab: (value: SetStateAction<PostStatus>) => void;
   setEditingPostId: (value: SetStateAction<string | null>) => void;
   setPostPrivacy: (value: SetStateAction<Visibility>) => void;
@@ -167,6 +175,8 @@ function isUnconfirmed(error: FetchFailure) {
   );
 }
 
+const feedLedger = createDraftResource<Ledger>("missionary-feed-ledger");
+
 const emptyLedger: Ledger = { holds: {}, revisions: {}, gone: [] };
 
 function without<Value>(record: Readonly<Record<string, Value>>, key: string) {
@@ -190,6 +200,10 @@ function isStateUpdater<T>(
 ): candidate is (prevValue: T) => T {
   return typeof candidate === "function";
 }
+
+const composerDraft = createDraftResource<ComposerDraft>(
+  "missionary-feed-composer",
+);
 
 const emptyComposer: ComposerDraft = {
   postType: "Update",
@@ -241,13 +255,13 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     revokeRead,
     revokeWrite,
     readDirty,
-  } = useRetainedDraft<ComposerDraft>("missionary-feed-composer");
+  } = useRetainedDraft(composerDraft);
 
   const {
     value: ledgerValue,
     read: readLedgerValue,
     update: updateLedger,
-  } = useRetainedDraft<Ledger>("missionary-feed-ledger");
+  } = useRetainedDraft(feedLedger);
 
   const readLedger = useCallback(
     () => readLedgerValue() ?? emptyLedger,
@@ -411,7 +425,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           manualSaving.current ||
           snapshot.editingPostId !== null ||
           snapshot.postTitle.trim().length > 0 ||
-          !isPostContentEmpty(snapshot.postContent) ||
+          !isPostContentEmpty(snapshot.postContent ?? "") ||
           snapshot.postType !== emptyComposer.postType ||
           snapshot.postPrivacy !== emptyComposer.postPrivacy ||
           snapshot.selectedMedia.length > 0;
@@ -425,7 +439,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const setPostType = useCallback(
-    (value: React.SetStateAction<string>) => setUiField("postType", value),
+    (value: React.SetStateAction<Post["post_type"]>) =>
+      setUiField("postType", value),
     [setUiField],
   );
 
@@ -435,7 +450,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const setPostContent = useCallback(
-    (value: React.SetStateAction<string>) => setUiField("postContent", value),
+    (value: React.SetStateAction<Post["content"]>) =>
+      setUiField("postContent", value),
     [setUiField],
   );
 
@@ -622,8 +638,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         setFeedError(null);
       }
 
-      const result = await fetchJsonResult<{ posts?: Post[] }>(
+      const result = await fetchDecodedJsonResult(
         `/api/posts?status=${status}`,
+        (body) => postsResponse.parse(body),
       );
 
       const stale =
@@ -705,10 +722,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     await loadPosts("draft");
   }, [loadPosts]);
 
-  const findStored = useCallback(async (postId: string, status: PostStatus) => {
-    const read = (which: PostStatus) =>
-      fetchJsonResult<{ posts?: Post[] }>(
+  const findStored = useCallback(async (postId: string, status: ReadStatus) => {
+    const read = (which: ReadStatus) =>
+      fetchDecodedJsonResult(
         `/api/posts?status=${which}&id=${encodeURIComponent(postId)}&limit=1`,
+        (body) => postsResponse.parse(body),
       );
 
     const first = await read(status);
@@ -981,8 +999,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           ? ++publishedRequestSequenceRef.current
           : beginDraftRead();
 
-      const result = await fetchJsonResult<{ posts?: Post[] }>(
+      const result = await fetchDecodedJsonResult(
         `/api/posts?status=${status}`,
+        (body) => postsResponse.parse(body),
       );
 
       if (
@@ -1128,7 +1147,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       if (
         manualSaving.current ||
         !canWrite ||
-        isPostContentEmpty(postContent)
+        isPostContentEmpty(postContent ?? "")
       ) {
         return;
       }
@@ -1176,11 +1195,15 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
             () => save.canDispatch() && !notSetUpRef.current,
             () => holdOf(editingId) !== undefined,
           )
-        : await fetchJsonResult<SavedAnswer>("/api/posts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(updates),
-          });
+        : await fetchDecodedJsonResult(
+            "/api/posts",
+            (body) => savedAnswer.parse(body),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(updates),
+            },
+          );
 
       if (!save.isCurrent()) {
         finishSave(save, false);
@@ -1478,7 +1501,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     };
 
     if (
-      isPostContentEmpty(postContent) ||
+      isPostContentEmpty(postContent ?? "") ||
       isSaving ||
       retainedSaving ||
       notSetUp ||

@@ -1,21 +1,23 @@
 "use client";
 
 import type {
+  EmailStudioDesignDocument,
   EmailStudioEditorHandle,
   EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
+import type { EmailJsonObject } from "@asym/email/types";
 import type { Ref } from "react";
 
 import { ReactEmailEditor } from "./ReactEmailEditor";
 
 export interface EmailStudioEditorProps {
-  initialDesign?: Record<string, unknown> | string | null;
+  initialDesign?: EmailStudioDesignDocument | string | null;
   templateId?: string | null;
   className?: string;
   /** Shows the email without letting anyone change it. */
   readOnly?: boolean;
   onReady?: () => void;
-  onDesignUpdate?: (design: Record<string, unknown>) => void;
+  onDesignUpdate?: (design: EmailJsonObject) => void;
   onExport?: (result: EmailStudioExportResult) => void;
   ref?: Ref<EmailStudioEditorHandle>;
 }

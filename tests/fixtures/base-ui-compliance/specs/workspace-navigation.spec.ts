@@ -97,7 +97,7 @@ test("missionary public routes never mount or intercept workspace search", async
       page.getByRole("button", { name: "Search missionary pages" }),
     ).toHaveCount(0);
 
-    const prevented = await page.evaluate(() => {
+    const allowed = await page.evaluate(() => {
       const shortcut = new KeyboardEvent("keydown", {
         key: "k",
         ctrlKey: true,
@@ -105,15 +105,10 @@ test("missionary public routes never mount or intercept workspace search", async
         cancelable: true,
       });
 
-      const dispatchShortcut = (event: KeyboardEvent) =>
-        window.dispatchEvent(event);
-
-      dispatchShortcut(shortcut);
-
-      return shortcut.defaultPrevented;
+      return window.dispatchEvent(shortcut);
     });
 
-    expect(prevented).toBe(false);
+    expect(allowed).toBe(true);
     await page.keyboard.press("Meta+k");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }

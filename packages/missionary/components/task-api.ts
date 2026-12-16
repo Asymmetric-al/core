@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskDonorSchema, TaskSchema } from "@asym/database/missionary-tasks";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 import { z } from "zod";
@@ -46,56 +47,19 @@ export class TaskRouteRefusedError extends Error {
 
 export { TaskRouteRefusedError as TaskRouteRefused };
 
-const TaskDonorSchema = z.looseObject({
-  id: z.string(),
-  name: z.string(),
-  email: z
-    .string()
-    .nullable()
-    .optional()
-    .transform((value) => value ?? undefined),
-  avatar_url: z.string().nullable().optional(),
-});
-
-const TaskSchema = z.looseObject({
-  id: z.string(),
-  donor_id: z.string().nullable().optional(),
-  donor: TaskDonorSchema.nullable().optional(),
-  title: z.string(),
-  description: z.string().nullable().optional(),
-  notes: z.string().nullable().optional(),
-  task_type: z.enum([
-    "call",
-    "email",
-    "to_do",
-    "follow_up",
-    "thank_you",
-    "meeting",
-  ]),
-  status: z.enum([
-    "not_started",
-    "in_progress",
-    "waiting",
-    "completed",
-    "deferred",
-  ]),
-  priority: z.enum(["none", "low", "medium", "high"]),
-  due_date: z.string().nullable().optional(),
-  reminder_date: z.string().nullable().optional(),
-  completed_at: z.string().nullable().optional(),
-  sort_key: z.number(),
-  is_auto_generated: z.boolean(),
-  auto_generation_source: z.string().nullable().optional(),
-  created_at: z.string(),
-  updated_at: z.string(),
+const PartnerSchema = TaskDonorSchema.extend({
+  email: TaskDonorSchema.shape.email.transform((value) => value ?? undefined),
 });
 
 const TaskSaveResponseSchema = z.object({
-  task: TaskSchema.optional(),
+  task: TaskSchema.extend({
+    donor: PartnerSchema.nullish(),
+    auto_generation_source: z.string().nullish(),
+  }),
 });
 
 const PartnersPageResponseSchema = z.object({
-  donors: z.array(TaskDonorSchema).optional(),
+  donors: z.array(PartnerSchema).optional(),
   hasMore: z.boolean().optional(),
   nextOffset: z.number().nullable().optional(),
 });
@@ -134,7 +98,7 @@ export async function saveMissionaryTask(
 
   const parsed = TaskSaveResponseSchema.safeParse(await response.json());
 
-  if (!parsed.success || !parsed.data.task) {
+  if (!parsed.success) {
     throw new Error("The task route returned no task");
   }
 

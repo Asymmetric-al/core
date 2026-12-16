@@ -16,6 +16,15 @@ export type PublicCmsPage = {
   updatedAt?: string;
 };
 
+export type PublicCmsField =
+  | boolean
+  | number
+  | string
+  | null
+  | undefined
+  | readonly PublicCmsField[]
+  | { readonly [key: string]: PublicCmsField };
+
 export type PublicCmsPageDescriptor =
   | {
       kind: "page";
@@ -111,7 +120,7 @@ const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
   "tel:",
 ]);
 
-function isUnknownString(value: unknown): value is string {
+function isCmsString(value: PublicCmsField): value is string {
   return typeof value === "string";
 }
 
@@ -297,8 +306,8 @@ export function buildPublicCmsReadCachePolicy(
   };
 }
 
-export function sanitizePublicCmsHref(value: unknown) {
-  if (!isUnknownString(value)) {
+export function sanitizePublicCmsHref(value: PublicCmsField) {
+  if (!isCmsString(value)) {
     return null;
   }
 
@@ -383,7 +392,7 @@ export function resolvePublicCmsCtaHref({
   missionaryId,
   fundId,
 }: {
-  rawHref?: unknown;
+  rawHref?: PublicCmsField;
   pageType?: string | null;
   missionaryId?: string | null;
   fundId?: string | null;

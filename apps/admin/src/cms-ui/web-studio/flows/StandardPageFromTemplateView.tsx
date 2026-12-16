@@ -69,6 +69,19 @@ const sitePresentationsResponseSchema = z.object({
     .optional(),
 });
 
+const draftResponseSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  collectionSlug: z.string(),
+});
+
+const draftRefusalSchema = z.object({
+  error: z.string().optional().catch(undefined),
+  fieldErrors: z
+    .object({ slug: z.array(z.string()) })
+    .optional()
+    .catch(undefined),
+});
+
 function useStudioSites() {
   const {
     config: { routes, serverURL },
@@ -240,29 +253,29 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
-      const { ok, body } = await readJsonBody<{
-        id?: string;
-        collectionSlug?: string;
-        error?: string;
-        fieldErrors?: { slug?: string[] };
-      }>(res);
+      const { ok, body } = await readJsonBody(res);
 
       if (!ok) {
-        if (body?.fieldErrors?.slug?.[0]) {
-          fieldErrors.report({ slug: body.fieldErrors.slug[0] });
+        const refusal = draftRefusalSchema.safeParse(body).data;
+        const slug = refusal?.fieldErrors?.slug[0];
+
+        if (slug) {
+          fieldErrors.report({ slug });
         }
 
-        setSubmitError(body?.error ?? "Create failed");
+        setSubmitError(refusal?.error ?? "Create failed");
 
         return;
       }
 
-      if (body?.id && body.collectionSlug) {
+      const draft = draftResponseSchema.safeParse(body).data;
+
+      if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
         router.push(
           appPathname(
             formatAdminURL({
               adminRoute: routes.admin,
-              path: `/collections/${body.collectionSlug}/${body.id}`,
+              path: `/collections/${draft.collectionSlug}/${draft.id}`,
             }),
           ),
         );

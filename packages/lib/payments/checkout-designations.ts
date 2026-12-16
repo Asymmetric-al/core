@@ -527,7 +527,9 @@ export function inspectCoreAddressCandidate(
   };
 }
 
-export function readPublicLinkAddress(value: unknown): string | null {
+export function readPublicLinkAddress(
+  value: string | number | null | undefined,
+): string | null {
   const href = sanitizePublicCmsHref(value);
 
   if (href === null || href.startsWith("#")) {

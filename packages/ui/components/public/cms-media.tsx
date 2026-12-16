@@ -1,4 +1,5 @@
 import { resolveRenderablePublicCmsImage } from "@asym/lib/cms/public-media";
+import type { PublicCmsMediaInput } from "@asym/lib/cms/public-media";
 import Image from "next/image";
 
 import { cn } from "../../lib/utils";
@@ -18,7 +19,7 @@ import { cn } from "../../lib/utils";
 
 type PublicCmsImageProps = {
   /** The serialized public media value (`SerializedPublicMediaValue`). */
-  media: unknown;
+  media: PublicCmsMediaInput;
   /** The CMS base origin serialized relative media URLs resolve against. */
   cmsBaseUrl: string | null | undefined;
   /** `next/image` responsive sizes hint. */
@@ -55,7 +56,7 @@ export function PublicCmsImage({
 }
 
 type PublicCmsMediaFigureProps = {
-  media: unknown;
+  media: PublicCmsMediaInput;
   cmsBaseUrl: string | null | undefined;
   /**
    * Caption override (e.g. a block-level `mediaCaption`); falls back to the
