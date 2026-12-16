@@ -292,8 +292,18 @@ it("refuses a card change at once unless the stored setup succeeded for the gift
   stripe.setupIntents.retrieve.mockRejectedValue(new Error("network"));
   expect(
     await adapter.setPaymentMethod({ ...request, params: cardChange }),
-  ).toMatchObject({ result: "unknown" });
+  ).toMatchObject({ result: "not_performed" });
   expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+});
+
+it("keeps a card change uncertain if the subscription write loses its reply", async () => {
+  stripe.setupIntents.retrieve.mockResolvedValueOnce(verifiedSetup);
+  stripe.subscriptions.update.mockRejectedValueOnce(new Error("network"));
+
+  expect(
+    await adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).toMatchObject({ result: "unknown" });
+  expect(stripe.subscriptions.update).toHaveBeenCalledOnce();
 });
 
 it("turns off automatic collection and cancels without a final invoice", async () => {

@@ -180,6 +180,34 @@ it("never sends again after the subscription is linked", async () => {
   expect(t.sendOperation).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["stop_pending", false, "payment_unconfirmed"],
+  ["cancelled", false, "payment_unconfirmed"],
+  ["past_due", false, "payment_unconfirmed"],
+  ["active", false, "payment_unconfirmed"],
+  ["not_started", false, "gift_closed"],
+  ["stop_pending", true, "gift_already_completed"],
+  ["active", true, "gift_already_completed"],
+] as const)(
+  "reports %s with first invoice paid %s as %s on replay",
+  async (status, paid, expected) => {
+    const t = testCheckout();
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValue({
+        data: { ...t.linked, status, first_invoice_paid: paid },
+        error: null,
+      });
+
+    const reply = await t.submit();
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toEqual({ error: expected });
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
 it("withholds confirmation after an uncertain send", async () => {
   const t = testCheckout();
   t.sendOperation.mockRejectedValueOnce(new Error("timeout"));

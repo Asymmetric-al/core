@@ -148,13 +148,15 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
     const values = Object.entries(command.args);
 
-    const started = await asService(
-      `SELECT public.${command.fn}(${values.map(([n], i) => `${n} => $${i + 1}`).join(",")}) AS r`,
-      values.map(([, v]) =>
-        v !== null && typeof v === "object" ? JSON.stringify(v) : v,
-      ),
-    );
+    const replay = () =>
+      asService(
+        `SELECT public.${command.fn}(${values.map(([n], i) => `${n} => $${i + 1}`).join(",")}) AS r`,
+        values.map(([, v]) =>
+          v !== null && typeof v === "object" ? JSON.stringify(v) : v,
+        ),
+      );
 
+    const started = await replay();
     const group = started.group_id as string;
     const sub = sid("sub");
     const { customer, product } = provider;
@@ -182,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       }),
     );
 
-    return { started, created, gift: { group, sub, customer, item } };
+    return { started, created, replay, gift: { group, sub, customer, item } };
   }
 
   async function invoicePaid(
@@ -305,8 +307,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         `${first.started.outcome} ${first.started.status}, op ${first.created.recorded.status}`,
       ]);
 
+      expect(await first.replay()).toMatchObject({
+        outcome: "replayed",
+        first_invoice_paid: false,
+      });
       const paid = await invoicePaid(A, first.gift, 0, 2500);
       expect(paid).toMatchObject({ outcome: "applied" });
+      expect(await first.replay()).toMatchObject({
+        outcome: "replayed",
+        first_invoice_paid: true,
+      });
       await role(db, null);
 
       const posted = (
@@ -522,6 +532,29 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         "missionary_recurring_support",
         `${rows.length} lines: ${rows.map((r) => `${r.amount_cents} ${r.status}`).join("; ")}`,
       ]);
+
+      const unpaid = await checkout(A, donor, msnPerson.worker!, provider);
+
+      const pending = (
+        await listStaffCommitments(session(finance), A.tenant, {})
+      ).find((row) => row.group_id === unpaid.gift.group);
+
+      expect(pending).toBeDefined();
+      await cancelCommitmentAsStaff(
+        session(finance),
+        A.tenant,
+        unpaid.gift.group,
+        {
+          reason: "Stopped before the first payment",
+          revision: pending!.revision,
+          key: randomUUID(),
+        },
+      );
+      expect(await unpaid.replay()).toMatchObject({
+        outcome: "replayed",
+        status: "stop_pending",
+        first_invoice_paid: false,
+      });
 
       console.log(`WALK\n${walk.map((w) => w.join(" | ")).join("\n")}`);
     }));

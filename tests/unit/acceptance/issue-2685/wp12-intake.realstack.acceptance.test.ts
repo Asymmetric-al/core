@@ -93,7 +93,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       const replay = await begin();
       expect(replay).toMatchObject({
         ok: true,
-        rows: [{ r: { outcome: "replayed" } }],
+        rows: [{ r: { outcome: "replayed", first_invoice_paid: false } }],
       });
       expect(await begin(workerA, 2100)).toMatchObject({ code: "23505" });
 
