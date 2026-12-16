@@ -1,3 +1,9 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
 import {
@@ -69,13 +75,6 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
-
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
@@ -106,8 +105,74 @@ const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TYPED = "a password typed before any press";
 const SITE = "a1a1a1a1-0000-4000-8000-000000000001";
 
+function inRequest<T>(
+  input: Request,
+  handle: (request: Request) => Promise<T>,
+) {
+  const request = new NextRequest(input.url, { headers: input.headers });
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+
+  const work = createWorkStore({
+    page: "/route",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: (task) => {
+        pending.push(task);
+      },
+      onClose: (notifyClose) => {
+        close.push(notifyClose);
+      },
+      onAfterTaskError: (error) => {
+        failures.push(error);
+      },
+    },
+  });
+
+  h.after.push(async () => {
+    for (const notifyClose of close) {
+      notifyClose();
+    }
+
+    await Promise.all(pending);
+    assert.deepEqual(failures, []);
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, () => handle(input)),
+  );
+}
+
+function submit(request: Request) {
+  return inRequest(request, POST);
+}
+
 function ask(body: unknown, headers: Record<string, string> = {}) {
-  return POST(
+  return submit(
     new Request("https://give.asymmetric.al/api/auth/registration", {
       method: "POST",
       headers: {

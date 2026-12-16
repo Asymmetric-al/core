@@ -1,6 +1,14 @@
 import { isText } from "../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as TenantAddress from "../../../packages/auth/tenant-address";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -56,12 +64,25 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   } satisfies typeof actual;
 });
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
-    rpc: async () => ({ data: true, error: null }),
-  }),
-}));
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+
+  if (
+    request.method === "POST" &&
+    request.url ===
+      "https://example.supabase.co/rest/v1/rpc/caller_is_platform_operator" &&
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer anon-key" &&
+    (await request.text()) === "{}"
+  ) {
+    return Response.json(true);
+  }
+
+  unexpected.push(request.url);
+  throw new Error("Unexpected operator request");
+}
 
 const { admitOperatorArea, refuseEveOffOperations } =
   await import("../../../packages/auth/operator-area");
@@ -169,6 +190,7 @@ async function measure(base: string, path: string) {
 beforeEach(() => {
   const restorePublicEnv = stubSupabasePublicEnv();
 
+  vi.stubGlobal("fetch", provider);
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -178,6 +200,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe.each(MODES)(

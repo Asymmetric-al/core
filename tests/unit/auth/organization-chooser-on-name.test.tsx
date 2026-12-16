@@ -1,10 +1,24 @@
 // @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
 import type { SignedInAssignments } from "../../../packages/auth/context";
 import type { ActiveAssignment } from "../../../packages/auth/principal/types";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement } from "react";
 
@@ -22,18 +36,132 @@ const state = vi.hoisted((): ChooserFixture => ({
   headers: new Map<string, string>(),
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
 
-vi.mock("next/headers", () => ({
-  headers: async () => ({
-    get: (name: string) => state.headers.get(name) ?? null,
-    has: (name: string) => state.headers.has(name),
-  }),
-}));
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
+    },
+  });
 
-const { loadOrganizationChoices } =
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, read),
+  );
+}
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
+
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const req = new Request(input, init);
+  const user = state.signedIn;
+
+  if (
+    req.headers.get("authorization") === `Bearer ${token}` &&
+    req.headers.get("apikey") === "anon-key"
+  ) {
+    if (
+      req.method === "GET" &&
+      req.url === "https://example.supabase.co/auth/v1/user"
+    ) {
+      return Response.json({ id: USER });
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+    ) {
+      if (user?.kind === "unavailable") {
+        return Response.json({ message: "unavailable" }, { status: 400 });
+      }
+
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          user.assignments.map((held) => ({
+            id: held.assignmentId,
+            user_id: held.userId,
+            tenant_id: held.tenantId,
+            role: held.membershipRole,
+            staff_role: held.staffRole,
+            is_tenant_admin: held.isTenantAdmin,
+            updated_at: held.revision,
+          })),
+        );
+      }
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+    ) {
+      if (user?.kind === "unavailable") {
+        return Response.json([]);
+      }
+
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          Array.from(user.organizationNames, ([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        );
+      }
+    }
+  }
+
+  unexpected.push(`${req.method} ${req.url}`);
+  throw new Error("Unexpected organization lookup");
+}
+
+function chooserRequest<T>(read: () => Promise<T>) {
+  const headers = new Headers(Object.fromEntries(state.headers));
+  headers.set("host", "localhost");
+  headers.set("cookie", `sb-example-auth-token=${cookieFor(USER)}`);
+
+  return inRequest(
+    new NextRequest("http://localhost/choose-organization", { headers }),
+    read,
+  );
+}
+
+const { loadOrganizationChoices: loadChoices } =
   await import("../../../packages/api/src/auth/organization-choices");
 
 const { default: AdminChooserPage } =
@@ -41,6 +169,10 @@ const { default: AdminChooserPage } =
 
 const { default: MissionaryChooserPage } =
   await import("../../../apps/missionary/app/choose-organization/page");
+
+function loadOrganizationChoices(input: Parameters<typeof loadChoices>[0]) {
+  return chooserRequest(() => loadChoices(input));
+}
 
 let n = 0;
 
@@ -101,7 +233,7 @@ async function streamedPart(
 
   const choices = element.props.children;
 
-  return await choices.type(choices.props);
+  return await chooserRequest(() => choices.type(choices.props));
 }
 
 async function redirectOf(promise: Promise<unknown>) {
@@ -126,10 +258,16 @@ beforeEach(() => {
     ["x-asym-name-generation", "7"],
   ]);
   signedIn(P);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal("fetch", provider);
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
   vi.unstubAllEnvs();
 });
 

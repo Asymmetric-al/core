@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
 import {
   assert,
   afterEach,
@@ -20,40 +27,59 @@ import type { ReactNode } from "react";
 const ROOT = process.cwd();
 const TA = "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
+  back: vi.fn(),
+  bfcacheId: "unit",
+  forward: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
+const loadDocument =
+  vi.fn<(href: string, options: { replace: boolean }) => void>();
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={nav}>
+      <PathnameContext.Provider value={nav.pathname}>
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+function render(view: ReactNode) {
+  return renderView(view, { wrapper: Router });
+}
+
+function observeNavigation() {
+  const location = window.location;
+
+  const navigation = {
+    get pathname() {
+      return location.pathname;
+    },
+    get origin() {
+      return location.origin;
+    },
+    get href() {
+      return location.href;
+    },
+    reload: reloadDocument,
+    assign: (href: string) => loadDocument(href, { replace: false }),
+    replace: (href: string) => loadDocument(href, { replace: true }),
+  };
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, { location: { value: navigation } }),
+  );
+}
 
 async function documentLoadedAt(pathname: string, timed = true) {
   vi.resetModules();
@@ -124,6 +150,7 @@ function Website({ mod, children }: { mod: Loaded; children: ReactNode }) {
 }
 
 beforeEach(() => {
+  observeNavigation();
   vi.restoreAllMocks();
 
   for (const fn of [nav.push, nav.replace, nav.prefetch, nav.refresh]) {
@@ -136,6 +163,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });

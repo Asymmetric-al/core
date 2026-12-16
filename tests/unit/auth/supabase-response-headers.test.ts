@@ -48,6 +48,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   hasAnyContextRole: () => true,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise the cookie adapter with a specific SDK setAll expiry header set and an empty sb-session cookie without making a live sign-out.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

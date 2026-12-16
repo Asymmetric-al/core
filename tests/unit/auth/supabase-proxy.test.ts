@@ -12,6 +12,7 @@ const { refresh } = vi.hoisted(() => ({
   refresh: vi.fn<(write: SetCookies) => Promise<void>>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The legacy refresh check needs two successive setAll calls with different chunks and cache headers during a single getSession.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

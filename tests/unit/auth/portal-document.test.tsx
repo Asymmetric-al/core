@@ -13,17 +13,7 @@ import type { AuthContext } from "../../../packages/auth/context";
  * with no second code path.
  */
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-// jsdom cannot load a new document; the reload is observed instead.
-const reload = vi.hoisted(() => ({ reloadDocument: vi.fn() }));
-
-vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/database/document-reload")>();
-
-  return { ...actual, ...reload };
-});
+const reload = { reloadDocument: vi.fn() };
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "00000000-0000-4000-8000-0000000000d1";
@@ -62,15 +52,45 @@ function donorContext(overrides: Partial<AuthContext> = {}): AuthContext {
 
 // The bounded reload's claim lives in session storage: no case inherits
 // another's (check of the fix lists, JR11).
-beforeEach(() => window.sessionStorage.clear());
+beforeEach(() => {
+  window.sessionStorage.clear();
+  const { location } = window;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          get pathname() {
+            return location.pathname;
+          },
+          get href() {
+            return location.href;
+          },
+          origin: location.origin,
+          reload: reload.reloadDocument,
+        },
+      },
+    }),
+  );
+});
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-describe("readPortalDocumentScope", () => {
+describe("readPortalDocumentScope", async () => {
+  const { createTenantServerReader } =
+    await import("../../../packages/auth/tenant-server");
+
+  const { readPortalDocumentScope } = createTenantServerReader({
+    headers: async () => new Headers(),
+    readSessionSignal: async () => {
+      throw new Error("No request cookies");
+    },
+  });
+
   it("scopes a donor portal document to the person's resolved donor membership", async () => {
-    const { readPortalDocumentScope } =
-      await import("../../../packages/auth/tenant-server");
-
     await expect(readPortalDocumentScope(donorContext())).resolves.toEqual({
       userId: USER,
       tenantId: TENANT,
@@ -105,9 +125,6 @@ describe("readPortalDocumentScope", () => {
       },
     ],
   ])("gives no scope for %s", async (_label, overrides) => {
-    const { readPortalDocumentScope } =
-      await import("../../../packages/auth/tenant-server");
-
     await expect(
       readPortalDocumentScope(donorContext(overrides)),
     ).resolves.toBeNull();

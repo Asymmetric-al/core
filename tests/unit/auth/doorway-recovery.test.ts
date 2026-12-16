@@ -60,6 +60,7 @@ const h = vi.hoisted(() => ({
   proto: "http",
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery checks need each raw cookie write including secure false and epoch expiry before Next serializes and combines cookie values.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),

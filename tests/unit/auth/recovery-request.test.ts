@@ -1,3 +1,4 @@
+import { createAuthRequests } from "./next-auth-request";
 import { z } from "zod";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -37,14 +38,18 @@ vi.hoisted(() => {
 
 const unexpected: string[] = [];
 
+const { inRequest, scheduled, settle } = createAuthRequests();
+
 const h = vi.hoisted(() => ({
-  after: new Array<() => Promise<void>>(),
   sender:
     vi.fn<
       typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
     >(),
   send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
-  token: vi.fn(),
+  token:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
+    >(),
   issue: vi.fn<typeof issueProtectedLink>(),
   take: vi.fn(),
   suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
@@ -66,17 +71,6 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
   sole: vi.fn(),
   end: vi.fn(),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -139,8 +133,12 @@ function mailLookupClient(
   });
 }
 
+function submit(request: Request) {
+  return inRequest(request, POST);
+}
+
 function ask(email: unknown, headers: Record<string, string> = {}) {
-  return POST(
+  return submit(
     new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
       method: "POST",
       headers: {
@@ -155,17 +153,11 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
   );
 }
 
-async function settle() {
-  while (h.after.length > 0) {
-    const task = h.after.shift();
-    assert.isDefined(task);
-    await task();
-  }
-}
-
 const logs: string[] = [];
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", "recovery-provider-fixture");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://recovery.example.test");
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
   vi.stubGlobal(
     "fetch",
@@ -200,6 +192,41 @@ beforeEach(() => {
         });
       }
 
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://recovery.example.test/auth/v1/admin/generate_link" &&
+        senderRequest.headers.get("apikey") === "recovery-provider-fixture" &&
+        senderRequest.headers.get("authorization") ===
+          "Bearer recovery-provider-fixture"
+      ) {
+        const body = z
+          .strictObject({ type: z.literal("recovery"), email: z.string() })
+          .safeParse(await senderRequest.json());
+
+        if (body.success) {
+          const result = await h.token(
+            body.data.type,
+            body.data.email,
+            senderRequest.headers.get("sb-forwarded-for"),
+          );
+
+          if (result === null) {
+            return Response.json({}, { status: 422 });
+          }
+
+          if (result === "unavailable") {
+            return Response.json({}, { status: 503 });
+          }
+
+          return Response.json({
+            id: result.userId,
+            email: result.email,
+            hashed_token: result.tokenHash,
+          });
+        }
+      }
+
       unexpected.push(senderRequest.url);
       throw new Error("Unexpected sender request");
     },
@@ -207,7 +234,6 @@ beforeEach(() => {
 
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.after.length = 0;
   logs.length = 0;
 
   for (const fn of [
@@ -256,11 +282,15 @@ beforeEach(() => {
   }
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  assert.deepEqual(unexpected.splice(0), []);
+afterEach(async () => {
+  try {
+    await settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    assert.deepEqual(unexpected.splice(0), []);
+  }
 });
 
 describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Core's name, for the one organization of the address's live assignment", () => {
@@ -399,7 +429,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       email: "known@example.test",
       tokenHash: HASH,
     });
-    await POST(
+    await submit(
       new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
         method: "POST",
         headers: {
@@ -546,7 +576,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   });
 
   it("answers that it cannot send a link right now, before scheduling anything, when the request carries no client address (fix round F6)", async () => {
-    const response = await POST(
+    const response = await submit(
       new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
         method: "POST",
         headers: {
@@ -563,7 +593,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       ok: false,
       code: "RECOVERY_UNAVAILABLE",
     });
-    expect(h.after).toHaveLength(0);
+    expect(scheduled()).toHaveLength(0);
   });
 
   it("is not served on an organization's name, in either routing mode", async () => {
@@ -577,7 +607,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       expect(response.status).toBe(404);
     }
 
-    expect(h.after).toHaveLength(0);
+    expect(scheduled()).toHaveLength(0);
   });
 
   describe("a recovery link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {

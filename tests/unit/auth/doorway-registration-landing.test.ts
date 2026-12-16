@@ -1,3 +1,9 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
 import {
   afterEach,
   assert,
@@ -23,13 +29,20 @@ vi.hoisted(() => {
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   timeline: [] as string[],
-  open: vi.fn(),
-  confirm: vi.fn(),
+  open: vi.fn<
+    () => Promise<{
+      status: "sealed" | "session";
+      recipientUserId: string;
+      sealed: Buffer | null;
+      awaitsConfirmation?: boolean;
+    }>
+  >(),
+  confirm: vi.fn<() => Promise<boolean>>(),
   stash:
     vi.fn<
       typeof import("../../../packages/api/src/identity/protected-links").stashProtectedLandingSession
     >(),
-  consume: vi.fn(),
+  consume: vi.fn<() => Promise<boolean>>(),
   advance: vi.fn(),
   redeem:
     vi.fn<
@@ -38,27 +51,52 @@ const h = vi.hoisted(() => ({
   clear: vi.fn(),
 }));
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string) => {
-      if (value) {
-        h.jar.set(name, value);
-      } else {
-        h.jar.delete(name);
-      }
-    },
-  }),
-}));
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
 
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  openProtectedLanding: h.open,
-  confirmProtectedLanding: h.confirm,
-  stashProtectedLandingSession: h.stash,
-  consumeProtectedLanding: h.consume,
-  advanceLoginLinkEpoch: h.advance,
-}));
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
+    },
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, async () => {
+      const response = await read();
+      h.jar.clear();
+
+      for (const entry of store.mutableCookies.getAll()) {
+        if (entry.value) {
+          h.jar.set(entry.name, entry.value);
+        }
+      }
+
+      return response;
+    }),
+  );
+}
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const SELECTOR = "s".repeat(43);
@@ -111,6 +149,99 @@ type Call = { method: string; url: string; body: string; auth: string };
 
 const passwordBody = z.object({ password: z.string() });
 
+const bytes = z
+  .string()
+  .regex(/^\\x(?:[0-9a-f]{2})+$/)
+  .transform((hex) => Buffer.from(hex.slice(2), "hex"));
+
+const landingArgs = {
+  p_selector: z.literal(SELECTOR),
+  p_surface: z.literal("donor_account"),
+  p_name_generation: z.literal(7),
+  p_landing_digest: bytes,
+  p_kind: z.literal("registration"),
+};
+
+const recipientArgs = {
+  ...landingArgs,
+  p_recipient_user_id: z.literal(USER.id),
+};
+
+async function landingRpc(url: string, body: string) {
+  const args: unknown = JSON.parse(body);
+
+  if (
+    url === "https://clear.example.test/rest/v1/rpc/advance_login_link_epoch" &&
+    z.strictObject({ p_user_id: z.literal(USER.id) }).safeParse(args).success
+  ) {
+    await h.advance();
+
+    return new Response(null, { status: 204 });
+  }
+
+  if (
+    url === "https://clear.example.test/rest/v1/rpc/open_protected_landing" &&
+    z.strictObject(landingArgs).safeParse(args).success
+  ) {
+    const opening = await h.open();
+
+    return Response.json({
+      status: opening.status,
+      recipient_user_id: opening.recipientUserId,
+      sealed_credential: opening.sealed?.toString("base64"),
+      awaits_confirmation: opening.awaitsConfirmation,
+    });
+  }
+
+  if (
+    url ===
+    "https://clear.example.test/rest/v1/rpc/stash_protected_landing_session"
+  ) {
+    const result = z
+      .strictObject({ ...recipientArgs, p_sealed_session: bytes })
+      .safeParse(args);
+
+    if (result.success) {
+      const row = result.data;
+
+      const written = await h.stash(
+        {
+          selector: row.p_selector,
+          surface: row.p_surface,
+          landingDigest: row.p_landing_digest,
+          nameGeneration: row.p_name_generation,
+        },
+        row.p_kind,
+        row.p_recipient_user_id,
+        row.p_sealed_session,
+      );
+
+      return Response.json({ status: written ? "stashed" : "refused" });
+    }
+  }
+
+  if (z.strictObject(recipientArgs).safeParse(args).success) {
+    if (
+      url === "https://clear.example.test/rest/v1/rpc/confirm_protected_landing"
+    ) {
+      return Response.json({
+        status: (await h.confirm()) ? "opened" : "refused",
+      });
+    }
+
+    if (
+      url === "https://clear.example.test/rest/v1/rpc/consume_protected_landing"
+    ) {
+      return Response.json({
+        status: (await h.consume()) ? "landed" : "refused",
+      });
+    }
+  }
+
+  unexpected.push(url);
+  throw new Error("Unexpected protected landing operation");
+}
+
 function provider(
   refuse: string[] = [],
   options: { down?: string[]; signInDown?: boolean } = {},
@@ -141,6 +272,15 @@ function provider(
         await h.clear(args.p_account);
 
         return new Response(null, { status: 204 });
+      }
+
+      if (
+        url.startsWith("https://clear.example.test/rest/v1/rpc/") &&
+        call.method === "POST" &&
+        new Headers(init?.headers).get("apikey") === "fixture-clear-key" &&
+        call.auth === "Bearer fixture-clear-key"
+      ) {
+        return await landingRpc(url, call.body);
       }
 
       calls.push(call);
@@ -259,6 +399,22 @@ function producer() {
   return result;
 }
 
+function act(landingId: string, password: string) {
+  const result = producer();
+
+  const cookie = Array.from(h.jar, ([name, value]) => `${name}=${value}`).join(
+    "; ",
+  );
+
+  const request = new NextRequest("http://localhost:3000/auth/link/x", {
+    headers: { host: "localhost:3000", cookie },
+  });
+
+  return inRequest(request, () =>
+    result.act(context(landingId), form(password)),
+  );
+}
+
 const authCookies = () =>
   [...h.jar.keys()].filter((name) => name.includes("auth-token"));
 
@@ -342,7 +498,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       sealed: sealWithLanding(HASH, landing, LINK),
       awaitsConfirmation: true,
     });
-    const response = await producer().act(context(landing), form(WEAK));
+    const response = await act(landing, WEAK);
     expect(response.status).toBe(422);
     const [unkept, typed] = saves(calls);
     expect(unkept).toHaveLength(64);
@@ -364,7 +520,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       sealed: sealWithLanding(HASH, landing, LINK),
       awaitsConfirmation: true,
     });
-    await producer().act(context(landing), form(WEAK));
+    await act(landing, WEAK);
     const firstCall = h.stash.mock.calls[0];
     assert.isDefined(firstCall);
     const stashed = firstCall[3];
@@ -376,7 +532,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     });
     h.timeline.length = 0;
     const calls = provider();
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/donor-dashboard");
     expect(h.redeem).toHaveBeenCalledOnce();
@@ -402,7 +558,7 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       awaitsConfirmation: true,
     });
     h.stash.mockResolvedValue(false);
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(410);
     expect(calls.filter((call) => call.url.endsWith("/auth/v1/user"))).toEqual(
       [],
@@ -448,7 +604,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
       provider([...refuse], { down: [...down] });
       const landing = newLandingId();
       h.open.mockResolvedValue(sealedOpening(landing));
-      const response = await producer().act(context(landing), form(WEAK));
+      const response = await act(landing, WEAK);
       expect(response.status).toBe(outcome);
       expect(landingCleared(response)).toBe(false);
       expect(
@@ -462,7 +618,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
         sealed: written,
       });
       provider();
-      const retry = await producer().act(context(landing), form(STRONG));
+      const retry = await act(landing, STRONG);
       expect(retry.status).toBe(303);
       expect(h.redeem).toHaveBeenCalledOnce();
     },
@@ -474,7 +630,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     h.open.mockResolvedValue(sealedOpening(landing));
     h.confirm.mockRejectedValue(new Error("down"));
     h.advance.mockRejectedValue(new Error("down"));
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(503);
     expect(h.advance.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(landingCleared(response)).toBe(false);
@@ -494,7 +650,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
       .mockRejectedValueOnce(new Error("down"))
       .mockResolvedValue(undefined);
     provider();
-    const retry = await producer().act(context(landing), form(STRONG));
+    const retry = await act(landing, STRONG);
     expect(retry.status).toBe(303);
     expect(h.advance).toHaveBeenCalledTimes(2);
   });
@@ -519,7 +675,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     h.open.mockResolvedValue(sealedOpening(landing));
     h.confirm.mockRejectedValue(new Error("down"));
     h.advance.mockRejectedValue(new Error("down"));
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(503);
     expect(landingCleared(response)).toBe(false);
     expect(h.stash).toHaveBeenCalledTimes(4);
@@ -538,7 +694,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     h.advance.mockReset();
     h.advance.mockResolvedValue(undefined);
     provider();
-    const retry = await producer().act(context(landing), form(STRONG));
+    const retry = await act(landing, STRONG);
     expect(retry.status).toBe(303);
     expect(h.redeem).toHaveBeenCalledOnce();
   });
@@ -550,7 +706,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     h.open.mockResolvedValue(sealedOpening(landing));
     h.confirm.mockRejectedValue(new Error("down"));
     h.advance.mockRejectedValue(new Error("down"));
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(503);
     expect(landingCleared(response)).toBe(false);
     expect(h.stash).toHaveBeenCalledTimes(6);
@@ -560,7 +716,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     provider([], { signInDown: true });
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedOpening(landing));
-    const response = await producer().act(context(landing), form(STRONG));
+    const response = await act(landing, STRONG);
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     const html = await response.text();

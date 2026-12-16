@@ -1,3 +1,9 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -59,40 +65,23 @@ const h = vi.hoisted(() => {
           onProviderCall: () => void,
         ) => Promise<{ status: string; called: boolean }>
       >(),
-    getUser: vi.fn(),
-    answer: vi.fn(),
+    getUser:
+      vi.fn<
+        () => Promise<{ data: { user: typeof USER | null }; error: null }>
+      >(),
+    answer:
+      vi.fn<
+        (name: string, args: unknown) => { data: unknown; error: unknown }
+      >(),
     calls: [] as {
       name: string;
-      args: { p_tenant_id: string };
+      args: unknown;
       headers: Record<string, string>;
     }[],
   };
 
-  const client = () => ({
-    auth: { getUser: state.getUser },
-    rpc: (name: string, args: { p_tenant_id: string }) => {
-      const call = { name, args, headers: {} as Record<string, string> };
-      state.calls.push(call);
-
-      return {
-        setHeader(header: string, value: string) {
-          call.headers[header] = value;
-
-          return Promise.resolve(state.answer(name, args));
-        },
-      };
-    },
-  });
-
-  return { ...state, client };
+  return state;
 });
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuance: h.take,
@@ -106,15 +95,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-}));
-
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "give.asymmetric.al" }),
-  cookies: async () => ({ getAll: () => [] }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => h.client(),
 }));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -141,8 +121,83 @@ const ISSUED = {
   email: USER.email,
 };
 
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
+
+function inRequest<T>(
+  input: Request,
+  handle: (request: Request) => Promise<T>,
+) {
+  const request = new NextRequest(input.url, { headers: input.headers });
+  request.cookies.set("__Host-sb-entry-auth-token", `base64-${session}`);
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+
+  const work = createWorkStore({
+    page: "/route",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: (task) => {
+        pending.push(task);
+      },
+      onClose: (notifyClose) => {
+        close.push(notifyClose);
+      },
+      onAfterTaskError: (error) => {
+        failures.push(error);
+      },
+    },
+  });
+
+  h.after.push(async () => {
+    for (const notifyClose of close) {
+      notifyClose();
+    }
+
+    await Promise.all(pending);
+    assert.deepEqual(failures, []);
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, () => handle(input)),
+  );
+}
+
+function submit(request: Request) {
+  return inRequest(request, POST);
+}
+
 function ask(body: unknown = {}, headers: Record<string, string> = {}) {
-  return POST(
+  return submit(
     new Request("https://give.asymmetric.al/api/account/claim", {
       method: "POST",
       headers: {
@@ -180,6 +235,42 @@ beforeEach(() => {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const query = new Request(input, init);
+
+      if (
+        query.headers.get("apikey") === "anon-key" &&
+        query.headers.get("authorization") === "Bearer unit-session"
+      ) {
+        if (
+          query.method === "GET" &&
+          query.url === "https://entry.example.test/auth/v1/user"
+        ) {
+          const { data } = await h.getUser();
+
+          return data.user
+            ? Response.json(data.user)
+            : Response.json({ message: "Signed out" }, { status: 403 });
+        }
+
+        for (const name of ["start_account_claim", "account_claim_status"]) {
+          if (
+            query.method === "POST" &&
+            query.url === `https://entry.example.test/rest/v1/rpc/${name}`
+          ) {
+            const args: unknown = await query.json();
+
+            const headers = Object.fromEntries(
+              [...query.headers].filter(([key]) => key.startsWith("x-asym-")),
+            );
+
+            h.calls.push({ name, args, headers });
+            const { data, error } = h.answer(name, args);
+
+            return error === null
+              ? Response.json(data)
+              : Response.json(error, { status: 500 });
+          }
+        }
+      }
 
       if (
         query.method === "POST" &&
@@ -312,7 +403,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       code: "CLAIM_SIGN_IN",
     });
 
-    const formPost = await POST(
+    const formPost = await submit(
       new Request("https://give.asymmetric.al/api/account/claim", {
         method: "POST",
         headers: {
@@ -628,7 +719,12 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
 
 describe("AL-2678 WP5 claim B: what the claim page shows", () => {
   const page = (cookie = `asym-entry-site=v1.${SITE}.`) =>
-    readClaimPageState(new Headers({ host: "give.asymmetric.al", cookie }));
+    inRequest(
+      new Request("https://give.asymmetric.al/auth/claim", {
+        headers: { host: "give.asymmetric.al", cookie },
+      }),
+      (request) => readClaimPageState(request.headers),
+    );
 
   it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {
     h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });

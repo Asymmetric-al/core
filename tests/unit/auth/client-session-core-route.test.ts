@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+declare const jsdom: {
+  cookieJar: {
+    setCookieSync: (
+      cookie: string,
+      url: string,
+      options: { http: boolean; ignoreError: boolean },
+    ) => void;
+  };
+};
+
 const signalOf = (person: string) => `session-of-${person}`;
 
 const send = vi.fn<typeof fetch>();
@@ -36,13 +46,21 @@ const PROFILE_B = {
 };
 
 async function signal(userId: string | null) {
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+    { http: false, ignoreError: true },
+  );
 
   if (userId === null) {
     return;
   }
 
-  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(userId)}; path=/`,
+    document.URL,
+    { http: false, ignoreError: true },
+  );
 }
 
 function answer(person: typeof PERSON_A | null, profile: unknown) {

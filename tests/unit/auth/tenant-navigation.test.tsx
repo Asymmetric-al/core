@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { Component } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  act,
+  cleanup,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
+import { Component, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,45 +18,59 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * carry the document's prefix on every link and router call.
  */
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
+  bfcacheId: "unit",
+  forward: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
-}));
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: nav.back,
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
+const loadDocument =
+  vi.fn<(href: string, options: { replace: boolean }) => void>();
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={nav}>
+      <PathnameContext.Provider value={nav.pathname}>
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument,
-    };
-  },
-);
+function render(view: ReactNode) {
+  return renderView(view, { wrapper: Router });
+}
+
+function observeNavigation() {
+  const location = window.location;
+
+  const navigation = {
+    get pathname() {
+      return location.pathname;
+    },
+    get origin() {
+      return location.origin;
+    },
+    get href() {
+      return location.href;
+    },
+    reload: reloadDocument,
+    assign: (href: string) => loadDocument(href, { replace: false }),
+    replace: (href: string) => loadDocument(href, { replace: true }),
+  };
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, { location: { value: navigation } }),
+  );
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -87,6 +108,7 @@ function loadDocumentAt(pathname: string) {
 }
 
 beforeEach(() => {
+  observeNavigation();
   vi.restoreAllMocks();
   nav.pathname = `/${TA}~finance/contributions`;
   loadDocumentAt(nav.pathname);
@@ -102,6 +124,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 /** Renders `children`, or the message of the error they throw. */
@@ -390,7 +413,11 @@ describe("one way to build an address", () => {
     let router: ReturnType<typeof useTenantRouter>;
 
     function Page() {
-      router = useTenantRouter();
+      const current = useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
       const href = useTenantHref();
 
       return (
@@ -451,7 +478,11 @@ describe("one way to build an address", () => {
     let router: ReturnType<typeof useTenantRouter>;
 
     function Page() {
-      router = useTenantRouter();
+      const current = useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return <TenantLink href="/care">Care</TenantLink>;
     }
@@ -609,7 +640,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return (
         <>
@@ -740,7 +775,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return null;
     }
@@ -768,7 +807,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return <mod.TenantLink href="/web-studio">Web Studio</mod.TenantLink>;
     }
@@ -808,7 +851,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return null;
     }
@@ -858,7 +905,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return (
         <>
@@ -948,7 +999,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return null;
     }
@@ -1010,7 +1065,11 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return (
         <mod.TenantLink href="/donor-dashboard/history">History</mod.TenantLink>

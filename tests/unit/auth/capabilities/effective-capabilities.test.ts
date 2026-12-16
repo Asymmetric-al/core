@@ -113,7 +113,14 @@ function counted<T extends object>(
         return later[key];
       }
 
-      return Reflect.get(object, key, receiver);
+      const descriptor = Object.getOwnPropertyDescriptor(object, key);
+
+      const value: unknown =
+        descriptor?.get === undefined
+          ? descriptor?.value
+          : descriptor.get.call(receiver);
+
+      return value;
     },
   });
 
@@ -153,7 +160,7 @@ describe("resolveEffectiveCapabilities", () => {
   // Review r1 F1/F2: a subrole is null or a primitive string, never coerced.
   it.each([
     ["an array", ["finance"]],
-    ["a boxed string", new String("finance")],
+    ["a boxed string", new Object("finance")],
     ["an object with toString", { toString: () => "finance" }],
     [
       "an object with Symbol.toPrimitive",

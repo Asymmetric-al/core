@@ -3,7 +3,7 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderView,
   renderHook,
   screen,
 } from "@testing-library/react";
@@ -17,31 +17,48 @@ import {
   removeFixture,
 } from "../../fixtures/quality/launcher.ts";
 
-const routerMock = vi.hoisted(() => ({
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { QueryProvider } from "@asym/database/providers";
+
+const routerMock = {
+  bfcacheId: "studio",
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
   prefetch: vi.fn(),
   forward: vi.fn(),
-}));
+};
 
-const loadMock = vi.hoisted(() => ({
-  loadDocument: vi.fn(),
-  reloadDocument: vi.fn(),
-}));
+const pathnameMock = { current: "/web-studio/collections/pages" };
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
+const unexpected: string[] = [];
 
-const pathnameMock = vi.hoisted(() => ({
-  current: "/web-studio/collections/pages",
-}));
+function Navigation({ children }: { children: React.ReactNode }) {
+  return (
+    <AppRouterContext value={routerMock}>
+      <PathnameContext value={pathnameMock.current}>
+        <PathParamsContext value={{}}>
+          <SearchParamsContext value={new URLSearchParams()}>
+            {children}
+          </SearchParamsContext>
+        </PathParamsContext>
+      </PathnameContext>
+    </AppRouterContext>
+  );
+}
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => routerMock,
-  usePathname: () => pathnameMock.current,
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
-}));
+function render(element: React.ReactNode) {
+  return renderView(element, { wrapper: Navigation });
+}
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next compiles its base path into Link. Exercise both app mounts in one jsdom process while checking the href each component supplies.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -73,37 +90,13 @@ vi.mock("next/link", () => ({
   },
 }));
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
-
-    return {
-      ...actual,
-      loadDocument: loadMock.loadDocument,
-      reloadDocument: loadMock.reloadDocument,
-    };
-  },
-);
-
-vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/database/document-reload")>();
-
-  return {
-    ...actual,
-    loadDocument: loadMock.loadDocument,
-    reloadDocument: loadMock.reloadDocument,
-  };
-});
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Studio menu needs Payload account and route context without starting the CMS admin shell or its session fetches. Keep the actual router adapter context.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+    >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
     useConfig: () => ({
       config: {
@@ -113,15 +106,6 @@ vi.mock(
     }),
   }),
 );
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: null }),
-  usePendingFollowRequestCount: () => ({ data: 0 }),
-}));
-
-vi.mock("../../../apps/missionary/components/sidebar-account-menu", () => ({
-  SidebarAccountMenu: () => null,
-}));
 
 const { RouterAdapterContext } =
   await import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js");
@@ -188,6 +172,31 @@ const ORIGINAL_FETCH = global.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  const { location } = window;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          get pathname() {
+            return location.pathname;
+          },
+          get href() {
+            return location.href;
+          },
+          get search() {
+            return location.search;
+          },
+          get hash() {
+            return location.hash;
+          },
+          origin: location.origin,
+          assign,
+          replace,
+        },
+      },
+    }),
+  );
   clearPendingInviteFragment();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -197,7 +206,14 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   global.fetch = ORIGINAL_FETCH;
+  const attempts = unexpected.splice(0);
+
+  if (attempts.length > 0) {
+    throw new AggregateError(attempts, "Unexpected sidebar request");
+  }
+
   clearPendingInviteFragment();
 });
 
@@ -228,9 +244,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     expect(acceptBtn.disabled).toBe(false);
     fireEvent.click(acceptBtn);
 
-    await vi.waitFor(() =>
-      expect(loadMock.loadDocument).toHaveBeenCalledWith(`/admin/${TA}`),
-    );
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`/admin/${TA}`));
     expect(fetchSpy).toHaveBeenCalledWith(
       "/admin/api/invitations/accept",
       expect.anything(),
@@ -295,7 +309,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
       }),
     ).toBe("/admin/web-studio/preview/pages/7");
     const previewFn = createWebStudioAuthenticatedPreviewURL("pages");
-    expect(previewFn({} as never, {} as never)).toBe(
+    expect(previewFn({}, {} as never)).toBe(
       "/admin/web-studio/collections/pages",
     );
 
@@ -313,15 +327,15 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/admin/login");
+    expect(assign).toHaveBeenCalledWith("/admin/login");
 
-    loadMock.loadDocument.mockClear();
+    assign.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/login");
+    expect(assign).toHaveBeenCalledWith("/login");
   });
 });
 
@@ -346,7 +360,11 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     ).toBe(false);
 
     const { result } = renderHook(() => useContext(RouterAdapterContext), {
-      wrapper: NextRouterAdapter,
+      wrapper: ({ children }) => (
+        <Navigation>
+          <NextRouterAdapter>{children}</NextRouterAdapter>
+        </Navigation>
+      ),
     });
 
     const { Link, router } = result.current;
@@ -372,38 +390,28 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     expect(routerMock.push).toHaveBeenLastCalledWith("?page=2", undefined);
 
     router.push("/web-studio/organization?next=%2Fweb-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(assign).toHaveBeenLastCalledWith(
       "/admin/web-studio/organization?next=%2Fweb-studio",
-      { replace: false },
     );
 
     router.push("/admin/web-studio/organization?next=%2Fweb-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(assign).toHaveBeenLastCalledWith(
       "/admin/web-studio/organization?next=%2Fweb-studio",
-      { replace: false },
     );
 
     router.push("/settings/teams");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
-      "/admin/settings/teams",
-      { replace: false },
-    );
+    expect(assign).toHaveBeenLastCalledWith("/admin/settings/teams");
 
     router.push("/admin/example");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
-      "/admin/admin/example",
-      { replace: false },
-    );
+    expect(assign).toHaveBeenLastCalledWith("/admin/admin/example");
 
     router.push("../../../people");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith("../../../people", {
-      replace: false,
-    });
+    expect(assign).toHaveBeenLastCalledWith("../../../people");
 
     router.push("https://elsewhere.example/web-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(replace).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenLastCalledWith(
       "https://elsewhere.example/web-studio",
-      { replace: false },
     );
   });
 
@@ -440,7 +448,7 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     );
     fireEvent.click(screen.getByRole("link", { name: "Donor" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/donor-dashboard");
+    expect(assign).toHaveBeenCalledWith("/donor-dashboard");
   });
 });
 
@@ -519,10 +527,35 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
       })),
     });
 
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = input instanceof Request ? input.url : String(input);
+
+        if (
+          path === "/missionary/api/auth/session?profile=1" &&
+          (init?.method ?? "GET") === "GET"
+        ) {
+          return Response.json({ user: null, profile: null });
+        }
+
+        if (
+          path === "/missionary/api/missionary/portal" &&
+          init?.method === "GET"
+        ) {
+          return Response.json({ portal: null });
+        }
+
+        unexpected.push(path);
+        throw new Error("Unexpected sidebar request");
+      },
+    );
     render(
-      <SidebarProvider>
-        <AppSidebar role="donor" />
-      </SidebarProvider>,
+      <QueryProvider>
+        <SidebarProvider>
+          <AppSidebar role="donor" />
+        </SidebarProvider>
+      </QueryProvider>,
     );
 
     const dashboard = screen.getByRole("link", { name: "Dashboard" });

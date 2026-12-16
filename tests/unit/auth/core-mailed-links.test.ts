@@ -1,3 +1,4 @@
+import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
 import {
@@ -34,8 +35,9 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
 });
 
+const { inRequest, settle } = createAuthRequests();
+
 const h = vi.hoisted(() => ({
-  after: new Array<() => Promise<void>>(),
   entry: vi.fn<() => Promise<{ tenantId: string; siteId: string } | null>>(),
   sole: vi.fn(),
   sender:
@@ -66,13 +68,6 @@ const h = vi.hoisted(() => ({
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -125,7 +120,7 @@ function ask(
   const host = options.host ?? "give.asymmetric.al";
   const base = options.base ?? "";
 
-  return route(
+  return inRequest(
     new Request(
       `https://${host}${base}${options.path ?? "/api/auth/recovery"}`,
       {
@@ -142,15 +137,8 @@ function ask(
         body: JSON.stringify({ email: "person@example.test", ...options.body }),
       },
     ),
+    route,
   );
-}
-
-async function settle() {
-  while (h.after.length > 0) {
-    const task = h.after.shift();
-    assert.isDefined(task);
-    await task();
-  }
 }
 
 async function answerOf(response: Response) {
@@ -269,8 +257,6 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     }
 
-    h.after.length = 0;
-
     for (const fn of Object.values(h)) {
       if (vi.isMockFunction(fn)) {
         fn.mockReset();
@@ -300,11 +286,15 @@ describe.each([
     h.deliver.mockResolvedValue({ status: "sent" });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-    assert.deepEqual(unexpected.splice(0), []);
+  afterEach(async () => {
+    try {
+      await settle();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      assert.deepEqual(unexpected.splice(0), []);
+    }
   });
 
   it("recovery with a validated entry Site uses its organization and sender, even when the person holds an assignment elsewhere", async () => {

@@ -1,43 +1,69 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { Component } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  act,
+  cleanup,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
+import { Component, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
+  back: vi.fn(),
+  bfcacheId: "unit",
+  forward: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
+const loadDocument =
+  vi.fn<(href: string, options: { replace: boolean }) => void>();
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={nav}>
+      <PathnameContext.Provider value={nav.pathname}>
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+function render(view: ReactNode) {
+  return renderView(view, { wrapper: Router });
+}
+
+function observeNavigation() {
+  const location = window.location;
+
+  const navigation = {
+    get pathname() {
+      return location.pathname;
+    },
+    get origin() {
+      return location.origin;
+    },
+    get href() {
+      return location.href;
+    },
+    reload: reloadDocument,
+    assign: (href: string) => loadDocument(href, { replace: false }),
+    replace: (href: string) => loadDocument(href, { replace: true }),
+  };
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, { location: { value: navigation } }),
+  );
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
@@ -98,6 +124,7 @@ class Boundary extends Component<
 }
 
 beforeEach(() => {
+  observeNavigation();
   vi.restoreAllMocks();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -113,6 +140,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -237,7 +265,11 @@ describe("on: a crossing between segments is a document load", () => {
     let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
-      router = mod.useTenantRouter();
+      const current = mod.useTenantRouter();
+
+      useLayoutEffect(() => {
+        router = current;
+      }, [current]);
 
       return (
         <>

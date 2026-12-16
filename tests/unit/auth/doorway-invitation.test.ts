@@ -1,8 +1,15 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   assert,
   afterEach,
+  aroundEach,
   beforeEach,
   describe,
   expect,
@@ -24,7 +31,6 @@ vi.hoisted(() => {
 });
 
 const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
@@ -63,20 +69,12 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string) => {
-      h.jar.set(name, value);
-    },
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The invitation test counts browser session installs separately from password sign-ins, including calls that finish without a provider request.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({ auth: h.auth, rpc: vi.fn() }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The verified invitation client must expose password saves and local sign-out in order using the fixture's opaque access token, which the SDK cannot decode.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
     if (key !== "fixture-clear-key") {
@@ -173,6 +171,48 @@ function producer() {
 
 const unexpected: string[] = [];
 
+aroundEach(async (runTest) => {
+  const request = new NextRequest("http://localhost:3000/", {
+    headers: { host: "localhost:3000" },
+  });
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: "/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: () => {},
+      onAfterTaskError: undefined,
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, runTest),
+  );
+});
+
 beforeEach(() => {
   stubSupabasePublicEnv("https://invitation.example.test");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
@@ -223,7 +263,6 @@ beforeEach(() => {
   );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.jar.clear();
 
   for (const fn of [
     h.open,

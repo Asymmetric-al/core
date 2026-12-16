@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
-import { createRef } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { createRef, useImperativeHandle } from "react";
+import type { ReactNode } from "react";
+import { cleanup, render as renderView, screen } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -12,67 +15,58 @@ import {
   vi,
 } from "vitest";
 
-const routerMock = vi.hoisted(() => ({
+const routerMock = {
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
   prefetch: vi.fn(),
+  bfcacheId: "unit",
   forward: vi.fn(),
-}));
+};
 
-const loadMock = vi.hoisted(() => ({
-  loadDocument: vi.fn(),
-  reloadDocument: vi.fn(),
-}));
+const reloadDocument = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => routerMock,
-  usePathname: () => "/~finance/crm",
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
-}));
+const loadDocument =
+  vi.fn<(href: string, options: { replace: boolean }) => void>();
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={routerMock}>
+      <PathnameContext.Provider value="/~finance/crm">
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
-    return {
-      ...actual,
-      loadDocument: loadMock.loadDocument,
-      reloadDocument: loadMock.reloadDocument,
-    };
-  },
-);
+function render(view: ReactNode) {
+  return renderView(view, { wrapper: Router });
+}
 
-vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/database/document-reload")>();
+function observeNavigation() {
+  const location = window.location;
 
-  return {
-    ...actual,
-    loadDocument: loadMock.loadDocument,
-    reloadDocument: loadMock.reloadDocument,
+  const navigation = {
+    get pathname() {
+      return location.pathname;
+    },
+    get origin() {
+      return location.origin;
+    },
+    get href() {
+      return location.href;
+    },
+    reload: reloadDocument,
+    assign: (href: string) => loadDocument(href, { replace: false }),
+    replace: (href: string) => loadDocument(href, { replace: true }),
   };
-});
 
-const maplibreMock = vi.hoisted(() => ({
-  workerUrl: "",
-  setWorkerUrl: vi.fn((url: string) => {
-    maplibreMock.workerUrl = url;
-  }),
-  getWorkerUrl: vi.fn(() => maplibreMock.workerUrl),
-}));
-
-vi.mock("maplibre-gl", () => ({
-  getWorkerUrl: maplibreMock.getWorkerUrl,
-  setWorkerUrl: maplibreMock.setWorkerUrl,
-  Map: vi.fn(),
-}));
+  vi.stubGlobal(
+    "window",
+    Object.create(window, { location: { value: navigation } }),
+  );
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000c1";
@@ -82,11 +76,11 @@ const ORIGINAL_FETCH = window.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  maplibreMock.workerUrl = "";
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.fetch = ORIGINAL_FETCH;
   vi.resetModules();
@@ -183,6 +177,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     window.history.replaceState(null, "", "/admin/~finance/crm");
+    observeNavigation();
 
     const navSpy = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
       {
@@ -208,7 +203,9 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
       const probe = createRef<ReturnType<typeof useTenantRouter>>();
 
       const Probe = () => {
-        probe.current = useTenantRouter();
+        const current = useTenantRouter();
+
+        useImperativeHandle(probe, () => current, [current]);
 
         return <p>Inside tenant</p>;
       };
@@ -229,18 +226,17 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
       );
 
       expect(screen.getByText("Inside tenant")).toBeTruthy();
-      expect(loadMock.reloadDocument).not.toHaveBeenCalled();
+      expect(reloadDocument).not.toHaveBeenCalled();
 
       const router = probe.current;
       assert.isNotNull(router);
       router.push("/~development/crm");
-      expect(loadMock.loadDocument).toHaveBeenCalledWith(
-        "/admin/~development/crm",
-        { replace: false },
-      );
+      expect(loadDocument).toHaveBeenCalledWith("/admin/~development/crm", {
+        replace: false,
+      });
 
       router.replace("/login");
-      expect(loadMock.loadDocument).toHaveBeenCalledWith("/admin/login", {
+      expect(loadDocument).toHaveBeenCalledWith("/admin/login", {
         replace: true,
       });
     } finally {

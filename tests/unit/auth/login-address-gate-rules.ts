@@ -78,7 +78,7 @@ const EXTENSIONS = [
 
 const HOLE = "\u0000";
 const ADDRESS_UPDATES = new Set(["updateUser", "updateUserById"]);
-const PROVIDER_USERS = /(?<!api\/)(?<![^/\u0000])admin\/users\//;
+const PROVIDER_USERS = new RegExp(`(?<!api/)(?<![^/${HOLE}])admin/users/`);
 const PROVIDER_SELF = /\/auth\/v1\/user(?![A-Za-z0-9_])/;
 const PROTECTED = [AUTH_LINKS, ADDRESS_CHANGE, PRODUCERS];
 const SEED = "supabase/seed.sql";

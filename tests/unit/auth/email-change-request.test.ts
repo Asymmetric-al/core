@@ -1,3 +1,9 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import {
   afterEach,
@@ -62,6 +68,7 @@ const h = vi.hoisted(() => ({
   end: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count and release the Next after callbacks for each address-change request, including refusals that must queue nothing.
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
@@ -69,19 +76,54 @@ vi.mock("next/server", async (importActual) => ({
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () =>
-        h.person
-          ? { data: { user: h.person }, error: null }
-          : {
-              data: { user: null },
-              error: { name: "AuthSessionMissingError", status: 400 },
-            },
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
     },
-  }),
-}));
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, read),
+  );
+}
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.context,
@@ -141,8 +183,9 @@ function ask(
   body: unknown,
   headers: Record<string, string> = {},
 ): Promise<Response> {
-  return POST(
-    new Request("https://app.asymmetric.al/admin/api/auth/email-change", {
+  const message = new Request(
+    "https://app.asymmetric.al/admin/api/auth/email-change",
+    {
       method: "POST",
       headers: {
         host: "app.asymmetric.al",
@@ -152,7 +195,20 @@ function ask(
         ...headers,
       },
       body: JSON.stringify(body),
-    }),
+    },
+  );
+
+  const incoming = new Headers(message.headers);
+
+  if (h.person) {
+    incoming.set(
+      "cookie",
+      `__Host-sb-mail-auth-token=${cookieFor(h.person.id)}`,
+    );
+  }
+
+  return inRequest(new NextRequest(message.url, { headers: incoming }), () =>
+    POST(message),
   );
 }
 
@@ -166,11 +222,23 @@ async function runAfter() {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fixture");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://mail.example.test");
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const senderRequest = new Request(input, init);
+
+      if (
+        senderRequest.method === "GET" &&
+        senderRequest.url === "https://mail.example.test/auth/v1/user" &&
+        senderRequest.headers.get("apikey") === "fixture" &&
+        senderRequest.headers.get("authorization") === `Bearer ${token}` &&
+        h.person
+      ) {
+        return Response.json(h.person);
+      }
 
       if (
         senderRequest.method === "POST" &&

@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
 import { Component } from "react";
 import type { ReactNode } from "react";
 import {
@@ -12,46 +17,36 @@ import {
   vi,
 } from "vitest";
 
-import type * as DocumentReload from "../../../packages/database/document-reload";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { useRouter } from "next/navigation";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
   push: vi.fn<ReturnType<typeof useRouter>["push"]>(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "tenant",
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
 
-const loadDocument = vi.hoisted(() =>
-  vi.fn<typeof DocumentReload.loadDocument>(),
-);
+function Navigation({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext value={nav}>
+      <PathnameContext value={nav.pathname}>{children}</PathnameContext>
+    </AppRouterContext>
+  );
+}
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
-
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
-
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+function render(element: ReactNode) {
+  return renderView(element, { wrapper: Navigation });
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -151,12 +146,32 @@ beforeEach(() => {
   loadDocumentAt(nav.pathname);
   nav.push.mockReset();
   reloadDocument.mockReset();
-  loadDocument.mockReset();
+  assign.mockReset();
+  replace.mockReset();
+  const { href, origin, pathname, search, hash } = window.location;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          href,
+          origin,
+          pathname,
+          search,
+          hash,
+          assign,
+          replace,
+          reload: reloadDocument,
+        },
+      },
+    }),
+  );
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -330,15 +345,15 @@ describe("each branch of the document's address prefix, a link's segment and a c
       </mod.TenantSegmentBoundary>,
     );
     fireEvent.click(screen.getByRole("button", { name: "go" }));
-    const loads = loadDocument.mock.calls;
+    const loads = [...assign.mock.calls, ...replace.mock.calls];
     const soft = nav.push.mock.calls;
 
     if (loads.length === 1 && soft.length === 0) {
       const load1 = loads[0];
       assert.isDefined(load1);
-      const [address, options] = load1;
+      const [address] = load1;
 
-      return `load ${address}${options?.replace ? " replacing" : ""}`;
+      return `load ${address}${replace.mock.calls.length === 1 ? " replacing" : ""}`;
     }
 
     if (loads.length === 0 && soft.length === 1) {

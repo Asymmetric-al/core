@@ -1,3 +1,4 @@
+import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
 import {
@@ -27,8 +28,9 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
 });
 
+const { inRequest, settle: runAfter } = createAuthRequests();
+
 const h = vi.hoisted(() => ({
-  after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
   sessionDown: false,
   press: vi.fn<typeof pressProtectedLink>(),
@@ -53,39 +55,18 @@ const h = vi.hoisted(() => ({
   origin: vi.fn(),
 }));
 
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
+const token = "fixture-access";
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "app.asymmetric.al" }),
-  cookies: async () => ({ getAll: () => [] }),
-}));
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => {
-        if (h.sessionDown) {
-          return {
-            data: { user: null },
-            error: { name: "AuthRetryableFetchError", status: 503 },
-          };
-        }
-
-        return h.person
-          ? { data: { user: h.person }, error: null }
-          : {
-              data: { user: null },
-              error: { name: "AuthSessionMissingError", status: 400 },
-            };
-      },
-    },
-  }),
-}));
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   pressProtectedLink: h.press,
@@ -125,22 +106,34 @@ function post(
   fields: Record<string, string>,
   cookies: Record<string, string>,
 ) {
-  return POST(
-    new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
-      method: "POST",
-      headers: {
-        host: HOST,
-        "x-asym-role-class": "staff",
-        origin: ORIGIN,
-        "sec-fetch-site": "same-origin",
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: Object.entries(cookies)
-          .map(([k, v]) => `${k}=${v}`)
-          .join("; "),
-      },
-      body: new URLSearchParams({ csrf: CSRF, ...fields }).toString(),
-    }),
-    route(selector),
+  const message = new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
+    method: "POST",
+    headers: {
+      host: HOST,
+      "x-asym-role-class": "staff",
+      origin: ORIGIN,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: Object.entries(cookies)
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; "),
+    },
+    body: new URLSearchParams({ csrf: CSRF, ...fields }).toString(),
+  });
+
+  const headers = new Headers({ host: HOST });
+
+  if (h.person) {
+    headers.set(
+      "cookie",
+      `__Host-sb-address-auth-token=${cookieFor(h.person.id)}`,
+    );
+  }
+
+  return inRequest(
+    message,
+    (request) => POST(request, route(selector)),
+    headers,
   );
 }
 
@@ -203,12 +196,6 @@ function landed(kind: Kind) {
   return { selector, landing, confirm };
 }
 
-async function runAfter() {
-  for (const task of h.after.splice(0)) {
-    await task();
-  }
-}
-
 const unexpected: string[] = [];
 
 beforeEach(() => {
@@ -220,6 +207,21 @@ beforeEach(() => {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+
+      if (
+        request.method === "GET" &&
+        request.url === "https://address.example.test/auth/v1/user" &&
+        request.headers.get("apikey") === "fixture" &&
+        request.headers.get("authorization") === `Bearer ${token}`
+      ) {
+        if (h.sessionDown) {
+          return Response.json({}, { status: 503 });
+        }
+
+        if (h.person) {
+          return Response.json(h.person);
+        }
+      }
 
       if (
         request.method === "POST" &&
@@ -277,7 +279,6 @@ beforeEach(() => {
   );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.after.length = 0;
   h.person = { id: USER, email: OLD };
   h.sessionDown = false;
 
@@ -316,11 +317,15 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  assert.deepEqual(unexpected.splice(0), []);
+afterEach(async () => {
+  try {
+    await runAfter();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    assert.deepEqual(unexpected.splice(0), []);
+  }
 });
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {

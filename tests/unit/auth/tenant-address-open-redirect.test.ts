@@ -1,3 +1,8 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { isValidElement } from "react";
 import { resolveAsyncElement } from "../helpers/resolve-async-element";
 import { z } from "zod";
@@ -79,30 +84,133 @@ const state = vi.hoisted((): ChooserFixture => ({
   rows: [],
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
 
-// `redirectInTenant` reads the request's address prefix; these pages and
-// gates have none, so it is the plain redirect (council round 1, A10).
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => ({
-        data: { user: state.userId ? { id: state.userId } : null },
-      }),
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
     },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, read),
+  );
+}
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
+
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const req = new Request(input, init);
+  const user = state.signedIn;
+
+  if (
+    req.headers.get("authorization") === `Bearer ${token}` &&
+    req.headers.get("apikey") === "anon-key"
+  ) {
+    if (
+      req.method === "GET" &&
+      req.url === "https://example.supabase.co/auth/v1/user"
+    ) {
+      return Response.json({ id: USER });
+    }
+
+    if (
+      state.userId &&
+      req.method === "POST" &&
+      req.url === "https://example.supabase.co/rest/v1/rpc/check_staff_session"
+    ) {
+      return Response.json({ state: "unrestricted" });
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+    ) {
+      if (state.userId) {
+        return Response.json(state.rows);
       }
 
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          user.assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          })),
+        );
+      }
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_organizations" &&
+      user?.kind === "signed_in"
+    ) {
+      return Response.json(
+        Array.from(user.organizationNames, ([tenant_id, name]) => ({
+          tenant_id,
+          name,
+        })),
+      );
+    }
+  }
+
+  unexpected.push(`${req.method} ${req.url}`);
+  throw new Error("Unexpected organization lookup");
+}
+
+function chooserRequest<T>(read: () => Promise<T>) {
+  const headers = new Headers();
+  headers.set("host", "localhost");
+  headers.set("cookie", `sb-example-auth-token=${cookieFor(USER)}`);
+
+  return inRequest(
+    new NextRequest("http://localhost/choose-organization", { headers }),
+    read,
+  );
+}
 
 const { parseTenantAddress } =
   await import("../../../packages/auth/tenant-address");
@@ -222,7 +330,13 @@ beforeEach(() => {
   state.userId = null;
   state.rows = [];
 
-  return restorePublicEnv;
+  vi.stubGlobal("fetch", provider);
+
+  return () => {
+    restorePublicEnv();
+    vi.unstubAllGlobals();
+    assert.deepEqual(unexpected.splice(0), []);
+  };
 });
 
 describe("the address grammar", () => {
@@ -252,7 +366,11 @@ describe.each([
     async (next) => {
       for (const rows of [ONE_ROW[roleClass], SEVERAL_ROWS[roleClass]]) {
         signedIn(rows);
-        const choices = await loadOrganizationChoices({ roleClass, next });
+
+        const choices = await chooserRequest(() =>
+          loadOrganizationChoices({ roleClass, next }),
+        );
+
         expect(choices.kind).toBe("ok");
 
         if (choices.kind !== "ok") {
@@ -272,7 +390,7 @@ describe.each([
     "redirects a person with one row on the app's own origin for next=%j",
     async (next) => {
       signedIn(ONE_ROW[roleClass]);
-      const opened = await openChooser(Page, next);
+      const opened = await chooserRequest(() => openChooser(Page, next));
       expect("redirectedTo" in opened).toBe(true);
 
       if ("redirectedTo" in opened) {
@@ -285,7 +403,7 @@ describe.each([
     "offers a person with several rows only addresses on the app's own origin for next=%j",
     async (next) => {
       signedIn(SEVERAL_ROWS[roleClass]);
-      const opened = await openChooser(Page, next);
+      const opened = await chooserRequest(() => openChooser(Page, next));
       expect("hrefs" in opened).toBe(true);
 
       if (!("hrefs" in opened)) {
@@ -345,6 +463,7 @@ describe.each([
             `/login?next=${encodeURIComponent(next)}`,
             "http://localhost:3330",
           ),
+          { headers: { cookie: `sb-example-auth-token=${cookieFor(USER)}` } },
         ),
       );
 

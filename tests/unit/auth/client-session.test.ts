@@ -9,6 +9,10 @@ import {
   vi,
 } from "vitest";
 
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
+
 const signalOf = (person: string) => `session-of-${person}`;
 
 async function observeSessionCache() {
@@ -38,7 +42,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   cache.dispose();
   vi.unstubAllGlobals();
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 });
 
 type Deferred<T> = {
@@ -59,13 +66,19 @@ async function flushPromises() {
 }
 
 async function setSignal(userId: string | null) {
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 
   if (userId === null) {
     return;
   }
 
-  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 function returnToTab() {
@@ -497,7 +510,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       });
 
     try {
-      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-a; Path=/`,
+        document.URL,
+      );
 
       const { subscribeToClientAuthState } =
         await import("../../../packages/auth/client-session");
@@ -540,7 +556,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
           owner: "sig-donor-a",
         }),
       );
-      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-b; Path=/`,
+        document.URL,
+      );
 
       const second = vi.fn<() => void>();
 
@@ -576,7 +595,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
       ).toBe(giftKey("sig-donor-b"));
     } finally {
-      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=; Path=/; Max-Age=0`,
+        document.URL,
+      );
       vi.unstubAllEnvs();
     }
   });

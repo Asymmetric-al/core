@@ -9,13 +9,27 @@ import {
   vi,
 } from "vitest";
 
+declare const jsdom: {
+  cookieJar: {
+    setCookieSync: (
+      cookie: string,
+      url: string,
+      options: { http: boolean; ignoreError: boolean },
+    ) => void;
+  };
+};
+
 beforeEach(() => {
   vi.resetModules();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+    { http: false, ignoreError: true },
+  );
 });
 
 describe("sign-out clears scoped browser storage keys while preserving guest checkout keys and tolerating storage errors (AL-2671 N6 part 3f)", () => {
@@ -222,7 +236,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     assert.isNotNull(policy);
 
-    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=sig-donor-a; Path=/`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
 
     window.localStorage.setItem(
       "asym.checkout.gift-key.v3:owner-a",
@@ -254,7 +272,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const result = await signOutClientSession({
       signOutOnServer: async () => {
-        document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+        jsdom.cookieJar.setCookieSync(
+          `${policy.signalName}=sig-donor-b; Path=/`,
+          document.URL,
+          { http: false, ignoreError: true },
+        );
 
         return { ok: true };
       },
@@ -268,7 +290,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     expect(
       window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
     ).not.toBeNull();
-    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=; Path=/; Max-Age=0`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
   });
 
   it("B4: transient 503 or network session lookup failure does not wipe valid donor checkout recovery storage", async () => {
@@ -357,7 +383,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     assert.isNotNull(policy);
 
-    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=sig-donor-a; Path=/`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
 
     window.sessionStorage.setItem(
       "asym.checkout.gift-payment.v2",
@@ -407,7 +437,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
           ),
         );
         await vi.waitFor(() => expect(states).toHaveLength(1));
-        document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+        jsdom.cookieJar.setCookieSync(
+          `${policy.signalName}=; Path=/; Max-Age=0`,
+          document.URL,
+          { http: false, ignoreError: true },
+        );
 
         return { ok: true };
       },
@@ -435,7 +469,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const { retiredScopeResponse } =
       await import("../../../packages/database/request-scope-headers");
 
-    document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=sig-donor-b; Path=/`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
 
     window.localStorage.setItem(
       "asym.checkout.gift-key.v3:live-b",
@@ -474,7 +512,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     expect(
       window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
     ).not.toBeNull();
-    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=; Path=/; Max-Age=0`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
   });
 
   it("B1 R3: mounted RetainedDraftProvider moving from loading to same donor mid-sign-out still clears legacy untagged sessionStorage payment when cookie is cleared", async () => {
@@ -494,7 +536,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const mod = await import("@asym/auth/client-session");
 
-    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=sig-donor-a; Path=/`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
     window.sessionStorage.setItem(
       "asym.checkout.gift-payment.v2",
       JSON.stringify({
@@ -533,7 +579,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
               children: React.createElement("div", null, "checkout"),
             }),
           );
-          document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+          jsdom.cookieJar.setCookieSync(
+            `${policy.signalName}=; Path=/; Max-Age=0`,
+            document.URL,
+            { http: false, ignoreError: true },
+          );
 
           return { ok: true };
         },
@@ -580,7 +630,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       );
     }
 
-    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${policy.signalName}=sig-donor-a; Path=/`,
+      document.URL,
+      { http: false, ignoreError: true },
+    );
 
     const view = render(
       React.createElement(RetainedDraftProvider, {
@@ -603,7 +657,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       result = await mod.signOutClientSession({
         redirect,
         signOutOnServer: async () => {
-          document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+          jsdom.cookieJar.setCookieSync(
+            `${policy.signalName}=sig-donor-b; Path=/`,
+            document.URL,
+            { http: false, ignoreError: true },
+          );
           window.sessionStorage.setItem(
             "asym.checkout.gift-payment.v2",
             JSON.stringify({
@@ -640,7 +698,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       expect(currentDraft.active).toBe(true);
     } finally {
       view.unmount();
-      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=; Path=/; Max-Age=0`,
+        document.URL,
+        { http: false, ignoreError: true },
+      );
     }
 
     expect(result).toEqual({ ok: true, redirected: false });
