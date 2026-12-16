@@ -22,6 +22,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import workspaceRules from "../../fixtures/quality/workspace-rule-examples.json" with { type: "json" };
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
 const fixtures = path.join(root, "tests/fixtures/quality/lint-scopes");
@@ -2208,6 +2209,15 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "enforces all 81 rules restored outside the root test tree (VR-4)",
+    () => {
+      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(81);
+      expect(seedMisses(workspaceRules)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(
