@@ -1769,7 +1769,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "requires the Vitest test binding at the top level of central tests (VR-4)",
+    "requires the Vitest test binding and promise matchers in central tests (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1779,11 +1779,58 @@ describe("lint scopes through the real root config", () => {
           clean:
             'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
         },
+        {
+          rule: "vitest/prefer-expect-resolves",
+          file: "tests/unit/prefer-expect-resolves.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("reads", async () => { expect(await Promise.resolve(1)).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", async () => { await expect(Promise.resolve(1)).resolves.toBe(1); });\n',
+        },
       ];
 
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "checks callbacks, promise executors, pg imports and Vitest environments in central tests (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/strict-void-return",
+          file: "tests/unit/callbacks.ts",
+          typed: true,
+          fail: "const values: number[] = [];\nexport const onValue: (value: number) => void = (value) => values.push(value);\n",
+          clean:
+            "const values: number[] = [];\nexport const onValue: (value: number) => void = (value) => { values.push(value); };\n",
+        },
+        {
+          rule: "eslint/no-promise-executor-return",
+          file: "tests/unit/executor.ts",
+          fail: "export const result = new Promise<number>((resolve) => resolve(1));\n",
+          clean:
+            "export const result = new Promise<number>((resolve) => { resolve(1); });\n",
+        },
+        {
+          rule: "import/no-named-as-default-member",
+          file: "tests/unit/postgres.ts",
+          fail: 'import pg from "pg";\n\nexport const client = new pg.Client();\n',
+          clean:
+            'import { Client } from "pg";\n\nexport const client = new Client();\n',
+        },
+        {
+          rule: "jsdoc/check-tag-names",
+          file: "tests/unit/environment.test.ts",
+          fail: '/** @vitest-environment jsdom */\nimport { expect, test } from "vitest";\n\ntest("document", () => { expect(document.body).toBeDefined(); });\n',
+          clean:
+            '// @vitest-environment jsdom\nimport { expect, test } from "vitest";\n\ntest("document", () => { expect(document.body).toBeDefined(); });\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(

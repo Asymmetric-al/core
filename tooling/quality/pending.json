@@ -310,8 +310,9 @@
   },
   {
     "rule": "eslint/no-promise-executor-return",
-    "task": "RS-javascript",
-    "count": 94
+    "workspace": "scripts",
+    "task": "RS-scripts",
+    "count": 1
   },
   {
     "rule": "eslint/no-proto",
@@ -465,21 +466,10 @@
     "count": 47
   },
   {
-    "rule": "import/no-named-as-default-member",
-    "task": "RS-imports",
-    "count": 60
-  },
-  {
     "rule": "import/no-named-default",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1
-  },
-  {
-    "rule": "jsdoc/check-tag-names",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 256
   },
   {
     "rule": "jsdoc/require-returns-description",
@@ -952,12 +942,6 @@
     "count": 2
   },
   {
-    "rule": "typescript/strict-void-return",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 969
-  },
-  {
     "rule": "typescript/switch-exhaustiveness-check",
     "task": "RS-typescript",
     "count": 50
@@ -1229,12 +1213,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 16
-  },
-  {
-    "rule": "vitest/prefer-expect-resolves",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 2
   },
   {
     "rule": "vitest/prefer-expect-type-of",
