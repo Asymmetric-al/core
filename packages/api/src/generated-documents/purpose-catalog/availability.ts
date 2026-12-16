@@ -262,20 +262,21 @@ export async function resolvePurposeAvailability(
 
   const contract = DOCUMENT_PURPOSE_CATALOG[purpose_id];
 
-  if (contract.launch.state === "absent_until_activation") {
-    if (context.gate_status.ca_pack_active !== true) {
-      return {
-        purpose_id,
-        state: "absent",
-        causes: [
-          cause(
-            "jurisdiction_not_active",
-            "The Canadian pack has not been deliberately activated, so this purpose is structurally absent.",
-            "ca_pack_active",
-          ),
-        ],
-      };
-    }
+  if (
+    contract.launch.state === "absent_until_activation" &&
+    context.gate_status.ca_pack_active !== true
+  ) {
+    return {
+      purpose_id,
+      state: "absent",
+      causes: [
+        cause(
+          "jurisdiction_not_active",
+          "The Canadian pack has not been deliberately activated, so this purpose is structurally absent.",
+          "ca_pack_active",
+        ),
+      ],
+    };
   }
 
   if (contract.lane === "official_tax") {

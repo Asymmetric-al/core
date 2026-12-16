@@ -1,7 +1,10 @@
+import type { getAdminClient } from "@asym/database/supabase/admin";
 import type { TablesUpdate } from "@asym/database/types";
+import { z } from "zod";
 
 import { appendSupportAudit } from "../../admin/support-hub/audit";
 import { extractEmailAddress } from "../../email/address";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
 import { requestWorkflowDispatch } from "../ledger";
 import type {
@@ -11,8 +14,6 @@ import type {
 } from "../ledger";
 
 import type { InboundEmailRow } from "./inbound-email";
-import type { RequestSessionClient } from "../../shared/request-session-client";
-import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type RoutingClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -39,12 +40,49 @@ export type InboundRouteDecision =
       candidateInboxIds: string[];
     };
 
+const supportInboundRouteSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  scope: z.enum(["recipient", "alias", "domain_default"]),
+  match_value: z.string(),
+  inbox_id: z.string(),
+  is_active: z.boolean(),
+});
+
+const savedRouteIdSchema = z.object({ id: z.string() });
+
+const pendingReviewEmailSchema = z.object({
+  to_recipients: z.array(z.string()).nullish(),
+  cc_recipients: z.array(z.string()).nullish(),
+  bcc_recipients: z.array(z.string()).nullish(),
+});
+
+const pendingReviewRowSchema = z.object({
+  id: z.string(),
+  inbound_email_id: z.string(),
+  email_inbound_messages: pendingReviewEmailSchema.nullable(),
+});
+
+function onlyEntry(entries: Set<string>): string | null {
+  if (entries.size !== 1) {
+    return null;
+  }
+
+  return entries.values().next().value ?? null;
+}
+
 function recipientAddresses(row: InboundEmailRow): string[] {
   return [
     ...new Set(
-      [...row.to_recipients, ...row.cc_recipients, ...row.bcc_recipients]
-        .map((value) => extractEmailAddress(value))
-        .filter((value): value is string => Boolean(value)),
+      [
+        ...row.to_recipients,
+        ...row.cc_recipients,
+        ...row.bcc_recipients,
+      ].flatMap((value) => {
+        const address = extractEmailAddress(value);
+
+        return address ? [address] : [];
+      }),
     ),
   ];
 }
@@ -52,9 +90,11 @@ function recipientAddresses(row: InboundEmailRow): string[] {
 function recipientDomains(recipients: string[]): string[] {
   return [
     ...new Set(
-      recipients
-        .map((address) => address.split("@")[1])
-        .filter((domain): domain is string => Boolean(domain)),
+      recipients.flatMap((address) => {
+        const domain = address.split("@")[1];
+
+        return domain ? [domain] : [];
+      }),
     ),
   ];
 }
@@ -82,7 +122,7 @@ export async function resolveInboundRouteDecision(
       .limit(1)
       .maybeSingle();
 
-    const conversationId = threadParent?.conversation_id as string | null;
+    const conversationId = threadParent?.conversation_id ?? null;
 
     if (conversationId) {
       const { data: conversation } = await client
@@ -95,7 +135,7 @@ export async function resolveInboundRouteDecision(
       if (conversation?.inbox_id) {
         return {
           kind: "inbox",
-          inboxId: String(conversation.inbox_id),
+          inboxId: conversation.inbox_id,
           source: "thread_reply",
         };
       }
@@ -117,17 +157,19 @@ export async function resolveInboundRouteDecision(
   const inboxMatches = new Set<string>();
 
   for (const inbox of inboxes ?? []) {
-    const address = String(inbox.inbound_address ?? "").toLowerCase();
+    const address = (inbox.inbound_address ?? "").toLowerCase();
 
     if (address && recipients.includes(address)) {
-      inboxMatches.add(String(inbox.id));
+      inboxMatches.add(inbox.id);
     }
   }
 
-  if (inboxMatches.size === 1) {
+  const singleInbox = onlyEntry(inboxMatches);
+
+  if (singleInbox !== null) {
     return {
       kind: "inbox",
-      inboxId: [...inboxMatches][0]!,
+      inboxId: singleInbox,
       source: "inbox_address",
     };
   }
@@ -152,7 +194,7 @@ export async function resolveInboundRouteDecision(
     throw new Error(`inbound_route_lookup_failed: ${routesError.message}`);
   }
 
-  const savedRoutes = (routes ?? []) as SupportInboundRoute[];
+  const savedRoutes = z.array(supportInboundRouteSchema).parse(routes ?? []);
   const domains = recipientDomains(recipients);
 
   const exactMatches = new Set<string>();
@@ -166,10 +208,12 @@ export async function resolveInboundRouteDecision(
     }
   }
 
-  if (exactMatches.size === 1) {
+  const singleExactMatch = onlyEntry(exactMatches);
+
+  if (singleExactMatch !== null) {
     return {
       kind: "inbox",
-      inboxId: [...exactMatches][0]!,
+      inboxId: singleExactMatch,
       source: "saved_route",
     };
   }
@@ -193,10 +237,12 @@ export async function resolveInboundRouteDecision(
     }
   }
 
-  if (domainMatches.size === 1) {
+  const singleDomainMatch = onlyEntry(domainMatches);
+
+  if (singleDomainMatch !== null) {
     return {
       kind: "inbox",
-      inboxId: [...domainMatches][0]!,
+      inboxId: singleDomainMatch,
       source: "domain_default",
     };
   }
@@ -263,6 +309,99 @@ export interface SaveInboundRouteResult {
   resumedPendingReviews: number;
 }
 
+async function resumeMatchingPendingReviews(
+  deps: SaveInboundRouteDeps,
+  input: {
+    tenantId: string;
+    routeId: string;
+    scope: InboundRouteScope;
+    matchValue: string;
+    excludeInboundEmailId: string;
+    actorProfileId: string;
+  },
+): Promise<number> {
+  const pending = await deps.client
+    .from("support_inbound_routing_reviews")
+    .select(
+      "id, inbound_email_id, email_inbound_messages(to_recipients, cc_recipients, bcc_recipients)",
+    )
+    .eq("tenant_id", input.tenantId)
+    .eq("status", "pending")
+    .neq("inbound_email_id", input.excludeInboundEmailId)
+    .limit(50);
+
+  if (pending.error) {
+    return 0;
+  }
+
+  const parsedPending = z.array(pendingReviewRowSchema).safeParse(pending.data);
+
+  if (!parsedPending.success) {
+    return 0;
+  }
+
+  const requestDispatch = deps.requestDispatch ?? requestWorkflowDispatch;
+
+  const matched = parsedPending.data.filter((review) => {
+    const email = review.email_inbound_messages;
+
+    if (!email) {
+      return false;
+    }
+
+    const recipients = [
+      ...(email.to_recipients ?? []),
+      ...(email.cc_recipients ?? []),
+      ...(email.bcc_recipients ?? []),
+    ].flatMap((value) => {
+      const address = extractEmailAddress(value);
+
+      return address ? [address] : [];
+    });
+
+    return input.scope === "domain_default"
+      ? recipients.some((address) => address.split("@")[1] === input.matchValue)
+      : recipients.includes(input.matchValue);
+  });
+
+  if (matched.length === 0) {
+    return 0;
+  }
+
+  // One UPDATE resolves every matched review before the dispatch loop.
+  await deps.client
+    .from("support_inbound_routing_reviews")
+    .update({
+      status: "resolved",
+      resolved_by_profile_id: input.actorProfileId,
+      resolved_route_id: input.routeId,
+      resolved_at: new Date().toISOString(),
+    })
+    .in(
+      "id",
+      matched.map((review) => review.id),
+    );
+
+  for (const review of matched) {
+    await requestDispatch(
+      { client: deps.client },
+      {
+        tenantId: input.tenantId,
+        productArea: "email",
+        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+        subject: {
+          type: "email_inbound_message",
+          id: review.inbound_email_id,
+        },
+        idempotencyKey: `inbound-email-route-resume/${review.inbound_email_id}/route-${input.routeId}`,
+        context: { resumedByRouteId: input.routeId },
+      },
+    );
+  }
+
+  return matched.length;
+}
+
 /**
  * Route Save And Continue: any authenticated support agent in the owning
  * tenant saves the reviewed route, the save is audit logged (including the
@@ -319,9 +458,15 @@ export async function saveInboundRouteAndResume(
 
   let routeId: string;
 
-  if (!inserted.error && inserted.data) {
-    routeId = String(inserted.data.id);
-  } else if (inserted.error?.code === "23505") {
+  if (!inserted.error) {
+    const parsedInserted = savedRouteIdSchema.safeParse(inserted.data);
+
+    if (!parsedInserted.success) {
+      throw new Error("inbound_route_save_failed: missing row");
+    }
+
+    routeId = parsedInserted.data.id;
+  } else if (inserted.error.code === "23505") {
     // An active route for this (scope, value) already exists: redirect it.
     // The is_active filter is load-bearing — only one such row can exist,
     // and disabled historical rows must never be resurrected here.
@@ -338,17 +483,19 @@ export async function saveInboundRouteAndResume(
       .select("id")
       .single();
 
-    if (updated.error || !updated.data) {
-      throw new Error(
-        `inbound_route_save_failed: ${updated.error?.message ?? "missing row"}`,
-      );
+    if (updated.error) {
+      throw new Error(`inbound_route_save_failed: ${updated.error.message}`);
     }
 
-    routeId = String(updated.data.id);
+    const parsedUpdated = savedRouteIdSchema.safeParse(updated.data);
+
+    if (!parsedUpdated.success) {
+      throw new Error("inbound_route_save_failed: missing row");
+    }
+
+    routeId = parsedUpdated.data.id;
   } else {
-    throw new Error(
-      `inbound_route_save_failed: ${inserted.error?.message ?? "missing row"}`,
-    );
+    throw new Error(`inbound_route_save_failed: ${inserted.error.message}`);
   }
 
   await appendSupportAudit(deps.client, {
@@ -413,95 +560,6 @@ export async function saveInboundRouteAndResume(
   };
 }
 
-async function resumeMatchingPendingReviews(
-  deps: SaveInboundRouteDeps,
-  input: {
-    tenantId: string;
-    routeId: string;
-    scope: InboundRouteScope;
-    matchValue: string;
-    excludeInboundEmailId: string;
-    actorProfileId: string;
-  },
-): Promise<number> {
-  const pending = await deps.client
-    .from("support_inbound_routing_reviews")
-    .select(
-      "id, inbound_email_id, email_inbound_messages(to_recipients, cc_recipients, bcc_recipients)",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("status", "pending")
-    .neq("inbound_email_id", input.excludeInboundEmailId)
-    .limit(50);
-
-  if (pending.error || !pending.data) {
-    return 0;
-  }
-
-  const requestDispatch = deps.requestDispatch ?? requestWorkflowDispatch;
-
-  const matched = pending.data.filter((review) => {
-    const email = review.email_inbound_messages as unknown as {
-      to_recipients: string[];
-      cc_recipients: string[];
-      bcc_recipients: string[];
-    } | null;
-
-    if (!email) {
-      return false;
-    }
-
-    const recipients = [
-      ...(email.to_recipients ?? []),
-      ...(email.cc_recipients ?? []),
-      ...(email.bcc_recipients ?? []),
-    ]
-      .map((value) => extractEmailAddress(value))
-      .filter((value): value is string => Boolean(value));
-
-    return input.scope === "domain_default"
-      ? recipients.some((address) => address.split("@")[1] === input.matchValue)
-      : recipients.includes(input.matchValue);
-  });
-
-  if (matched.length === 0) {
-    return 0;
-  }
-
-  // One UPDATE resolves every matched review before the dispatch loop.
-  await deps.client
-    .from("support_inbound_routing_reviews")
-    .update({
-      status: "resolved",
-      resolved_by_profile_id: input.actorProfileId,
-      resolved_route_id: input.routeId,
-      resolved_at: new Date().toISOString(),
-    })
-    .in(
-      "id",
-      matched.map((review) => review.id),
-    );
-
-  for (const review of matched) {
-    await requestDispatch(
-      { client: deps.client },
-      {
-        tenantId: input.tenantId,
-        productArea: "email",
-        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-        subject: {
-          type: "email_inbound_message",
-          id: String(review.inbound_email_id),
-        },
-        idempotencyKey: `inbound-email-route-resume/${review.inbound_email_id}/route-${input.routeId}`,
-        context: { resumedByRouteId: input.routeId },
-      },
-    );
-  }
-
-  return matched.length;
-}
-
 export interface ManageInboundRouteInput {
   tenantId: string;
   routeId: string;
@@ -522,7 +580,7 @@ export async function listInboundRoutes(
     throw new Error(`inbound_route_list_failed: ${error.message}`);
   }
 
-  return (data ?? []) as SupportInboundRoute[];
+  return z.array(supportInboundRouteSchema).parse(data ?? []);
 }
 
 export async function updateInboundRoute(

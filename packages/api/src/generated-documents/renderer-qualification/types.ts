@@ -301,9 +301,11 @@ export interface OperationalSuites {
   };
   fairness: {
     heavy_tenant_items: number;
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact heavy-item wire key (AL-2728).
     heavy_item_shape: "long_100_plus_pages";
     light_tenants: number;
     light_items_each: number;
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact light-item wire key (AL-2728).
     light_item_shape: "short_one_page";
     claim_bound_multiplier: number;
     /**

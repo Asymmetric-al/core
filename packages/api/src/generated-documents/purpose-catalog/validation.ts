@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   CA_CASE_IDS,
   DOCUMENT_CASE_IDS,
@@ -52,6 +54,21 @@ const CONTRACT_FIELDS = [
   "launch",
 ] as const;
 
+export class DocumentPurposeContractError extends Error {
+  readonly issues: readonly DocumentPurposeValidationIssue[];
+
+  constructor(
+    message: string,
+    issues: readonly DocumentPurposeValidationIssue[],
+  ) {
+    super(message);
+    this.name = "DocumentPurposeContractError";
+    this.issues = issues;
+  }
+}
+
+const plainObjectSchema = z.object({}).loose();
+
 function issue(
   path: string,
   code: string,
@@ -60,15 +77,8 @@ function issue(
   return { path, code, message };
 }
 
-function includes<T extends string>(
-  values: readonly T[],
-  candidate: string,
-): candidate is T {
-  return (values as readonly string[]).includes(candidate);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function includes(values: readonly string[], candidate: string): boolean {
+  return values.includes(candidate);
 }
 
 const STRING_FIELDS = ["purpose_key", "source_owner"] as const;
@@ -106,14 +116,30 @@ const NESTED_ARRAY_FIELDS: readonly (readonly [string, string])[] = [
   ["delivery_policy", "phase17_routes"],
 ];
 
-function contractShapeIssues(
+function isNumericVersion(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function contractStructureIssues(
   entryId: string,
   contract: DocumentPurposeContract,
 ): DocumentPurposeValidationIssue[] {
   const issues: DocumentPurposeValidationIssue[] = [];
-  const record = contract as unknown as Record<string, unknown>;
+  const parsedContract = plainObjectSchema.safeParse(contract);
 
-  const shapeIssue = (field: string, expected: string) =>
+  if (!parsedContract.success) {
+    return [
+      issue(
+        entryId,
+        "invalid_field_shape",
+        "The contract must be an object; malformed contracts fail closed.",
+      ),
+    ];
+  }
+
+  const record = parsedContract.data;
+
+  const structureIssue = (field: string, expected: string) =>
     issue(
       `${entryId}.${field}`,
       "invalid_field_shape",
@@ -121,54 +147,54 @@ function contractShapeIssues(
     );
 
   for (const field of STRING_FIELDS) {
-    if (typeof record[field] !== "string") {
-      issues.push(shapeIssue(field, "a string"));
+    if (!z.string().safeParse(record[field]).success) {
+      issues.push(structureIssue(field, "a string"));
     }
   }
 
-  if (typeof record.purpose_version !== "number") {
-    issues.push(shapeIssue("purpose_version", "a number"));
+  if (!isNumericVersion(record.purpose_version)) {
+    issues.push(structureIssue("purpose_version", "a number"));
   }
 
   for (const field of OBJECT_FIELDS) {
-    if (!isPlainObject(record[field])) {
-      issues.push(shapeIssue(field, "an object"));
+    if (!plainObjectSchema.safeParse(record[field]).success) {
+      issues.push(structureIssue(field, "an object"));
     }
   }
 
   for (const field of ARRAY_FIELDS) {
     if (!Array.isArray(record[field])) {
-      issues.push(shapeIssue(field, "an array"));
+      issues.push(structureIssue(field, "an array"));
     }
   }
 
   for (const [holder, nested] of NESTED_ARRAY_FIELDS) {
-    const parent = record[holder];
+    const parent = plainObjectSchema.safeParse(record[holder]);
 
-    if (isPlainObject(parent) && !Array.isArray(parent[nested])) {
-      issues.push(shapeIssue(`${holder}.${nested}`, "an array"));
+    if (parent.success && !Array.isArray(parent.data[nested])) {
+      issues.push(structureIssue(`${holder}.${nested}`, "an array"));
     }
   }
 
-  const identityPolicy = record.identity_policy;
+  const identityPolicy = plainObjectSchema.safeParse(record.identity_policy);
 
   if (
-    isPlainObject(identityPolicy) &&
-    typeof identityPolicy.public_reference !== "string"
+    identityPolicy.success &&
+    !z.string().safeParse(identityPolicy.data.public_reference).success
   ) {
-    issues.push(shapeIssue("identity_policy.public_reference", "a string"));
+    issues.push(structureIssue("identity_policy.public_reference", "a string"));
   }
 
-  const launch = record.launch;
+  const launch = plainObjectSchema.safeParse(record.launch);
 
-  if (isPlainObject(launch) && typeof launch.state !== "string") {
-    issues.push(shapeIssue("launch.state", "a string"));
+  if (launch.success && !z.string().safeParse(launch.data.state).success) {
+    issues.push(structureIssue("launch.state", "a string"));
   }
 
   return issues;
 }
 
-export function validateDocumentPurposeContractShape(
+export function validateDocumentPurposeContract(
   entryId: string,
   contract: DocumentPurposeContract,
 ): DocumentPurposeValidationIssue[] {
@@ -212,7 +238,7 @@ export function validateDocumentPurposeContractShape(
   // Structural shape gate: runtime input with the right field names but the
   // wrong shapes must produce stable issues, never a raw TypeError from a
   // deeper dereference. Any shape defect stops validation here.
-  issues.push(...contractShapeIssues(entryId, contract));
+  issues.push(...contractStructureIssues(entryId, contract));
 
   if (issues.some((item) => item.code === "invalid_field_shape")) {
     return issues;
@@ -635,7 +661,7 @@ export function validateDocumentPurposeCatalog(
 
     seenIdentities.set(identity, entryId);
 
-    issues.push(...validateDocumentPurposeContractShape(entryId, contract));
+    issues.push(...validateDocumentPurposeContract(entryId, contract));
   }
 
   return issues;

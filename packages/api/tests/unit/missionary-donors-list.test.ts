@@ -226,6 +226,41 @@ const pledges = [
 ];
 
 describe("buildMissionaryDonorRows", () => {
+  it("keeps absent activity and pledge dates distinct from the donor's join date", () => {
+    const result = buildMissionaryDonorRows({
+      workerId: missionaryProfileId,
+      donors: [namedDonor],
+      activities: [
+        {
+          id: "note",
+          donor_id: namedDonor.id,
+          created_at: null,
+          title: "Undated",
+        },
+      ],
+      pledges: [
+        {
+          id: "pledge",
+          donor_id: namedDonor.id,
+          amount: 250,
+          created_at: null,
+          total_paid: 0,
+          total_expected: 500,
+        },
+      ],
+    });
+
+    expect(result).toMatchObject([
+      {
+        joined_date: namedDonor.created_at,
+        activities: [{ date: null }],
+        recurring_donations: [
+          { start_date: null, total_paid: 0, total_expected: 500 },
+        ],
+      },
+    ]);
+  });
+
   const rows = buildMissionaryDonorRows({
     workerId: missionaryProfileId,
     donors: [

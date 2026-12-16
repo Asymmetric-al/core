@@ -249,11 +249,16 @@ async function verifyFirstPaint(
   check: () => Promise<void>,
 ) {
   const errors = watchHydrationErrors(page);
-  const scripts = Promise.withResolvers<void>();
+  let releaseScripts: () => void = () => undefined;
+
+  const scripts = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+
   await page.route(
     (url) => url.pathname.endsWith(".js"),
     async (route) => {
-      await scripts.promise;
+      await scripts;
       await route.continue();
     },
   );
@@ -262,7 +267,7 @@ async function verifyFirstPaint(
     await page.goto(path, { waitUntil: "commit" });
     await check();
   } finally {
-    scripts.resolve();
+    releaseScripts();
   }
 
   await page.waitForLoadState("load");

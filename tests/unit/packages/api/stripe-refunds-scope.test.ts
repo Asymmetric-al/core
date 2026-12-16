@@ -617,6 +617,64 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     },
   );
 
+  it.each([
+    {
+      donationId: "missing",
+      reason:
+        "The original payment cannot be identified. Posting remains blocked.",
+    },
+    {
+      donationId: "don_a",
+      reason:
+        "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
+    },
+  ])(
+    "propagates a failed manual review write once for $donationId",
+    async ({ donationId, reason }) => {
+      const failure = new Error("review write failed");
+      h.note.mockRejectedValueOnce(failure);
+
+      const attempt = {
+        id: "attempt-review",
+        tenantId: TENANT_A,
+        donationId,
+        idempotencyKey: "key-review",
+        requestedAmount: 5000,
+        state: "claimed" as const,
+        providerOutcome: null,
+        providerReferenceId: null,
+        correctionId: null,
+        claimedAt: "2026-12-01T00:00:00.000Z",
+        finalizedAt: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+
+      const db = donationsDb();
+
+      await expect(
+        reconcileAgedClaimedContributionRefundAttempt({
+          supabaseAdmin: db.client,
+          attempt,
+          stripe: {
+            refunds: {
+              retrieve: vi.fn(),
+              list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
+            },
+            charges: { retrieve: vi.fn() },
+          },
+        }),
+      ).rejects.toBe(failure);
+
+      expect(h.note).toHaveBeenCalledExactlyOnceWith({
+        supabaseAdmin: db.client,
+        attempt,
+        reason,
+        needsPerson: true,
+      });
+    },
+  );
+
   it("K2: a failed read proves nothing after retention, so the next scan can record the refund", async () => {
     const db = donationsDb();
 

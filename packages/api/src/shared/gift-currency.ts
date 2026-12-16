@@ -1,3 +1,4 @@
+import { isText } from "./json-coerce";
 import { isSupportedCurrency } from "../money";
 
 import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
@@ -35,7 +36,7 @@ export function effectiveGiftCurrency(
       continue;
     }
 
-    currency = typeof values.currency === "string" ? values.currency : null;
+    currency = isText(values.currency) ? values.currency : null;
   }
 
   return lineCurrency(currency);

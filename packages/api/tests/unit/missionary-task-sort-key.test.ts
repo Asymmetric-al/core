@@ -65,7 +65,7 @@ describe("missionary task routes (AL-2678)", () => {
       error: null,
     });
 
-    const mapper = vi.fn(mapMissionaryTask);
+    const mapper = vi.fn(mapMissionaryTask<string>);
     const getHandler = createMissionaryTasksGetHandler({ mapTask: mapper });
     const response = await getHandler(request("GET", undefined));
     expect(mapper.mock.calls[0]?.[0]).toMatchObject({ id: taskId });

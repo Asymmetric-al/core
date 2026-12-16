@@ -183,7 +183,7 @@ async function ownDonorOf(
   input: EvaluateEmailConsentInput,
   loginId: string,
 ): Promise<DonorConsentFlagRow[]> {
-  const own = await findOwnDonor<DonorConsentFlagRow>(
+  const own = await findOwnDonor(
     input.supabaseAdmin,
     { userId: loginId, tenantId: input.tenantId },
     DONOR_FLAGS,

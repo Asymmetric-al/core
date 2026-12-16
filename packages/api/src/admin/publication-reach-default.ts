@@ -15,55 +15,16 @@ const setReachDefaultBodySchema = z
   })
   .strict();
 
-type ReachDefaultRow = {
-  default_reach?: unknown;
-  reason?: unknown;
-  set_at?: unknown;
-};
+const storedText = z.string();
 
-function parseSetDefaultPayload(data: unknown): {
-  defaultReach: "listed" | "link_only";
-  setAt: string;
-} {
-  if (!data || typeof data !== "object") {
-    throw new ApiHttpError(500, "Failed to set default publication reach");
-  }
-
-  const record = data as Record<string, unknown>;
-
-  if (
-    (record.default_reach !== "listed" &&
-      record.default_reach !== "link_only") ||
-    typeof record.set_at !== "string"
-  ) {
-    throw new ApiHttpError(500, "Failed to set default publication reach");
-  }
-
-  return {
-    defaultReach: record.default_reach,
-    setAt: record.set_at,
-  };
-}
+const savedReachDefaultSchema = z.object({
+  default_reach: z.enum(["listed", "link_only"]),
+  set_at: z.string(),
+});
 
 export const GET = withOperation(
   async ({ auth, sessionClient }) => {
-    const { data, error } = await (
-      sessionClient as unknown as {
-        from: (table: "publication_reach_defaults") => {
-          select: (columns: "default_reach, reason, set_at") => {
-            eq: (
-              column: "tenant_id",
-              value: string,
-            ) => {
-              maybeSingle: () => Promise<{
-                data: ReachDefaultRow | null;
-                error: { code?: string; message?: string } | null;
-              }>;
-            };
-          };
-        };
-      }
-    )
+    const { data, error } = await sessionClient
       .from("publication_reach_defaults")
       .select("default_reach, reason, set_at")
       .eq("tenant_id", auth.tenantId)
@@ -77,6 +38,9 @@ export const GET = withOperation(
       throw new ApiHttpError(500, "Failed to load default publication reach");
     }
 
+    const reason = storedText.safeParse(data?.reason);
+    const setAt = storedText.safeParse(data?.set_at);
+
     const reach =
       data?.default_reach === "listed" || data?.default_reach === "link_only"
         ? data.default_reach
@@ -85,8 +49,8 @@ export const GET = withOperation(
     return NextResponse.json(
       {
         defaultReach: reach,
-        reason: typeof data?.reason === "string" ? data.reason : null,
-        setAt: typeof data?.set_at === "string" ? data.set_at : null,
+        reason: reason.success ? reason.data : null,
+        setAt: setAt.success ? setAt.data : null,
       },
       { status: 200, headers: NO_STORE },
     );
@@ -109,21 +73,14 @@ export const PUT = withOperation(
       );
     }
 
-    const { data, error } = await (
-      sessionClient as unknown as {
-        rpc: (
-          name: "set_publication_reach_default",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: { code?: string; message?: string } | null;
-        }>;
-      }
-    ).rpc("set_publication_reach_default", {
-      p_tenant_id: auth.tenantId,
-      p_default_reach: parsed.defaultReach,
-      p_reason: parsed.reason,
-    });
+    const { data, error } = await sessionClient.rpc(
+      "set_publication_reach_default",
+      {
+        p_tenant_id: auth.tenantId,
+        p_default_reach: parsed.defaultReach,
+        p_reason: parsed.reason,
+      },
+    );
 
     if (error) {
       if (error.code === "42501") {
@@ -144,12 +101,16 @@ export const PUT = withOperation(
       throw new ApiHttpError(500, "Failed to set default publication reach");
     }
 
-    const saved = parseSetDefaultPayload(data);
+    const saved = savedReachDefaultSchema.safeParse(data);
+
+    if (!saved.success) {
+      throw new ApiHttpError(500, "Failed to set default publication reach");
+    }
 
     return NextResponse.json(
       {
-        defaultReach: saved.defaultReach,
-        setAt: saved.setAt,
+        defaultReach: saved.data.default_reach,
+        setAt: saved.data.set_at,
       },
       { status: 200, headers: NO_STORE },
     );

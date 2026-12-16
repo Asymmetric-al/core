@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { NonRetriableError } from "inngest";
 
 import { workflowEventEnvelopeSchema } from "./events";
@@ -28,7 +29,7 @@ export function envelopeInvalidMessage(error: ZodError): string {
  * schemaVersion-2 negotiation belongs.
  */
 export function parseWorkflowEnvelopeOrThrow(
-  data: unknown,
+  data: Json | undefined,
 ): WorkflowEventEnvelope {
   const parsed = workflowEventEnvelopeSchema.safeParse(data);
 

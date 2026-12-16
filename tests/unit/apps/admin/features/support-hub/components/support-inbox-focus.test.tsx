@@ -991,6 +991,20 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     expectScrolledIntoView(boardCard("Address update"));
   });
 
+  it("remembers the card's new position if another card leaves before it", async () => {
+    fixture.rows = [...ROWS, conversation("four", "Address change", 3)];
+    route.set({ status: "open" });
+    const view = render(<SupportInbox />);
+    await openFromCard("Address update");
+
+    await land(view, "one", "resolved");
+    await land(view, "two", "resolved");
+    await closeWithEscape();
+
+    await waitFor(() => expect(focused()).toBe(boardCard("Gift aid form")));
+    expectScrolledIntoView(boardCard("Gift aid form"));
+  });
+
   it("focuses the card now in its place when the resolved conversation leaves the list", async () => {
     route.set({ status: "open" });
     const view = render(<SupportInbox />);

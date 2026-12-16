@@ -76,7 +76,7 @@ export function SuggestionList<T extends SuggestionItem>({
   }, [listboxId, activeOptionId, onActiveOptionChange]);
   React.useEffect(() => {
     const viewport = viewportRef.current;
-    const option = activeOptionRef.current;
+    const option = items[activeIndex] ? activeOptionRef.current : null;
 
     if (!viewport || !option) {
       return;

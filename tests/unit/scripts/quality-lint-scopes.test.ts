@@ -2059,6 +2059,58 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "checks Admin input narrowing, keyboard controls and effect dependencies (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "apps/admin/grant-identity.ts",
+          typed: true,
+          fail: "export function readAction(value: string | null) { return value as string; }\n",
+          clean:
+            "export function readAction(value: string | null) { return value?.trim(); }\n",
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-element-interactions",
+          file: "apps/admin/list-actions.tsx",
+          fail: "export function Actions({ move }: { move: () => void }) { return <ul onKeyDown={move}><li>Next</li></ul>; }\n",
+          clean:
+            'export function Actions({ move }: { move: () => void }) { return <ul><li><button type="button" onClick={move}>Next</button></li></ul>; }\n',
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "apps/admin/preview.tsx",
+          fail: "export function Preview() { return <span tabIndex={0}>Preview</span>; }\n",
+          clean: "export function Preview() { return <span>Preview</span>; }\n",
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-element-interactions",
+          file: "tests/unit/list-actions.test.tsx",
+          fail: "export function Actions({ move }: { move: () => void }) { return <ul onKeyDown={move}><li>Next</li></ul>; }\n",
+          clean:
+            'export function Actions({ move }: { move: () => void }) { return <ul><li><button type="button" onClick={move}>Next</button></li></ul>; }\n',
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "tests/unit/preview.test.tsx",
+          fail: "export function Preview() { return <span tabIndex={0}>Preview</span>; }\n",
+          clean: "export function Preview() { return <span>Preview</span>; }\n",
+        },
+        {
+          rule: "react/exhaustive-effect-dependencies",
+          file: "packages/ui/measure.tsx",
+          fail: 'import { useEffect } from "react";\n\nexport function useMeasure(key: string, measure: () => void) {\n  useEffect(() => { measure(); }, [key, measure]);\n}\n',
+          clean:
+            'import { useEffect } from "react";\n\nexport function useMeasure(key: string, measure: (key: string) => void) {\n  useEffect(() => { measure(key); }, [key, measure]);\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "checks sign-out, capability inputs and the backfill yield (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
@@ -2157,6 +2209,79 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "checks each retired API policy in its workspace (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/preserve-caught-error",
+          file: "packages/api/rethrow.ts",
+          fail: 'export function run(work: () => void) { try { work(); } catch (error) { throw new Error("The work failed"); } }\n',
+          clean:
+            'export function run(work: () => void) { try { work(); } catch (error) { throw new Error("The work failed", { cause: error }); } }\n',
+        },
+        {
+          rule: "unicorn/no-useless-undefined",
+          file: "packages/api/finish.ts",
+          fail: "export function finish(): void { return undefined; }\n",
+          clean:
+            'export function finish(log: (text: string) => void): void { log("done"); }\n',
+        },
+        {
+          rule: "typescript/no-base-to-string",
+          file: "packages/api/label.ts",
+          typed: true,
+          fail: "export function label(input: { id: number }) { return input.toString(); }\n",
+          clean:
+            "export function label(input: { id: number }) { return input.id.toFixed(0); }\n",
+        },
+        {
+          rule: "typescript/no-deprecated",
+          file: "packages/api/tail.ts",
+          typed: true,
+          fail: "export function tail(text: string) { return text.substr(1); }\n",
+          clean:
+            "export function tail(text: string) { return text.slice(1); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-argument",
+          file: "packages/api/size.ts",
+          typed: true,
+          fail: "export function size(text: string) { return Math.abs(JSON.parse(text)); }\n",
+          clean:
+            "export function size(text: string) { return Math.abs(text.length); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-assignment",
+          file: "packages/api/assigned.ts",
+          typed: true,
+          fail: "export function assigned(text: string) { const value: string = JSON.parse(text); return value.length; }\n",
+          clean:
+            "export function assigned(text: string) { return text.trim().length; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-member-access",
+          file: "packages/api/member.ts",
+          typed: true,
+          fail: "export function member(text: string) { return JSON.parse(text).id; }\n",
+          clean:
+            "export function member(text: string) { return text.length; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-return",
+          file: "packages/api/returned.ts",
+          typed: true,
+          fail: "export function returned(text: string): string { return JSON.parse(text); }\n",
+          clean:
+            "export function returned(text: string): string { return text.trim(); }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(

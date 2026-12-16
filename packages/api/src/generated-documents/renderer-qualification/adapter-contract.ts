@@ -1,8 +1,10 @@
 import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   digestQualificationValue,
+  isQualificationRecord,
 } from "./canonical";
 
+import type { QualificationValue } from "./canonical";
 import type { RendererAdapterContract } from "./types";
 
 const ADAPTER_CONTRACT_DIGEST_KIND = "phase-18-renderer-adapter-contract";
@@ -20,11 +22,19 @@ const FAILURE_CLASSIFICATIONS = [
 ] as const;
 
 function deepFreezeContract<T>(value: T): T {
-  if (typeof value !== "object" || value === null) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreezeContract(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  if (!isQualificationRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  for (const child of Object.values(value)) {
     deepFreezeContract(child);
   }
 
@@ -117,57 +127,62 @@ export function digestRendererAdapterContract(contract: unknown): string {
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST =
   digestRendererAdapterContract(PHASE_18_RENDERER_ADAPTER_CONTRACT);
 
+type ProtocolValue =
+  | boolean
+  | string
+  | readonly string[]
+  | { readonly [key: string]: ProtocolValue };
+
+function isProtocolArray(
+  value: QualificationValue,
+): value is readonly QualificationValue[] {
+  return Array.isArray(value);
+}
+
 function hasExactProtocolValue(
-  actual: unknown,
-  expected: unknown,
+  actual: QualificationValue,
+  expected: ProtocolValue,
   ancestors = new WeakSet(),
 ): boolean {
   if (actual === expected) {
     return true;
   }
 
-  if (
-    typeof actual !== "object" ||
-    actual === null ||
-    typeof expected !== "object" ||
-    expected === null
-  ) {
-    return false;
+  if (isProtocolArray(actual) && isProtocolArray(expected)) {
+    if (ancestors.has(actual) || actual.length !== expected.length) {
+      return false;
+    }
+
+    ancestors.add(actual);
+
+    try {
+      return expected.every((item, index) =>
+        hasExactProtocolValue(actual[index], item, ancestors),
+      );
+    } finally {
+      ancestors.delete(actual);
+    }
   }
 
-  if (ancestors.has(actual)) {
+  if (
+    !isQualificationRecord(actual) ||
+    !isQualificationRecord(expected) ||
+    ancestors.has(actual)
+  ) {
     return false;
   }
 
   ancestors.add(actual);
 
   try {
-    if (Array.isArray(actual) || Array.isArray(expected)) {
-      return (
-        Array.isArray(actual) &&
-        Array.isArray(expected) &&
-        actual.length === expected.length &&
-        expected.every((item, index) =>
-          hasExactProtocolValue(actual[index], item, ancestors),
-        )
-      );
-    }
-
-    const actualRecord = actual as Record<string, unknown>;
-    const expectedRecord = expected as Record<string, unknown>;
-    const actualKeys = Object.keys(actualRecord);
-    const expectedKeys = Object.keys(expectedRecord);
+    const expectedFields = Object.entries(expected);
 
     return (
-      actualKeys.length === expectedKeys.length &&
-      expectedKeys.every(
-        (key) =>
-          Object.hasOwn(actualRecord, key) &&
-          hasExactProtocolValue(
-            actualRecord[key],
-            expectedRecord[key],
-            ancestors,
-          ),
+      Object.keys(actual).length === expectedFields.length &&
+      expectedFields.every(
+        ([key, expectedValue]) =>
+          Object.hasOwn(actual, key) &&
+          hasExactProtocolValue(actual[key], expectedValue, ancestors),
       )
     );
   } finally {
@@ -178,5 +193,8 @@ function hasExactProtocolValue(
 export function isPhase18RendererAdapterContract(
   value: unknown,
 ): value is RendererAdapterContract {
-  return hasExactProtocolValue(value, PHASE_18_RENDERER_ADAPTER_CONTRACT);
+  return (
+    isQualificationRecord(value) &&
+    hasExactProtocolValue(value, PHASE_18_RENDERER_ADAPTER_CONTRACT)
+  );
 }

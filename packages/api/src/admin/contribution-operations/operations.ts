@@ -4,8 +4,9 @@ import { isCompletedContributionPaymentStatus } from "./catalog";
 import { mergeCrmPostLinksByAuthority } from "./crm-post-state";
 import { buildContributionDetail } from "./detail-read-model";
 import { resolveTenantReceiptDeliveryPolicy } from "./receipt-delivery";
+import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
-import { asString, isRecord } from "../../shared/json-coerce";
+import { asString, isRecord, isText } from "../../shared/json-coerce";
 import {
   isCountedIntake,
   loadGiftHolds,
@@ -26,7 +27,6 @@ import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
 import type { ContributionDetail } from "./detail-read-model";
-import type { TenantReceiptDeliveryPolicyRow } from "./receipt-delivery";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -37,6 +37,7 @@ import type {
 } from "../contribution-shared/effective-values";
 import type { SharedContributionCorrectionState } from "../contribution-shared/row-contract";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Json, JsonObject, Tables } from "@asym/database/types";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -58,26 +59,32 @@ function detailReaderOf(
     : { supabaseAdmin: input.supabaseAdmin };
 }
 
-type JsonRecord = Record<string, unknown>;
-
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function asNumber(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
 }
 
-function asNullableNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+function isNumber(value: Json | undefined): value is number {
+  return typeof value === "number";
 }
 
-function asStringArray(value: unknown): string[] {
+function asNullableNumber(value: Json | undefined): number | null {
+  return isNumber(value) && Number.isFinite(value) ? value : null;
+}
+
+function asNullableBoolean(value: Json | undefined): boolean | null {
+  return value === true || value === false ? value : null;
+}
+
+function asStringArray(value: Json | undefined): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
 
   return value.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0,
+    (entry): entry is string => isText(entry) && entry.length > 0,
   );
 }
 
@@ -90,14 +97,14 @@ function assertNoError(
   }
 }
 
-function normalizeDonation(row: JsonRecord) {
+function normalizeDonation(row: Partial<Tables<"donations">>) {
   return {
     id: asString(row.id) ?? "",
     tenantId: asString(row.tenant_id) ?? "",
     donorId: asString(row.donor_id),
     missionaryId: asString(row.missionary_id),
     fundId: asString(row.fund_id),
-    amount: asNumber(row.amount),
+    amount: asNullableNumber(row.amount) ?? 0,
     currency: asString(row.currency) ?? "usd",
     status: asString(row.status),
     donationType: asString(row.donation_type),
@@ -109,7 +116,7 @@ function normalizeDonation(row: JsonRecord) {
     stripeChargeId: asString(row.stripe_charge_id),
     stripeRefundIds: asStringArray(row.stripe_refund_ids),
     providerAccountRef: asString(row.provider_account_ref),
-    livemode: typeof row.livemode === "boolean" ? row.livemode : null,
+    livemode: asNullableBoolean(row.livemode),
     giftDate:
       asString(row.gift_date) ??
       asString(row.created_at) ??
@@ -122,7 +129,7 @@ function normalizeDonation(row: JsonRecord) {
     errorCode: asString(row.error_code),
     errorMessage: asString(row.error_message),
     refundedAt: asString(row.refunded_at),
-    refundAmount: asNumber(row.refund_amount),
+    refundAmount: asNullableNumber(row.refund_amount) ?? 0,
     source: asString(row.source),
     intakeFormat: asString(row.intake_format),
     createdAt: asString(row.created_at) ?? new Date(0).toISOString(),
@@ -202,7 +209,7 @@ async function loadContributionAdjustments(input: {
 
   assertNoError(error, "Failed to load contribution adjustments.");
 
-  return ((data ?? []) as JsonRecord[]).map(mapContributionAdjustmentRow);
+  return (data ?? []).map(mapContributionAdjustmentRow);
 }
 
 async function maybeFetchTenantRow(input: {
@@ -210,7 +217,7 @@ async function maybeFetchTenantRow(input: {
   table: "donors" | "donor_pledges";
   tenantId: string;
   id: string | null;
-}): Promise<JsonRecord | null> {
+}): Promise<JsonObject | null> {
   if (!input.id) {
     return null;
   }
@@ -243,11 +250,9 @@ async function maybeFetchTenantRow(input: {
 }
 
 function uniqueReferenceIds(ids: (string | null | undefined)[]): string[] {
-  return Array.from(
-    new Set(
-      ids.filter((id): id is string => typeof id === "string" && id !== ""),
-    ),
-  );
+  return [
+    ...new Set(ids.filter((id): id is string => isText(id) && id !== "")),
+  ];
 }
 
 async function loadDesignationMissionaries(
@@ -279,7 +284,7 @@ async function loadDesignationMissionaries(
     "Failed to load contribution missionary metadata.",
   );
 
-  return ((missionariesResult.data ?? []) as JsonRecord[]).map((row) => ({
+  return (missionariesResult.data ?? []).map((row) => ({
     id: asString(row.id) ?? "",
     display_name: resolveContributionProfileLabel(
       isRecord(row.profile) ? row.profile : null,
@@ -315,18 +320,15 @@ export async function loadDesignationSetData(
 
   assertNoError(allocationsResult.error, "Failed to load designation lines.");
 
-  const allocations = ((allocationsResult.data ?? []) as JsonRecord[]).map(
-    (row) => ({
-      id: asString(row.id) ?? "",
-      line_number: typeof row.line_number === "number" ? row.line_number : null,
-      amount: asNumber(row.amount),
-      fund_id: asString(row.fund_id),
-      missionary_id: asString(row.missionary_id),
-      memo: asString(row.memo),
-      is_fee_cover:
-        typeof row.is_fee_cover === "boolean" ? row.is_fee_cover : null,
-    }),
-  );
+  const allocations = (allocationsResult.data ?? []).map((row) => ({
+    id: asString(row.id) ?? "",
+    line_number: isNumber(row.line_number) ? row.line_number : null,
+    amount: asNullableNumber(row.amount) ?? 0,
+    fund_id: asString(row.fund_id),
+    missionary_id: asString(row.missionary_id),
+    memo: asString(row.memo),
+    is_fee_cover: asNullableBoolean(row.is_fee_cover),
+  }));
 
   const fundIds = uniqueReferenceIds([
     input.donationFundId,
@@ -360,7 +362,7 @@ export async function loadDesignationSetData(
     "Failed to load contribution fund metadata.",
   );
 
-  const funds = ((fundsResult.data ?? []) as JsonRecord[]).map((row) => ({
+  const funds = (fundsResult.data ?? []).map((row) => ({
     id: asString(row.id) ?? "",
     name: asString(row.name),
     missionary_id: asString(row.missionary_id),
@@ -381,10 +383,7 @@ type EffectiveContributionDesignationLines = NonNullable<
 function collectEffectiveReferenceIds(input: {
   effective: { fundId: string | null; missionaryId: string | null };
   effectiveDesignationLines: EffectiveContributionDesignationLines | null;
-}): {
-  fundIds: (string | null | undefined)[];
-  missionaryIds: (string | null | undefined)[];
-} {
+}) {
   const fundIds: (string | null | undefined)[] = [input.effective.fundId];
 
   const missionaryIds: (string | null | undefined)[] = [
@@ -399,19 +398,27 @@ function collectEffectiveReferenceIds(input: {
   return { fundIds, missionaryIds };
 }
 
-function mapCrmLinks(rows: unknown): CrmPostLinkInput[] {
-  const links: CrmPostLinkInput[] = ((rows ?? []) as JsonRecord[]).map(
-    (link) => ({
-      id: asString(link.id) ?? "",
-      scope: link.scope === "designation" ? "designation" : "parent",
-      allocationId: asString(link.allocation_id),
-      linkStatus: asString(link.link_status),
-      twentyRecordId: asString(link.twenty_record_id),
-      lastError: asString(link.last_error),
-    }),
-  );
+type CrmLinkRow = Pick<
+  Tables<"donation_crm_links">,
+  | "id"
+  | "scope"
+  | "allocation_id"
+  | "link_status"
+  | "twenty_record_id"
+  | "last_error"
+>;
 
-  return Array.from(new Map(links.map((link) => [link.id, link])).values());
+function mapCrmLinks(rows: CrmLinkRow[] | null): CrmPostLinkInput[] {
+  const links: CrmPostLinkInput[] = (rows ?? []).map((link) => ({
+    id: asString(link.id) ?? "",
+    scope: link.scope === "designation" ? "designation" : "parent",
+    allocationId: asString(link.allocation_id),
+    linkStatus: asString(link.link_status),
+    twentyRecordId: asString(link.twenty_record_id),
+    lastError: asString(link.last_error),
+  }));
+
+  return [...new Map(links.map((link) => [link.id, link])).values()];
 }
 
 const HISTORY_LIMIT = 50;
@@ -436,11 +443,11 @@ function compareHistoryEventsNewestFirst(
   return left.id.localeCompare(right.id);
 }
 
-const COMMAND_HISTORY_ACTIONS: Readonly<Record<string, string>> = {
-  staged_gift_posted: "approve_staged_gift",
-  staged_gift_donor_relinked: "donor_relink",
-  receipt_resend_requested: "resend_receipt",
-};
+const COMMAND_HISTORY_ACTIONS = new Map<string, ContributionActionType>([
+  ["staged_gift_posted", "approve_staged_gift"],
+  ["staged_gift_donor_relinked", "donor_relink"],
+  ["receipt_resend_requested", "resend_receipt"],
+]);
 
 async function loadCommandHistory(input: {
   sessionClient: RequestSessionClient;
@@ -462,7 +469,7 @@ async function loadCommandHistory(input: {
       "resource_id",
       postedGiftId ? [input.stagedGiftId, postedGiftId] : [input.stagedGiftId],
     )
-    .in("action", Object.keys(COMMAND_HISTORY_ACTIONS))
+    .in("action", [...COMMAND_HISTORY_ACTIONS.keys()])
     .order("created_at", { ascending: false })
     .limit(HISTORY_LIMIT);
 
@@ -475,7 +482,7 @@ async function loadCommandHistory(input: {
       ? [
           {
             id: row.id,
-            actionType: COMMAND_HISTORY_ACTIONS[row.action] ?? row.action,
+            actionType: COMMAND_HISTORY_ACTIONS.get(row.action) ?? row.action,
             sourceSurface: asString(details.source_surface) ?? "api",
             reason: null,
             createdAt: row.created_at,
@@ -491,6 +498,17 @@ type ContributionDetailReadInput = ContributionDetailReader & {
   withHolds?: boolean;
   postedClient?: PostedContributionRowsSourceClient;
 };
+
+async function loadContributionHolds(
+  input: ContributionDetailReadInput,
+  stagedGiftId: string,
+) {
+  if (input.sessionClient) {
+    return await loadStaffGiftHolds(input.sessionClient, stagedGiftId);
+  }
+
+  return await loadGiftHolds(input.supabaseAdmin, input.tenantId, stagedGiftId);
+}
 
 async function loadContributionOperationDetail(
   input: ContributionDetailReadInput,
@@ -631,16 +649,10 @@ async function loadContributionOperationDetail(
         holds:
           input.withHolds === false
             ? []
-            : input.sessionClient
-              ? await loadStaffGiftHolds(
-                  input.sessionClient,
-                  asString(stagedGiftResult.data.id) ?? "",
-                )
-              : await loadGiftHolds(
-                  input.supabaseAdmin,
-                  input.tenantId,
-                  asString(stagedGiftResult.data.id) ?? "",
-                ),
+            : await loadContributionHolds(
+                input,
+                asString(stagedGiftResult.data.id) ?? "",
+              ),
       }
     : null;
 
@@ -782,7 +794,7 @@ async function loadContributionOperationDetail(
     : null;
 
   const pledgeGiftHistoryRows = Array.isArray(pledgeGiftHistoryResult.data)
-    ? (pledgeGiftHistoryResult.data as JsonRecord[])
+    ? pledgeGiftHistoryResult.data
     : [];
 
   const latestPledgeGiftRow = pledgeGiftHistoryRows[0];
@@ -810,15 +822,13 @@ async function loadContributionOperationDetail(
       ) ?? null)
     : null;
 
-  const operationEvents = ((auditResult.data ?? []) as JsonRecord[]).map(
-    (event) => ({
-      id: asString(event.id) ?? "",
-      actionType: asString(event.operation) ?? "unknown",
-      sourceSurface: asString(event.source_surface) ?? "api",
-      reason: asString(event.reason),
-      createdAt: asString(event.created_at) ?? new Date(0).toISOString(),
-    }),
-  );
+  const operationEvents = (auditResult.data ?? []).map((event) => ({
+    id: asString(event.id) ?? "",
+    actionType: asString(event.operation) ?? "unknown",
+    sourceSurface: asString(event.source_surface) ?? "api",
+    reason: asString(event.reason),
+    createdAt: asString(event.created_at) ?? new Date(0).toISOString(),
+  }));
 
   const commandEvents =
     input.sessionClient && stagedGift?.id
@@ -838,27 +848,17 @@ async function loadContributionOperationDetail(
     postedLines,
     postedCorrectionState,
     donation,
-    donor: donorRow
-      ? {
-          id: asString(donorRow.id) ?? donation.donorId ?? "",
-          profileId: null,
-          name: asString(donorRow.name),
-          email: asString(donorRow.email),
-          phone: asString(donorRow.phone),
-          mobile: asString(donorRow.mobile),
-          location: asString(donorRow.location),
-          organization: asString(donorRow.organization),
-        }
-      : donation.donorId
+    donor:
+      donorRow || donation.donorId
         ? {
-            id: donation.donorId,
+            id: asString(donorRow?.id) ?? donation.donorId ?? "",
             profileId: null,
-            name: null,
-            email: null,
-            phone: null,
-            mobile: null,
-            location: null,
-            organization: null,
+            name: asString(donorRow?.name),
+            email: asString(donorRow?.email),
+            phone: asString(donorRow?.phone),
+            mobile: asString(donorRow?.mobile),
+            location: asString(donorRow?.location),
+            organization: asString(donorRow?.organization),
           }
         : null,
     fund: primaryFund,
@@ -868,16 +868,12 @@ async function loadContributionOperationDetail(
     stagedGift,
     auditEvents,
     revisionAuditEvents: operationEvents,
-    corrections: ((correctionResult.data ?? []) as JsonRecord[]).map(
-      (correction) => ({
-        id: asString(correction.id) ?? "",
-        correctionType: asString(correction.correction_type) ?? "unknown",
-        status: asString(correction.status) ?? "pending",
-      }),
-    ),
-    correctionRequests: (
-      (correctionRequestResult.data ?? []) as JsonRecord[]
-    ).map((request) => ({
+    corrections: (correctionResult.data ?? []).map((correction) => ({
+      id: asString(correction.id) ?? "",
+      correctionType: asString(correction.correction_type) ?? "unknown",
+      status: asString(correction.status) ?? "pending",
+    })),
+    correctionRequests: (correctionRequestResult.data ?? []).map((request) => ({
       id: asString(request.id) ?? "",
       actionType: asString(request.action_type) ?? "unknown",
       status: asString(request.status) ?? "pending",
@@ -895,7 +891,7 @@ async function loadContributionOperationDetail(
           id: asString(pledgeRow.id) ?? donation.pledgeId ?? "",
           status: asString(pledgeRow.status),
           frequency: asString(pledgeRow.frequency),
-          amountCents: asNumber(pledgeRow.amount),
+          amountCents: asNullableNumber(pledgeRow.amount) ?? 0,
           currencyCode: (asString(pledgeRow.currency) ?? "usd").toUpperCase(),
           fundId: asString(pledgeRow.fund_id),
           fundName: pledgeFund ? asString(pledgeFund.name) : null,
@@ -918,10 +914,6 @@ export async function loadContributionDetailFromSupabase(
   input: ContributionDetailReadInput,
 ): Promise<ContributionDetail> {
   return await loadContributionOperationDetail(input);
-}
-
-function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
 }
 
 export async function loadReceiptDeliveryContext(
@@ -953,16 +945,10 @@ export async function loadReceiptDeliveryContext(
   assertNoError(policyResult.error, "Failed to load receipt delivery policy.");
   assertNoError(donorResult.error, "Failed to load donor receipt context.");
 
-  const donorRow = donorResult.data as {
-    email?: string | null;
-    do_not_email?: boolean | null;
-    do_not_contact?: boolean | null;
-  } | null;
+  const donorRow = donorResult.data;
 
   return {
-    policy: resolveTenantReceiptDeliveryPolicy(
-      (policyResult.data as TenantReceiptDeliveryPolicyRow | null) ?? null,
-    ),
+    policy: resolveTenantReceiptDeliveryPolicy(policyResult.data ?? null),
     donor: {
       email: donorRow?.email ?? null,
       doNotEmail: donorRow?.do_not_email === true,

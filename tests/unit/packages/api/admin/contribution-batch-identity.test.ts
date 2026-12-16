@@ -196,6 +196,67 @@ describe("contribution batch identity", () => {
     await expect(retry(null)).rejects.toMatchObject({ status: 409 });
   });
 
+  it("compares ordered ids and complete nested payloads independently of object key order", async () => {
+    const rows = [
+      storedBatch({
+        selection_snapshot: {
+          extra: true,
+          records: [
+            {
+              payload: { note: "", details: { amount: -2, count: 0 } },
+              id: SEEDED_GIFT,
+            },
+            { id: BATCH_ID.toUpperCase() },
+          ],
+        },
+      }),
+    ];
+
+    const input = {
+      supabaseAdmin: batchesTable(rows),
+      tenantId: TENANT,
+      batchId: BATCH_ID,
+      actorProfileId: ACTOR,
+      actionType: "resend_receipt",
+      recordIds: [SEEDED_GIFT, BATCH_ID],
+      records: [
+        {
+          id: SEEDED_GIFT,
+          payload: { details: { count: 0, amount: -2 }, note: "" },
+        },
+        { id: BATCH_ID, payload: {} },
+      ],
+    };
+
+    await expect(replayContributionBatch(input)).resolves.toMatchObject({
+      batch: { id: BATCH_ID },
+    });
+    await expect(
+      replayContributionBatch({
+        ...input,
+        recordIds: [BATCH_ID, SEEDED_GIFT],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      replayContributionBatch({
+        ...input,
+        records: [
+          { id: SEEDED_GIFT, payload: { details: { count: 0, amount: -2 } } },
+          { id: BATCH_ID },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it.each([[null], [[]], [{ records: [null] }], [{ records: [{ id: 42 }] }]])(
+    "refuses a malformed saved selection %j",
+    async (selection) => {
+      await expect(
+        replay([storedBatch({ selection_snapshot: selection })]),
+      ).rejects.toMatchObject({ status: 409 });
+    },
+  );
+
   it("never replays another organization's batch", async () => {
     await expect(
       replay([storedBatch({ tenant_id: "tenant-2" })]),

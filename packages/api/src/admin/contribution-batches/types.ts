@@ -1,7 +1,13 @@
+import { z } from "zod";
+
 import type {
   ContributionActionType,
   ContributionSourceSurface,
 } from "../contribution-operations/types";
+
+export const batchPayloadSchema = z.record(z.string(), z.unknown());
+
+export type ContributionBatchPayload = z.infer<typeof batchPayloadSchema>;
 
 export type ContributionBatchRiskLevel = "low" | "high";
 
@@ -45,7 +51,7 @@ export interface ContributionBatchRecord {
   id: string;
   stagedGiftId: string | null;
   receiptStatus?: string | null;
-  payload?: Record<string, unknown>;
+  payload?: ContributionBatchPayload;
 }
 
 export interface ContributionBatchAffectedRecord {
@@ -53,7 +59,7 @@ export interface ContributionBatchAffectedRecord {
   contributionId: string;
   stagedGiftId: string | null;
   proposedAction: ContributionActionType;
-  payload?: Record<string, unknown>;
+  payload?: ContributionBatchPayload;
 }
 
 export interface ContributionBatchSkippedRecord {
@@ -99,7 +105,7 @@ export interface ProcessContributionBatchInput {
     reason?: string | null;
     confirmationToken?: string | null;
     actorPermissions?: "finance:manage_contributions"[];
-    payload: Record<string, unknown>;
+    payload: ContributionBatchPayload;
   }) => Promise<{ auditEventId?: string | null; taskIds?: string[] }>;
   createFollowUpTask?: (input: {
     tenantId: string;

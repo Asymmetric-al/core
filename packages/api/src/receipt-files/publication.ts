@@ -9,6 +9,7 @@ import {
 } from "../storage/receipt-file-store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Json } from "@asym/database/types";
 
 type PrintedWorker = readonly [number, string];
 
@@ -24,16 +25,30 @@ const references = z
       line_number: z.number().int().positive(),
       missionary_id: z.guid().nullish(),
       fund_id: z.guid().nullish(),
-      label: z.unknown().optional(),
+      label: z.string().nullable().catch(null).optional(),
     }),
   )
   .nonempty();
+
+export const receiptJsonSchema: z.ZodType<Json> = z.json();
+
+const storageInfoSchema = z.object({
+  metadata: z
+    .object({
+      receiptProjection: receiptJsonSchema.optional(),
+    })
+    .nullish(),
+});
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
 
 export async function receiptFilePublication(
   client: AdminSupabaseClient,
   tenantId: string,
   key: string,
-  snapshot: unknown,
+  snapshot: Json | undefined,
 ) {
   const parsed = references.safeParse(snapshot);
 
@@ -51,11 +66,13 @@ export async function receiptFilePublication(
     return isNotStored(error) ? "missing" : "unavailable";
   }
 
-  if (!data) {
+  const parsedInfo = storageInfoSchema.safeParse(data);
+
+  if (!parsedInfo.success) {
     return "missing";
   }
 
-  const printed = data.metadata?.receiptProjection;
+  const printed = parsedInfo.data.metadata?.receiptProjection;
 
   if (printed === undefined) {
     return lines.every((line) => !line.missionary_id && !line.fund_id)
@@ -74,17 +91,17 @@ export async function receiptFilePublication(
   const owners = new Map<string, string | null>();
 
   if (fundIds.length) {
-    const { data, error } = await client
+    const { data: fundRows, error: fundError } = await client
       .from("funds")
       .select("id, missionary_id")
       .eq("tenant_id", tenantId)
       .in("id", fundIds);
 
-    if (error) {
+    if (fundError) {
       throw new Error("Could not verify receipt fund ownership.");
     }
 
-    for (const fund of data ?? []) {
+    for (const fund of fundRows ?? []) {
       owners.set(fund.id, fund.missionary_id);
     }
 
@@ -98,7 +115,9 @@ export async function receiptFilePublication(
       line.missionary_id ?? (line.fund_id ? owners.get(line.fund_id) : null);
 
     const frozenLabel =
-      line.missionary_id && typeof line.label === "string" ? line.label : null;
+      line.missionary_id && line.label !== null && line.label !== undefined
+        ? line.label
+        : null;
 
     return id ? [{ line: line.line_number, id, frozenLabel }] : [];
   });
@@ -118,9 +137,10 @@ export async function receiptFilePublication(
   }
 
   if (
-    typeof printed !== "string" ||
+    !isString(printed) ||
     !workers.some(
-      ({ id, frozenLabel }) => frozenLabel && frozenLabel !== name(id),
+      ({ id, frozenLabel }) =>
+        frozenLabel !== null && frozenLabel !== "" && frozenLabel !== name(id),
     )
   ) {
     return "withheld";

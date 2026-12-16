@@ -53,7 +53,9 @@ export async function sweepAgedPendingContributionRefunds(input: {
 
     const rows =
       wrapped && startAfter !== null
-        ? page.filter((attempt) => attempt.id <= startAfter)
+        ? page.filter(
+            (attempt) => attempt.id === null || attempt.id <= startAfter,
+          )
         : page;
 
     for (const attempt of rows) {
@@ -79,7 +81,15 @@ export async function sweepAgedPendingContributionRefunds(input: {
     }
 
     if (page.length === REFUND_SWEEP_PAGE_SIZE && rows.length === page.length) {
-      afterId = page[page.length - 1]!.id;
+      const nextId = page.at(-1)?.id;
+
+      if (!nextId) {
+        console.error("[refunds] legacy_refund_scan_failed");
+
+        return { ...totals, scanFailed: true };
+      }
+
+      afterId = nextId;
       continue;
     }
 
