@@ -26,13 +26,12 @@ const assignment = "00000000-0000-4000-8000-0000000000a3";
 const requestId = "00000000-0000-4000-8000-0000000000a4";
 
 function chain(result: () => { data: unknown; error: null }) {
-  const query = {
+  const query = Object.assign(Promise.resolve().then(result), {
     select: () => query,
     eq: () => query,
     order: () => query,
     maybeSingle: async () => result(),
-    then: (resolve: (value: unknown) => unknown) => resolve(result()),
-  };
+  });
 
   return query;
 }

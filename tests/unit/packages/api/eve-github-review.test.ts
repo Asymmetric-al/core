@@ -104,11 +104,11 @@ describe("Eve GitHub review preparation", () => {
     expect(review.body).toContain("identity_data_runtime");
     expect(review.body).toContain("@octocat");
     expect(review.comments[0]).toMatchObject({
-      body: expect.stringContaining("HIGH"),
       path: "packages/auth/context.ts",
       line: 72,
       side: "RIGHT",
     });
+    expect(review.comments[0]?.body).toContain("HIGH");
   });
 
   it("rejects inline findings for files outside the observed PR change", () => {

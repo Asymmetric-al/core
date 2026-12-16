@@ -1,5 +1,13 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET as readHistory } from "../../../../packages/api/src/operator/history";
 import {
   GET as readState,
@@ -209,7 +217,9 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("answers a failure, never the area or a refusal, when the operator session check cannot answer at aal2", async () => {
     h.level = "aal2";
-    const base = h.rpc.getMockImplementation()!;
+    const base = h.rpc.getMockImplementation();
+    assert.isDefined(base);
+
     h.rpc.mockImplementation(async (fn: string) =>
       fn === "platform_operator_session"
         ? {
@@ -229,7 +239,9 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("answers a failure, never the area or a refusal, when the operator session's user lookup cannot answer at aal2", async () => {
     h.level = "aal2";
-    const answer = h.getUser.getMockImplementation()!;
+    const answer = h.getUser.getMockImplementation();
+    assert.isDefined(answer);
+
     h.getUser.mockImplementationOnce(answer).mockResolvedValueOnce({
       data: { user: null },
       error: new AuthRetryableFetchError("Service Unavailable", 503),

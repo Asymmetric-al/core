@@ -62,17 +62,26 @@ function opRequest(
   const host = init.host ?? OPS_HOST;
   const method = init.method ?? "GET";
 
+  if (init.body === undefined) {
+    return new NextRequest(`https://${host}${path}`, {
+      method,
+      headers: {
+        host,
+        authorization: "Bearer operator-fixture",
+        ...init.headers,
+      },
+    });
+  }
+
   return new NextRequest(`https://${host}${path}`, {
     method,
     headers: {
       host,
       authorization: "Bearer operator-fixture",
-      ...(init.body === undefined
-        ? {}
-        : { "content-type": "application/json" }),
+      "content-type": "application/json",
       ...init.headers,
     },
-    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    body: JSON.stringify(init.body),
   });
 }
 
@@ -83,7 +92,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
   let dnsResolveAddress: ReturnType<typeof vi.fn>;
   let readAttachment: ReturnType<typeof vi.fn>;
   let fetchSignedProbe: ReturnType<typeof vi.fn>;
-  let probeRefusal: ReturnType<typeof vi.fn>;
+
+  let probeRefusal: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["probeTransport"]["probeRefusal"]>
+  >;
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -134,7 +146,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         };
       },
     );
-    probeRefusal = vi.fn(async () => ({
+    probeRefusal = vi.fn<
+      DomainOnboardingPorts["probeTransport"]["probeRefusal"]
+    >(async () => ({
       kind: "answered" as const,
       status: 404,
       cacheControl: "no-store",

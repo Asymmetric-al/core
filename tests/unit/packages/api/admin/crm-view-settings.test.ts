@@ -45,12 +45,14 @@ describe("admin/crm/table-preferences/view-settings", () => {
   });
 
   it("ignores unknown keys from older/newer schema versions", () => {
+    const storedColumns = {
+      designation: false,
+      legacyColumn: true,
+    };
+
     const resolved = resolveCrmGiftHistoryViewSettings({
       user: {
-        columns: {
-          designation: false,
-          legacyColumn: true,
-        } as Record<string, boolean>,
+        columns: storedColumns,
       },
       tenantDefault: null,
     });

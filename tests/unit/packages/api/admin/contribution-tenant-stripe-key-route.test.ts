@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { z } from "zod";
 
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -197,7 +198,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
           { params: Promise.resolve({ contributionId: CONTRIBUTION }) },
         );
 
-        const body = (await response.json()) as Record<string, unknown>;
+        const body = z.looseObject({}).parse(await response.json());
 
         expect(response.status).toBe(500);
         expect(body.error).toBe("Internal error");

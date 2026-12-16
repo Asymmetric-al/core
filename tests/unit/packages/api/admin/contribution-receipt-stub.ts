@@ -1,4 +1,6 @@
 import { mailRpc } from "../email/mail-gateway-emulation";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
+import { assert } from "vitest";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -136,7 +138,11 @@ export function topLevel(text: string) {
 
   parts.push(text.slice(start));
 
-  return parts.map((p) => p.trim()).filter(Boolean);
+  return parts.flatMap((p) => {
+    const trimmed = p.trim();
+
+    return trimmed === "" ? [] : [trimmed];
+  });
 }
 
 export function project(row: Row, select: string): Row {
@@ -144,11 +150,20 @@ export function project(row: Row, select: string): Row {
 
   for (const part of topLevel(select)) {
     const embed = /^(?:(\w+):)?(\w+)(?:![\w!]+)?\((.+)\)$/s.exec(part);
-    const key = embed ? (embed[1] ?? embed[2]!) : null;
+    const key = embed ? (embed[1] ?? embed[2]) : null;
 
     if (embed && key && EMBEDDED.has(key)) {
-      const value = row[key] as Row | null | undefined;
-      out[key] = value ? project(value, embed[3]!) : (value ?? null);
+      const value = row[key];
+      const inner = embed[3];
+      assert.isDefined(inner);
+
+      if (value === null || value === undefined) {
+        out[key] = null;
+      } else if (isRecord(value)) {
+        out[key] = project(value, inner);
+      } else {
+        throw new Error(`the stub's embedded "${key}" is not a row`);
+      }
     } else if (part === "*") {
       for (const [k, v] of Object.entries(row)) {
         if (!EMBEDDED.has(k)) {
@@ -325,7 +340,12 @@ function uniqueRefusal(
   skip: ReadonlySet<Row>,
 ): { code: string; message: string } | null {
   for (const key of TABLE_RULES[table]?.unique ?? []) {
-    if (key.some((column) => candidate[column] == null)) {
+    if (
+      key.some(
+        (column) =>
+          candidate[column] === null || candidate[column] === undefined,
+      )
+    ) {
       continue;
     }
 
@@ -388,10 +408,13 @@ export class QueryBuilder {
   private readonly neqs: [string, unknown][] = [];
   private readonly ors: [string, string, string][][] = [];
 
-  constructor(
-    private readonly table: string,
-    private readonly state: State,
-  ) {}
+  private readonly table: string;
+  private readonly state: State;
+
+  constructor(table: string, state: State) {
+    this.table = table;
+    this.state = state;
+  }
 
   select(columns = "*") {
     if (this.operation === "select") {
@@ -427,8 +450,10 @@ export class QueryBuilder {
     this.ors.push(
       filters.split(",").map((clause) => {
         const [column, op, ...rest] = clause.split(".");
+        assert.isDefined(column, clause);
+        assert.isDefined(op, clause);
 
-        return [column!, op!, rest.join(".")];
+        return [column, op, rest.join(".")];
       }),
     );
 
@@ -463,9 +488,13 @@ export class QueryBuilder {
   }
 
   private cell(row: Row, column: string) {
-    return column.startsWith("metadata->>")
-      ? (row.metadata as Row | undefined)?.[column.slice("metadata->>".length)]
-      : row[column];
+    if (!column.startsWith("metadata->>")) {
+      return row[column];
+    }
+
+    return isRecord(row.metadata)
+      ? row.metadata[column.slice("metadata->>".length)]
+      : undefined;
   }
 
   private matches(row: Row) {
@@ -476,16 +505,18 @@ export class QueryBuilder {
         clauses.some(([column, op, value]) => {
           const actual = this.cell(row, column);
 
+          const missing = actual === null || actual === undefined;
+
           if (op === "is" && value === "null") {
-            return actual == null;
+            return missing;
           }
 
           if (op === "eq") {
-            return actual != null && String(actual) === value;
+            return !missing && String(actual) === value;
           }
 
           if (op === "neq") {
-            return actual != null && String(actual) !== value;
+            return !missing && String(actual) !== value;
           }
 
           throw new Error(`the stub cannot filter ${column}.${op}.${value}`);
@@ -613,8 +644,12 @@ export class QueryBuilder {
       case "missionaries": {
         const wantsPublicName = /\bworker_public_name\b/.test(this.columns);
 
-        if (wantsPublicName && (state.failWorkerNames ?? 0) > 0) {
-          state.failWorkerNames! -= 1;
+        if (
+          wantsPublicName &&
+          state.failWorkerNames !== undefined &&
+          state.failWorkerNames > 0
+        ) {
+          state.failWorkerNames -= 1;
 
           return {
             data: null,
@@ -645,9 +680,10 @@ export class QueryBuilder {
       case "funds": {
         if (
           this.columns === "id, name, system_purpose, missionary_id" &&
-          (state.failFundWorkers ?? 0) > 0
+          state.failFundWorkers !== undefined &&
+          state.failFundWorkers > 0
         ) {
-          state.failFundWorkers! -= 1;
+          state.failFundWorkers -= 1;
 
           return { data: null, error: { message: "funds are unavailable" } };
         }
@@ -664,31 +700,33 @@ export class QueryBuilder {
 
       case "account_links": {
         return {
-          data: ACCOUNT_LINK_ROWS.filter(
-            (row) =>
-              this.inValues.includes(row.party_id) &&
-              this.eqs.every(([column, value]) => row[column] === value),
-          ).map((row) => project(row, this.columns)),
+          data: ACCOUNT_LINK_ROWS.flatMap((row) =>
+            this.inValues.includes(row.party_id) &&
+            this.eqs.every(([column, value]) => row[column] === value)
+              ? [project(row, this.columns)]
+              : [],
+          ),
           error: null,
         };
       }
 
       case "profiles": {
         return {
-          data: PROFILE_ROWS.filter((row) =>
-            this.inValues.includes(row.id),
-          ).map((row) => project(row, this.columns)),
+          data: PROFILE_ROWS.flatMap((row) =>
+            this.inValues.includes(row.id) ? [project(row, this.columns)] : [],
+          ),
           error: null,
         };
       }
 
       case "parties": {
         return {
-          data: PARTY_ROWS.filter(
-            (row) =>
-              this.inValues.includes(row.id) &&
-              this.eqs.every(([column, value]) => row[column] === value),
-          ).map((row) => project(row, this.columns)),
+          data: PARTY_ROWS.flatMap((row) =>
+            this.inValues.includes(row.id) &&
+            this.eqs.every(([column, value]) => row[column] === value)
+              ? [project(row, this.columns)]
+              : [],
+          ),
           error: null,
         };
       }
@@ -719,8 +757,11 @@ export class QueryBuilder {
           };
         }
 
-        if ((state.failSnapshotInserts ?? 0) > 0) {
-          state.failSnapshotInserts! -= 1;
+        if (
+          state.failSnapshotInserts !== undefined &&
+          state.failSnapshotInserts > 0
+        ) {
+          state.failSnapshotInserts -= 1;
 
           return {
             data: null,
@@ -1224,8 +1265,11 @@ async function runClaimCorrectionReceiptSnapshotStub(
     content,
   });
 
-  if ((state.failSnapshotInserts ?? 0) > 0) {
-    state.failSnapshotInserts! -= 1;
+  if (
+    state.failSnapshotInserts !== undefined &&
+    state.failSnapshotInserts > 0
+  ) {
+    state.failSnapshotInserts -= 1;
 
     return {
       data: null,

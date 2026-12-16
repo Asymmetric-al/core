@@ -27,13 +27,13 @@ vi.mock("@asym/database/supabase/server", () => ({
 const FUND = "11111111-1111-4111-8111-111111111111";
 
 function request(cookie?: string) {
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     host: "give.example.test",
     "content-type": "application/json",
-  };
+  });
 
   if (cookie) {
-    headers.cookie = cookie;
+    headers.set("cookie", cookie);
   }
 
   return new Request("https://give.example.test/api/checkout/config", {

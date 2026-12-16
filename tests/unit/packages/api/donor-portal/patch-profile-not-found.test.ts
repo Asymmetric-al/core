@@ -1,8 +1,9 @@
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json>;
 
 type RpcError = { code?: string; hint?: string; message: string };
 

@@ -2,7 +2,7 @@ import { ClientRequest, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   DOMAIN_PROBE_DIGEST_HEADER,
@@ -20,8 +20,8 @@ import type {
   ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
+import type { LookupAddress } from "node:dns";
 import type { RequestOptions } from "node:https";
-import type { TLSSocket } from "node:tls";
 
 function makeFakeHttpsRequest(
   behavior: (
@@ -29,11 +29,7 @@ function makeFakeHttpsRequest(
     onResponse: (res: IncomingMessage) => void,
     req: ClientRequest,
   ) => void,
-): {
-  fn: ProbeHttpsRequestFn;
-  calls: RequestOptions[];
-  destroyedRequests: number[];
-} {
+) {
   const calls: RequestOptions[] = [];
   const destroyedRequests: number[] = [];
 
@@ -81,10 +77,7 @@ function makeFakeResponse(input: {
   chunks?: Buffer[];
   tlsAuthorized?: boolean;
   certCn?: string;
-}): {
-  res: IncomingMessage;
-  wasDestroyed: () => boolean;
-} {
+}) {
   const res = new IncomingMessage(new Socket());
   let destroyed = false;
   res.statusCode = input.statusCode;
@@ -99,7 +92,7 @@ function makeFakeResponse(input: {
             subjectaltname: `DNS:${input.certCn}`,
           }
         : {},
-  } as unknown as TLSSocket;
+  };
 
   Object.defineProperty(res, "socket", {
     value: fakeSocket,
@@ -305,11 +298,8 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         probeHeader: "signed-probe-token",
       });
 
-      expect(probe.ok, entry.address).toBe(false);
-
-      if (!probe.ok) {
-        expect(probe.reason.length).toBeGreaterThan(0);
-      }
+      assert.isFalse(probe.ok, entry.address);
+      expect(probe.reason.length).toBeGreaterThan(0);
 
       expect(fake.calls).toHaveLength(0);
 
@@ -362,38 +352,41 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
     });
 
     const expectedDigest = "a".repeat(64);
-    let pinnedAll: unknown = null;
-    let pinnedSingle: unknown = null;
+    let pinnedAll: string | LookupAddress[] | null = null;
+
+    let pinnedSingle: {
+      address: string | LookupAddress[];
+      family: number | undefined;
+    } | null = null;
 
     const fakePinned = makeFakeHttpsRequest((options, onResponse) => {
       expect(options.servername).toBe("hope-missions.org");
       expect(options.rejectUnauthorized).toBe(true);
       expect(options.agent).toBe(false);
-      expect(
-        (options.headers as Record<string, string>)[DOMAIN_PROBE_HEADER],
-      ).toBe("signed-probe");
+      expect(options.headers).toHaveProperty(
+        [DOMAIN_PROBE_HEADER],
+        "signed-probe",
+      );
       expect(options.lookup).toBeTypeOf("function");
 
-      options.lookup!(
-        "hope-missions.org",
-        { all: true } as never,
-        ((err: NodeJS.ErrnoException | null, addresses: unknown) => {
-          expect(err).toBeNull();
-          pinnedAll = addresses;
-        }) as never,
-      );
-      options.lookup!(
-        "hope-missions.org",
-        {} as never,
-        ((
-          err: NodeJS.ErrnoException | null,
-          address: string,
-          family: number,
-        ) => {
-          expect(err).toBeNull();
-          pinnedSingle = { address, family };
-        }) as never,
-      );
+      const { lookup } = options;
+      assert.exists(lookup, "the request carries the pinned lookup");
+
+      lookup("hope-missions.org", { all: true }, ((
+        err: NodeJS.ErrnoException | null,
+        addresses: string | LookupAddress[],
+      ) => {
+        expect(err).toBeNull();
+        pinnedAll = addresses;
+      }) as never);
+      lookup("hope-missions.org", {}, ((
+        err: NodeJS.ErrnoException | null,
+        address: string | LookupAddress[],
+        family?: number,
+      ) => {
+        expect(err).toBeNull();
+        pinnedSingle = { address, family };
+      }) as never);
 
       const { res } = makeFakeResponse({
         statusCode: 200,

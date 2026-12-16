@@ -10,6 +10,7 @@ import {
 } from "../../../../../packages/api/src/donor-portal/settings-patch";
 
 import type * as ServiceModule from "../../../../../packages/api/src/donor-portal/service";
+import type { Json } from "@asym/database/types";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 const seams = vi.hoisted(() => ({
@@ -491,7 +492,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
     vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
-  async function save(body: Record<string, unknown>) {
+  async function save(body: Record<string, Json>) {
     const res = await PATCH(
       new NextRequest("https://app.test/api/donor/portal", {
         method: "PATCH",
@@ -702,8 +703,10 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
       feedPreferences: null,
     });
 
-    const jpyGift = snapshot.donations.find((d) => d.id === "gift-jpy")!;
-    const usdGift = snapshot.donations.find((d) => d.id === "gift-usd")!;
+    const jpyGift = snapshot.donations.find((d) => d.id === "gift-jpy");
+    assert.isDefined(jpyGift, "the yen gift is in the snapshot");
+    const usdGift = snapshot.donations.find((d) => d.id === "gift-usd");
+    assert.isDefined(usdGift, "the dollar gift is in the snapshot");
     expect(jpyGift.amountCents).toBe(1000);
     expect(jpyGift.amount).toBe(1000);
     expect(usdGift.amountCents).toBe(1050);

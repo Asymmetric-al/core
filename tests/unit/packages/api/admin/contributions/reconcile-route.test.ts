@@ -83,7 +83,7 @@ describe("staff reconciliation POST", () => {
 
       const response = await run();
       expect(response.status).toBe(500);
-      const body = await response.json();
+      const body: unknown = await response.json();
       expect(body).toMatchObject({ error: "Internal error" });
       expect(body).not.toHaveProperty("reconciliation");
     },
@@ -135,7 +135,7 @@ describe("staff reconciliation POST", () => {
       });
       const response = await run("?after=bad");
       expect(response.status).toBe(status);
-      const body = await response.json();
+      const body: unknown = await response.json();
       expect(body).toMatchObject({ error: message });
       expect(JSON.stringify(body)).not.toMatch(
         /private database detail|SESSION_EXPIRED/,

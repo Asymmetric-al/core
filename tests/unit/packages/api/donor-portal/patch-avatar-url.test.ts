@@ -1,10 +1,11 @@
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
 import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json>;
 
 const m = vi.hoisted(() => ({
   ctx: {} as Row,
@@ -14,14 +15,26 @@ const m = vi.hoisted(() => ({
   sessionRpc: vi.fn(),
 }));
 
+type WriteAnswer = { data: null; error: { message: string } | null };
+
+type UpdateQuery = {
+  eq: () => UpdateQuery;
+  update: (values: Row) => UpdateQuery;
+  then: <T>(ok: (answer: WriteAnswer) => T) => Promise<T>;
+};
+
 /** Only updates reach the admin client; reads go through the mocked service. */
 function fakeAdmin() {
   return {
     from(table: string) {
-      const q: Row = {
+      const q: UpdateQuery = {
         eq: () => q,
-        update: (values: Row) => (m.writes.push({ table, values }), q),
-        then: (ok: (v: unknown) => unknown) =>
+        update: (values) => {
+          m.writes.push({ table, values });
+
+          return q;
+        },
+        then: (ok) =>
           Promise.resolve({
             data: null,
             error: m.writeErrors[table] ?? null,

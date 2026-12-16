@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
+import type { Json } from "@asym/database/types";
 
 /**
  * Behavioral handler tests for the CRM table-preferences PUT route (#271).
@@ -22,7 +23,10 @@ const {
   rpcCalls,
   sessionClient,
 } = vi.hoisted(() => {
-  const rpcCalls: { name: string; params: Record<string, unknown> }[] = [];
+  const recordedCalls: {
+    name: string;
+    params: Record<string, Json | undefined>;
+  }[] = [];
 
   return {
     AUTH_TENANT_ID: "11111111-1111-4111-8111-111111111111",
@@ -31,10 +35,10 @@ const {
     adminRpcCalls: [] as string[],
     bearerClientOptions: [] as unknown[],
     cookieClientScopes: [] as unknown[],
-    rpcCalls,
+    rpcCalls: recordedCalls,
     sessionClient: {
-      rpc: async (name: string, params: Record<string, unknown>) => {
-        rpcCalls.push({ name, params });
+      rpc: async (name: string, params: Record<string, Json | undefined>) => {
+        recordedCalls.push({ name, params });
 
         if (name === "save_crm_user_table_preference") {
           return {
@@ -131,7 +135,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 function putRequest(
-  body: Record<string, unknown>,
+  body: Record<string, Json>,
   headers: Record<string, string> = {},
 ): NextRequest {
   return new NextRequest("http://localhost/api/admin/crm/table-preferences", {
@@ -217,11 +221,10 @@ describe("admin/crm/table-preferences PUT handler", () => {
       Object.keys(call.params).filter((key) => /profile|actor/.test(key)),
     ).toEqual([]);
 
-    const payload = (await response.json()) as {
-      user: { actionId: string | null };
-    };
-
-    expect(payload.user.actionId).toBe("resend_receipt");
+    await expect(response.json()).resolves.toHaveProperty(
+      ["user", "actionId"],
+      "resend_receipt",
+    );
     expect(bearerClientOptions).toEqual([]);
   });
 
@@ -255,7 +258,9 @@ describe("admin/crm/table-preferences PUT handler", () => {
     expect(response.status).toBe(400);
     expect(adminRpcCalls).toEqual([]);
     expect(rpcCalls).toHaveLength(0);
-    const payload = (await response.json()) as { error: string };
-    expect(payload.error).toContain("Unknown operation id");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Unknown operation id"),
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -82,9 +83,10 @@ const verify = (factorId = "f-1") =>
 beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.challengeAndVerify.mockReset();
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   h.settle.mockReset().mockResolvedValue(undefined);
 });
 
@@ -150,7 +152,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
       error: { code: "mfa_verification_failed", status: 422 },
     });
     let spent = 0;
-    h.take.mockImplementation(async (key: object) =>
+    h.take.mockImplementation(async (key: SignInLimitKey) =>
       spent++ < 10 ? { ...key, window: "w-1" } : null,
     );
     const statuses: number[] = [];

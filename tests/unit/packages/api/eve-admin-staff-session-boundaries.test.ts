@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeEveAdminRouteRequest,
   EveRouteAuthError,
@@ -68,8 +68,8 @@ describe("the assistant's own session check (AL-2671 N5 part 2 PR 1b, test 10)",
       assistant({ authorization: "Bearer  fixture-token" }),
     ).catch((error: unknown) => error);
 
-    expect(refusal).toBeInstanceOf(EveRouteAuthError);
-    expect((refusal as EveRouteAuthError).status).toBe(401);
+    assert.instanceOf(refusal, EveRouteAuthError);
+    expect(refusal.status).toBe(401);
     expect(h.bearer).toHaveBeenCalledWith("fixture-token", null, false);
   });
 

@@ -8,6 +8,34 @@ import {
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
+
+const errorAnswer = z.looseObject({ error: z.string().optional() });
+
+const codeAnswer = z.looseObject({ code: z.string().optional() });
+
+const approveAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      auditEventId: z.string().optional(),
+      idempotentReplay: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const relinkAnswer = z.looseObject({
+  result: z.looseObject({ correctionId: z.string().nullish() }).optional(),
+});
+
+const reviewedRelinkAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      approvalStatus: z.string().optional(),
+      correctionId: z.string().nullish(),
+      correctionRequestId: z.string().nullish(),
+    })
+    .optional(),
+});
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -384,7 +412,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
 
     expect(held.status).toBe(409);
-    expect(((await held.json()) as { error?: string }).error).toBe(
+    expect(errorAnswer.parse(await held.json()).error).toBe(
       "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
     );
 
@@ -399,7 +427,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
 
     expect(forbidden.status).toBe(403);
-    expect(((await forbidden.json()) as { error?: string }).error).toBe(
+    expect(errorAnswer.parse(await forbidden.json()).error).toBe(
       "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
     );
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
@@ -441,7 +469,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       );
 
       expect(response.status).toBe(401);
-      const json = (await response.json()) as { code?: string };
+      const json = codeAnswer.parse(await response.json());
       expect(json.code).toBe("SESSION_REQUIRED");
       expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
     }
@@ -468,9 +496,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: {},
     });
 
-    const body = (await response.json()) as {
-      result?: { auditEventId?: string; idempotentReplay?: boolean };
-    };
+    const body = approveAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
@@ -509,9 +535,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: { donorId: NEW_DONOR_ID },
     });
 
-    const body = (await response.json()) as {
-      result?: { correctionId?: string };
-    };
+    const body = relinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
@@ -553,13 +577,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: { donorId: NEW_DONOR_ID },
     });
 
-    const body = (await response.json()) as {
-      result?: {
-        approvalStatus?: string;
-        correctionId?: string;
-        correctionRequestId?: string;
-      };
-    };
+    const body = reviewedRelinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();

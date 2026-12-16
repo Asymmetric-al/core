@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
-import { expect, test } from "vitest";
+import { assert, expect, test } from "vitest";
 
 import { CRM_LOOKUP_CHUNK_SIZE } from "../../../../packages/api/src/admin/crm/member-labels";
 
-const migrations = join(process.cwd(), "supabase", "migrations");
+const migrations = path.join(process.cwd(), "supabase", "migrations");
 
 const migration = readdirSync(migrations).filter((name) =>
   /^\d+_bounded_crm_member_directory\.sql$/.test(name),
@@ -17,7 +17,10 @@ test.each([
 ])("%s enforces the application's lookup chunk size", (rpc, parameter) => {
   expect(migration).toHaveLength(1);
 
-  const sql = readFileSync(join(migrations, migration[0]!), "utf-8")
+  const [migrationFile] = migration;
+  assert.isDefined(migrationFile, "the bounded directory migration exists");
+
+  const sql = readFileSync(path.join(migrations, migrationFile), "utf-8")
     .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
     .toLowerCase();
 

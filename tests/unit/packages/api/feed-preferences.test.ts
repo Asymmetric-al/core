@@ -1,4 +1,5 @@
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { GET, POST } from "../../../../packages/api/src/feed-preferences";
 
 /**
@@ -35,7 +36,15 @@ interface SupabaseQueryMock {
   maybeSingle: ReturnType<typeof vi.fn>;
   select: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
-  upsert: ReturnType<typeof vi.fn>;
+  upsert: Mock<(values: unknown, options: unknown) => SupabaseQueryMock>;
+}
+
+interface FeedPreferenceRow {
+  show_org_posts: boolean;
+  show_missionary_posts: boolean;
+  follow_org: boolean;
+  email_org_posts: boolean;
+  email_missionary_posts: boolean;
 }
 
 /** A chainable query; `terminal` is the method the route awaits. */
@@ -43,8 +52,7 @@ function createQuery<T>(
   result: QueryResult<T>,
   terminal?: "eq" | "limit",
 ): SupabaseQueryMock {
-  const query = {} as SupabaseQueryMock;
-  Object.assign(query, {
+  const query: SupabaseQueryMock = {
     eq:
       terminal === "eq"
         ? vi.fn().mockResolvedValue(result)
@@ -57,8 +65,10 @@ function createQuery<T>(
     maybeSingle: vi.fn().mockResolvedValue(result),
     select: vi.fn(() => query),
     single: vi.fn().mockResolvedValue(result),
-    upsert: vi.fn(() => query),
-  });
+    upsert: vi.fn<(values: unknown, options: unknown) => SupabaseQueryMock>(
+      () => query,
+    ),
+  };
 
   return query;
 }
@@ -89,7 +99,7 @@ function mockFeedPreferencesRoute(options?: {
     staffRole: null;
     isActive: true;
   }[];
-  preferences?: QueryResult<Record<string, unknown>>;
+  preferences?: QueryResult<FeedPreferenceRow>;
   link?: QueryResult<{ party_id: string }>;
   /** The resolved request: signed out, signed in with no assignment, or the donor's. */
   session?: "signed-out" | "no-assignment" | "donor";
@@ -345,7 +355,7 @@ describe("feed preferences route", () => {
     expect(getResponse.status).toBe(200);
     expect(postResponse.status).toBe(200);
     expect(
-      getAuthContextMock.mock.calls.map(([request]) => request),
+      getAuthContextMock.mock.calls.map(([request]: unknown[]) => request),
       "tenant scoping must come from each request's own resolved auth context",
     ).toEqual([getRequest, postRequest]);
     expect(createClientMock).toHaveBeenCalledTimes(2);
@@ -561,8 +571,8 @@ describe("feed preferences route", () => {
       donor_id: "donor-1",
       tenant_id: TENANT_ID,
       follow_org: true,
-      updated_at: expect.any(String),
     });
+    expect(payload).toHaveProperty("updated_at", expect.any(String));
     expect(payload).not.toHaveProperty("show_org_posts");
     expect(payload).not.toHaveProperty("show_missionary_posts");
     expect(payload).not.toHaveProperty("email_org_posts");

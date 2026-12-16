@@ -2,7 +2,15 @@ import { createHash } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST } from "../../../../../packages/api/src/email/assets";
 import { generateCloudinarySignature } from "../../../../../packages/lib/cloudinary-server";
 
@@ -15,7 +23,15 @@ const {
   storageFromMock,
   envState,
 } = vi.hoisted(() => {
-  const upload = vi.fn().mockResolvedValue({ data: null, error: null });
+  const upload = vi
+    .fn<
+      (
+        path: string,
+        body: unknown,
+        options: unknown,
+      ) => Promise<{ data: null; error: null }>
+    >()
+    .mockResolvedValue({ data: null, error: null });
 
   const getPublicUrl = vi.fn(() => ({
     data: { publicUrl: "https://storage.example/email-assets/file.png" },
@@ -31,7 +47,7 @@ const {
     getPublicUrlMock: getPublicUrl,
     storageFromMock: storageFrom,
     envState: {
-      NEXT_PUBLIC_CLOUDINARY_ENABLED: false as boolean,
+      NEXT_PUBLIC_CLOUDINARY_ENABLED: false,
       NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: undefined as string | undefined,
       NEXT_PUBLIC_CLOUDINARY_API_KEY: undefined as string | undefined,
       CLOUDINARY_API_SECRET: undefined as string | undefined,
@@ -308,12 +324,12 @@ describe("api/email/assets/upload", () => {
     vi.setSystemTime(new Date(1_315_060_510 * 1000));
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           secure_url:
             "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
           public_id: "email-assets/tenant_1/template_1/uuid-1234",
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
@@ -352,8 +368,9 @@ describe("api/email/assets/upload", () => {
     expect(url).toBe("https://api.cloudinary.com/v1_1/demo/image/upload");
     expect(init).toMatchObject({ method: "POST" });
 
-    const uploaded = init?.body as FormData;
-    const signature = String(uploaded.get("signature"));
+    const uploaded = init?.body;
+    assert(uploaded instanceof FormData, "the upload sends form data");
+    const signature = uploaded.get("signature");
     expect(independentLiveDigest).toBe(
       "54071de8e8ab0810fa44e425dc682d2caa5982f50f470ec1a7cdddcb8970ccc3",
     );
@@ -515,7 +532,8 @@ describe("api/email/assets/upload", () => {
     );
 
     expect(response.status).toBe(201);
-    const uploadedFile = uploadMock.mock.calls[0]?.[1] as File;
+    const uploadedFile = uploadMock.mock.calls[0]?.[1];
+    assert(uploadedFile instanceof File, "the upload sends the file");
     const uploadedBytes = new Uint8Array(await uploadedFile.arrayBuffer());
     const uploadedText = new TextDecoder("latin1").decode(uploadedBytes);
     expect(uploadedText).not.toContain("<script>alert(1)</script>");

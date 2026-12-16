@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -167,7 +167,16 @@ const routeAuth = {
   memberships: membershipsForRole("admin", ROUTE_TENANT),
 };
 
-function routeTables(count: number) {
+function routeTables(
+  count: number,
+): Record<
+  | "donations"
+  | "staged_gifts"
+  | "posted_gifts"
+  | "contribution_operation_batches"
+  | "contribution_operation_batch_items",
+  MemoryRow[]
+> {
   return {
     donations: Array.from({ length: count }, (_, i) => ({
       id: routeGift(i + 1),
@@ -181,7 +190,7 @@ function routeTables(count: number) {
     posted_gifts: [],
     contribution_operation_batches: [],
     contribution_operation_batch_items: [],
-  } as Record<string, MemoryRow[]>;
+  };
 }
 
 async function routeModule() {
@@ -1553,12 +1562,13 @@ describe("bulk contribution preview and execution", () => {
     expect(executeContributionAction).not.toHaveBeenCalled();
     expect(result.status).toBe("complete");
     expect(result.summary.succeeded).toBe(1);
-    expect(batchUpdates[0]).toEqual(
-      expect.objectContaining({
-        status: "complete",
-        finished_at: expect.any(String),
-      }),
-    );
+    const [firstBatchUpdate] = batchUpdates;
+
+    assert.isDefined(firstBatchUpdate);
+    expect(firstBatchUpdate).toMatchObject({
+      status: "complete",
+    });
+    expect(firstBatchUpdate.finished_at).toBeTypeOf("string");
   });
 
   it("uses immediate-mode terminal status semantics for persisted finalization", async () => {
@@ -1824,14 +1834,15 @@ describe("bulk contribution preview and execution", () => {
       expect(result.summary).toEqual(
         expect.objectContaining({ processed: 2, succeeded: 0, failed: 2 }),
       );
-      expect(batchUpdates.at(-1)).toEqual(
-        expect.objectContaining({
-          status: "failed",
-          processed_count: 2,
-          failed_count: 2,
-          finished_at: expect.any(String),
-        }),
-      );
+      const lastBatchUpdate = batchUpdates.at(-1);
+
+      assert.isDefined(lastBatchUpdate);
+      expect(lastBatchUpdate).toMatchObject({
+        status: "failed",
+        processed_count: 2,
+        failed_count: 2,
+      });
+      expect(lastBatchUpdate.finished_at).toBeTypeOf("string");
     },
   );
 
@@ -1962,12 +1973,13 @@ describe("bulk contribution preview and execution", () => {
     );
     expect(result.status).toBe("failed");
     expect(result.summary.failed).toBe(1);
-    expect(batchUpdates.at(-1)).toEqual(
-      expect.objectContaining({
-        status: "failed",
-        finished_at: expect.any(String),
-      }),
-    );
+    const lastBatchUpdate = batchUpdates.at(-1);
+
+    assert.isDefined(lastBatchUpdate);
+    expect(lastBatchUpdate).toMatchObject({
+      status: "failed",
+    });
+    expect(lastBatchUpdate.finished_at).toBeTypeOf("string");
   });
 
   it("fails stale open items before processing an abandoned persisted batch", async () => {
@@ -2082,13 +2094,14 @@ describe("bulk contribution preview and execution", () => {
       }),
     );
     expect(result.status).toBe("failed");
-    expect(batchUpdates[0]).toEqual(
-      expect.objectContaining({
-        status: "failed",
-        failed_count: 1,
-        finished_at: expect.any(String),
-      }),
-    );
+    const [firstBatchUpdate] = batchUpdates;
+
+    assert.isDefined(firstBatchUpdate);
+    expect(firstBatchUpdate).toMatchObject({
+      status: "failed",
+      failed_count: 1,
+    });
+    expect(firstBatchUpdate.finished_at).toBeTypeOf("string");
   });
 
   it("marks a batch failed so persistence/processing errors never strand it as running", async () => {
@@ -2137,12 +2150,13 @@ describe("bulk contribution preview and execution", () => {
           "Batch processing failed before this item recorded a result.",
       }),
     );
-    expect(batchUpdates[0]).toEqual(
-      expect.objectContaining({
-        status: "failed",
-        finished_at: expect.any(String),
-      }),
-    );
+    const [firstBatchUpdate] = batchUpdates;
+
+    assert.isDefined(firstBatchUpdate);
+    expect(firstBatchUpdate).toMatchObject({
+      status: "failed",
+    });
+    expect(firstBatchUpdate.finished_at).toBeTypeOf("string");
   });
 
   it("still marks the batch failed when open item cleanup fails", async () => {
@@ -2191,12 +2205,13 @@ describe("bulk contribution preview and execution", () => {
         batchId: "batch_1",
       });
 
-      expect(batchUpdates[0]).toEqual(
-        expect.objectContaining({
-          status: "failed",
-          finished_at: expect.any(String),
-        }),
-      );
+      const [firstBatchUpdate] = batchUpdates;
+
+      assert.isDefined(firstBatchUpdate);
+      expect(firstBatchUpdate).toMatchObject({
+        status: "failed",
+      });
+      expect(firstBatchUpdate.finished_at).toBeTypeOf("string");
     } finally {
       consoleError.mockRestore();
     }
@@ -2467,7 +2482,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
     const tables = routeTables(3);
     const createdAt = new Date().toISOString();
 
-    tables.contribution_operation_batches!.push({
+    tables.contribution_operation_batches.push({
       id: ROUTE_TOKEN,
       tenant_id: ROUTE_TENANT,
       operation,
@@ -2492,7 +2507,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
     });
 
     for (const n of [1, 2, 3]) {
-      tables.contribution_operation_batch_items!.push({
+      tables.contribution_operation_batch_items.push({
         id: `item_${n}`,
         batch_id: ROUTE_TOKEN,
         tenant_id: ROUTE_TENANT,
@@ -2511,7 +2526,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
       });
     }
 
-    tables.posted_gifts!.push(
+    tables.posted_gifts.push(
       ...[1, 2, 3].map((n) => ({
         id: routeStaged(n),
         tenant_id: ROUTE_TENANT,
@@ -2585,8 +2600,12 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
         },
         requestId: "request_route",
       });
+
+      const items = client.tables.contribution_operation_batch_items;
+
+      assert.isDefined(items);
       expect(
-        client.tables.contribution_operation_batch_items!.map((item) => ({
+        items.map((item) => ({
           status: item.status,
           error_message: item.error_message,
           task_id: item.task_id,
@@ -2612,13 +2631,20 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
         });
       }
 
-      expect(client.tables.contribution_operation_batches![0]).toMatchObject({
+      const batches = client.tables.contribution_operation_batches;
+
+      assert.isDefined(batches);
+
+      const [closedBatch] = batches;
+
+      assert.isDefined(closedBatch);
+      expect(closedBatch).toMatchObject({
         status: "failed",
         processed_count: 3,
         failed_count: 3,
         follow_up_task_count: 3,
-        finished_at: expect.any(String),
       });
+      expect(closedBatch.finished_at).toBeTypeOf("string");
     },
     30_000,
   );
@@ -2655,12 +2681,11 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
         },
       },
     });
-    expect(
-      client.tables.contribution_operation_batch_items!.map((item) => [
-        item.status,
-        item.skip_reason,
-      ]),
-    ).toEqual(
+
+    const items = client.tables.contribution_operation_batch_items;
+
+    assert.isDefined(items);
+    expect(items.map((item) => [item.status, item.skip_reason])).toEqual(
       [1, 2, 3].map(() => [
         "skipped",
         "receipt_correction is not supported for bulk batch execution.",

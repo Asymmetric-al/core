@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   GET as readState,
   enrolPOST,
@@ -44,8 +52,9 @@ async function pass(method: string, factorId?: string) {
   }
 
   const [gate] = h.gates.splice(index, 1);
-  gate!.reached();
-  await gate!.opened;
+  assert.isDefined(gate);
+  gate.reached();
+  await gate.opened;
 }
 
 vi.mock("@asym/database/supabase/server", () => ({

@@ -6,17 +6,18 @@ import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 
 const state = vi.hoisted(() => ({
-  auth: {} as Record<string, unknown>,
+  auth: null as AuthContext.AuthContext | null,
   submit: vi.fn(),
   readRevision: vi.fn(),
   sessionRpc: vi.fn(),
   profileSelects: [] as string[],
   missionarySelects: [] as string[],
   missionaryPatches: [] as Record<string, unknown>[],
-  profileRow: {} as Record<string, unknown>,
-  missionaryRow: null as Record<string, unknown> | null,
+  profileRow: {} as Record<string, Json>,
+  missionaryRow: null as Record<string, Json> | null,
 }));
 
 vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
@@ -27,17 +28,13 @@ vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
 function profileFieldPoliciesQuery() {
   const filters: Record<string, string> = {};
 
-  const byRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "phone",
-      "location",
-      "tagline",
-      "bio",
-      "cover_url",
-      "social_links",
+  const byRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      ["phone", "location", "tagline", "bio", "cover_url", "social_links"],
     ],
-  };
+  ]);
 
   const chain = {
     select: () => chain,
@@ -47,16 +44,18 @@ function profileFieldPoliciesQuery() {
       return chain;
     },
     is: async () => ({
-      data: (byRecord[filters.record_type ?? ""] ?? []).map((field_key) => ({
-        record_type: filters.record_type ?? "",
-        field_key,
-        surface: filters.surface ?? "",
-        tenant_id: null,
-        visible: true,
-        editable: true,
-        exportable: false,
-        sensitivity_category: "contact",
-      })),
+      data: (byRecord.get(filters.record_type ?? "") ?? []).map(
+        (field_key) => ({
+          record_type: filters.record_type ?? "",
+          field_key,
+          surface: filters.surface ?? "",
+          tenant_id: null,
+          visible: true,
+          editable: true,
+          exportable: false,
+          sensitivity_category: "contact",
+        }),
+      ),
       error: null,
     }),
   };
@@ -187,7 +186,7 @@ function setActor(role: "missionary" | "donor") {
       tenantId: TENANT_ID,
       membershipRole: membership.role,
       staffRole: membership.staffRole,
-      isTenantAdmin: membership.isTenantAdmin,
+      isTenantAdmin: membership.isTenantAdmin === true,
       revision: "2026-11-24T00:00:00Z",
     },
     userId: USER_ID,

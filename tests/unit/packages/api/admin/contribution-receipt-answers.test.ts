@@ -12,6 +12,7 @@ import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 import type * as StubModule from "./contribution-receipt-stub";
 import type { Row, State } from "./contribution-receipt-stub";
+import { z } from "zod";
 
 const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
   vi.hoisted(() => ({
@@ -104,39 +105,43 @@ const delivered = {
   retryCount: 0,
 };
 
-const sentRow = (key: string, metadata: Row = {}): Row => ({
-  id: "send-log-1",
-  tenant_id: TENANT_ID,
-  idempotency_key: key,
-  correlation_id: "corr-first",
-  status: "sent",
-  resend_message_id: "msg-first",
-  recipient_count: 1,
-  message_type: "transactional",
-  requested_at: "2026-05-01T00:00:00.000Z",
-  sent_at: "2026-05-01T00:00:01.000Z",
-  error_code: null,
-  error_message: null,
-  retry_count: 0,
-  metadata,
-  ...(typeof metadata.receiptSnapshotId === "string"
-    ? {
-        purpose: "updated_receipt",
-        source_kind: "receipt_snapshot",
-        source_id: metadata.receiptSnapshotId,
-      }
-    : {
-        purpose: "receipt",
-        source_kind: "staged_gift",
-        source_id: "staged-1",
-      }),
-  staged_gift_id: "staged-1",
-  recipient_kind: "donor",
-  recipient_id: "donor-1",
-  consent: { allowed: true },
-  resend_of: null,
-  request_digest: "0".repeat(64),
-});
+const sentRow = (key: string, metadata: Row = {}): Row => {
+  const receiptSnapshotId = z.string().safeParse(metadata.receiptSnapshotId);
+
+  return {
+    id: "send-log-1",
+    tenant_id: TENANT_ID,
+    idempotency_key: key,
+    correlation_id: "corr-first",
+    status: "sent",
+    resend_message_id: "msg-first",
+    recipient_count: 1,
+    message_type: "transactional",
+    requested_at: "2026-05-01T00:00:00.000Z",
+    sent_at: "2026-05-01T00:00:01.000Z",
+    error_code: null,
+    error_message: null,
+    retry_count: 0,
+    metadata,
+    ...(receiptSnapshotId.success
+      ? {
+          purpose: "updated_receipt",
+          source_kind: "receipt_snapshot",
+          source_id: receiptSnapshotId.data,
+        }
+      : {
+          purpose: "receipt",
+          source_kind: "staged_gift",
+          source_id: "staged-1",
+        }),
+    staged_gift_id: "staged-1",
+    recipient_kind: "donor",
+    recipient_id: "donor-1",
+    consent: { allowed: true },
+    resend_of: null,
+    request_digest: "0".repeat(64),
+  };
+};
 
 beforeEach(() => {
   sendEmailMock.mockReset();
@@ -350,7 +355,10 @@ describe("AL-2681 issue 2857 item 45: stub constraint parity", () => {
       (await client.from("email_send_logs").insert(row)).error,
     ).toMatchObject({ code: "23505" });
 
-    for (const column of TABLE_RULES.email_send_logs!.required) {
+    const sendLogRules = TABLE_RULES.email_send_logs;
+    assert.isDefined(sendLogRules);
+
+    for (const column of sendLogRules.required) {
       expect(
         (
           await client
@@ -372,14 +380,28 @@ describe("AL-2681 issue 2857 item 45: stub constraint parity", () => {
   });
 });
 
-const STORED: Record<string, (state: State) => Row[]> = {
-  email_send_logs: (state) => state.emailSendLogs,
-  contribution_receipt_snapshots: (state) => state.snapshots,
-  contribution_adjustments: (state) => state.adjustments,
-};
+const STORED = new Map<string, (state: State) => Row[]>([
+  ["email_send_logs", (state) => state.emailSendLogs],
+  ["contribution_receipt_snapshots", (state) => state.snapshots],
+  ["contribution_adjustments", (state) => state.adjustments],
+]);
+
+function storedRows(table: string, state: State) {
+  const read = STORED.get(table);
+  assert.isDefined(read, table);
+
+  return read(state);
+}
+
+function rulesFor(table: string) {
+  const rules = TABLE_RULES[table];
+  assert.isDefined(rules, table);
+
+  return rules;
+}
 
 function filled(table: string, key: string[], value: string): Row {
-  const rules = TABLE_RULES[table]!;
+  const rules = rulesFor(table);
   const row: Row = {};
 
   for (const column of new Set([...rules.required, ...rules.notNull])) {
@@ -387,11 +409,13 @@ function filled(table: string, key: string[], value: string): Row {
       continue;
     }
 
-    row[column] = ["metadata", "content", "effective_values"].includes(column)
-      ? {}
-      : ["recipient_count", "retry_count"].includes(column)
-        ? 0
-        : `${column}-x`;
+    if (["metadata", "content", "effective_values"].includes(column)) {
+      row[column] = {};
+    } else if (["recipient_count", "retry_count"].includes(column)) {
+      row[column] = 0;
+    } else {
+      row[column] = `${column}-x`;
+    }
   }
 
   for (const column of key) {
@@ -399,9 +423,13 @@ function filled(table: string, key: string[], value: string): Row {
   }
 
   for (const other of rules.unique) {
-    const last = other[other.length - 1]!;
+    const last = other.at(-1);
+    assert.isDefined(last);
 
-    if (!key.includes(last) && other.every((column) => row[column] != null)) {
+    if (
+      !key.includes(last) &&
+      other.every((column) => row[column] !== null && row[column] !== undefined)
+    ) {
       row[last] = `${last}-${value}`;
     }
   }
@@ -411,7 +439,7 @@ function filled(table: string, key: string[], value: string): Row {
 
 describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from TABLE_RULES", () => {
   const cases = Object.entries(TABLE_RULES)
-    .filter(([table]) => table in STORED)
+    .filter(([table]) => STORED.has(table))
     .flatMap(([table, rules]) =>
       rules.unique.map((key) => [table, key] as [string, string[]]),
     );
@@ -446,15 +474,18 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
 
       expect(other.error).toBeNull();
 
+      const [firstColumn] = key;
+      assert.isDefined(firstColumn);
+
       const moved = await db
         .from(table)
         .update(
           Object.fromEntries(key.map((column) => [column, `${column}-a`])),
         )
-        .eq(key[0]!, `${key[0]}-b`);
+        .eq(firstColumn, `${firstColumn}-b`);
 
       expect(moved.error?.code).toBe("23505");
-      expect(STORED[table]!(state)).toHaveLength(2);
+      expect(storedRows(table, state)).toHaveLength(2);
     },
   );
 
@@ -470,11 +501,13 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
         ).toBeNull();
       }
 
-      const rules = TABLE_RULES[table]!;
+      const rules = rulesFor(table);
 
       const shared = rules.required.find((column) =>
         rules.unique.every((unique) => !unique.includes(column)),
-      )!;
+      );
+
+      assert.isDefined(shared);
 
       const both = await db
         .from(table)
@@ -483,10 +516,14 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
         )
         .eq(shared, `${shared}-x`);
 
+      const lastColumn = key.at(-1);
+      assert.isDefined(lastColumn);
+
       expect(both.error?.code).toBe("23505");
-      expect(
-        STORED[table]!(state).map((row) => row[key[key.length - 1]!]),
-      ).toEqual([`${key[key.length - 1]}-a`, `${key[key.length - 1]}-b`]);
+      expect(storedRows(table, state).map((row) => row[lastColumn])).toEqual([
+        `${lastColumn}-a`,
+        `${lastColumn}-b`,
+      ]);
     },
   );
 

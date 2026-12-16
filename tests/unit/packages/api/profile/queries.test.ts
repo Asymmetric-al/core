@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { findFullProfileById } from "../../../../../packages/api/src/profile/queries";
 
-function createSingleChainMock<T>(result: {
-  data: T | null;
+function createSingleChainMock(result: {
+  data: unknown;
   error: { message: string } | null;
 }) {
   const single = vi.fn().mockResolvedValue(result);

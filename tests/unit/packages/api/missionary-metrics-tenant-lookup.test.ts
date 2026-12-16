@@ -1,8 +1,7 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 
 /**
  * Council on the joined release, JB14: the metrics route looked a missionary
@@ -17,30 +16,38 @@ const OTHER_TENANT = "00000000-0000-4000-8000-0000000000e2";
 const PROFILE = "00000000-0000-4000-8000-0000000000e9";
 const USER = "00000000-0000-4000-9000-0000000000e1";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, string>;
 
-const TABLES: Record<string, Row[]> = {
-  missionaries: [
-    { id: "m-first", tenant_id: TENANT, profile_id: PROFILE },
-    { id: "m-second", tenant_id: OTHER_TENANT, profile_id: PROFILE },
+const TABLES = new Map<string, Row[]>([
+  [
+    "missionaries",
+    [
+      { id: "m-first", tenant_id: TENANT, profile_id: PROFILE },
+      { id: "m-second", tenant_id: OTHER_TENANT, profile_id: PROFILE },
+    ],
   ],
-};
+]);
 
 /** A PostgREST-like read: filters, then one row or every row. */
 function read(table: string) {
-  let rows = [...(TABLES[table] ?? [])];
+  let rows = [...(TABLES.get(table) ?? [])];
   const answer = () => ({ data: rows, error: null });
 
-  const query = {
+  const query = Object.assign(Promise.resolve().then(answer), {
     select: () => query,
     or: (expression: string) => {
       const allowed = expression
         .split(",")
         .map((part) => part.split(".eq."))
-        .map(([column, value]) => [column!, value!] as const);
+        .map(([column, value]) => {
+          assert.isDefined(column);
+          assert.isDefined(value);
+
+          return { column, value };
+        });
 
       rows = rows.filter((row) =>
-        allowed.some(([column, value]) => row[column] === value),
+        allowed.some(({ column, value }) => row[column] === value),
       );
 
       return query;
@@ -70,14 +77,14 @@ function read(table: string) {
             },
           }
         : { data: rows[0] ?? null, error: null },
-    then: (resolve: (value: ReturnType<typeof answer>) => void) =>
-      resolve(answer()),
-  };
+  });
 
   return query;
 }
 
-const h = vi.hoisted(() => ({ auth: vi.fn() }));
+const h = vi.hoisted(() => ({
+  auth: vi.fn<typeof AuthModule.getAuthContext>(),
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -96,7 +103,10 @@ function resolve(name: string) {
     return read("donations");
   }
 
-  const row = TABLES.missionaries!.find((r) => r.tenant_id === TENANT) ?? null;
+  const missionaries = TABLES.get("missionaries");
+  assert.isDefined(missionaries);
+
+  const row = missionaries.find((r) => r.tenant_id === TENANT) ?? null;
 
   return {
     select: () => ({
@@ -108,7 +118,9 @@ function resolve(name: string) {
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => ({ from: read, rpc: resolve }),
   }),
 );
@@ -150,7 +162,7 @@ beforeEach(() => {
       isTenantAdmin: false,
     },
     assignmentDenial: null,
-  } as AuthContext);
+  });
 });
 
 describe("the missionary metrics route for a person with a missionary record in two organizations", () => {

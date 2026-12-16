@@ -69,19 +69,22 @@ function fakeSession() {
       if (table === "field_policies") {
         const filters: Record<string, string> = {};
 
-        const byRecord: Record<string, readonly string[]> = {
-          profiles: ["email", "first_name", "last_name", "avatar_url"],
-          missionaries: [
-            "phone",
-            "location",
-            "tagline",
-            "bio",
-            "cover_url",
-            "social_links",
+        const byRecord = new Map<string, readonly string[]>([
+          ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+          [
+            "missionaries",
+            [
+              "phone",
+              "location",
+              "tagline",
+              "bio",
+              "cover_url",
+              "social_links",
+            ],
           ],
-        };
+        ]);
 
-        const chain: Row = {
+        const chain = {
           select: () => chain,
           eq: (col: string, val: string) => {
             filters[col] = val;
@@ -89,7 +92,7 @@ function fakeSession() {
             return chain;
           },
           is: async () => ({
-            data: (byRecord[filters.record_type ?? ""] ?? []).map(
+            data: (byRecord.get(filters.record_type ?? "") ?? []).map(
               (field_key) => ({
                 record_type: filters.record_type ?? "",
                 field_key,

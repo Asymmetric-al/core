@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createMissionaryPost } from "../../../../../packages/api/src/posts/create";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
@@ -97,7 +98,7 @@ describe("postWriteSchema", () => {
     ]) {
       expect(() =>
         postWriteSchema.parse({ content: doc("Hi"), ...bad }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     }
   });
 
@@ -112,8 +113,10 @@ describe("postWriteSchema", () => {
   });
 
   it("refuses an update with no words or images", () => {
-    expect(() => postWriteSchema.parse({ content: doc("   ") })).toThrow();
-    expect(() => postWriteSchema.parse({ content: "" })).toThrow();
+    expect(() => postWriteSchema.parse({ content: doc("   ") })).toThrow(
+      z.ZodError,
+    );
+    expect(() => postWriteSchema.parse({ content: "" })).toThrow(z.ZodError);
   });
 
   it("only accepts image or video media with real URLs", () => {
@@ -122,7 +125,7 @@ describe("postWriteSchema", () => {
         content: doc("Hi"),
         media: [{ url: "javascript:alert(1)", type: "image" }],
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });
 

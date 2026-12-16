@@ -621,9 +621,11 @@ describe("a request that names a deleted action type", () => {
       requestId: "req-deleted-action-type",
     });
 
+    const body: unknown = await response.json();
+
     return {
       status: response.status,
-      body: await response.json(),
+      body,
       tablesRead: sessionClient.calls,
     };
   }

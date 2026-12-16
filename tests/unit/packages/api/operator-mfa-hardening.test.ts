@@ -6,6 +6,7 @@ import {
   removePOST,
   verifyPOST,
 } from "../../../../packages/api/src/operator/mfa";
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -16,7 +17,7 @@ const OPS = "ops.example.test";
 const VISITOR = "198.51.100.7";
 
 const h = vi.hoisted(() => ({
-  user: null as unknown,
+  user: null as typeof OPERATOR | null,
   listFactors: vi.fn(),
   take: vi.fn(),
 }));
@@ -124,9 +125,10 @@ beforeEach(() => {
   h.listFactors
     .mockReset()
     .mockResolvedValue({ data: { all: [] }, error: null });
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   vi.stubEnv("OPERATIONS_NAMES", OPS);
 });
 

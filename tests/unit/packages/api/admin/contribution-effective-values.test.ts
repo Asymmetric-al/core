@@ -2,6 +2,8 @@ import { describe, expect, it, test } from "vitest";
 
 import { deriveEffectiveContribution } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
 
+import type { ContributionAdjustmentEffectiveValues } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
+
 const original = {
   amountCents: 25_000,
   fundId: "fund-1",
@@ -14,7 +16,7 @@ function adjustment(
     id: string;
     adjustmentType: string;
     status: "applied" | "reversed";
-    effectiveValues: Record<string, unknown>;
+    effectiveValues: ContributionAdjustmentEffectiveValues;
     createdAt: string;
   }> = {},
 ) {

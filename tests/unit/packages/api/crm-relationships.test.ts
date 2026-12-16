@@ -9,6 +9,10 @@ import type {
   CrmRelationshipDomain,
   CrmRelationshipRow,
 } from "../../../../packages/database/types/crm-relationships";
+import type { Database } from "@asym/database/types";
+
+type RelationshipsPageArgs =
+  Database["public"]["Functions"]["crm_relationships_page"]["Args"];
 
 /**
  * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
@@ -67,12 +71,12 @@ const REPORT = {
 };
 
 function pageClient(answer: { data: unknown; error: unknown }) {
-  const calls: [string, Record<string, unknown>][] = [];
+  const calls: [string, RelationshipsPageArgs][] = [];
 
   return {
     calls,
     supabase: {
-      rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpc: async (fn: string, args: RelationshipsPageArgs) => {
         calls.push([fn, args]);
 
         return answer;

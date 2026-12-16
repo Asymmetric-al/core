@@ -69,9 +69,27 @@ describe("Eve model-policy evaluator", () => {
   it("hashes equivalent policies identically regardless of object key order", async () => {
     const policy = createDefaultEveModelPolicy();
 
-    const reversed = Object.fromEntries(
-      Object.entries(policy).reverse(),
-    ) as unknown as EveModelPolicyDocument;
+    const {
+      schemaVersion,
+      scope,
+      agentRole,
+      reviewRole,
+      judgeRole,
+      roles,
+      subagentOverrides,
+    } = policy;
+
+    const reversed: EveModelPolicyDocument = {
+      subagentOverrides,
+      roles,
+      judgeRole,
+      reviewRole,
+      agentRole,
+      scope,
+      schemaVersion,
+    };
+
+    expect(Object.keys(reversed)).toEqual(Object.keys(policy).reverse());
 
     await expect(hashEveModelPolicy(reversed)).resolves.toBe(
       await hashEveModelPolicy(policy),

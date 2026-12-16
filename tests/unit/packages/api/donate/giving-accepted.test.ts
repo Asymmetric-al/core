@@ -1,5 +1,6 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type {
@@ -22,6 +23,10 @@ const ROW = { connected_account_id: "acct_alpha1", way_back_host: null };
 type Args = Parameters<GivingConfigRpc>[1];
 
 type Answer = Awaited<ReturnType<GivingConfigRpc>>;
+
+const targetList = z.array(z.object({ fund_id: z.string() }));
+
+const targetsOf = (args: Args) => targetList.parse(args.p_targets);
 
 const fundId = (index: number) =>
   `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`;
@@ -87,13 +92,15 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
   });
 
   it("asks for each target alone when checkout refuses them together, and answers only those it takes", async () => {
-    const s = deps((args) => ({
-      data:
-        args.p_targets.length === 1 && args.p_targets[0]!.fund_id === FUND_A
-          ? [ROW]
-          : [],
-      error: null,
-    }));
+    const s = deps((args) => {
+      const targets = targetsOf(args);
+
+      return {
+        data:
+          targets.length === 1 && targets[0]?.fund_id === FUND_A ? [ROW] : [],
+        error: null,
+      };
+    });
 
     await expect(
       acceptedGivingTargets(
@@ -111,7 +118,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
 
   it("asks about twelve targets at most, together and then alone, however many it is given, and offers Give to none past them", async () => {
     const s = deps((args) => ({
-      data: args.p_targets.length === 1 ? [ROW] : [],
+      data: targetsOf(args).length === 1 ? [ROW] : [],
       error: null,
     }));
 
@@ -151,7 +158,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     vi.useFakeTimers();
     const s = deps();
     s.rpc.mockImplementation(async (_fn, args) =>
-      args.p_targets.length > 1
+      targetsOf(args).length > 1
         ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );
@@ -188,7 +195,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     async (_label, joint) => {
       const s = deps();
       s.rpc.mockImplementation(async (_fn, args) =>
-        args.p_targets.length > 1
+        targetsOf(args).length > 1
           ? await joint()
           : { data: [ROW], error: null },
       );
@@ -312,13 +319,17 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
   });
 
   it("shows the first twelve listed funds checkout takes, in the list's order, with fourteen reads at most however many funds there are", async () => {
-    const giving = deps((args) => ({
-      data:
-        args.p_targets.length === 1 && args.p_targets[0]!.fund_id !== fundId(3)
-          ? [ROW]
-          : [],
-      error: null,
-    }));
+    const giving = deps((args) => {
+      const targets = targetsOf(args);
+
+      return {
+        data:
+          targets.length === 1 && targets[0]?.fund_id !== fundId(3)
+            ? [ROW]
+            : [],
+        error: null,
+      };
+    });
 
     const list = funds(Array.from({ length: 40 }, (_, index) => row(index)));
 
@@ -340,7 +351,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     vi.useFakeTimers();
     const giving = deps();
     giving.rpc.mockImplementation(async (_fn, args) =>
-      args.p_targets.length > 1
+      targetsOf(args).length > 1
         ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );

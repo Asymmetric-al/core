@@ -48,7 +48,7 @@ const pages = () =>
     gift_count: 1001,
     donor_name: "Avery Donor",
     donor_email: "avery@example.test",
-    gifts: Array.from({ length: page === 2 ? 1 : 500 }, (_, n) =>
+    gifts: Array.from({ length: page === 2 ? 1 : 500 }, (_slot, n) =>
       gift(page * 500 + n),
     ),
   }));

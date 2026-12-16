@@ -16,6 +16,7 @@ import {
 } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { Donor } from "../../../../../apps/missionary/app/donors/donor-types";
+import type { Json } from "@asym/database/types";
 
 const fieldPolicies = z.record(
   z.string(),
@@ -73,7 +74,9 @@ const PROFILE = "33333333-3333-4333-8333-333333333333";
 const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 const POSTGREST_MAX_ROWS = 1000;
 
-type Row = Record<string, unknown>;
+interface Row {
+  [column: string]: Json | undefined;
+}
 
 function createCappedClient(tables: Record<string, Row[]>) {
   const strict = strictTableClient(
@@ -105,13 +108,13 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
       if (name === "missionary_own_donor_activities") {
         const ids = Array.isArray(args?.p_donor_ids)
-          ? (args.p_donor_ids as string[])
+          ? z.array(z.string()).parse(args.p_donor_ids)
           : [];
 
         return answer(
           name,
           (tables.donor_activities ?? []).filter((row) =>
-            ids.includes(String(row.donor_id)),
+            ids.some((id) => id === row.donor_id),
           ),
         );
       }
@@ -422,8 +425,10 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
       offset: 0,
     });
 
-    const busy = page.donors.find((d) => d.id === "donor-busy")!;
-    const quiet = page.donors.find((d) => d.id === "donor-quiet")!;
+    const busy = page.donors.find((d) => d.id === "donor-busy");
+    const quiet = page.donors.find((d) => d.id === "donor-quiet");
+    assert.isDefined(busy);
+    assert.isDefined(quiet);
 
     expect(busy.has_active_pledge).toBe(false);
     expect(quiet.has_active_pledge).toBe(true);

@@ -1,9 +1,15 @@
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
+import { z } from "zod";
 import {
   parkedGET,
   parkedPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/parked";
+
+const refusalAnswer = z.looseObject({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 
@@ -74,7 +80,7 @@ test.each([
     );
 
     expect(res.status).toBe(409);
-    const answer = await res.json();
+    const answer = refusalAnswer.parse(await res.json());
     expect(answer.code).toBe(
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );

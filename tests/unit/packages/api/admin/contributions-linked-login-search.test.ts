@@ -8,7 +8,13 @@ type Result = { data: Row[]; error: null };
 
 const MAX_ROWS = 1000;
 
-const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byText = (a: string, b: string) => {
+  if (a < b) {
+    return -1;
+  }
+
+  return a > b ? 1 : 0;
+};
 
 type Login = {
   id: string;
@@ -67,17 +73,18 @@ function sessionClient(
       directoryCalls.push(args.p_profile_ids.length);
 
       return {
-        data: logins
-          .filter(
-            (login) =>
-              args.p_profile_ids.includes(login.id) &&
-              login.liveIn.includes(args.p_tenant_id),
-          )
-          .map((login) => ({
-            profile_id: login.id,
-            display_name: directoryName(login),
-            email: login.email,
-          })),
+        data: logins.flatMap((login) =>
+          args.p_profile_ids.includes(login.id) &&
+          login.liveIn.includes(args.p_tenant_id)
+            ? [
+                {
+                  profile_id: login.id,
+                  display_name: directoryName(login),
+                  email: login.email,
+                },
+              ]
+            : [],
+        ),
         error: null,
       };
     },
@@ -138,7 +145,7 @@ function sessionClient(
           return Promise.resolve({
             data: sorted.slice(0, max),
             error: null,
-          } as Result).then(resolve, reject);
+          }).then(resolve, reject);
         },
       };
 

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
 import {
@@ -14,8 +22,10 @@ import {
 
 import type {
   ProviderOperationRpc,
+  ProviderOperationRpcArgs,
   RpcResponse,
 } from "../../../../../packages/api/src/donate/provider-operations/run";
+import type { Json } from "@asym/database/types";
 
 const TEST_KEY = "sk_test_provider_fake";
 const OPERATION = "6f1c2c1e-6a43-4c8e-9a51-0d8f2d6c1a10";
@@ -25,7 +35,7 @@ const ACCOUNT = "acct_1ProviderFake0001";
 const PI = "pi_3ProviderFakeObject0001";
 const KEY = `gift:${INTAKE}:cancel_payment`;
 
-const claimed = (over: Record<string, unknown> = {}) => ({
+const claimed = (over: Record<string, Json> = {}) => ({
   outcome: "claimed",
   operation_id: OPERATION,
   tenant_id: TENANT,
@@ -41,20 +51,44 @@ const claimed = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+type ClaimArgs = ProviderOperationRpcArgs["claim_provider_operation"];
+
+type ReportArgs = ProviderOperationRpcArgs["record_provider_operation_result"];
+
+type Call =
+  | { fn: "claim_provider_operation"; args: ClaimArgs }
+  | { fn: "record_provider_operation_result"; args: ReportArgs };
+
 function rpcFor(claim: unknown) {
-  const calls: { fn: string; args: unknown }[] = [];
+  const calls: Call[] = [];
 
-  const rpc = (async (fn: string, args: unknown): Promise<RpcResponse> => {
-    calls.push({ fn, args });
-
+  const rpc: ProviderOperationRpc = async (
+    ...[fn, args]:
+      | ["claim_provider_operation", ClaimArgs]
+      | ["record_provider_operation_result", ReportArgs]
+  ): Promise<RpcResponse> => {
     if (fn === "claim_provider_operation") {
+      calls.push({ fn, args });
+
       return { data: claim, error: null };
     }
 
+    calls.push({ fn, args });
+
     return { data: { outcome: "linked" }, error: null };
-  }) as ProviderOperationRpc;
+  };
 
   return { rpc, calls };
+}
+
+function lastReport(calls: readonly Call[]): ReportArgs {
+  const call = calls.at(-1);
+  assert(
+    call?.fn === "record_provider_operation_result",
+    "the run ends with its report",
+  );
+
+  return call.args;
 }
 
 describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the fake provider (stub fetch; no network)", () => {
@@ -131,9 +165,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         }),
         operationId: OPERATION,
       });
-      expect((calls.at(-1)!.args as { p_result: unknown }).p_result).toEqual(
-        result,
-      );
+      expect(lastReport(calls).p_result).toEqual(result);
     }
   });
 
@@ -163,7 +195,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         operationId: OPERATION,
       });
       expect(fake.requests()).toEqual([]);
-      expect((calls.at(-1)!.args as { p_result: unknown }).p_result).toEqual({
+      expect(lastReport(calls).p_result).toEqual({
         result: "not_performed",
         retry_delay_seconds: 30,
         error_code: "pre_send_refused",
@@ -237,9 +269,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         }),
         operationId: OPERATION,
       });
-      expect(
-        (calls.at(-1)!.args as { p_result: unknown }).p_result,
-      ).toMatchObject(result);
+      expect(lastReport(calls).p_result).toMatchObject(result);
     }
   });
 
@@ -267,7 +297,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         }),
         operationId: OPERATION,
       });
-      results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
+      results.push(lastReport(calls).p_result);
     }
 
     expect(results[0]).toMatchObject({
@@ -278,7 +308,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
   });
 
   it("issue 2857 item 101: a replayed refusal that says the PaymentIntent is already cancelled is the confirmation, since a cancelled PaymentIntent never changes again; a replayed refusal for one that succeeded stays unknown", async () => {
-    const replays: Record<string, unknown> = {};
+    const replays: Record<string, ReportArgs["p_result"] | undefined> = {};
 
     for (const status of ["canceled", "succeeded"]) {
       const fake = createStripeProviderFake();
@@ -287,7 +317,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
           intent: { id: PI, object: "payment_intent", livemode: false, status },
         }),
       );
-      const results: unknown[] = [];
+      const results: ReportArgs["p_result"][] = [];
 
       for (const attempt of [1, 2]) {
         const { rpc, calls } = rpcFor(claimed({ attempt }));
@@ -299,7 +329,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
           }),
           operationId: OPERATION,
         });
-        results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
+        results.push(lastReport(calls).p_result);
       }
 
       replays[status] = results[1];

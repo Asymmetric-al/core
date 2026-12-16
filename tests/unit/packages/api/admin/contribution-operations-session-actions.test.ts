@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
@@ -7,6 +7,7 @@ import {
   sessionActionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import { z } from "zod";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -88,6 +89,16 @@ const RETURNED_GIFT_UNCLOSED_MESSAGE =
 const CLOSED_OR_REFUNDED_GIFT_MESSAGE =
   "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
 
+const errorAnswer = z.looseObject({ error: z.string() });
+
+const replayAnswer = z.looseObject({
+  result: z.looseObject({ idempotentReplay: z.boolean() }),
+});
+
+const correctionAnswer = z.looseObject({
+  result: z.looseObject({ correctionId: z.string() }),
+});
+
 async function postWithinDeadline(
   request: NextRequest,
   deadlineMs = 250,
@@ -122,7 +133,7 @@ function framelessBodyRequest(headers: Record<string, string>): NextRequest {
       headers,
       body: stream,
       duplex: "half",
-    } as ConstructorParameters<typeof NextRequest>[1],
+    },
   );
 }
 
@@ -286,7 +297,7 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(calls).toEqual([
@@ -307,7 +318,7 @@ describe("single contribution actions run on the caller's session", () => {
       contributionId: DONATION_ID,
     });
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(body.result.idempotentReplay).toBe(false);
+    expect(replayAnswer.parse(body).result.idempotentReplay).toBe(false);
     expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
       TENANT_ID,
     );
@@ -322,10 +333,10 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.result.idempotentReplay).toBe(true);
+    expect(replayAnswer.parse(body).result.idempotentReplay).toBe(true);
     expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
   });
 
@@ -345,10 +356,10 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_MESSAGE);
     expect(calls.map(([fn]) => fn)).toEqual([
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
@@ -378,14 +389,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "close_returned_staged_gift failed with 40001 so the gift is not closed",
     ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(
       calls.filter(([fn]) => fn === "close_returned_staged_gift"),
     ).toHaveLength(1);
@@ -415,14 +428,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "no close ran for a non-23514 refusal so the answer must not claim closure",
     ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
@@ -435,14 +450,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "staged_gift_refunded_or_closed also fires for failed gifts and open or partial refunds, so it must not claim all money went back",
     ).toBe(CLOSED_OR_REFUNDED_GIFT_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
@@ -459,7 +476,7 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(relinkBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(calls).toEqual([
@@ -475,7 +492,9 @@ describe("single contribution actions run on the caller's session", () => {
         },
       ],
     ]);
-    expect(body.result.correctionId).toBe("correction-1");
+    expect(correctionAnswer.parse(body).result.correctionId).toBe(
+      "correction-1",
+    );
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
       TENANT_ID,
@@ -532,10 +551,12 @@ describe("the route refuses before any command", () => {
     for (const body of [approveBody, relinkBody]) {
       const { calls } = sessionWith({});
       const response = await post({ ...body, expectedRevision: "rev-old" });
-      const answer = await response.json();
+      const answer: unknown = await response.json();
 
       expect(response.status, body.actionType).toBe(409);
-      expect(answer.error).toMatch(/changed since you loaded it/);
+      expect(errorAnswer.parse(answer).error).toMatch(
+        /changed since you loaded it/,
+      );
       expect(calls).toEqual([]);
     }
   });
@@ -557,10 +578,10 @@ describe("the route refuses before any command", () => {
 
       const { calls } = sessionWith({});
       const response = await post(body);
-      const answer = await response.json();
+      const answer: unknown = await response.json();
 
       expect(response.status, body.actionType).toBe(403);
-      expect(answer.error).toContain(capability);
+      expect(errorAnswer.parse(answer).error).toContain(capability);
       expect(calls).toEqual([]);
     }
   });
@@ -630,7 +651,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
       response,
       "text/plain request stalled instead of answering 415",
     ).not.toBe("stalled");
-    expect((response as Response).status).toBe(415);
+
+    assert.instanceOf(response, Response);
+    expect(response.status).toBe(415);
   });
 
   it("answers 415 within the deadline for a body with no media type and no Content-Length", async () => {
@@ -646,7 +669,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
       response,
       "frameless non-JSON request stalled instead of answering 415",
     ).not.toBe("stalled");
-    expect((response as Response).status).toBe(415);
+
+    assert.instanceOf(response, Response);
+    expect(response.status).toBe(415);
   });
 
   it("answers 401 within the deadline for a frameless non-JSON body with no session", async () => {
@@ -673,7 +698,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
         response,
         "unauthenticated frameless non-JSON request stalled instead of answering 401",
       ).not.toBe("stalled");
-      expect((response as Response).status).toBe(401);
+
+      assert.instanceOf(response, Response);
+      expect(response.status).toBe(401);
     } finally {
       mocks.requireAuth.mockReset();
     }
@@ -700,7 +727,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     const resendResponse = await postWithinDeadline(resendRequest);
 
     expect(resendResponse).not.toBe("stalled");
-    expect((resendResponse as Response).status).toBe(400);
+
+    assert.instanceOf(resendResponse, Response);
+    expect(resendResponse.status).toBe(400);
     expect(mocks.getAdminClient).toHaveBeenCalledOnce();
     expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
 
@@ -728,7 +757,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     const approveResponse = await postWithinDeadline(approveRequest);
 
     expect(approveResponse).not.toBe("stalled");
-    expect((approveResponse as Response).status).toBe(200);
+
+    assert.instanceOf(approveResponse, Response);
+    expect(approveResponse.status).toBe(200);
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
@@ -751,11 +782,13 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual([
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
@@ -780,11 +813,13 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(errors).toHaveBeenCalled();
 
     for (const call of errors.mock.calls) {
@@ -812,10 +847,10 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const changedResponse = await post(approveBody);
-    const changedBody = await changedResponse.json();
+    const changedBody: unknown = await changedResponse.json();
 
     expect(changedResponse.status).toBe(409);
-    expect(changedBody.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(errorAnswer.parse(changedBody).error).toBe(RETURNED_GIFT_MESSAGE);
     expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
       TENANT_ID,
     );
@@ -837,10 +872,10 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const unchangedResponse = await post(approveBody);
-    const unchangedBody = await unchangedResponse.json();
+    const unchangedBody: unknown = await unchangedResponse.json();
 
     expect(unchangedResponse.status).toBe(409);
-    expect(unchangedBody.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(errorAnswer.parse(unchangedBody).error).toBe(RETURNED_GIFT_MESSAGE);
     expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
   });
 });

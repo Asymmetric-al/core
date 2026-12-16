@@ -181,9 +181,11 @@ function rollout(
   stopAfter = deployments.length,
 ) {
   const saveFromEach = () =>
-    deployments.forEach((config) =>
-      table.save(config, TENANTS[table.saves % TENANTS.length]!),
-    );
+    deployments.forEach((config) => {
+      const tenant = TENANTS[table.saves % TENANTS.length];
+      assert.isDefined(tenant);
+      table.save(config, tenant);
+    });
 
   saveFromEach();
   checks.push(unreadable(table, deployments));
@@ -305,7 +307,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     table.beforeReplace = (tenantId) => {
       table.beforeReplace = null;
-      table.save(deployments[1]!, tenantId);
+      const second = deployments[1];
+      assert.isDefined(second);
+      table.save(second, tenantId);
     };
 
     const reports = await reencryptUntilSettled(table, steps.swap);

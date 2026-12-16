@@ -46,13 +46,12 @@ describe("Eve audit store", () => {
   it("inserts only the normalized audit record shape", async () => {
     const insert = vi.fn().mockResolvedValue({ error: null });
 
-    const supabaseAdmin = {
-      from: vi.fn().mockReturnValue({ insert }),
-    } as unknown as AdminSupabaseClient;
+    const from = vi.fn().mockReturnValue({ insert });
+    const supabaseAdmin = { from } as unknown as AdminSupabaseClient;
 
     await appendEveAuditEvent({ supabaseAdmin, record: RECORD });
 
-    expect(supabaseAdmin.from).toHaveBeenCalledWith("eve_audit_events");
+    expect(from).toHaveBeenCalledWith("eve_audit_events");
     expect(insert).toHaveBeenCalledWith(
       expect.objectContaining({
         actor_id: "verified-user",

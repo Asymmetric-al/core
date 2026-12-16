@@ -10,6 +10,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import {
   createDefaultProbeTransportPort,
@@ -21,6 +22,7 @@ import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
 } from "../../../../../packages/api/src/domains/ports";
+import type * as IdentityDomainsModule from "../../../../../packages/api/src/identity/domains";
 import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
@@ -36,8 +38,8 @@ const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
   workerClaim: vi.fn(),
-  workerRecordCheck: vi.fn(),
-  workerIssueStart: vi.fn(),
+  workerRecordCheck: vi.fn<typeof IdentityDomainsModule.recordDomainCheck>(),
+  workerIssueStart: vi.fn<typeof IdentityDomainsModule.issueDomainCheckStart>(),
 }));
 
 vi.mock("@asym/auth/staff-session", () => ({
@@ -84,6 +86,10 @@ const REFUSAL_PROBES = [
   { method: "POST", path: "/api/auth/sign-in" },
   { method: "GET", path: "/donor-dashboard" },
 ] as const;
+
+const refusalEvidence = z.object({
+  requests: z.array(z.looseObject({ method: z.string(), path: z.string() })),
+});
 
 const REFUSED: RefusalProbeAnswer = {
   kind: "answered",
@@ -161,10 +167,34 @@ function domainRow() {
   };
 }
 
+type DomainRow = Omit<
+  ReturnType<typeof domainRow>,
+  "surfaces" | "claim_challenge_record_name" | "claim_challenge_sha256"
+> & {
+  surfaces: readonly string[];
+  claim_challenge_record_name: string | null;
+  claim_challenge_sha256: string | null;
+};
+
 describe("a website name is proved ready by its tested refusals (AL-2671 N5 part 2 PR 1b, test 8)", () => {
   let probeKey = "";
   let ports: DomainOnboardingPorts;
-  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+
+  let resolveTxt: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>
+  >;
+
+  let resolveAddress: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>
+  >;
+
+  let readAttachment: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["projectReadback"]["readAttachment"]>
+  >;
+
+  let fetchSignedProbe: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]>
+  >;
 
   let probeRefusal: ReturnType<
     typeof vi.fn<DomainOnboardingPorts["probeTransport"]["probeRefusal"]>
@@ -215,55 +245,64 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       return { data: null, error: { code: "P0001" } };
     });
     h.session.mockResolvedValue({ rpc });
-    fetchSignedProbe = vi.fn(
-      async (input: { url: string; host: string; probeHeader: string }) => {
-        const verified = await domainProbe.verifyDomainProbe({
-          host: input.host,
-          target: "front",
-          header: input.probeHeader,
-          keys: { key: probeKey },
-        });
+    fetchSignedProbe = vi.fn<
+      DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]
+    >(async (input: { url: string; host: string; probeHeader: string }) => {
+      const verified = await domainProbe.verifyDomainProbe({
+        host: input.host,
+        target: "front",
+        header: input.probeHeader,
+        keys: { key: probeKey },
+      });
 
-        return verified.ok
-          ? {
-              ok: true as const,
-              status: 200,
-              digest: verified.digest,
-              tlsValid: true,
-              tlsHostMatched: true,
-            }
-          : {
-              ok: true as const,
-              status: 404,
-              digest: null,
-              tlsValid: true,
-              tlsHostMatched: true,
-            };
-      },
-    );
+      return verified.ok
+        ? {
+            ok: true as const,
+            status: 200,
+            digest: verified.digest,
+            tlsValid: true,
+            tlsHostMatched: true,
+          }
+        : {
+            ok: true as const,
+            status: 404,
+            digest: null,
+            tlsValid: true,
+            tlsHostMatched: true,
+          };
+    });
     probeRefusal = vi.fn<
       DomainOnboardingPorts["probeTransport"]["probeRefusal"]
     >(async () => REFUSED);
+    resolveTxt = vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>(async () => [
+      CONTROL_TOKEN,
+    ]);
+    resolveAddress = vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
+      async () => ({
+        a: ["76.76.21.21"],
+        aaaa: [],
+        cname: [],
+      }),
+    );
+    readAttachment = vi.fn<
+      DomainOnboardingPorts["projectReadback"]["readAttachment"]
+    >(async () => ({
+      kind: "attached" as const,
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: null,
+    }));
     ports = {
       dns: {
-        resolveTxt: vi.fn(async () => [CONTROL_TOKEN]),
-        resolveAddress: vi.fn(async () => ({
-          a: ["76.76.21.21"],
-          aaaa: [],
-          cname: [],
-        })),
+        resolveTxt,
+        resolveAddress,
       },
       projectReadback: {
-        readAttachment: vi.fn(async () => ({
-          kind: "attached" as const,
-          projectId: EXPECTED_PROJECT_IDS.donor,
-          verificationTxt: null,
-        })),
+        readAttachment,
       },
       probeTransport: {
         fetchSignedProbe,
         probeRefusal,
-      } as unknown as DomainOnboardingPorts["probeTransport"],
+      },
       authMail: { isTenantMailReady: vi.fn(async () => true) },
     };
   });
@@ -305,14 +344,16 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     const firstCall1 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall1);
     const payload = firstCall1[0];
-    expect(
-      payload.observations.map((o: { proofStep: string }) => o.proofStep),
-    ).toEqual(["routing", "https", "refusals"]);
+    expect(payload.observations.map((o) => o.proofStep)).toEqual([
+      "routing",
+      "https",
+      "refusals",
+    ]);
     expect(payload.observations[2]).toMatchObject({
       proofStep: "refusals",
       passed: true,
     });
-    expect(payload.observations[2].evidence.requests).toHaveLength(4);
+    expect(payload.observations[2]?.evidence.requests).toHaveLength(4);
   });
 
   it.each([
@@ -375,10 +416,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     const refusals = firstCall3[0].observations.at(-1);
     expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
     expect(
-      refusals.evidence.requests.map(
-        (request: { method: string; path: string }) =>
-          `${request.method} ${request.path}`,
-      ),
+      refusalEvidence
+        .parse(refusals?.evidence)
+        .requests.map((request) => `${request.method} ${request.path}`),
     ).toEqual(REFUSAL_PROBES.map((probe) => `${probe.method} ${probe.path}`));
   });
 
@@ -448,7 +488,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       const refusals = firstCall4[0].observations.at(-1);
 
       expect(refusals).toMatchObject({ proofStep: "refusals", passed: false });
-      expect(refusals.evidence.requests).toContainEqual(
+      expect(refusalEvidence.parse(refusals?.evidence).requests).toContainEqual(
         expect.objectContaining({
           path: noAddressPath,
           passed: false,
@@ -495,7 +535,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       lookup: createNodeProbeLookup(async () => {
         throw Object.assign(new Error(code), { code });
       }),
-      request: request as never,
+      request,
     });
 
     return request;
@@ -515,9 +555,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     const firstCall5 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall5);
     const payload = firstCall5[0];
-    expect(
-      payload.observations.some((o: { passed: boolean }) => !o.passed),
-    ).toBe(true);
+    expect(payload.observations.some((o) => !o.passed)).toBe(true);
 
     const activate = await handlers.activatePOST(
       post("/api/admin/domains/activate", { host: HOST }),
@@ -548,7 +586,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
   });
 
-  function serveRow(row: Record<string, unknown>) {
+  function serveRow(row: DomainRow) {
     rpc.mockImplementation(async (fn: string) => {
       if (fn === "read_tenant_domain_onboarding") {
         return {
@@ -568,15 +606,12 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
   function outboundCalls() {
     return [
-      ports.dns.resolveTxt,
-      ports.dns.resolveAddress,
-      ports.projectReadback.readAttachment,
+      resolveTxt,
+      resolveAddress,
+      readAttachment,
       fetchSignedProbe,
       probeRefusal,
-    ].reduce(
-      (sum, fn) => sum + (fn as ReturnType<typeof vi.fn>).mock.calls.length,
-      0,
-    );
+    ].reduce((sum, fn) => sum + fn.mock.calls.length, 0);
   }
 
   it.each([
@@ -616,12 +651,12 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
   function outboundPorts() {
     return [
-      ports.dns.resolveTxt,
-      ports.dns.resolveAddress,
-      ports.projectReadback.readAttachment,
+      resolveTxt,
+      resolveAddress,
+      readAttachment,
       fetchSignedProbe,
       probeRefusal,
-    ] as ReturnType<typeof vi.fn>[];
+    ];
   }
 
   function expectAskedBeforeEveryPort() {
@@ -663,7 +698,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(res.status).toBe(200);
-    expect(ports.dns.resolveTxt).toHaveBeenCalledOnce();
+    expect(resolveTxt).toHaveBeenCalledOnce();
     expectAskedBeforeEveryPort();
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     const firstCall7 = h.workerRecordCheck.mock.calls[0];

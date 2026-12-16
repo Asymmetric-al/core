@@ -413,30 +413,24 @@ describe("contribution operations detail read model", () => {
       ],
     });
 
-    expect(detail.actionAvailability).toEqual([
-      expect.objectContaining({
-        actionType: "approve_staged_gift",
-        available: false,
-        blockedReason: expect.stringMatching(/not awaiting finance review/i),
-        nextStep: expect.stringMatching(/received or needs review/i),
-      }),
-      expect.objectContaining({
-        actionType: "resend_receipt",
-        available: true,
-      }),
-      expect.objectContaining({
+    expect(detail.actionAvailability).toMatchObject([
+      { actionType: "approve_staged_gift", available: false },
+      { actionType: "resend_receipt", available: true },
+      {
         actionType: "refund",
         available: false,
         blockedReason: LEGACY_REFUND_RETIRED_REASON,
-      }),
-      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) =>
-        expect.objectContaining({
-          actionType,
-          available: false,
-          blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
-        }),
-      ),
+      },
+      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) => ({
+        actionType,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+      })),
     ]);
+
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.blockedReason).toMatch(/not awaiting finance review/i);
+    expect(approveEntry.nextStep).toMatch(/received or needs review/i);
 
     expect(detail.shared).toEqual({
       donationId: "donation_2",
@@ -515,16 +509,15 @@ describe("contribution operations detail read model", () => {
     // Donor context renders for read-only gifts.
     expect(detail.donor.name).toBe("Legacy Donor");
 
-    expect(availabilityFor(detail, "approve_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
-    });
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
-    });
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(approveEntry.nextStep).toMatch(/valid/i);
+
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(receiptEntry.nextStep).toMatch(/valid/i);
 
     // Refund execution is wired (AL-265), but a gift without any provider
     // charge still has nothing to refund against.
@@ -1264,14 +1257,13 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.status).toBe("failed");
     expect(detail.shared.paymentStatus).toBe("failed");
     expect(detail.donorVisible.status).toBe("Failed");
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/not completed/i),
-    });
-    expect(availabilityFor(detail, "refund")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/only completed payments/i),
-    });
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/not completed/i);
+
+    const refundEntry = availabilityFor(detail, "refund");
+    expect(refundEntry.available).toBe(false);
+    expect(refundEntry.blockedReason).toMatch(/only completed payments/i);
   });
 
   it("marks legacy PaymentIntent-only gifts unavailable with retired refund guidance instead of missing-charge", () => {

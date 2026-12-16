@@ -10,6 +10,7 @@ import { GET } from "../../../../../packages/api/src/admin/contribution-operatio
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type * as AuthContext from "@asym/auth/context";
+import { z } from "zod";
 
 const TENANT = "10000000-0000-4000-8000-000000000001";
 const OTHER_TENANT = "10000000-0000-4000-8000-000000000002";
@@ -99,11 +100,11 @@ function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
       const query = strict.from(table);
       const select = query.select.bind(query);
 
-      query.select = ((columns: string, options?: never) => {
+      query.select = (columns: string, options?: never) => {
         selects.push(`${table}:${columns}`);
 
         return select(columns, options);
-      }) as typeof query.select;
+      };
 
       return query;
     },
@@ -266,7 +267,10 @@ async function detailOf(id: string) {
     { params: Promise.resolve({ contributionId: id }) },
   );
 
-  return { status: response.status, body: (await response.json()) as Row };
+  return {
+    status: response.status,
+    body: z.looseObject({}).parse(await response.json()),
+  };
 }
 
 describe("admin/contribution-operations GET: the gift detail on the caller's session", () => {

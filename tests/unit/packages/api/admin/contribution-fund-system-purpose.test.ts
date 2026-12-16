@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { loadDesignationSetData } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { deriveFundType } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
@@ -74,7 +74,9 @@ describe("AL-2681 WP8a part 2 rest, PR 1, issue 2776: the contribution detail's 
         system_purpose: "fee_cover",
       }),
     ]);
-    expect(resolveSharedFundDisplayName(data.funds[0]!)).toBe("Fee cover");
+    const [feeCoverFund] = data.funds;
+    assert.isDefined(feeCoverFund);
+    expect(resolveSharedFundDisplayName(feeCoverFund)).toBe("Fee cover");
   });
 });
 
@@ -110,6 +112,8 @@ describe("AL-2681 WP8d PR 1, T2: the contribution detail's fund metadata carries
     expect(data.funds).toEqual([
       expect.objectContaining({ id: fundId, fund_kind: "campaign" }),
     ]);
-    expect(deriveFundType(data.funds[0]!)).toBe("campaign");
+    const [campaignFund] = data.funds;
+    assert.isDefined(campaignFund);
+    expect(deriveFundType(campaignFund)).toBe("campaign");
   });
 });

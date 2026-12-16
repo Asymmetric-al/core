@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
@@ -358,6 +359,23 @@ function amountRequest(id: string, requestedByProfileId: string) {
 
 const detailSession = { from: fixtureTable, rpc: vi.fn() };
 
+const detailAnswer = z.looseObject({
+  contribution: z.looseObject({
+    receiptDelivery: z.looseObject({}).nullish(),
+    receiptFileVisible: z.boolean().optional(),
+    canResolveHolds: z.boolean().optional(),
+    correctionRequests: z.array(z.looseObject({})),
+  }),
+});
+
+const heldDetailAnswer = z.looseObject({
+  contribution: z.looseObject({
+    stagedGift: z
+      .looseObject({ holds: z.array(z.unknown()).optional() })
+      .nullable(),
+  }),
+});
+
 async function onSession() {
   const auth = await getAuthContextMock();
 
@@ -383,13 +401,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
   expect(response.status).toBe(200);
   expect(replayFixture.adminFroms).toEqual([]);
 
-  const body = (await response.json()) as {
-    contribution: {
-      receiptDelivery: Record<string, unknown> | null;
-      receiptFileVisible?: boolean;
-      correctionRequests: Record<string, unknown>[];
-    };
-  };
+  const body = detailAnswer.parse(await response.json());
 
   return body.contribution;
 }
@@ -1049,10 +1061,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     async (stagedStatus) => {
       expect(
         (
-          (await contributionOf({
+          await contributionOf({
             receiptStatus: "pending",
             stagedStatus,
-          })) as { canResolveHolds?: boolean }
+          })
         ).canResolveHolds,
       ).toBe(false);
     },
@@ -1077,10 +1089,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     expect(
       (
-        (await contributionOf({
+        await contributionOf({
           receiptStatus: "pending",
           stagedStatus: "needs_review",
-        })) as { canResolveHolds?: boolean }
+        })
       ).canResolveHolds,
     ).toBe(false);
   });
@@ -1100,9 +1112,12 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       stagedStatus: "needs_review",
     });
 
+    const heldGift = held.stagedGift;
+
+    assert.exists(heldGift);
     loadContributionDetailMock.mockResolvedValue({
       ...held,
-      stagedGift: { ...held.stagedGift!, holds: [hold] },
+      stagedGift: { ...heldGift, holds: [hold] },
     });
     await onSession();
 
@@ -1126,9 +1141,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       "crm",
     );
 
-    const body = (await response.json()) as {
-      contribution: { stagedGift: { holds?: unknown[] } | null };
-    };
+    const body = heldDetailAnswer.parse(await response.json());
 
     expect(body.contribution.stagedGift?.holds).toEqual([hold]);
   });

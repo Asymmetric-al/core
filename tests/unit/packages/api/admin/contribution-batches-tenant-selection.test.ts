@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { z } from "zod";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
@@ -124,7 +125,12 @@ async function post(
     ),
   });
 
-  return { status: response.status, body: await response.json() };
+  return {
+    status: response.status,
+    body: z
+      .looseObject({ error: z.string().nullish() })
+      .parse(await response.json()),
+  };
 }
 
 const ownRecords = (count: number) =>
@@ -238,15 +244,17 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
 
       expect(own.writes[0]?.table).toBe("contribution_operation_batches");
       expect(
-        (own.writes[0]?.rows as { tenant_id: string }).tenant_id,
+        z.looseObject({ tenant_id: z.string() }).parse(own.writes[0]?.rows)
+          .tenant_id,
         "the batch row is stamped with the caller's tenant",
       ).toBe(OWN);
 
       if (mode === "background") {
         expect(
-          (own.writes[1]?.rows as { donation_id: string }[]).map(
-            (row) => row.donation_id,
-          ),
+          z
+            .array(z.looseObject({ donation_id: z.string() }))
+            .parse(own.writes[1]?.rows)
+            .map((row) => row.donation_id),
         ).toEqual(records.map((record) => record.id.toLowerCase()));
       }
     }, 30_000);

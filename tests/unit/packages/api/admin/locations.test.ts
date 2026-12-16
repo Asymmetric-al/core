@@ -1,14 +1,25 @@
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import {
   DELETE,
   GET,
   POST,
 } from "../../../../../packages/api/src/admin/locations";
+
+const locationsAnswer = z.object({
+  locations: z.array(z.looseObject({ id: z.string() })),
+  linkedEntities: z.looseObject({
+    missionaries: z.array(
+      z.looseObject({ id: z.string(), full_name: z.string() }),
+    ),
+  }),
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -38,7 +49,7 @@ vi.mock("@asym/auth/context", async (orig) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
+    ...(await orig<typeof RequestSessionClientModule>()),
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
@@ -148,10 +159,7 @@ test("GET reads locations on the session inside the caller's tenant and names wo
 
   expect(response.status).toBe(200);
 
-  const json = (await response.json()) as {
-    locations: { id: string }[];
-    linkedEntities: { missionaries: { id: string; full_name: string }[] };
-  };
+  const json = locationsAnswer.parse(await response.json());
 
   expect(json.locations.map((location) => location.id)).toEqual([
     "location-own",

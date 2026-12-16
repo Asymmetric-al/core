@@ -4,6 +4,8 @@ import { LEGACY_CORRECTION_ACTION_TYPES } from "../../../../../packages/api/src/
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 
+import type { ContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/types";
+
 const APPROVAL_SUPPRESSED_POLICY = resolveCorrectionApprovalPolicy({
   ownership_mode: "no_approval_required",
   suppressed_gates: [],
@@ -378,16 +380,7 @@ describe("contribution operations action executor", () => {
         contributionId: "donation_1",
       });
       expect(actionDependencies.appendAuditEvent).not.toHaveBeenCalled();
-
-      for (const adapterKey of ["sendReceipt"] as const) {
-        const adapter = (
-          actionDependencies as Record<typeof adapterKey, unknown>
-        )[adapterKey];
-
-        if (adapter) {
-          expect(adapter).not.toHaveBeenCalled();
-        }
-      }
+      expect(actionDependencies.sendReceipt).not.toHaveBeenCalled();
     },
   );
 
@@ -590,7 +583,10 @@ describe("contribution operations action executor", () => {
   });
 
   it("uses normalized donor IDs for direct fallback idempotency keys", async () => {
-    const relinkDonor = vi.fn().mockResolvedValue({
+    const relinkDonor =
+      vi.fn<NonNullable<ContributionActionDependencies["relinkDonor"]>>();
+
+    relinkDonor.mockResolvedValue({
       before: { donorId: "donor_old" },
       after: { donorId: "donor_new" },
     });

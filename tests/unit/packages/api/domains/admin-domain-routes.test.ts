@@ -1576,9 +1576,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
       expect(res.status).toBe(200);
       expect(seenIssuedAt).toEqual([Math.floor((began + 45_000) / 1000)]);
-      expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(
-        ISSUED_START,
-      );
+
+      const [firstCheck] = h.workerRecordCheck.mock.calls;
+      assert.isDefined(firstCheck, "the check was recorded");
+      expect(firstCheck[0].observedAt).toBe(ISSUED_START);
     } finally {
       nowSpy.mockRestore();
     }

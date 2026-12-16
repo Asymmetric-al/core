@@ -3,7 +3,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { GET as mediaGet } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   buildMediaMasterKey,
@@ -15,7 +23,7 @@ import {
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
-  row: null as Record<string, unknown> | null,
+  row: null as ReturnType<typeof makeContainedRow> | null,
   streamDownloads: [] as string[],
   objects: {} as Record<string, Uint8Array>,
   sessionGetUser: vi.fn(),
@@ -318,9 +326,11 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
 
     delete variants.w960;
     delete variants.w1600;
-    variants.w320!.width = 320;
-    variants.w320!.byte_size = bytes.length;
-    state.objects[variants.w320!.key] = bytes;
+    const { w320 } = variants;
+    assert.isDefined(w320);
+    w320.width = 320;
+    w320.byte_size = bytes.length;
+    state.objects[w320.key] = bytes;
 
     return { ...row, status: "ready", width: 700, height: 525 };
   };
@@ -363,8 +373,10 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       .jpeg()
       .toBuffer();
 
-    row.variants.w960!.byte_size = bytes.length;
-    state.objects[row.variants.w960!.key] = bytes;
+    const { w960 } = row.variants;
+    assert.isDefined(w960);
+    w960.byte_size = bytes.length;
+    state.objects[w960.key] = bytes;
     state.row = { ...row, status: "ready", width: 1100 };
     const response = await orgGet("?variant=w1600");
     expect(response.status).toBe(200);

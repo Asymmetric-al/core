@@ -2,12 +2,17 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { z } from "zod";
 import {
   decodeContributionCursor,
   encodeContributionCursor,
   parseAdminContributionsParams,
 } from "../../../../../packages/api/src/admin/contributions/query";
 import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
+
+const listAnswer = z.looseObject({
+  rows: z.array(z.looseObject({ id: z.string() })),
+});
 
 const routeMocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -258,12 +263,12 @@ describe("api/admin/contributions/query", () => {
   });
 
   it("reads an absent or empty after as page one", () => {
-    expect(parseAdminContributionsParams(new URLSearchParams()).cursor).toBe(
-      null,
-    );
+    expect(
+      parseAdminContributionsParams(new URLSearchParams()).cursor,
+    ).toBeNull();
     expect(
       parseAdminContributionsParams(new URLSearchParams("after=")).cursor,
-    ).toBe(null);
+    ).toBeNull();
   });
 });
 
@@ -635,7 +640,7 @@ function sessionOf(
     }
 
     if (fn === "tenant_member_directory") {
-      const ids = args.p_profile_ids as string[];
+      const ids = z.array(z.string()).parse(args.p_profile_ids);
 
       return {
         data: (directory[tenantId] ?? []).filter((row) =>
@@ -647,13 +652,16 @@ function sessionOf(
 
     if (fn === "crm_missionary_labels") {
       return {
-        data: (args.p_ids as string[]).map((id) => ({
-          id,
-          profile_id: `${id}-login`,
-          member_profile_id: `${id}-login`,
-          display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
-          email: null,
-        })),
+        data: z
+          .array(z.string())
+          .parse(args.p_ids)
+          .map((id) => ({
+            id,
+            profile_id: `${id}-login`,
+            member_profile_id: `${id}-login`,
+            display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
+            email: null,
+          })),
         error: null,
       };
     }
@@ -733,16 +741,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      rows: {
-        id: string;
-        donorName: string;
-        donorEmail: string;
-        donorAvatar: string | null;
-        fundName: string;
-        missionaryName: string | null;
-      }[];
-    };
+    const body = listAnswer.parse(await response.json());
 
     expect(body.rows.map((row) => row.id)).toEqual(["gift-a1", "gift-a2"]);
     expect(body.rows[0]).toMatchObject({
@@ -780,9 +779,9 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     const text = await response.text();
 
     expect(response.status).toBe(200);
-    expect(JSON.parse(text).rows.map((row: { id: string }) => row.id)).toEqual([
-      "gift-b1",
-    ]);
+    expect(
+      listAnswer.parse(JSON.parse(text)).rows.map((row) => row.id),
+    ).toEqual(["gift-b1"]);
     expect(text).not.toContain("gift-a");
     expect(text).not.toContain("Directory Name A1");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();

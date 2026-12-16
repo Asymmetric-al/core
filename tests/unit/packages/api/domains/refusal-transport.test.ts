@@ -14,7 +14,6 @@ import type {
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";
-import type { TLSSocket } from "node:tls";
 
 const HOST = "hope-missions.org";
 
@@ -57,7 +56,7 @@ function fakeRequest(answer: {
               subject: { CN: answer.certCn ?? HOST },
               subjectaltname: `DNS:${answer.certCn ?? HOST}`,
             }),
-          } as unknown as TLSSocket,
+          },
         });
         res.destroy = () => res;
         res.resume = () => res;

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { mailRpc } from "./mail-gateway-emulation";
 import {
   DEFAULT_MERGE_TAG_REGISTRY,
@@ -15,6 +16,20 @@ import {
   resendTestSendAnswerSchema,
   resendTestSendRefusalSchema,
 } from "../../../../../packages/api/src/email/resend-answers";
+
+import type { Json } from "@asym/database/types";
+import type { MailWorld } from "./mail-gateway-emulation";
+
+type ConsentState = {
+  donor: { do_not_email: boolean; do_not_contact: boolean } | null;
+  suppressions: { suppression_type: string }[];
+};
+
+type WebsiteHostState = { host: string | null };
+
+type TableRow = Record<string, string | boolean | null>;
+
+const sentContent = z.object({ html: z.string(), text: z.string() });
 
 const {
   getAuthContextMock,
@@ -35,45 +50,24 @@ const {
   // mock the consent module — path-based module mocks are unreliable in the
   // full suite because of workspace-symlink realpath mismatches). `donors` and
   // `email_suppressions` are chainable and driven by mutable `state`.
-  const state: {
-    donor: Record<string, unknown> | null;
-    suppressions: { suppression_type: string }[];
-  } = { donor: null, suppressions: [] };
+  const state: ConsentState = { donor: null, suppressions: [] };
 
-  const hostState: { host: string | null } = { host: null };
+  const hostState: WebsiteHostState = { host: null };
 
   const insert = vi.fn().mockResolvedValue({ data: null, error: null });
 
-  const makeQuery = (
-    result: unknown,
-    listed: unknown = result,
-    narrowed: (filters: [string, unknown][]) => unknown = () => listed,
-  ) => {
-    const chain: Record<string, unknown> = {};
-    const filters: [string, unknown][] = [];
-    Object.assign(chain, {
+  const makeQuery = <Result>(result: Result) => {
+    const chain = Object.assign(Promise.resolve(result), {
       select: vi.fn(() => chain),
-      eq: vi.fn((column: string, value: unknown) => {
-        filters.push([column, value]);
-
-        return chain;
-      }),
+      eq: vi.fn(() => chain),
       ilike: vi.fn(() => chain),
       in: vi.fn(() => chain),
-      then: (
-        resolve: (value: unknown) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve(narrowed(filters)).then(resolve, reject),
       limit: vi.fn(() => {
         const settled = Promise.resolve(result);
-        const rows = Promise.resolve(narrowed(filters));
 
-        return {
+        return Object.assign(Promise.resolve(result), {
           maybeSingle: vi.fn(() => settled),
-          then: rows.then.bind(rows),
-          catch: rows.catch.bind(rows),
-          finally: rows.finally.bind(rows),
-        };
+        });
       }),
     });
 
@@ -151,11 +145,8 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/email", async () => {
-  const actual = (await vi.importActual("@asym/email")) as Record<
-    string,
-    unknown
-  >;
+vi.mock("@asym/email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@asym/email")>();
 
   return {
     ...actual,
@@ -210,14 +201,14 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 const RECIPIENT_KEY = "recipient@example.com";
 
 function consentTables() {
-  const row = (fields: Record<string, unknown>) => ({
+  const row = (fields: TableRow): TableRow => ({
     profile_id: null,
     party_id: null,
     email_normalized: RECIPIENT_KEY,
     ...fields,
   });
 
-  return strictTableClient({
+  return strictTableClient<TableRow>({
     tenant_email_settings: [
       { id: "saved-settings", tenant_id: "tenant_1" },
       { id: "other-settings", tenant_id: "tenant_2" },
@@ -249,14 +240,11 @@ function createRequest(body: unknown): NextRequest {
 }
 
 describe("api/email/templates/test-send", () => {
-  let logs: Record<string, unknown>[];
+  let logs: MailWorld["logs"];
 
   const rpc =
     vi.fn<
-      (
-        name: string,
-        args: Record<string, unknown>,
-      ) => ReturnType<typeof mailRpc>
+      (name: string, args: Record<string, Json>) => ReturnType<typeof mailRpc>
     >();
 
   beforeEach(() => {
@@ -365,13 +353,15 @@ describe("api/email/templates/test-send", () => {
         recipient_kind: "typed",
         recipient_id: "profile_1",
         status: "sent",
-        metadata: expect.objectContaining({
-          source: "email_studio_template_test_send",
-          builder: "react_email",
-          mergeTags: ["first_name"],
-        }),
       }),
     ]);
+    expect(logs[0]?.metadata).toEqual(
+      expect.objectContaining({
+        source: "email_studio_template_test_send",
+        builder: "react_email",
+        mergeTags: ["first_name"],
+      }),
+    );
     expect(JSON.stringify(logs)).not.toContain("recipient@example.com");
   });
 
@@ -490,10 +480,7 @@ describe("api/email/templates/test-send", () => {
 
     expect(liveResponse.status).toBe(200);
 
-    const liveSent = sendEmailMock.mock.calls[0]?.[1] as {
-      html: string;
-      text: string;
-    };
+    const liveSent = sentContent.parse(sendEmailMock.mock.calls[0]?.[1]);
 
     expect(liveSent.html).toContain('href="https://harbor.example.org"');
     expect(liveSent.html).toContain(
@@ -519,10 +506,7 @@ describe("api/email/templates/test-send", () => {
 
     expect(offlineResponse.status).toBe(200);
 
-    const offlineSent = sendEmailMock.mock.calls[0]?.[1] as {
-      html: string;
-      text: string;
-    };
+    const offlineSent = sentContent.parse(sendEmailMock.mock.calls[0]?.[1]);
 
     expect(offlineSent.html).not.toContain("givehope.org");
     expect(offlineSent.html).not.toContain("/donate");
@@ -562,10 +546,7 @@ describe("api/email/templates/test-send", () => {
 
       expect(response.status).toBe(200);
 
-      const sent = sendEmailMock.mock.calls[0]?.[1] as {
-        html: string;
-        text: string;
-      };
+      const sent = sentContent.parse(sendEmailMock.mock.calls[0]?.[1]);
 
       expect(sent.html).not.toContain("givehope.org");
       expect(sent.text).not.toContain("givehope.org");
@@ -600,10 +581,7 @@ describe("api/email/templates/test-send", () => {
 
       expect(response.status).toBe(200);
 
-      const sent = sendEmailMock.mock.calls[0]?.[1] as {
-        html: string;
-        text: string;
-      };
+      const sent = sentContent.parse(sendEmailMock.mock.calls[0]?.[1]);
 
       expect(sent.html).toContain("<p>Hi Jordan</p>");
       expect(sent.html).toContain(`href="${expectedWebsite}"`);

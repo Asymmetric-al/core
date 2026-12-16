@@ -26,36 +26,30 @@ function fakeClient() {
       observed(table);
       const predicates: ((row: DatabaseRow) => boolean)[] = [];
 
-      const query = {
-        select: () => query,
-        eq: (key: keyof DatabaseRow, value: unknown) => {
-          predicates.push((row) => row[key] === value);
+      const query = Object.assign(
+        Promise.resolve().then(() => ({
+          data: database.error
+            ? null
+            : database.rows.filter((candidate) =>
+                predicates.every((predicate) => predicate(candidate)),
+              ),
+          error: database.error,
+        })),
+        {
+          select: () => query,
+          eq: (key: keyof DatabaseRow, value: unknown) => {
+            predicates.push((candidate) => candidate[key] === value);
 
-          return query;
-        },
-        is: (key: keyof DatabaseRow, value: null) => {
-          predicates.push((row) => row[key] === value);
+            return query;
+          },
+          is: (key: keyof DatabaseRow, value: null) => {
+            predicates.push((candidate) => candidate[key] === value);
 
-          return query;
+            return query;
+          },
+          order: () => query,
         },
-        order: () => query,
-        then: (
-          resolve: (result: {
-            data: DatabaseRow[] | null;
-            error: typeof database.error;
-          }) => unknown,
-        ) =>
-          Promise.resolve(
-            resolve({
-              data: database.error
-                ? null
-                : database.rows.filter((row) =>
-                    predicates.every((predicate) => predicate(row)),
-                  ),
-              error: database.error,
-            }),
-          ),
-      };
+      );
 
       return query;
     },

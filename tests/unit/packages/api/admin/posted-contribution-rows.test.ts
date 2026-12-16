@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
@@ -478,12 +479,9 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      rows: {
-        id: string;
-        shared: { amountCents: number; correctionState: string };
-      }[];
-    };
+    const body = z
+      .object({ rows: z.array(z.object({ shared: z.looseObject({}) })) })
+      .parse(await response.json());
 
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({

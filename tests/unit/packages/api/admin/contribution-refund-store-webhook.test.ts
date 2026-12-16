@@ -9,6 +9,10 @@ import { applyRefundedChargeToDonation } from "../../../../../packages/api/src/s
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
+import { z } from "zod";
+
+const providerOutcome = z.looseObject({ status: z.string().optional() });
 
 const TENANT_ID = "tenant-1";
 const DONATION_ID = "donation-1";
@@ -100,12 +104,22 @@ class TableQuery {
   private upsertPayload: Record<string, unknown> | null = null;
   private ignoreDuplicates = false;
 
+  private readonly table: string;
+  private readonly rows: Row[];
+  private readonly updates: RecordedUpdate[];
+  private readonly updateError: string | null;
+
   constructor(
-    private readonly table: string,
-    private readonly rows: Row[],
-    private readonly updates: RecordedUpdate[],
-    private readonly updateError: string | null,
-  ) {}
+    table: string,
+    rows: Row[],
+    updates: RecordedUpdate[],
+    updateError: string | null,
+  ) {
+    this.table = table;
+    this.rows = rows;
+    this.updates = updates;
+    this.updateError = updateError;
+  }
 
   select() {
     return this;
@@ -160,20 +174,20 @@ class TableQuery {
   private match(): Row[] {
     return this.rows.filter((row) =>
       Object.entries(this.filters).every(([key, value]) => {
-        const jsonPath = key.match(/^(.+)->>(.+)$/);
+        const jsonPath = /^(.+)->>(.+)$/.exec(key);
 
         if (!jsonPath) {
           return row[key] === value;
         }
 
-        const jsonValue = row[jsonPath[1]!];
+        const [, column, field] = jsonPath;
 
-        return (
-          typeof jsonValue === "object" &&
-          jsonValue !== null &&
-          !Array.isArray(jsonValue) &&
-          (jsonValue as Row)[jsonPath[2]!] === value
-        );
+        assert.isDefined(column);
+        assert.isDefined(field);
+
+        const jsonValue = row[column];
+
+        return isRecord(jsonValue) && jsonValue[field] === value;
       }),
     );
   }
@@ -304,11 +318,11 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.state === "finalized",
         );
 
-        const currentStatus = (
-          existing?.provider_outcome as { status?: string } | null
-        )?.status;
+        const currentStatus = providerOutcome
+          .nullish()
+          .parse(existing?.provider_outcome)?.status;
 
-        const nextOutcome = args.p_provider_outcome as { status?: string };
+        const nextOutcome = providerOutcome.parse(args.p_provider_outcome);
 
         if (
           !existing ||
@@ -417,11 +431,11 @@ describe("webhook refund store convergence and provider status classification", 
         providerReferenceId: "re_pending_1",
       });
 
-      expect(attempt).not.toBeNull();
+      assert.isNotNull(attempt);
 
       const result = await convergePendingContributionRefundWorkflow({
         supabaseAdmin: stub.client,
-        attempt: attempt!,
+        attempt,
         providerOutcome: {
           provider: "stripe",
           status: providerStatus,
@@ -478,9 +492,11 @@ describe("webhook refund store convergence and provider status classification", 
       providerReferenceId: "re_terminal_1",
     });
 
+    assert.isNotNull(attempt);
+
     const result = await convergePendingContributionRefundWorkflow({
       supabaseAdmin: stub.client,
-      attempt: attempt!,
+      attempt,
       providerOutcome: {
         provider: "stripe",
         status: "failed",
@@ -494,7 +510,9 @@ describe("webhook refund store convergence and provider status classification", 
     expect(correction.status).toBe("applied");
     const refundAttempt1 = stub.refundAttempts[0];
     assert.isDefined(refundAttempt1);
-    expect((refundAttempt1.provider_outcome as Row).status).toBe("succeeded");
+    expect(refundAttempt1.provider_outcome).toMatchObject({
+      status: "succeeded",
+    });
   });
 
   it("classifies provider outcome statuses three ways", () => {

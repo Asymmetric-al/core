@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeEveAdminRouteRequest,
   EveRouteAuthError,
@@ -12,11 +12,7 @@ const NOT_THEIRS = "00000000-0000-4000-8000-0000000000ff";
 
 let next = 0x2_00;
 
-function row(
-  tenant: string,
-  staffRole: string,
-  isTenantAdmin = false,
-): {
+type StaffRow = {
   id: string;
   user_id: string;
   tenant_id: string;
@@ -24,7 +20,13 @@ function row(
   staff_role: string;
   is_tenant_admin: boolean;
   updated_at: string;
-} {
+};
+
+function row(
+  tenant: string,
+  staffRole: string,
+  isTenantAdmin = false,
+): StaffRow {
   next += 1;
 
   return {
@@ -42,7 +44,9 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   getUser: vi.fn(),
   profile: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (fn: string, args?: unknown) => Promise<{ data: StaffRow[]; error: null }>
+  >(),
   operator: true,
 }));
 
@@ -117,16 +121,15 @@ function sessionRequest(scope: Record<string, string> = {}): Request {
 }
 
 async function refusal(request: Request) {
-  const error = await authorizeEveAdminRouteRequest(request).then(
-    () => null,
-    (error_: unknown) => error_,
-  );
+  const error = await authorizeEveAdminRouteRequest(request)
+    .then(() => null)
+    .catch((error_: unknown) => error_);
 
-  expect(error).toBeInstanceOf(EveRouteAuthError);
+  assert.instanceOf(error, EveRouteAuthError);
 
   return {
-    reason: (error as EveRouteAuthError).reason,
-    status: (error as EveRouteAuthError).status,
+    reason: error.reason,
+    status: error.status,
   };
 }
 

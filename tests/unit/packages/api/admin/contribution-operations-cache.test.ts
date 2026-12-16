@@ -7,6 +7,14 @@ import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-er
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
+import { z } from "zod";
+
+const actionAnswer = z.looseObject({
+  result: z.looseObject({
+    idempotentReplay: z.boolean().optional(),
+    approvalStatus: z.string().optional(),
+  }),
+});
 
 const {
   executeContributionActionMock,
@@ -266,7 +274,7 @@ describe("contribution route cache invalidation", () => {
       const response = await POST(relinkRequest());
 
       expect(response.status).toBe(200);
-      expect((await response.json()).result).toMatchObject({
+      expect(actionAnswer.parse(await response.json()).result).toMatchObject({
         correctionId: "correction-1",
       });
       expect(rpcMock).toHaveBeenCalledWith(
@@ -336,7 +344,9 @@ describe("contribution route cache invalidation", () => {
       const response = await POST(actionRequest(body));
 
       expect(response.status).toBe(200);
-      expect((await response.json()).result.idempotentReplay).toBe(true);
+      expect(
+        actionAnswer.parse(await response.json()).result.idempotentReplay,
+      ).toBe(true);
       expect(revalidateTagMock).not.toHaveBeenCalled();
     },
   );
@@ -385,7 +395,9 @@ describe("the single receipt resend's cache invalidation", () => {
       const response = await POST(resendRequest());
 
       expect(response.status).toBe(200);
-      expect((await response.json()).result).toEqual(appliedResult());
+      expect(actionAnswer.parse(await response.json()).result).toEqual(
+        appliedResult(),
+      );
       expect(executeContributionActionMock).toHaveBeenCalledWith(
         expect.objectContaining({ tenantId }),
       );
@@ -420,9 +432,9 @@ describe("the single receipt resend's cache invalidation", () => {
     const response = await POST(resendRequest());
 
     expect(response.status).toBe(200);
-    expect((await response.json()).result.approvalStatus).toBe(
-      "pending_approval",
-    );
+    expect(
+      actionAnswer.parse(await response.json()).result.approvalStatus,
+    ).toBe("pending_approval");
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
@@ -436,7 +448,9 @@ describe("the single receipt resend's cache invalidation", () => {
       const response = await POST(resendRequest());
 
       expect(response.status).toBe(200);
-      expect((await response.json()).result.idempotentReplay).toBe(true);
+      expect(
+        actionAnswer.parse(await response.json()).result.idempotentReplay,
+      ).toBe(true);
       expect(revalidateTagMock).not.toHaveBeenCalled();
     },
   );

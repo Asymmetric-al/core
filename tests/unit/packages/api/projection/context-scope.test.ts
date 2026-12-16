@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
@@ -47,13 +47,18 @@ describe("exact qualified context and scope", () => {
     ],
     [
       "foreign source",
-      (x: ProjectionInput) => ({
-        ...x,
-        scope: {
-          ...x.scope!,
-          binding: { ...x.scope!.binding, sourceRef: "source-b" },
-        },
-      }),
+      (x: ProjectionInput) => {
+        const { scope } = x;
+        assert.exists(scope);
+
+        return {
+          ...x,
+          scope: {
+            ...scope,
+            binding: { ...scope.binding, sourceRef: "source-b" },
+          },
+        };
+      },
     ],
     [
       "wrong owner",

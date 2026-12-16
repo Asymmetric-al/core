@@ -65,7 +65,7 @@ const { POST: intake } =
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
-const OPEN: Record<string, string> = {
+const OPEN = {
   GUEST_GIVING_ENABLED: "true",
   TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
@@ -106,10 +106,7 @@ beforeEach(() => {
 
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async () =>
-        new Response(JSON.stringify({ success: true }), { status: 200 }),
-    ),
+    vi.fn(async () => Response.json({ success: true }, { status: 200 })),
   );
 });
 

@@ -1,8 +1,17 @@
 import { readFileSync } from "node:fs";
 import { cacheLife, cacheTag } from "next/cache";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
 import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
+import type { Json } from "@asym/database/types";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(() => {
@@ -26,18 +35,7 @@ type QueryResult<T> = {
 };
 
 function createThenableQuery<T>(result: QueryResult<T>) {
-  const query: {
-    select: ReturnType<typeof vi.fn>;
-    eq: ReturnType<typeof vi.fn>;
-    neq: ReturnType<typeof vi.fn>;
-    is: ReturnType<typeof vi.fn>;
-    in: ReturnType<typeof vi.fn>;
-    gte: ReturnType<typeof vi.fn>;
-    or: ReturnType<typeof vi.fn>;
-    order: ReturnType<typeof vi.fn>;
-    range: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult<T>>["then"];
-  } = {
+  const query = Object.assign(Promise.resolve(result), {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
     neq: vi.fn(() => query),
@@ -47,10 +45,7 @@ function createThenableQuery<T>(result: QueryResult<T>) {
     or: vi.fn(() => query),
     order: vi.fn(() => query),
     range: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+  });
 
   return query;
 }
@@ -103,7 +98,7 @@ function count(value: number) {
 }
 
 function adjustment(
-  effectiveValues: Record<string, unknown>,
+  effectiveValues: Record<string, Json>,
   {
     id = "adjustment-1",
     donationId = "gift-1",
@@ -134,11 +129,12 @@ function mockClient(
   adjustmentPages: ReturnType<typeof createThenableQuery>[] = [],
 ) {
   const [firstPage, ...laterPages] = giftPages;
+  assert.isDefined(firstPage);
 
   const queries = [
     count(counts.donors ?? 0),
     count(counts.missionaries ?? 0),
-    firstPage!,
+    firstPage,
     count(0),
     ...laterPages,
   ];

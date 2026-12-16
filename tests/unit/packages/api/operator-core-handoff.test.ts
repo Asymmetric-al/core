@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { openWithVerifier } from "../../../../packages/api/src/auth/link-seal";
 import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
@@ -136,8 +137,11 @@ test("prepares a new first administrator's account without sending mail", async 
 test("opens a handoff issued with uppercase UUIDs using the database tenant ID", async () => {
   const response = await call("recovery");
   expect(response.status).toBe(201);
-  const url = new URL((await response.json()).url);
-  const selector = url.pathname.split("/").at(-1)!;
+  const handoff = z.object({ url: z.string() }).parse(await response.json());
+  const url = new URL(handoff.url);
+  const selector = url.pathname.split("/").at(-1);
+  assert.isDefined(selector);
+
   const verifier = url.hash.slice("#v1.".length);
   const ids = { p_tenant_id: tenantId, p_target_id: targetId };
   expect(h.rpc).toHaveBeenCalledWith(
@@ -149,9 +153,13 @@ test("opens a handoff issued with uppercase UUIDs using the database tenant ID",
     expect.objectContaining(ids),
   );
 
-  const [, args] = h.rpc.mock.calls.find(
+  const issued = h.rpc.mock.calls.find(
     ([name]) => name === "issue_operator_handoff",
-  )!;
+  );
+
+  assert.isDefined(issued);
+
+  const args = z.object({ p_sealed: z.string() }).parse(issued[1]);
 
   expect(
     openWithVerifier(Buffer.from(args.p_sealed.slice(2), "hex"), verifier, {

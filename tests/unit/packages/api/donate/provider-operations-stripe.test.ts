@@ -28,6 +28,7 @@ import {
   unanswered,
   unauthenticated,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { Json } from "@asym/database/types";
 import type {
   FakeBehaviour,
   FakeHeaders,
@@ -56,7 +57,7 @@ const request = (): ProviderRequest => ({
   payment_method_types: ["card"],
 });
 
-const intentBody = (over: Record<string, unknown> = {}) => ({
+const intentBody = (over: Record<string, Json> = {}) => ({
   id: "pi_3ProviderFakeObject0001",
   object: "payment_intent",
   livemode: false,
@@ -69,7 +70,7 @@ const intentBody = (over: Record<string, unknown> = {}) => ({
 
 const err = (
   status: number,
-  error: Record<string, unknown>,
+  error: Record<string, Json>,
   headers: FakeHeaders = {},
 ) => answer({ status, body: { error }, headers });
 
@@ -540,10 +541,10 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     const seen: { url: string; init: RequestInit }[] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      vi.fn(async (url: string | URL, init?: RequestInit) => {
         seen.push({ url: String(url), init: init ?? {} });
 
-        return new Response(JSON.stringify(intentBody()), {
+        return Response.json(intentBody(), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -615,10 +616,8 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
           params: request(),
           timeoutMs,
         })
-        .then(
-          () => got.push(`${timeoutMs}: answered`),
-          () => got.push(`${timeoutMs}: thrown`),
-        );
+        .then(() => got.push(`${timeoutMs}: answered`))
+        .catch(() => got.push(`${timeoutMs}: thrown`));
     }
 
     expect(got).toEqual([
@@ -764,8 +763,8 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         );
 
         const elapsed = performance.now() - started;
-        await new Promise((done) => {
-          setTimeout(done, 50);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
         });
         got.push(
           `${label}: ${result.result} ${"errorCode" in result ? result.errorCode : "-"}, ${fake.calls()} send, ${elapsed < 2000 ? "at once" : "by the timer"}, ${unhandled.length} unhandled`,
@@ -777,8 +776,8 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
     expect(got).toEqual(
       cases.map(
-        ([label, , , code]) =>
-          `${label}: unknown ${code}, 1 send, at once, 0 unhandled`,
+        (entry) =>
+          `${entry[0]}: unknown ${entry[3]}, 1 send, at once, 0 unhandled`,
       ),
     );
   });
@@ -1058,8 +1057,8 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
     const stillHeld = await Promise.race([
       fake.held().then(() => "a hold is pending"),
-      new Promise((done) => {
-        setTimeout(() => done("no hold pending"), 100);
+      new Promise((resolve) => {
+        setTimeout(() => resolve("no hold pending"), 100);
       }),
     ]);
 

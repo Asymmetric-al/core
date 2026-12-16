@@ -1,14 +1,16 @@
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 
 const state = vi.hoisted(() => ({
-  auth: {} as Record<string, unknown>,
+  auth: null as AuthContext.AuthContext | null,
   rpcCalls: [] as { fn: string; args: unknown }[],
-  rows: [] as Record<string, unknown>[],
+  rows: [] as Record<string, Json>[],
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -19,7 +21,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => ({
       rpc: async (fn: string, args?: unknown) => {
         state.rpcCalls.push({ fn, args });
@@ -51,7 +55,7 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
         tenantId: TENANT_ID,
         membershipRole: membership.role,
         staffRole: membership.staffRole,
-        isTenantAdmin: membership.isTenantAdmin,
+        isTenantAdmin: membership.isTenantAdmin === true,
         revision: "2026-11-24T00:00:00Z",
       },
       userId: USER_ID,
@@ -114,9 +118,11 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
       },
     ]);
 
-    const body = (await response.json()) as {
-      missionaries: Record<string, unknown>[];
-    };
+    const body = z
+      .object({
+        missionaries: z.array(z.looseObject({ profile: z.looseObject({}) })),
+      })
+      .parse(await response.json());
 
     expect(body.missionaries).toEqual([
       {
@@ -129,8 +135,6 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
     expect(Object.keys(missionary).sort()).toEqual(["id", "profile"]);
     const missionary1 = body.missionaries[0];
     assert.isDefined(missionary1);
-    expect(
-      Object.keys(missionary1.profile as Record<string, unknown>).sort(),
-    ).toEqual(["id"]);
+    expect(Object.keys(missionary1.profile).sort()).toEqual(["id"]);
   });
 });

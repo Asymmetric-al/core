@@ -8,9 +8,28 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
+
+import type { Json } from "@asym/database/types";
+
+type RpcArgs = Record<string, Json>;
+
+type RpcAnswer = {
+  data: Record<string, Json> | null;
+  error: { code?: string; message?: string; details?: string } | null;
+};
+
+type ServerEnvState = {
+  RESEND_API_KEY: string | undefined;
+  RESEND_WEBHOOK_SECRET: string | undefined;
+};
+
+const appliedEvent = z.object({ p_event: z.looseObject({}) });
+
+const dispatchInput = z.object({ idempotencyKey: z.string() });
 
 const {
   verifyResendWebhookSignatureMock,
@@ -43,16 +62,18 @@ const {
     .fn()
     .mockResolvedValue({ data: null, error: null });
 
-  const storeInbound = vi.fn(async (_message: Record<string, unknown>) => ({
-    data: {
-      stored: true,
-      held: false,
-      created: true,
-      id: "inbound-row-1",
-      tenant_id: "tenant_inbound",
-    } as Record<string, unknown> | null,
-    error: null as { code?: string; message?: string } | null,
-  }));
+  const storeInbound = vi.fn(
+    async (_message: Json | undefined): Promise<RpcAnswer> => ({
+      data: {
+        stored: true,
+        held: false,
+        created: true,
+        id: "inbound-row-1",
+        tenant_id: "tenant_inbound",
+      },
+      error: null,
+    }),
+  );
 
   const emailSendLogsSelectLimit = vi
     .fn()
@@ -71,36 +92,26 @@ const {
   const updateSendLogsEqSecond = vi.fn(() => ({ is: updateSendLogsIs }));
 
   const applyEvent = vi
-    .fn()
+    .fn<(fn: string, args: RpcArgs) => Promise<RpcAnswer>>()
     .mockResolvedValue({ data: { attached: false }, error: null });
 
   const updateSendLogsEqFirst = vi.fn(() => ({ eq: updateSendLogsEqSecond }));
   const updateSendLogs = vi.fn(() => ({ eq: updateSendLogsEqFirst }));
 
-  const serverEnv: {
-    RESEND_API_KEY: string | undefined;
-    RESEND_WEBHOOK_SECRET: string | undefined;
-  } = {
+  const serverEnv: ServerEnvState = {
     RESEND_API_KEY: "re_test",
     RESEND_WEBHOOK_SECRET: "whsec_test",
   };
 
-  const lifecycle = { status: "active" };
+  const tenantLifecycle = { status: "active" };
 
-  const read = (result: () => unknown) => {
-    const query: Record<string, unknown> = {};
-    const returnQuery = () => query;
-
-    Object.assign(query, {
-      select: vi.fn(returnQuery),
-      eq: vi.fn(returnQuery),
-      is: vi.fn(returnQuery),
-      order: vi.fn(returnQuery),
+  const read = <Result>(result: () => Result) => {
+    const query = Object.assign(Promise.resolve().then(result), {
+      select: vi.fn(() => query),
+      eq: vi.fn(() => query),
+      is: vi.fn(() => query),
+      order: vi.fn(() => query),
       maybeSingle: vi.fn(async () => result()),
-      then: (
-        resolve: (value: unknown) => unknown,
-        reject: (reason: unknown) => unknown,
-      ) => Promise.resolve(result()).then(resolve, reject),
     });
 
     return query;
@@ -108,7 +119,10 @@ const {
 
   const from = vi.fn((table: string) => {
     if (table === "tenants") {
-      return read(() => ({ data: { status: lifecycle.status }, error: null }));
+      return read(() => ({
+        data: { status: tenantLifecycle.status },
+        error: null,
+      }));
     }
 
     if (table === "workflow_dispatch_requests") {
@@ -151,7 +165,7 @@ const {
     listReceivedEmailAttachmentsMock: vi.fn(),
     getAdminClientMock: vi.fn(),
     fromMock: from,
-    lifecycle,
+    lifecycle: tenantLifecycle,
     upsertEmailEventsMock: upsertEmailEvents,
     insertEmailEventsMock: insertEmailEvents,
     upsertSuppressionsMock: upsertSuppressions,
@@ -256,9 +270,9 @@ describe("api/email/webhooks/resend", () => {
     getAdminClientMock.mockReturnValue({
       client: {
         from: fromMock,
-        rpc: (fn: string, args: Record<string, unknown>) =>
+        rpc: (fn: string, args: RpcArgs) =>
           fn === "mail_inbound_store"
-            ? storeInboundMock(args.p_message as Record<string, unknown>)
+            ? storeInboundMock(args.p_message)
             : applyEventMock(fn, args),
       },
       error: null,
@@ -747,8 +761,11 @@ describe("api/email/webhooks/resend", () => {
 
       const ids = applyEventMock.mock.calls.map(
         ([, args]) =>
-          (args as { p_event: { legacy_event_id?: string } }).p_event
-            .legacy_event_id,
+          z
+            .object({
+              p_event: z.object({ legacy_event_id: z.string().optional() }),
+            })
+            .parse(args).p_event.legacy_event_id,
       );
 
       expect(ids).toHaveLength(2);
@@ -975,9 +992,7 @@ describe("api/email/webhooks/resend", () => {
       }),
     });
 
-    const sent = (
-      applyEventMock.mock.calls[0]?.[1] as { p_event: Record<string, unknown> }
-    ).p_event;
+    const sent = appliedEvent.parse(applyEventMock.mock.calls[0]?.[1]).p_event;
 
     expect(Object.keys(sent).sort()).toEqual([
       "bounce_sub_type",
@@ -1071,10 +1086,7 @@ describe("api/email/webhooks/resend", () => {
 
     expect(storeInboundMock).toHaveBeenCalledOnce();
 
-    const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
-      string,
-      unknown
-    >;
+    const placeholder = storeInboundMock.mock.calls[0]?.[0];
 
     expect(placeholder).toMatchObject({
       resend_email_id: "inbound_placeholder_1",
@@ -1293,7 +1305,7 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const idempotencyKeys = requestWorkflowDispatchMock.mock.calls.map(
-      ([, input]) => (input as { idempotencyKey: string }).idempotencyKey,
+      ([, input]) => dispatchInput.parse(input).idempotencyKey,
     );
 
     expect(idempotencyKeys).toEqual([

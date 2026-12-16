@@ -1,29 +1,44 @@
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestIntakeDeps,
+  GuestIntakeRpc,
+} from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json } from "@asym/database/types";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const INTAKE = "33333333-3333-4333-8333-333333333333";
 const OPERATION = "44444444-4444-4444-8444-444444444444";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type RpcArgs = Parameters<GuestIntakeRpc>[1];
+
+type RpcAnswer = Awaited<ReturnType<GuestIntakeRpc>>;
+
+type Call = { fn: string; args: RpcArgs };
 
 const CORE = "give.asymmetric.al";
 
-const STEP_AS: Record<string, string> = {
-  limit: "take_intake_attempt",
-  check: "check_signed_in_repeat_gift",
-  begin: "begin_line_gift",
-  checked_begin: "begin_checked_line_gift",
-  guest_way: "guest_way",
-};
+const STEP_AS = new Map([
+  ["limit", "take_intake_attempt"],
+  ["check", "check_signed_in_repeat_gift"],
+  ["begin", "begin_line_gift"],
+  ["checked_begin", "begin_checked_line_gift"],
+  ["guest_way", "guest_way"],
+]);
 
-function logical(fn: string, args: Record<string, unknown>): string {
+function logical(fn: string, args: RpcArgs): string {
   return fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
-    ? (STEP_AS[args.p_step] ?? fn)
+    ? (STEP_AS.get(args.p_step) ?? fn)
     : fn;
+}
+
+function callTo(calls: readonly Call[], fn: string): Call {
+  const call = calls.find((c) => c.fn === fn);
+  assert.isDefined(call, `${fn} was called`);
+
+  return call;
 }
 
 const CREATED = {
@@ -38,7 +53,7 @@ const CREATED = {
   gift_state: "open",
 };
 
-function body(overrides: Record<string, unknown> = {}) {
+function body(overrides: Record<string, Json | undefined> = {}) {
   return {
     key: "browser-key-0001",
     lines: [
@@ -80,7 +95,7 @@ function setup(
 ) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (asked: string, args: RpcArgs) => {
     const fn = logical(asked, args);
     calls.push({ fn, args });
 
@@ -124,7 +139,7 @@ function setup(
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge,
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst,
     clientSecret,
     resolveActor: async () => null,
@@ -239,7 +254,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     );
 
     expect(res.status).toBe(200);
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = callTo(s.calls, "begin_line_gift");
     expect(begin.args).toEqual({
       p_host: "give.example.org",
       p_entry_surface: "website",
@@ -269,9 +284,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   it("without cover the fee line is zero; bank debit and a malformed body are refused before anything is called", async () => {
     const s = setup();
     await s.handler(request(body({ coverFees: false })));
-    expect(
-      s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_fee_cover,
-    ).toBe(0);
+    expect(callTo(s.calls, "begin_line_gift").args.p_fee_cover).toBe(0);
 
     for (const bad of [
       body({ paymentMethod: "ach" }),
@@ -444,7 +457,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   };
 
   const actorSent = (s: ReturnType<typeof setup>) =>
-    s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_actor;
+    callTo(s.calls, "begin_line_gift").args.p_actor;
 
   const commandCalled = (s: ReturnType<typeof setup>) =>
     s.calls.some((c) => c.fn === "begin_line_gift");
@@ -484,9 +497,9 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     expect(res.status).toBe(200);
     expect(resolveActor).not.toHaveBeenCalled();
     expect(actorSent(s)).toBeNull();
-    expect(
-      s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_entry_surface,
-    ).toBe("website");
+    expect(callTo(s.calls, "begin_line_gift").args.p_entry_surface).toBe(
+      "website",
+    );
   });
 
   it("F3: the guest path cannot ask for the account area: 400 invalid_request, nothing called", async () => {
@@ -515,7 +528,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         { host: CORE },
       ),
     );
-    const begin = signed.calls.find((c) => c.fn === "begin_checked_line_gift")!;
+    const begin = callTo(signed.calls, "begin_checked_line_gift");
     expect(begin.args.p_fund_id).toBe(FUND);
     expect(begin.args.p_request).toMatchObject({
       host: CORE,
@@ -656,7 +669,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         },
       ),
     );
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = callTo(s.calls, "begin_line_gift");
     expect(begin.args.p_host).toBe("give.example.org");
     expect(Object.keys(begin.args).sort()).toEqual(
       [
@@ -799,18 +812,14 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
       await import("../../../../../packages/api/src/donate/guest/challenge");
 
     const verdictFor = (hostname: string) =>
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({ success: true, "error-codes": [], hostname }),
-            { status: 200 },
-          ),
+      vi.fn(async () =>
+        Response.json(
+          { success: true, "error-codes": [], hostname },
+          { status: 200 },
+        ),
       );
 
-    for (const [hostname, status] of [
-      ["evil.example", 400],
-      ["give.example.org", 200],
-    ] as const) {
+    const answerWithVerdictFor = async (hostname: string) => {
       const fetchImpl = verdictFor(hostname);
 
       const s = setup({
@@ -819,16 +828,21 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
       });
 
       const res = await s.handler(request(body()));
-      expect(res.status).toBe(status);
-      expect(fetchImpl).toHaveBeenCalledOnce();
 
-      if (status === 400) {
-        await expect(res.json()).resolves.toEqual({
-          error: "challenge_failed",
-        });
-        expect(s.rpc).not.toHaveBeenCalled();
-      }
-    }
+      return { fetchImpl, res, s };
+    };
+
+    const refused = await answerWithVerdictFor("evil.example");
+    expect(refused.res.status).toBe(400);
+    expect(refused.fetchImpl).toHaveBeenCalledOnce();
+    await expect(refused.res.json()).resolves.toEqual({
+      error: "challenge_failed",
+    });
+    expect(refused.s.rpc).not.toHaveBeenCalled();
+
+    const passed = await answerWithVerdictFor("give.example.org");
+    expect(passed.res.status).toBe(200);
+    expect(passed.fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("server-secret failures stay a retryable 503 payment_not_started, not a failed challenge", async () => {
@@ -872,16 +886,15 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
     const { verifyGuestChallenge } =
       await import("../../../../../packages/api/src/donate/guest/challenge");
 
-    const fetchImpl = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            "error-codes": [],
-            hostname: "give.example.org",
-          }),
-          { status: 200 },
-        ),
+    const fetchImpl = vi.fn(async () =>
+      Response.json(
+        {
+          success: true,
+          "error-codes": [],
+          hostname: "give.example.org",
+        },
+        { status: 200 },
+      ),
     );
 
     const resolveActor = vi.fn(async () => null);
@@ -932,7 +945,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
   const PI_OPEN = "pi_openone1";
 
   function repeatSetup(
-    answers: Record<string, { data: unknown; error: unknown }[]>,
+    answers: Record<string, RpcAnswer[]>,
     over: Partial<GuestIntakeDeps> = {},
   ) {
     const queues = Object.fromEntries(
@@ -941,7 +954,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
 
     const calls: Call[] = [];
 
-    const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (asked: string, args: RpcArgs) => {
       const fn = logical(asked, args);
       calls.push({ fn, args });
 
@@ -974,7 +987,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     }));
 
     const base = setup({
-      rpc: () => rpc as never,
+      rpc: () => rpc,
       resolveActor: async () => ACTOR,
       readPayment,
       ...over,
@@ -983,7 +996,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     return { ...base, calls, rpc, readPayment };
   }
 
-  const signedIn = (extra: Record<string, unknown> = {}) =>
+  const signedIn = (extra: Record<string, Json | undefined> = {}) =>
     request(
       body({
         mode: "signed_in",
@@ -994,10 +1007,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       { host: CORE },
     );
 
-  const sent = (call: Call) => call.args.p_request as Record<string, unknown>;
-
   const fns = (calls: Call[]) =>
-    calls.map((c) => c.fn).filter((fn) => fn !== "take_intake_attempt");
+    calls.flatMap((c) => (c.fn === "take_intake_attempt" ? [] : [c.fn]));
 
   it("the guest path never asks the check, never reads the provider, and answers alike whatever address is typed", async () => {
     const answers: unknown[] = [];
@@ -1046,16 +1057,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       "check_signed_in_repeat_gift",
       "begin_checked_line_gift",
     ]);
-    const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
+    const check = callTo(s.calls, "check_signed_in_repeat_gift");
     expect(check.args.p_fund_id).toBe(FUND);
-    expect(sent(check)).toMatchObject({
+    expect(check.args.p_request).toMatchObject({
       host: CORE,
       key: "browser-key-0001",
       actor: ACTOR,
       provider: {},
     });
     expect(
-      sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+      callTo(s.calls, "begin_checked_line_gift").args.p_request,
     ).toMatchObject({ repeat_check: "clear", actor: ACTOR });
   });
 
@@ -1167,7 +1178,9 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     );
 
     expect(checks).toHaveLength(2);
-    expect(sent(checks[1]!).provider).toEqual({
+    const secondCheck = checks[1];
+    assert.isDefined(secondCheck, "the second check was asked");
+    expect(secondCheck.args.p_request).toHaveProperty("provider", {
       [PI_OPEN]: {
         id: PI_OPEN,
         status: "requires_payment_method",
@@ -1186,7 +1199,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       expect(res.status).toBe(200);
       expect(fns(s.calls)).toEqual(["begin_checked_line_gift"]);
       expect(
-        sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+        callTo(s.calls, "begin_checked_line_gift").args.p_request,
       ).toMatchObject({ repeat_check: decision });
     }
   });

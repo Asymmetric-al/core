@@ -7,7 +7,6 @@ import {
 import { setEveKillSwitch } from "../../../../packages/api/src/eve/governance/control";
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 function createAdminIdentity() {
@@ -19,7 +18,7 @@ function createAdminIdentity() {
     memberships: [],
     profileId: "00000000-0000-4000-8000-000000000002",
     isAuthenticated: true,
-  } as AuthenticatedContext);
+  });
 }
 
 describe("Eve kill-switch control", () => {

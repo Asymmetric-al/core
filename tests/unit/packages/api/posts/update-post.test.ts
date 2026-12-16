@@ -5,12 +5,17 @@ import { PATCH } from "../../../../../packages/api/src/posts/post";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "../../../../../packages/auth/context";
+import type { Json } from "@asym/database/types";
+
+interface PatchPayload {
+  [field: string]: Json | undefined;
+}
 
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   rpc: vi.fn(),
   reads: [] as [string, ...unknown[]][],
-  row: null as Record<string, unknown> | null,
+  row: null as Record<string, Json> | null,
   serviceKeyUsed: vi.fn(),
 }));
 
@@ -67,7 +72,7 @@ const body = {
   media: [],
 };
 
-const request = (payload: Record<string, unknown>) =>
+const request = (payload: PatchPayload) =>
   new NextRequest(`http://localhost/api/posts/${postId}`, {
     method: "PATCH",
     headers: {

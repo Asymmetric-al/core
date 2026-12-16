@@ -89,24 +89,30 @@ function donorOf(tenantId: string) {
   };
 }
 
-const FIGURES: Record<string, Record<string, number>> = {
-  [TENANT_A]: {
-    total_received: 152.5,
-    successful_count: 3,
-    pending_amount: 80,
-    pending_count: 2,
-    average_gift: 50.83,
-    recurring_count: 1,
-  },
-  [TENANT_B]: {
-    total_received: 9000,
-    successful_count: 9,
-    pending_amount: 900,
-    pending_count: 9,
-    average_gift: 1000,
-    recurring_count: 9,
-  },
-};
+const FIGURES = new Map([
+  [
+    TENANT_A,
+    {
+      total_received: 152.5,
+      successful_count: 3,
+      pending_amount: 80,
+      pending_count: 2,
+      average_gift: 50.83,
+      recurring_count: 1,
+    },
+  ],
+  [
+    TENANT_B,
+    {
+      total_received: 9000,
+      successful_count: 9,
+      pending_amount: 900,
+      pending_count: 9,
+      average_gift: 1000,
+      recurring_count: 9,
+    },
+  ],
+]);
 
 function sessionFor(tenantId: string) {
   const rpc = vi.fn(async (...args: unknown[]) => {
@@ -117,7 +123,7 @@ function sessionFor(tenantId: string) {
       };
     }
 
-    return { data: [FIGURES[tenantId]], error: null };
+    return { data: [FIGURES.get(tenantId)], error: null };
   });
 
   const from = vi.fn(() => {

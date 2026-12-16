@@ -22,13 +22,14 @@ const duplicateRows = vi.hoisted(() => {
 // Synthetic reader boundary only; this does not prove live database uniqueness/RLS.
 const sessionClient = {
   from: () => {
-    const query = {
-      select: () => query,
-      eq: () => query,
-      is: () => query,
-      then: (resolve: (value: unknown) => unknown) =>
-        Promise.resolve(resolve({ data: duplicateRows, error: null })),
-    };
+    const query = Object.assign(
+      Promise.resolve({ data: duplicateRows, error: null }),
+      {
+        select: () => query,
+        eq: () => query,
+        is: () => query,
+      },
+    );
 
     return query;
   },

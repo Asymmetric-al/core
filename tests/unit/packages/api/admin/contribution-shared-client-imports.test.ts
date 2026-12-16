@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { ApiHttpError as BrowserSafeApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
@@ -29,9 +30,9 @@ function workspacePackageDirs(): Map<string, string> {
       continue;
     }
 
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as {
-      name?: string;
-    };
+    const manifest = z
+      .looseObject({ name: z.string().optional() })
+      .parse(JSON.parse(readFileSync(manifestPath, "utf-8")));
 
     if (manifest.name) {
       dirs.set(manifest.name, path.dirname(manifestPath));
@@ -43,7 +44,7 @@ function workspacePackageDirs(): Map<string, string> {
 
 function resolveFile(base: string): string | undefined {
   return [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")].find(
-    (candidate) => existsSync(candidate) && candidate.match(/\.tsx?$/),
+    (candidate) => existsSync(candidate) && /\.tsx?$/.test(candidate),
   );
 }
 
@@ -62,7 +63,7 @@ function resolveWorkspaceSpecifier(
     readFileSync(path.join(packageDir, "package.json"), "utf-8"),
   ) as { exports?: Record<string, string | { default?: string }> };
 
-  const target = manifest.exports?.[["."].concat(rest).join("/")];
+  const target = manifest.exports?.[[".", ...rest].join("/")];
   const relative = typeof target === "string" ? target : target?.default;
   const resolved = relative && resolveFile(path.join(packageDir, relative));
 
@@ -133,7 +134,9 @@ function collectRuntimeGraph(entry: string) {
   const pending = [entry];
 
   while (pending.length > 0) {
-    const filePath = pending.pop()!;
+    const filePath = pending.pop();
+
+    assert.isDefined(filePath);
 
     if (modules.has(filePath)) {
       continue;
@@ -194,13 +197,13 @@ describe("@asym/api/admin/contribution-shared client import graph", () => {
     expect(BrowserSafeApiHttpError).toBe(ApiHttpError);
 
     interface FailingQuery {
-      select(): FailingQuery;
-      eq(): FailingQuery;
-      in(): FailingQuery;
-      order(): FailingQuery;
-      then(
+      select: () => FailingQuery;
+      eq: () => FailingQuery;
+      in: () => FailingQuery;
+      order: () => FailingQuery;
+      then: (
         resolve: (value: { data: null; error: { message: string } }) => void,
-      ): void;
+      ) => void;
     }
 
     const failingQuery: FailingQuery = {

@@ -95,7 +95,7 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
       ["user_membership_tenants", { p_user_id: UNLINKED }],
     ]);
     expect(response.status).toBe(500);
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toEqual({
       success: false,
       deletedCount: 1,

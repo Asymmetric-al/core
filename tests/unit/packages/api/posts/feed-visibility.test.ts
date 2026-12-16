@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
+import type { Json } from "@asym/database/types";
 
 const s = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  sessionRows: [] as Record<string, unknown>[],
-  authorRows: [] as Record<string, unknown>[],
+  sessionRows: [] as Record<string, Json>[],
+  authorRows: [] as Record<string, Json>[],
   sessionCalls: [] as [string, ...unknown[]][],
   adminCalls: [] as [string, ...unknown[]][],
   interactionClients: [] as unknown[],
@@ -16,7 +17,7 @@ const s = vi.hoisted(() => ({
 
 function recorder(
   calls: [string, ...unknown[]][],
-  rows: () => Record<string, unknown>[],
+  rows: () => Record<string, Json>[],
   error: () => { message: string } | null = () => null,
 ) {
   const query: Record<string, unknown> = {};
@@ -49,12 +50,11 @@ function recorder(
 
       const answer = { data: "post-new", error: null };
 
-      return {
+      return Object.assign(Promise.resolve(answer), {
         select: () => ({
           maybeSingle: async () => ({ data: { id: "worker-1" }, error: null }),
         }),
-        then: (resolve: (value: unknown) => unknown) => resolve(answer),
-      };
+      });
     },
     from: (table: string) => {
       calls.push(["from", table]);

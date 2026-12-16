@@ -1,5 +1,7 @@
 import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { Json } from "@asym/database/types";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -7,6 +9,7 @@ import {
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
+import type { MailWorld } from "./email/mail-gateway-emulation";
 import {
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
@@ -59,6 +62,14 @@ const connectedSettings = {
   reply_to_email: null,
 };
 
+type TableRow = Record<string, Json>;
+
+const sentMessage = z.object({
+  subject: z.string(),
+  text: z.string(),
+  html: z.string(),
+});
+
 const cleanDonor = {
   tenant_id: "tenant-1",
   id: "donor-1",
@@ -76,29 +87,26 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
-  corrections?: Record<string, unknown>[];
-  adjustments?: Record<string, unknown>[];
-  donor?: Record<string, unknown> | null;
+  corrections?: TableRow[];
+  adjustments?: TableRow[];
+  donor?: typeof cleanDonor | null;
   suppressions?: { suppression_type: string }[];
-  giftReceiptFacts?: Record<string, unknown>[];
+  giftReceiptFacts?: TableRow[];
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
 
-  const settle = (result: unknown) => {
+  const settle = <Result>(result: Result) => {
     const settled = Promise.resolve(result);
 
-    return {
+    return Object.assign(Promise.resolve(result), {
       maybeSingle: vi.fn(() => settled),
-      then: settled.then.bind(settled),
-      catch: settled.catch.bind(settled),
-      finally: settled.finally.bind(settled),
-    };
+    });
   };
 
-  const logs: Record<string, unknown>[] = [];
+  const logs: MailWorld["logs"] = [];
 
-  const giftRow: Record<string, unknown> = {
+  const giftRow = {
     tenant_id: "tenant-1",
     id: "staged-gift-1",
     receipt_status: "pending",
@@ -113,7 +121,7 @@ function buildAdmin(options?: {
         : undefined,
   };
 
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (name: string, args: Record<string, Json>) => {
     if (name === "record_mail_suppression_audit") {
       suppressionAuditMock(args);
 
@@ -129,9 +137,9 @@ function buildAdmin(options?: {
 
   const from = vi.fn((table: string) => {
     if (table === "donors") {
-      const chain: Record<string, unknown> = {};
       const filters = new Map<string, string>();
-      Object.assign(chain, {
+
+      const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn((column: string, value: string) => {
           filters.set(column, value);
@@ -150,19 +158,18 @@ function buildAdmin(options?: {
           }),
         ),
         limit: vi.fn(() => settle({ data: donor, error: null })),
-      });
+      };
 
       return chain;
     }
 
     if (table === "email_suppressions") {
-      const chain: Record<string, unknown> = {};
-      Object.assign(chain, {
+      const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn(() => chain),
         ilike: vi.fn(() => chain),
         limit: vi.fn(() => settle({ data: suppressions, error: null })),
-      });
+      };
 
       return chain;
     }
@@ -174,14 +181,13 @@ function buildAdmin(options?: {
         }).from(table);
       }
 
-      const chain: Record<string, unknown> = {};
-      Object.assign(chain, {
+      const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn(() => chain),
         order: vi.fn(() =>
           settle({ data: options?.adjustments ?? [], error: null }),
         ),
-      });
+      };
 
       return chain;
     }
@@ -562,12 +568,14 @@ describe("sendStagedGiftReceipt consent gate", () => {
         id: "mail-1",
         status: "suppressed",
         error_code: "do_not_contact",
-        consent: expect.objectContaining({
-          allowed: false,
-          reason: "do_not_contact",
-        }),
       }),
     ]);
+    expect(admin.logs[0]?.consent).toEqual(
+      expect.objectContaining({
+        allowed: false,
+        reason: "do_not_contact",
+      }),
+    );
     expect(admin.gift).toMatchObject({
       receipt_status: "suppressed",
       receipt_send_log_id: null,
@@ -608,7 +616,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
         correlationId: "same",
         recipientCount: 1,
       });
-    const adjustments: Record<string, unknown>[] = [];
+    const adjustments: TableRow[] = [];
     const admin = buildAdmin({ adjustments });
 
     const send = () =>
@@ -688,7 +696,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
       correlationId: "corr-wrong",
       recipientCount: 1,
     });
-    const adjustments: Record<string, unknown>[] = [];
+    const adjustments: TableRow[] = [];
     const admin = buildAdmin({ adjustments });
 
     const beforeCorrection = await rebuildStagedGiftReceipt({
@@ -698,7 +706,9 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
 
     expect(beforeCorrection.withheld).toBeNull();
-    const pendingSubmission = beforeCorrection.submission!;
+    const pendingSubmission = beforeCorrection.submission;
+    assert.exists(pendingSubmission);
+
     const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
     const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
 
@@ -755,6 +765,9 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     expect(rebuiltAfter.withheld).toBeNull();
 
+    const rebuiltSubmission = rebuiltAfter.submission;
+    assert.exists(rebuiltSubmission);
+
     for (const activeStatus of ["pending", "submitting"] as const) {
       const log1 = admin.logs[0];
       assert.isDefined(log1);
@@ -769,7 +782,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
         deliverMail(
           mailClient(admin.client),
           {
-            ...rebuiltAfter.submission!,
+            ...rebuiltSubmission,
             submissionKey: pendingSubmission.submissionKey,
             followUp: false,
             takeUp: true,
@@ -844,16 +857,15 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       status: "needs_review",
     });
     const admin = buildAdmin();
-    await expect(
-      sendStagedGiftReceipt({
-        supabaseAdmin: admin.client,
-        tenantId: "tenant-1",
-        stagedGiftId: "staged-gift-1",
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringMatching(/approved and posted/i),
+
+    const refusal = sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
     });
+
+    await expect(refusal).rejects.toMatchObject({ status: 409 });
+    await expect(refusal).rejects.toThrow(/approved and posted/i);
     expect(sendEmailMock).not.toHaveBeenCalled();
 
     loadStagedGiftByIdMock.mockResolvedValueOnce({
@@ -923,11 +935,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
     expect(sent.status).toBe("sent");
 
-    const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
-      subject: string;
-      text: string;
-      html: string;
-    };
+    const sentOptions = sentMessage.parse(sendEmailMock.mock.calls[0]?.[1]);
 
     expect(sentOptions.subject).toBe("Your donation receipt for $42.00");
     expect(sentOptions.text).toContain("Ada Posted Legal Name");
@@ -978,11 +986,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
       expect(sent.status).toBe("sent");
 
-      const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
-        subject: string;
-        text: string;
-        html: string;
-      };
+      const sentOptions = sentMessage.parse(sendEmailMock.mock.calls[0]?.[1]);
 
       expect(sentOptions.subject).toBe(`Your donation receipt for ${expected}`);
       expect(sentOptions.html).toContain(`<strong>${expected}</strong>`);
@@ -1023,7 +1027,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         .from("gift-files")
         .download(`${gift.tenantId}/file.pdf`);
 
-      const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+      assert.exists(storedPdf.data);
+
+      const pdfBytes = new Uint8Array(await storedPdf.data.arrayBuffer());
 
       const legacyDigest = requestDigest(
         {
@@ -1154,7 +1160,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         .from("gift-files")
         .download(`${gift.tenantId}/file.pdf`);
 
-      const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+      assert.exists(storedPdf.data);
+
+      const pdfBytes = new Uint8Array(await storedPdf.data.arrayBuffer());
 
       const legacyDigest = requestDigest(
         {

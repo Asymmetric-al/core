@@ -129,11 +129,11 @@ const RELEASED = [
   "missionary_workspace_post_delete",
 ];
 
-const COMMANDS = [
+const COMMANDS = new Set([
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
-];
+]);
 
 const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
@@ -153,41 +153,47 @@ const WORKER_RPCS = new Set([
 function fieldPolicyQuery() {
   const filters: Record<string, string> = {};
 
-  const fieldsByRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "bio",
-      "mission_field",
-      "funding_goal",
-      "current_funding",
-      "tagline",
-      "location",
-      "phone",
-      "cover_url",
-      "social_links",
+  const fieldsByRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      [
+        "bio",
+        "mission_field",
+        "funding_goal",
+        "current_funding",
+        "tagline",
+        "location",
+        "phone",
+        "cover_url",
+        "social_links",
+      ],
     ],
-    donors: [
-      "name",
-      "email",
-      "phone",
-      "mobile",
-      "work_phone",
-      "preferred_contact",
-      "avatar_url",
-      "location",
-      "website",
-      "organization",
-      "birthday",
-      "anniversary",
-      "spouse",
-      "total_given",
-      "last_gift_date",
-      "last_gift_amount",
-      "gift_count",
-      "frequency",
-      "has_active_pledge",
+    [
+      "donors",
+      [
+        "name",
+        "email",
+        "phone",
+        "mobile",
+        "work_phone",
+        "preferred_contact",
+        "avatar_url",
+        "location",
+        "website",
+        "organization",
+        "birthday",
+        "anniversary",
+        "spouse",
+        "total_given",
+        "last_gift_date",
+        "last_gift_amount",
+        "gift_count",
+        "frequency",
+        "has_active_pledge",
+      ],
     ],
-  };
+  ]);
 
   const chain = {
     select: () => chain,
@@ -201,7 +207,7 @@ function fieldPolicyQuery() {
       const surface = filters.surface ?? "";
 
       return {
-        data: (fieldsByRecord[recordType] ?? []).map((field_key) => ({
+        data: (fieldsByRecord.get(recordType) ?? []).map((field_key) => ({
           record_type: recordType,
           field_key,
           surface,
@@ -232,7 +238,7 @@ function query(
     error,
   };
 
-  const chain = {
+  const chain = Object.assign(Promise.resolve(listed), {
     select: () => chain,
     update: (value: unknown) => {
       fake.update(table, value);
@@ -263,8 +269,7 @@ function query(
     limit: () => chain,
     single: async () => result,
     maybeSingle: async () => result,
-    then: (resolve: (value: unknown) => unknown) => resolve(listed),
-  };
+  });
 
   return chain;
 }
@@ -289,7 +294,7 @@ beforeEach(() => {
   fake.role = "missionary";
   fake.filters.length = 0;
   fake.rpc.mockImplementation((fn: string) => {
-    if (COMMANDS.includes(fn)) {
+    if (COMMANDS.has(fn)) {
       return query(
         fn,
         fake.placed

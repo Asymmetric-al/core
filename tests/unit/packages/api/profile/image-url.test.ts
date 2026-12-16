@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   checkProfileImageUrl,
   getProfileImageOrigin,
   isOwnProfileImageUrl,
 } from "../../../../../packages/api/src/profile/image-url";
+import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 
 const ORIGIN = "https://proj.supabase.co";
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
@@ -135,10 +136,11 @@ describe("getProfileImageOrigin", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", configured);
     const origin = getProfileImageOrigin();
     expect(origin).toBe(ORIGIN);
+    assert.isNotNull(origin);
     expect(
       isOwnProfileImageUrl(`${P}/avatars/${T}/${U}/${F}`, {
         ...own,
-        origin: origin!,
+        origin,
       }),
     ).toBe(true);
   });
@@ -157,11 +159,13 @@ describe("getProfileImageOrigin", () => {
 describe("checkProfileImageUrl", () => {
   const input = { ...own, stored: [] as (string | null)[] };
 
-  const status = (fn: () => unknown) => {
+  const status = (fn: () => ReturnType<typeof checkProfileImageUrl>) => {
     try {
       fn();
     } catch (error) {
-      return (error as { status?: number }).status;
+      assert.instanceOf(error, ApiHttpError);
+
+      return error.status;
     }
 
     return "no error";

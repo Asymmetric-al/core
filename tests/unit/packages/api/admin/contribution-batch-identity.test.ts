@@ -75,7 +75,7 @@ const replay = (
     tenantId: TENANT,
     batchId: BATCH_ID,
     actorProfileId: overrides.actorProfileId ?? ACTOR,
-    actionType: (overrides.actionType ?? "resend_receipt") as never,
+    actionType: overrides.actionType ?? "resend_receipt",
     recordIds: overrides.recordIds ?? [SEEDED_GIFT],
   });
 

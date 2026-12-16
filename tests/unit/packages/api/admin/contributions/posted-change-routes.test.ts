@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
@@ -186,7 +187,7 @@ test.each([false, true])(
       confirmed: true,
     };
 
-    const req = (fields: object) =>
+    const req = (fields: Record<string, Json>) =>
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes",
         {

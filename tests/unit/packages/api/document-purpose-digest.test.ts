@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   DOCUMENT_PURPOSE_CATALOG,
@@ -25,7 +25,11 @@ const PINNED_CATALOG_DIGEST =
 // Locale-independent code-point (UTF-16 code-unit) order. Never use
 // localeCompare here: it follows the host's ICU default locale.
 function compareCodePoints(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
 }
 
 const LOCALE_CHILD_ENV = "DOCUMENT_PURPOSE_DIGEST_LOCALE_REPORT";
@@ -40,12 +44,15 @@ const localeReportPath = process.env[LOCALE_CHILD_ENV];
 const SKIP_LOCALE_MATRIX_ENV = "DOCUMENT_PURPOSE_DIGEST_SKIP_LOCALE_MATRIX";
 const MUTATION_RUN_ENV = "ACC_2068_MUTANT_MODULE";
 
+const mutationRunSkipReason: string | undefined =
+  process.env[MUTATION_RUN_ENV] === undefined
+    ? undefined
+    : `${MUTATION_RUN_ENV} is set (mutation run)`;
+
 const localeMatrixSkipReason: string | undefined =
   process.env[SKIP_LOCALE_MATRIX_ENV] === "1"
     ? `${SKIP_LOCALE_MATRIX_ENV}=1`
-    : process.env[MUTATION_RUN_ENV] === undefined
-      ? undefined
-      : `${MUTATION_RUN_ENV} is set (mutation run)`;
+    : mutationRunSkipReason;
 
 if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
   console.warn(
@@ -266,6 +273,8 @@ function runThisFileUnder(
 
 describe.skipIf(localeReportPath === undefined)("locale child report", () => {
   it("records the observed locale and digest", () => {
+    assert.isDefined(localeReportPath, "the locale child needs a report path");
+
     const report: LocaleReport = {
       env: {
         LANG: process.env.LANG ?? null,
@@ -278,7 +287,7 @@ describe.skipIf(localeReportPath === undefined)("locale child report", () => {
       manifestDigest: buildDocumentPurposeCatalogManifest().digest,
     };
 
-    writeFileSync(localeReportPath as string, JSON.stringify(report));
+    writeFileSync(localeReportPath, JSON.stringify(report));
   });
 });
 
@@ -298,21 +307,22 @@ describe.skipIf(
           `digest tests failed under ${expected.lang}:\n${run.output}`,
         ).toBe(0);
 
-        const report = JSON.parse(
-          readFileSync(reportPath, "utf-8"),
-        ) as LocaleReport;
+        const report: unknown = JSON.parse(readFileSync(reportPath, "utf-8"));
 
         // Proof the locale was active, so this cannot pass vacuously.
-        expect(report.env).toEqual({
+        expect(report).toHaveProperty("env", {
           LANG: expected.lang,
           LC_ALL: expected.lang,
         });
-        expect(report.collatorLocale).toBe(expected.collatorLocale);
-        expect(report.chVsH).toBe(expected.chVsH);
-        expect(report.uVsH).toBe(expected.uVsH);
+        expect(report).toHaveProperty(
+          "collatorLocale",
+          expected.collatorLocale,
+        );
+        expect(report).toHaveProperty("chVsH", expected.chVsH);
+        expect(report).toHaveProperty("uVsH", expected.uVsH);
 
-        expect(report.digest).toBe(PINNED_CATALOG_DIGEST);
-        expect(report.manifestDigest).toBe(PINNED_CATALOG_DIGEST);
+        expect(report).toHaveProperty("digest", PINNED_CATALOG_DIGEST);
+        expect(report).toHaveProperty("manifestDigest", PINNED_CATALOG_DIGEST);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }

@@ -9,6 +9,9 @@ import { parseContributionCommand } from "../../../../../packages/api/src/admin/
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
+
+const errorAnswer = z.looseObject({ error: z.string().optional() });
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -599,7 +602,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       );
 
       expect(response.status, refusal.rawMessage).toBe(refusal.expectedStatus);
-      const body = (await response.json()) as { error?: string };
+      const body = errorAnswer.parse(await response.json());
       expect(body.error, refusal.rawMessage).toBeTruthy();
       expect(body.error, refusal.rawMessage).toMatch(/^[A-Z].+\.$/);
       expect(body.error, refusal.rawMessage).not.toContain(refusal.rawMessage);
@@ -634,7 +637,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     });
 
     expect(response.status).toBe(409);
-    const body = (await response.json()) as { error?: string };
+    const body = errorAnswer.parse(await response.json());
     expect(body.error).toBe(expectedNeutralMessage);
     expect(isStaleContributionErrorMessage(expectedNeutralMessage)).toBe(true);
     expect(isStaleContributionErrorMessage(RETURNED_GIFT_MESSAGE)).toBe(true);

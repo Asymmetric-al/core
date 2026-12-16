@@ -158,9 +158,7 @@ function expectIncludesIds(
   query: SupabaseQueryState,
   expectedIds: string[],
 ): void {
-  expect(new Set(query.inFilters.get("id") ?? [])).toEqual(
-    new Set(expectedIds),
-  );
+  expect(new Set(query.inFilters.get("id"))).toEqual(new Set(expectedIds));
 }
 
 function baseContributionTables() {
@@ -950,7 +948,7 @@ describe("the detail's history on the caller's session", () => {
     });
 
     const detail = await loadContributionDetailFromSupabase({
-      sessionClient: sessionClient as never,
+      sessionClient,
       tenantId,
       contributionId: donationId,
       withHolds: false,
@@ -1030,14 +1028,15 @@ describe("createContributionCorrectionRecord", () => {
       correction: correctionRecordInput(),
     });
 
-    expect(explicit.inserts[0]).toMatchObject({
-      status: "applied",
-      applied_at: expect.any(String),
-    });
-    expect(defaulted.inserts[0]).toMatchObject({
-      status: "applied",
-      applied_at: expect.any(String),
-    });
+    const explicitInsert = explicit.inserts[0];
+    assert.isDefined(explicitInsert);
+    expect(explicitInsert).toMatchObject({ status: "applied" });
+    expect(explicitInsert.applied_at).toBeTypeOf("string");
+
+    const defaultedInsert = defaulted.inserts[0];
+    assert.isDefined(defaultedInsert);
+    expect(defaultedInsert).toMatchObject({ status: "applied" });
+    expect(defaultedInsert.applied_at).toBeTypeOf("string");
   });
 
   it.each(["pending", "failed"] as const)(

@@ -23,7 +23,9 @@ import {
 } from "./eve-notification-test-fixture";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
+import type { MailWorld } from "./email/mail-gateway-emulation";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Json } from "@asym/database/types";
 
 describe("Eve operator notifications", () => {
   afterEach(() => {
@@ -79,11 +81,15 @@ describe("Eve operator notifications", () => {
   });
 
   it("fails closed on pause, release, policy version, severity, and expiry", () => {
+    const discordDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: TENANT_ID,
+    })[1];
+
+    assert.isDefined(discordDefaults);
+
     const config = {
-      ...createEveNotificationChannelDefaults({
-        policyVersion: 7,
-        tenantId: TENANT_ID,
-      })[1]!,
+      ...discordDefaults,
       enabled: true,
       paused: false,
     };
@@ -218,9 +224,12 @@ describe("Eve operator notifications", () => {
     vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const other = "88888888-8888-4888-8888-888888888888";
     const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
-    const insertAudit = vi.fn().mockResolvedValue({ error: null });
 
-    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
+    const insertAudit = vi
+      .fn<(row: unknown) => Promise<{ error: null }>>()
+      .mockResolvedValue({ error: null });
+
+    const rpc = vi.fn(async (_name: string, args: Record<string, Json>) => ({
       data: { tenant_id: other, notification_id: args.p_notification_id },
       error: null,
     }));
@@ -248,12 +257,16 @@ describe("Eve operator notifications", () => {
     const fetchDiscord = vi.fn();
     const consultPolicy = vi.fn();
 
+    const otherDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: other,
+    })[1];
+
+    assert.isDefined(otherDefaults);
+
     await deliverEveNotificationRecord({
       config: {
-        ...createEveNotificationChannelDefaults({
-          policyVersion: 7,
-          tenantId: other,
-        })[1]!,
+        ...otherDefaults,
         enabled: true,
         paused: false,
       },
@@ -324,7 +337,7 @@ describe("Eve operator notifications", () => {
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
 
     const completeAttempt = vi.fn(
-      async (_name: string, args: Record<string, unknown>) => ({
+      async (_name: string, args: Record<string, Json>) => ({
         data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
         error: null,
       }),
@@ -347,12 +360,16 @@ describe("Eve operator notifications", () => {
 
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
 
+    const discordDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: TENANT_ID,
+    })[1];
+
+    assert.isDefined(discordDefaults);
+
     await deliverEveNotificationRecord({
       config: {
-        ...createEveNotificationChannelDefaults({
-          policyVersion: 7,
-          tenantId: TENANT_ID,
-        })[1]!,
+        ...discordDefaults,
         enabled: true,
         paused: false,
       },
@@ -391,23 +408,21 @@ describe("Eve operator notifications", () => {
       },
       supabaseAdmin,
       dependencies: {
-        fetchDiscord: vi.fn().mockResolvedValue(
-          new Response(JSON.stringify({ id: "provider-message" }), {
-            headers: { "content-type": "application/json" },
-            status: 200,
-          }),
-        ),
+        fetchDiscord: vi
+          .fn()
+          .mockResolvedValue(
+            Response.json({ id: "provider-message" }, { status: 200 }),
+          ),
       },
     });
 
     expect(insertAudit).toHaveBeenCalledTimes(2);
 
     for (const [auditRow] of insertAudit.mock.calls) {
-      expect(auditRow).toEqual(
-        expect.objectContaining({
-          run_id: null,
-          target: expect.stringMatching(/^notification:/u),
-        }),
+      expect(auditRow).toEqual(expect.objectContaining({ run_id: null }));
+      expect(auditRow).toHaveProperty(
+        "target",
+        expect.stringMatching(/^notification:/u),
       );
     }
   });
@@ -438,29 +453,27 @@ describe("Eve operator notifications by email go through the mail gateway", () =
   function harness(
     suppressions: { suppression_type: string }[] = [],
     options: {
-      donor?: Record<string, unknown>;
+      donor?: { do_not_contact: boolean; do_not_email: boolean };
       suppressionsFail?: boolean;
     } = {},
   ) {
-    const logs: Record<string, unknown>[] = [];
+    const logs: MailWorld["logs"] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
 
-    const query = (result: unknown) => {
-      const chain: Record<string, unknown> = {};
-      Object.assign(chain, {
+    const query = <Result>(result: Result) => {
+      const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn(() => chain),
         ilike: vi.fn(() => chain),
         limit: vi.fn(() => {
           const settled = Promise.resolve(result);
 
-          return {
+          return Object.assign(Promise.resolve(result), {
             maybeSingle: vi.fn(() => settled),
-            then: settled.then.bind(settled),
-          };
+          });
         }),
-      });
+      };
 
       return chain;
     };
@@ -482,7 +495,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: vi.fn(
-        async (name: string, args: Record<string, unknown>) =>
+        async (name: string, args: Record<string, Json>) =>
           (await mailRpc(world, name, args)) ?? {
             data: null,
             error: { code: "42883", message: name },
@@ -717,40 +730,49 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   function sweep() {
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     const sealed = encryptResendApiKey("re_test_key");
-    const logs: Record<string, unknown>[] = [];
+    const logs: MailWorld["logs"] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
-    const attempts: [string, Record<string, unknown>][] = [];
+    const attempts: [string, Record<string, Json>][] = [];
 
-    const answers: Record<string, (calls: [string, unknown[]][]) => unknown> = {
-      profiles: () => [
-        {
-          id: profileId,
-          email: "admin@example.test",
-          display_name: "Administrator",
-          full_name: null,
-        },
+    const answers = new Map<string, (calls: [string, unknown[]][]) => Json>([
+      [
+        "profiles",
+        () => [
+          {
+            id: profileId,
+            email: "admin@example.test",
+            display_name: "Administrator",
+            full_name: null,
+          },
+        ],
       ],
-      eve_notification_recipient_configs: (calls) =>
-        calls.some(([method, args]) => method === "range" && args[0] === 0)
-          ? [{ profile_id: profileId, enabled: true, opted_out: false }]
-          : [],
-      tenant_email_settings: () => ({
-        is_connected: true,
-        default_from_email: "ops@example.test",
-        default_from_name: "Operations",
-        reply_to_email: null,
-        resend_api_key_encrypted: sealed,
-      }),
-      email_suppressions: () => [],
-    };
+      [
+        "eve_notification_recipient_configs",
+        (calls) =>
+          calls.some(([method, args]) => method === "range" && args[0] === 0)
+            ? [{ profile_id: profileId, enabled: true, opted_out: false }]
+            : [],
+      ],
+      [
+        "tenant_email_settings",
+        () => ({
+          is_connected: true,
+          default_from_email: "ops@example.test",
+          default_from_name: "Operations",
+          reply_to_email: null,
+          resend_api_key_encrypted: sealed,
+        }),
+      ],
+      ["email_suppressions", () => []],
+    ]);
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const calls: [string, unknown[]][] = [];
 
         const answer = () => ({
-          data: answers[table]?.(calls) ?? null,
+          data: answers.get(table)?.(calls) ?? null,
           error: null,
         });
 
@@ -775,7 +797,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
 
         return chain;
       }),
-      rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      rpc: vi.fn(async (name: string, args: Record<string, Json>) => {
         if (name === "tenant_member_profiles") {
           return {
             data:
@@ -847,12 +869,16 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         now: () => clock,
       };
 
+      const emailDefaults = createEveNotificationChannelDefaults({
+        policyVersion: 7,
+        tenantId: TENANT_ID,
+      })[0];
+
+      assert.isDefined(emailDefaults);
+
       return deliverEveNotificationRecord({
         config: {
-          ...createEveNotificationChannelDefaults({
-            policyVersion: 7,
-            tenantId: TENANT_ID,
-          })[0]!,
+          ...emailDefaults,
           enabled: true,
           paused: false,
           maxAttempts: 2,
@@ -910,9 +936,12 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     await run.deliver(run.record(earlier, "d"), slow);
     await run.deliver(run.record(later, "e"), unanswered);
 
-    const first = run.attempts.find(
+    const firstAttempt = run.attempts.find(
       ([, args]) => args.p_notification_id === later,
-    )![1];
+    );
+
+    assert.isDefined(firstAttempt);
+    const first = firstAttempt[1];
 
     expect(first).toMatchObject({
       p_status: "retryable_failed",

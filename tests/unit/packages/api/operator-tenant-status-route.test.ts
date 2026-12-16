@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { POST } from "../../../../packages/api/src/operator/tenant-status";
 import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
 
@@ -11,7 +12,7 @@ const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 const OPS_HOST = "ops.asymmetric.al";
 
 const NEXT_ROUTE_PATH = path.resolve(
-  __dirname,
+  import.meta.dirname,
   "../../../../apps/admin/app/api/operator/tenants/[tenantId]/status/route.ts",
 );
 
@@ -274,11 +275,9 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
 
       expect(response.status).toBe(expectedStatus);
 
-      const body = (await response.json()) as {
-        error: string;
-        code: string;
-        requestId: string;
-      };
+      const body = z
+        .object({ code: z.string(), requestId: z.string() })
+        .parse(await response.json());
 
       expect(body.requestId).toBeTruthy();
       expect(body.code).toBeTruthy();

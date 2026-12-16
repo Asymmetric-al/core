@@ -1,4 +1,5 @@
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   GIFT_RECEIPT_SNAPSHOT_VERSION,
@@ -129,7 +130,7 @@ describe("buildGiftReceiptSnapshot", () => {
     // The frozen snapshot rejects in-place rewrites of receipt truth.
     expect(() => {
       (snap.identity as { donorName: string }).donorName = "hacked";
-    }).toThrow();
+    }).toThrow(TypeError);
   });
 
   it("normalizes a missing donor email to null without throwing", () => {
@@ -162,17 +163,29 @@ describe("renderGiftReceiptText", () => {
 
 interface InsertCall {
   table: string;
-  values: Record<string, unknown>;
+  values: unknown;
 }
 
-function createSupabaseMock(options: { insertError?: { code: string } }) {
+const insertedRow = z.looseObject({
+  tenant_id: z.string(),
+  donation_id: z.string(),
+  status: z.string(),
+  snapshot_version: z.number(),
+  snapshot: z.looseObject({
+    identity: z.looseObject({ donorName: z.string() }),
+  }),
+});
+
+function createSupabaseMock(options: {
+  insertError?: { code: string; message?: string };
+}) {
   const inserts: InsertCall[] = [];
   let existingLookup = false;
 
   const client = {
     from(table: string) {
       return {
-        insert(values: Record<string, unknown>) {
+        insert(values: unknown) {
           inserts.push({ table, values });
 
           return {
@@ -241,17 +254,15 @@ describe("recordGiftReceipt", () => {
     const inserted = mock.inserts[0];
     assert.isDefined(inserted);
     expect(inserted.table).toBe("gift_receipt_records");
-    expect(inserted.values.tenant_id).toBe("tenant-1");
-    expect(inserted.values.donation_id).toBe(baseInput.donationId);
-    expect(inserted.values.status).toBe("paid");
-    expect(inserted.values.snapshot_version).toBe(
-      GIFT_RECEIPT_SNAPSHOT_VERSION,
-    );
+
+    const values = insertedRow.parse(inserted.values);
+    expect(values.tenant_id).toBe("tenant-1");
+    expect(values.donation_id).toBe(baseInput.donationId);
+    expect(values.status).toBe("paid");
+    expect(values.snapshot_version).toBe(GIFT_RECEIPT_SNAPSHOT_VERSION);
 
     // The frozen identity snapshot is persisted in the row.
-    const snapshot = inserted.values.snapshot as {
-      identity: { donorName: string };
-    };
+    const { snapshot } = values;
 
     expect(snapshot.identity.donorName).toBe("Ada Lovelace");
   });
@@ -271,13 +282,20 @@ describe("recordGiftReceipt", () => {
   });
 
   it("throws on a non-idempotency insert error", async () => {
-    const mock = createSupabaseMock({ insertError: { code: "23503" } });
+    const mock = createSupabaseMock({
+      insertError: {
+        code: "23503",
+        message:
+          'insert or update on table "gift_receipt_records" violates foreign key constraint',
+      },
+    });
+
     await expect(
       recordGiftReceipt({
         // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
         supabaseAdmin: mock.client as any,
         ...baseInput,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("violates foreign key constraint");
   });
 });

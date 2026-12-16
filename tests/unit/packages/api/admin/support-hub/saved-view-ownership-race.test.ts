@@ -159,7 +159,7 @@ function seed() {
   // An admin hands the view to agent B after agent A's ownership check read
   // it, but before agent A's write lands.
   db.afterViewRead = () => {
-    const entry = db.tables.support_saved_views![0];
+    const entry = db.tables.support_saved_views?.[0];
     assert.isDefined(entry);
     entry.owner_agent_id = "agent-b";
   };
@@ -185,7 +185,7 @@ describe("saved-view ownership is enforced by the write itself", () => {
     );
 
     await expect(attempt).rejects.toBeInstanceOf(SupportHubForbiddenError);
-    expect(db.tables.support_saved_views![0]).toMatchObject({
+    expect(db.tables.support_saved_views?.[0]).toMatchObject({
       owner_agent_id: "agent-b",
       name: "Mine",
     });
@@ -198,7 +198,7 @@ describe("saved-view ownership is enforced by the write itself", () => {
 
     await expect(attempt).rejects.toMatchObject({ status: 403 });
     expect(db.tables.support_saved_views).toHaveLength(1);
-    const entry1 = db.tables.support_saved_views![0];
+    const entry1 = db.tables.support_saved_views?.[0];
     assert.isDefined(entry1);
     expect(entry1.owner_agent_id).toBe("agent-b");
   });

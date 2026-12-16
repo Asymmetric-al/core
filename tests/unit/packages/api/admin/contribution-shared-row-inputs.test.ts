@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   applyEffectiveContributionToDonation,
@@ -466,7 +467,7 @@ describe("admin/contribution-shared/row-inputs", () => {
     const missionaryInIds = missionaryChains.flatMap((calls) =>
       calls
         .filter(([method]) => method === "in")
-        .flatMap(([, args]) => args[1] as string[]),
+        .flatMap(([, args]) => z.array(z.string()).parse(args[1])),
     );
 
     expect(missionaryInIds).toContain("missionary-9");
@@ -739,10 +740,14 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
       stagedGifts: [{ id: "staged-1", donation_id: "donation-1" }],
     });
 
+    const set = loaded.designationSetByDonationId.get("donation-1");
+
+    assert.isDefined(set);
+
     return {
       session,
       loaded,
-      set: loaded.designationSetByDonationId.get("donation-1")!,
+      set,
     };
   };
 
@@ -864,7 +869,9 @@ describe("a posted gift's fee-cover line read on the staff session, which cannot
       funds,
       missionaries: new Map(),
       postedRowsByDonationId,
-    }).get("donation-1")!;
+    }).get("donation-1");
+
+    assert.isDefined(set);
 
     expect(set.lines[1]).toMatchObject({
       fundId: "fund-fee-cover",
@@ -933,7 +940,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
     });
 
     const fundNamesById = new Map(
-      Array.from(funds.values()).map((fund) => [fund.id, fund.name]),
+      [...funds.values()].map((fund) => [fund.id, fund.name]),
     );
 
     // Contributions Hub assembly (mirrors listAdminContributions).
@@ -994,7 +1001,11 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
     });
 
     // CRM gift history assembly (mirrors getAdminCrmDonorDetail).
-    const effective = effectiveByDonationId.get("donation-1")!.effective;
+    const effectiveEntry = effectiveByDonationId.get("donation-1");
+
+    assert.isDefined(effectiveEntry);
+
+    const effective = effectiveEntry.effective;
 
     const crmRow = buildCrmGiftHistoryRow({
       designationSet: designationSetByDonationId.get("donation-1"),

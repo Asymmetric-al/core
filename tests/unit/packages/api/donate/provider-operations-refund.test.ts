@@ -1,13 +1,13 @@
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
-import type { ProviderOperationRpc } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   answer,
   createStripeProviderFake,
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { Json } from "@asym/database/types";
 
 const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa";
 const intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
@@ -34,8 +34,8 @@ const claim = {
 };
 
 async function run(
-  over: Record<string, unknown> = {},
-  response: Record<string, unknown> = {},
+  over: Record<string, Json | undefined> = {},
+  response: Record<string, Json> = {},
 ) {
   const fake = createStripeProviderFake();
   fake.script(
@@ -62,7 +62,7 @@ async function run(
   }));
 
   const result = await runProviderOperation({
-    rpc: rpc as ProviderOperationRpc,
+    rpc,
     adapter: createStripePaymentAdapter({
       secretKey: "sk_test_provider_fake",
       transport: fake.transport,
@@ -158,8 +158,9 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
-      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
+      adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
     ).rejects.toThrow();
     expect(fake.requests()).toHaveLength(1);
   });
@@ -184,7 +185,9 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
-    const rows = await adapter.listRefunds!({
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
+
+    const rows = await adapter.listRefunds({
       account,
       paymentIntent: pi,
       timeoutMs: 1000,
@@ -209,8 +212,9 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
-      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
+      adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
     ).rejects.toThrow();
   });
 
@@ -231,13 +235,17 @@ describe("reading a connected payment's refunds", () => {
 
       let settled = false;
 
-      const pending = adapter.listRefunds!({
-        account,
-        paymentIntent: pi,
-        timeoutMs: 200,
-      }).finally(() => {
-        settled = true;
-      });
+      assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
+
+      const pending = adapter
+        .listRefunds({
+          account,
+          paymentIntent: pi,
+          timeoutMs: 200,
+        })
+        .finally(() => {
+          settled = true;
+        });
 
       const advanceThroughDeadline = async () => {
         await vi.advanceTimersByTimeAsync(199);

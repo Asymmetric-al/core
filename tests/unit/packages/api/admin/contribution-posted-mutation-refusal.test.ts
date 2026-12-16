@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
@@ -70,6 +71,8 @@ const FUND_ID = "55555555-5555-4555-8555-555555555555";
 const PROFILE_ID = "66666666-6666-4666-8666-666666666666";
 const USER_ID = "77777777-7777-4777-8777-777777777777";
 const POSTED_GIFT_ID = "88888888-8888-4888-8888-888888888888";
+
+const errorBody = z.looseObject({ error: z.string().optional() });
 
 const ALL_CAPABILITIES = [
   "admin.gifts.manage",
@@ -474,7 +477,7 @@ function buildTestDetail(options: {
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
       intakeFormat: options.intakeFormat,
-    } as Parameters<typeof buildContributionDetail>[0]["donation"],
+    },
     stagedGift: options.stagedStatus
       ? {
           id: STAGED_GIFT_ID,
@@ -564,7 +567,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       providerPaymentIntentId: "pi_r1_test",
       viewerCapabilities: ALL_CAPABILITIES,
       isPostedLineBasedGift: true,
-    } as Parameters<typeof buildInlineContributionActions>[0]);
+    });
 
     for (const actionType of [
       "refund",
@@ -593,15 +596,14 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ALL_CAPABILITIES,
     );
 
-    expect(
-      unpostedProjected.actionAvailability.find(
-        (entry) => entry.actionType === "refund",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/retired/i),
-      nextStep: expect.stringMatching(/Posted gift requests/i),
-    });
+    const unpostedRefund = unpostedProjected.actionAvailability.find(
+      (entry) => entry.actionType === "refund",
+    );
+
+    assert.isDefined(unpostedRefund);
+    expect(unpostedRefund.available).toBe(false);
+    expect(unpostedRefund.blockedReason).toMatch(/retired/i);
+    expect(unpostedRefund.nextStep).toMatch(/Posted gift requests/i);
 
     const legacyDetail = buildTestDetail({
       intakeFormat: "legacy",
@@ -613,31 +615,30 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ALL_CAPABILITIES,
     );
 
-    expect(
-      legacyProjected.actionAvailability.find(
-        (entry) => entry.actionType === "refund",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/retired/i),
-      nextStep: expect.stringMatching(/Posted gift requests/i),
-    });
-    expect(
-      legacyProjected.actionAvailability.find(
-        (entry) => entry.actionType === "amount_correction",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/retired/i),
-    });
-    expect(
-      legacyProjected.actionAvailability.find(
-        (entry) => entry.actionType === "fund_correction",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/retired/i),
-    });
+    const legacyRefund = legacyProjected.actionAvailability.find(
+      (entry) => entry.actionType === "refund",
+    );
+
+    assert.isDefined(legacyRefund);
+    expect(legacyRefund.available).toBe(false);
+    expect(legacyRefund.blockedReason).toMatch(/retired/i);
+    expect(legacyRefund.nextStep).toMatch(/Posted gift requests/i);
+
+    const legacyAmountCorrection = legacyProjected.actionAvailability.find(
+      (entry) => entry.actionType === "amount_correction",
+    );
+
+    assert.isDefined(legacyAmountCorrection);
+    expect(legacyAmountCorrection.available).toBe(false);
+    expect(legacyAmountCorrection.blockedReason).toMatch(/retired/i);
+
+    const legacyFundCorrection = legacyProjected.actionAvailability.find(
+      (entry) => entry.actionType === "fund_correction",
+    );
+
+    assert.isDefined(legacyFundCorrection);
+    expect(legacyFundCorrection.available).toBe(false);
+    expect(legacyFundCorrection.blockedReason).toMatch(/retired/i);
   });
 
   it("refuses direct POST refund and correction requests on a posted line-based gift with 410 before touching Stripe or writing adjustments", async () => {
@@ -668,7 +669,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ),
     );
 
-    const refundBody = (await refundResponse.json()) as { error?: string };
+    const refundBody = errorBody.parse(await refundResponse.json());
     expect(refundResponse.status, JSON.stringify(refundBody)).toBe(410);
     expect(refundBody.error).toMatch(/posted gift/i);
     expect(refundBody.error).toMatch(/retired/i);
@@ -693,9 +694,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     expect(correctionResponse.status).toBe(410);
 
-    const correctionBody = (await correctionResponse.json()) as {
-      error?: string;
-    };
+    const correctionBody = errorBody.parse(await correctionResponse.json());
 
     expect(correctionBody.error).toMatch(/posted gift/i);
     expect(correctionBody.error).toMatch(/corrections/i);
@@ -736,7 +735,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       viewerCapabilities: ALL_CAPABILITIES,
       isLineBasedGift: true,
       isPostedLineBasedGift: false,
-    } as Parameters<typeof buildInlineContributionActions>[0]);
+    });
 
     for (const actionType of [
       "amount_correction",
@@ -782,7 +781,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ),
     );
 
-    const postBody = (await postResp.json()) as { error?: string };
+    const postBody = errorBody.parse(await postResp.json());
     expect(postResp.status, JSON.stringify(postBody)).toBe(410);
     expect(postBody.error).toMatch(/allocation review/i);
     expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
@@ -885,7 +884,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ),
     );
 
-    const body = (await resp.json()) as { error?: string };
+    const body = errorBody.parse(await resp.json());
     expect(resp.status, JSON.stringify(body)).toBe(409);
     expect(body.error).toMatch(/approved and posted/i);
   });

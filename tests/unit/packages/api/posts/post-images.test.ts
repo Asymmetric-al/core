@@ -108,7 +108,7 @@ test.each([
 ])(
   "uses the surviving visible text to validate a legacy update: %s",
   (input, expected) => {
-    expect(postContentHasSubstance(String(input))).toBe(expected);
+    expect(postContentHasSubstance(input)).toBe(expected);
     expect(postWriteSchema.safeParse({ content: input }).success).toBe(
       expected,
     );

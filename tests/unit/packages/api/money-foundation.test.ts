@@ -52,10 +52,18 @@ describe("Phase 2 canonical currency amounts", () => {
     "rejects unknown currency %j at every money seam",
     (code) => {
       expect(isSupportedCurrency(code)).toBe(false);
-      expect(() => minorUnitExponent(code)).toThrow();
-      expect(() => parseMoneyToMinorUnits("1", code)).toThrow();
-      expect(() => formatMoney(1, code, "en-US")).toThrow();
-      expect(() => assertTransactable(code, code)).toThrow();
+      expect(() => minorUnitExponent(code)).toThrow(
+        `Unknown monetary currency: ${code}`,
+      );
+      expect(() => parseMoneyToMinorUnits("1", code)).toThrow(
+        `Unknown monetary currency: ${code}`,
+      );
+      expect(() => formatMoney(1, code, "en-US")).toThrow(
+        `Unknown monetary currency: ${code}`,
+      );
+      expect(() => assertTransactable(code, code)).toThrow(
+        `Unknown monetary currency: ${code}`,
+      );
     },
   );
 
@@ -69,13 +77,17 @@ describe("Phase 2 canonical currency amounts", () => {
     ["1.1", "ISK"],
     ["1.1", "UGX"],
   ])("rejects precision loss for %s %s", (amount, code) => {
-    expect(() => parseMoneyToMinorUnits(amount, code)).toThrow();
+    expect(() => parseMoneyToMinorUnits(amount, code)).toThrow(
+      `Amount exceeds ${code} minor-unit precision.`,
+    );
   });
 
   it.each(["", " ", "NaN", "Infinity", "banana"])(
     "rejects invalid amount %j",
     (input) => {
-      expect(() => parseMoneyToMinorUnits(input, "USD")).toThrow();
+      expect(() => parseMoneyToMinorUnits(input, "USD")).toThrow(
+        "Money must be a plain decimal amount.",
+      );
     },
   );
 
@@ -83,13 +95,17 @@ describe("Phase 2 canonical currency amounts", () => {
     expect(parseMoneyToMinorUnits("90071992547409.91", "USD")).toBe(
       9_007_199_254_740_991,
     );
-    expect(() => parseMoneyToMinorUnits("90071992547409.92", "USD")).toThrow();
+    expect(() => parseMoneyToMinorUnits("90071992547409.92", "USD")).toThrow(
+      "Money must use safe integer minor units.",
+    );
   });
 
-  it.each([1.5, NaN, Infinity, 9_007_199_254_740_992])(
+  it.each([1.5, Number.NaN, Number.POSITIVE_INFINITY, 9_007_199_254_740_992])(
     "rejects unchecked minor units %s during formatting",
     (minor) => {
-      expect(() => formatMoney(minor, "USD", "en-US")).toThrow();
+      expect(() => formatMoney(minor, "USD", "en-US")).toThrow(
+        "Money must use safe integer minor units.",
+      );
     },
   );
 
@@ -98,20 +114,26 @@ describe("Phase 2 canonical currency amounts", () => {
     (settlement) => {
       expect(() => assertTransactable(settlement, settlement)).not.toThrow();
 
-      for (const code of ["USD", "EUR", "JPY", "BHD"]) {
-        if (code !== settlement) {
-          expect(() => assertTransactable(code, settlement)).toThrow();
-        }
+      for (const code of ["USD", "EUR", "JPY", "BHD"].filter(
+        (other) => other !== settlement,
+      )) {
+        expect(() => assertTransactable(code, settlement)).toThrow(
+          "Currency must match the independently resolved settlement currency.",
+        );
       }
     },
   );
 
   it("fails closed when settlement context is unknown", () => {
-    expect(() => assertTransactable("USD", "ZZZ")).toThrow();
+    expect(() => assertTransactable("USD", "ZZZ")).toThrow(
+      "Unknown monetary currency: ZZZ",
+    );
   });
 
   it("uses the explicit locale only for presentation", () => {
     expect(formatMoney(1234, "EUR", "de-DE")).toBe("12,34\u00A0€");
-    expect(() => assertTransactable("EUR", "USD")).toThrow();
+    expect(() => assertTransactable("EUR", "USD")).toThrow(
+      "Currency must match the independently resolved settlement currency.",
+    );
   });
 });

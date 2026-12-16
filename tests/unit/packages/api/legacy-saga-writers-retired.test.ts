@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(join(root, file), "utf-8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 describe("AL-2681 part C-2a: the legacy saga writers are retired (records 873, 877, 956, 976)", () => {
   it("POST /api/donations is gone: the route exports GET only, so Next answers any other method 405", async () => {
@@ -27,16 +28,14 @@ describe("AL-2681 part C-2a: the legacy saga writers are retired (records 873, 8
       "packages/api/src/workflows/functions/donation-saga-recovery.ts",
       "packages/api/src/workflows/adapters/donations.ts",
     ]) {
-      expect(existsSync(join(root, file)), file).toBe(false);
+      expect(existsSync(path.join(root, file)), file).toBe(false);
     }
   });
 
   it("the API package exports none of the retired writers", () => {
-    const exports = (
-      JSON.parse(read("packages/api/package.json")) as {
-        exports: Record<string, string>;
-      }
-    ).exports;
+    const { exports } = z
+      .object({ exports: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(read("packages/api/package.json")));
 
     for (const name of [
       "./donate/outbox",

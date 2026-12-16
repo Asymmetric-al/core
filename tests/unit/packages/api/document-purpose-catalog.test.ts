@@ -55,6 +55,23 @@ function cloneContract(purposeId: string): DocumentPurposeContract {
   return structuredClone(getDocumentPurposeContract(purposeId));
 }
 
+function thrownBy<ThrownError>(
+  action: () => void,
+  errorType: new (...args: never[]) => ThrownError,
+): ThrownError {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof errorType) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  return expect.unreachable(`${errorType.name} must be thrown`);
+}
+
 describe("the launch purpose catalog", () => {
   it("contains exactly the eleven launch purposes", () => {
     expect(Object.keys(DOCUMENT_PURPOSE_CATALOG).sort()).toEqual(
@@ -193,22 +210,28 @@ describe("the launch purpose catalog", () => {
   });
 
   it("assigns official policies exactly: archive output, protected review, identity policy", () => {
-    for (const purposeId of DOCUMENT_PURPOSE_IDS) {
-      const contract = getDocumentPurposeContract(purposeId);
+    const contracts = DOCUMENT_PURPOSE_IDS.map((purposeId) =>
+      getDocumentPurposeContract(purposeId),
+    );
 
-      if (contract.lane === "official_tax") {
-        expect(contract.output_policy).toBe("accessible-archive-v1");
-        expect(contract.review_floor).toBe("protected");
-        expect(contract.identity_policy.public_reference).not.toBe("none");
-        expect(contract.required_blocks).toContain("official_block@1");
-        expect(contract.case_registry.length).toBeGreaterThan(0);
-      } else {
-        expect(contract.output_policy).toBe("accessible-v1");
-        expect(contract.identity_policy.public_reference).toBe("none");
-        expect(contract.required_blocks).not.toContain("official_block@1");
-        expect(contract.optional_blocks).not.toContain("official_block@1");
-        expect(contract.optional_blocks).not.toContain("signer_block@1");
-      }
+    for (const contract of contracts.filter(
+      (candidate) => candidate.lane === "official_tax",
+    )) {
+      expect(contract.output_policy).toBe("accessible-archive-v1");
+      expect(contract.review_floor).toBe("protected");
+      expect(contract.identity_policy.public_reference).not.toBe("none");
+      expect(contract.required_blocks).toContain("official_block@1");
+      expect(contract.case_registry.length).toBeGreaterThan(0);
+    }
+
+    for (const contract of contracts.filter(
+      (candidate) => candidate.lane !== "official_tax",
+    )) {
+      expect(contract.output_policy).toBe("accessible-v1");
+      expect(contract.identity_policy.public_reference).toBe("none");
+      expect(contract.required_blocks).not.toContain("official_block@1");
+      expect(contract.optional_blocks).not.toContain("official_block@1");
+      expect(contract.optional_blocks).not.toContain("signer_block@1");
     }
 
     // Canadian receipts additionally carry the protected signer block.
@@ -331,7 +354,7 @@ describe("catalog validation fail-closed behavior", () => {
       ...contract.fixture_pack,
       required_fixtures: ["ordinary"],
     };
-    contract.release_evidence = [] as never;
+    contract.release_evidence = [];
 
     const codes = validateDocumentPurposeContractShape(
       "giving.summary.informational@1",
@@ -374,16 +397,15 @@ describe("catalog validation fail-closed behavior", () => {
   });
 
   it("rejects tenant-authored fields on a contract", () => {
-    const contract = cloneContract("custom.business_document@1") as Record<
-      string,
-      unknown
-    >;
+    const contract = {
+      ...cloneContract("custom.business_document@1"),
+      tenant_id: "tenant-1",
+    };
 
-    contract.tenant_id = "tenant-1";
     expect(
       validateDocumentPurposeContractShape(
         "custom.business_document@1",
-        contract as never,
+        contract,
       ).map((item) => item.code),
     ).toContain("unknown_field");
   });
@@ -398,13 +420,14 @@ describe("purpose lookup and the assertion seam", () => {
       getDocumentPurposeContract("custom.business_document@2"),
     ).toThrow(UnknownDocumentPurposeError);
 
-    try {
+    const lookUpUnknown = () => {
       getDocumentPurposeContract("nope@1");
-      expect.unreachable("unknown purpose must throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(UnknownDocumentPurposeError);
-      expect((error as Error).message).not.toContain("falling back");
-    }
+    };
+
+    expect(lookUpUnknown).toThrow(UnknownDocumentPurposeError);
+    expect(
+      thrownBy(lookUpUnknown, UnknownDocumentPurposeError).message,
+    ).not.toContain("falling back");
   });
 
   it("accepts the exact code-owned contract and rejects any tenant mutation of an official purpose", () => {
@@ -417,15 +440,14 @@ describe("purpose lookup and the assertion seam", () => {
     const tampered = cloneContract("ca.official_receipt.individual_cash@1");
     tampered.forbidden_facts = { deny_set_version: 1, facts: [] };
 
-    try {
-      assertDocumentPurposeContract(tampered);
-      expect.unreachable("tampered official contract must throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentPurposeContractError);
-      expect(
-        (error as DocumentPurposeContractError).issues.map((item) => item.code),
-      ).toContain("official_purpose_tampered");
-    }
+    const assertTampered = () => assertDocumentPurposeContract(tampered);
+
+    expect(assertTampered).toThrow(DocumentPurposeContractError);
+    expect(
+      thrownBy(assertTampered, DocumentPurposeContractError).issues.map(
+        (item) => item.code,
+      ),
+    ).toContain("official_purpose_tampered");
   });
 
   it("rejects a tenant-invented official purpose contract outright", () => {
@@ -490,14 +512,11 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
     broken.identity_policy = null;
     broken.locale_policy = { fallback: "fail_closed" };
 
-    try {
-      assertDocumentPurposeContract(broken as never);
-      expect.unreachable("malformed contract must throw the typed error");
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentPurposeContractError);
-      expect(
-        (error as DocumentPurposeContractError).issues.length,
-      ).toBeGreaterThan(0);
-    }
+    const assertBroken = () => assertDocumentPurposeContract(broken as never);
+
+    expect(assertBroken).toThrow(DocumentPurposeContractError);
+    expect(
+      thrownBy(assertBroken, DocumentPurposeContractError).issues.length,
+    ).toBeGreaterThan(0);
   });
 });

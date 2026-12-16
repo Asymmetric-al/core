@@ -9,6 +9,7 @@ import {
   updatePdfTemplate,
 } from "../../../../packages/api/src/pdf-templates/store";
 import type { PdfTemplateRow } from "../../../../packages/api/src/pdf-templates/store";
+import type { Json } from "@asym/database/types";
 
 type QueryResponse = {
   data?: unknown;
@@ -86,13 +87,13 @@ function createFakeSupabase(
   commandResponse: QueryResponse = {},
 ) {
   const records: QueryRecord[] = [];
-  const commands: [string, Record<string, unknown>][] = [];
+  const commands: [string, Record<string, Json>][] = [];
 
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
-    rpc(name: string, args: Record<string, unknown>) {
+    rpc(name: string, args: Record<string, Json>) {
       commands.push([name, args]);
 
       return Promise.resolve({
@@ -147,12 +148,13 @@ describe("pdf template store", () => {
 
       const opened = await readPdfTemplate(client, "tenant_1", legacy.id);
       expect(opened?.category).toBe("custom");
+      assert.exists(opened);
 
       const saved = await updatePdfTemplate({
         client,
         tenantId: "tenant_1",
         templateId: legacy.id,
-        patch: { category: opened!.category },
+        patch: { category: opened.category },
       });
 
       expect(saved.category).toBe("custom");

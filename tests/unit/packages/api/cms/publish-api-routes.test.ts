@@ -11,7 +11,7 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -106,13 +106,20 @@ function jsonReq(
   method: "GET" | "POST" | "PUT",
   body?: unknown,
 ): NextRequest {
+  if (body === undefined) {
+    return new NextRequest(url, {
+      method,
+      headers: { authorization: "Bearer test-jwt-token" },
+    });
+  }
+
   return new NextRequest(url, {
     method,
     headers: {
       authorization: "Bearer test-jwt-token",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      "content-type": "application/json",
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -124,7 +131,7 @@ beforeEach(() => {
   currentCapabilities.add("sites.manage");
   currentCapabilities.add("safety.restrict_publication");
 
-  mocks.getAuthContext.mockResolvedValue(makeStaffAuth() as AuthContext);
+  mocks.getAuthContext.mockResolvedValue(makeStaffAuth());
   mocks.requestScopeOf.mockReturnValue({
     tenantId: tenantA,
     assignmentId: assignmentA,

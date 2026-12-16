@@ -6,12 +6,14 @@ import {
 } from "../../../../../packages/api/src/giving/receipt-attempt";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
+import type { Tables } from "@asym/database/types";
+
 const STAGED = "30000000-0000-4000-8000-000000000001";
 
 const delivery = (
   id: string,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> => ({
+  overrides: Partial<Tables<"email_send_logs">> = {},
+) => ({
   id,
   tenant_id: "tenant-1",
   staged_gift_id: STAGED,
@@ -27,7 +29,7 @@ const delivery = (
   ...overrides,
 });
 
-function sessionOver(rows: Record<string, unknown>[]) {
+function sessionOver(rows: ReturnType<typeof delivery>[]) {
   const strict = strictTableClient({ email_send_logs: rows });
   const selects: string[] = [];
 
@@ -37,11 +39,11 @@ function sessionOver(rows: Record<string, unknown>[]) {
       const query = strict.from(table);
       const select = query.select.bind(query);
 
-      query.select = ((columns: string) => {
+      query.select = (columns: string) => {
         selects.push(columns);
 
         return select(columns);
-      }) as typeof query.select;
+      };
 
       return query;
     },

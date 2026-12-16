@@ -10,10 +10,7 @@ import { strictTableClient } from "../../../../packages/api/tests/fixtures/stric
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-function createReadClient(input: {
-  state: Record<string, unknown> | null;
-  runs?: Record<string, unknown>[];
-}) {
+function createReadClient(input: { state: typeof persistedState | null }) {
   const stateQuery = {
     select: vi.fn(),
     eq: vi.fn(),
@@ -27,7 +24,7 @@ function createReadClient(input: {
     select: vi.fn(),
     eq: vi.fn(),
     order: vi.fn(),
-    limit: vi.fn().mockResolvedValue({ data: input.runs ?? [], error: null }),
+    limit: vi.fn().mockResolvedValue({ data: [], error: null }),
   };
 
   runsQuery.select.mockReturnValue(runsQuery);

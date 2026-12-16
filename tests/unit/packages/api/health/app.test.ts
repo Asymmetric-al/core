@@ -16,17 +16,10 @@ type QueryResult = {
 };
 
 function createThenableQuery(result: QueryResult) {
-  const query: {
-    select: ReturnType<typeof vi.fn>;
-    limit: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult>["then"];
-  } = {
+  const query = Object.assign(Promise.resolve(result), {
     select: vi.fn(() => query),
     limit: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+  });
 
   return query;
 }

@@ -76,9 +76,11 @@ vi.mock("@supabase/ssr", () => ({
       .map((pair) => pair.trim())
       .filter(Boolean)
       .map((pair) => {
-        const [name, ...value] = pair.split("=");
+        const at = pair.indexOf("=");
 
-        return { name: name!, value: value.join("=") };
+        return at === -1
+          ? { name: pair, value: "" }
+          : { name: pair.slice(0, at), value: pair.slice(at + 1) };
       }),
 }));
 

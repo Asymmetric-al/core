@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { fixture, policies } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
@@ -54,7 +54,8 @@ describe("static ceiling and immutable floors", () => {
     { exportable: 1 },
   ])("omits malformed or denying individual policy %j", (patch) => {
     const x = fixture();
-    const baseline = x.policies.get("amount")!;
+    const baseline = x.policies.get("amount");
+    assert.exists(baseline);
     expect(
       resolveProjection({
         ...x,
@@ -249,7 +250,9 @@ describe("value and authority preservation", () => {
       x.row,
     );
 
-    const positive = x.policies.get("amount")!;
+    const positive = x.policies.get("amount");
+    assert.exists(positive);
+
     expect(
       resolveProjection({
         ...x,

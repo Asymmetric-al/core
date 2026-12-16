@@ -10,10 +10,15 @@ import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks"
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "../../../../../packages/auth/context";
+import type { Json } from "@asym/database/types";
+
+interface Fields {
+  [field: string]: Json | undefined;
+}
 
 const fake = vi.hoisted(() => ({
   rows: [] as unknown[],
-  row: null as unknown,
+  row: null as Fields | null,
   selects: [] as { name: string; columns: string | undefined }[],
 }));
 
@@ -24,7 +29,7 @@ const requestId = "00000000-0000-4000-8000-0000000000b4";
 const donorId = "00000000-0000-4000-8000-0000000000b5";
 
 function chain(name: string, result: () => { data: unknown; error: null }) {
-  const query = {
+  const query = Object.assign(Promise.resolve().then(result), {
     select: (columns?: string) => {
       fake.selects.push({ name, columns });
 
@@ -34,8 +39,7 @@ function chain(name: string, result: () => { data: unknown; error: null }) {
     order: () => query,
     range: () => query,
     maybeSingle: async () => result(),
-    then: (resolve: (value: unknown) => unknown) => resolve(result()),
-  };
+  });
 
   return query;
 }
@@ -78,7 +82,7 @@ const OLD_NAMED_SIGNALS = {
   donor_is_restricted_party: false,
 };
 
-const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
+const WITHOUT_A_NAME: [string, Fields][] = [
   ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
   ["absent", {}],
   ["null", { donor_named_to_worker: null }],
@@ -93,7 +97,7 @@ const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
   ],
 ];
 
-const requestRow = (naming: Record<string, unknown>) => ({
+const requestRow = (naming: Fields) => ({
   id: requestId,
   donor_id: donorId,
   status: "pending",
@@ -106,7 +110,7 @@ const requestRow = (naming: Record<string, unknown>) => ({
   ...naming,
 });
 
-const taskRow = (naming: Record<string, unknown>) => ({
+const taskRow = (naming: Fields) => ({
   id: "task-wren",
   tenant_id: tenant,
   donor_id: donorId,
@@ -182,7 +186,7 @@ const listTasks = async () => {
 };
 
 const selectOf = (name: string) =>
-  fake.selects.filter((select) => select.name === name).at(-1)?.columns ?? "";
+  fake.selects.findLast((select) => select.name === name)?.columns ?? "";
 
 beforeEach(() => {
   fake.rows = [];
@@ -318,7 +322,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
   it.each(WITHOUT_A_NAME)(
     "the task model names nobody when the donor's flag is %s",
     (_label, naming) => {
-      const donor: Record<string, unknown> = {
+      const donor: Fields = {
         id: donorId,
         name: "Donor Wren",
         email: "wren@example.test",

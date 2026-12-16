@@ -85,8 +85,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -125,7 +124,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -146,8 +145,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -177,7 +175,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -197,8 +195,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -226,7 +223,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -246,8 +243,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -284,7 +280,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -308,8 +304,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -348,7 +343,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -371,8 +366,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
     // must resolve successfully instead of throwing.
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -407,7 +401,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),
@@ -425,8 +419,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
   it("throws when staged gift insert returns no row", async () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const chain: Record<string, unknown> = {};
-        Object.assign(chain, {
+        const chain = {
           eq: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           select: vi.fn(() => chain),
@@ -447,7 +440,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
 
             return Promise.resolve({ data: null, error: null });
           }),
-        });
+        };
 
         return chain;
       }),

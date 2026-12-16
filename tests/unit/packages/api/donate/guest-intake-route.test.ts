@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Json } from "@asym/database/types";
+
 const env = vi.hoisted(() => ({
   serverEnv: {
-    GUEST_GIVING_ENABLED: false as boolean,
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" as
-      | string
-      | undefined,
+    GUEST_GIVING_ENABLED: false,
+    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   },
 }));
 
 const admin = vi.hoisted(() => ({
   made: 0,
-  calls: [] as { fn: string; args: Record<string, unknown> }[],
+  calls: [] as { fn: string; args: Record<string, Json | undefined> }[],
 }));
 
 const provider = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
     return {
       client: {
-        rpc: async (fn: string, args: Record<string, unknown>) => {
+        rpc: async (fn: string, args: Record<string, Json | undefined>) => {
           admin.calls.push({ fn, args });
 
           if (fn === "take_intake_attempt") {
@@ -127,15 +127,14 @@ beforeEach(() => {
   provider.paymentClientSecret.mockClear();
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            hostname: "site.give.example.test",
-          }),
-          { status: 200 },
-        ),
+    vi.fn(async () =>
+      Response.json(
+        {
+          success: true,
+          hostname: "site.give.example.test",
+        },
+        { status: 200 },
+      ),
     ),
   );
 });

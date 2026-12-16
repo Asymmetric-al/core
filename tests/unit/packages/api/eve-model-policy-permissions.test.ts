@@ -42,7 +42,7 @@ function auth(role: "admin" | "super_admin"): AuthenticatedContext {
     memberships: [],
     profileId: "00000000-0000-4000-8000-000000000002",
     isAuthenticated: true,
-  } as AuthenticatedContext;
+  };
 }
 
 describe("Eve model-policy permission", () => {

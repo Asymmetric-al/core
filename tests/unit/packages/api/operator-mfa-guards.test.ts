@@ -91,10 +91,6 @@ const remove = (factorId: string) =>
 
 const enrol = () => enrolPOST(post("/api/operator/mfa/enrol", {}));
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
 
@@ -133,6 +129,10 @@ beforeEach(() => {
       h.lease = null;
     }
   });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of the operator's second factor", () => {
@@ -223,7 +223,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
       h.level = "aal2";
       h.factors = [factor("f-1", "verified"), factor("f-2", "verified")];
       const answers = await Promise.all([remove(first), remove(second)]);
-      const statuses = answers.map((answer) => answer.status).sort();
+
+      const statuses = answers
+        .map((answer) => answer.status)
+        .sort((left, right) => left - right);
+
       expect(statuses).toEqual([200, 409]);
       expect(h.unenroll).toHaveBeenCalledOnce();
       expect(verifiedLeft()).toHaveLength(1);

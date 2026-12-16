@@ -1,6 +1,7 @@
 import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_RUNBOOKS,
   EVE_LAUNCH_SLICE_IDS,
   eveLaunchManifestDocumentSchema,
@@ -13,6 +14,7 @@ import {
   resolveEveLaunchRuntimeTarget,
 } from "@asym/api/eve/launch-readiness";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -66,11 +68,11 @@ function validManifest(): EveLaunchManifestDocument {
       checkId,
       evidence: evidence(`reversal:${checkId}`),
     })),
-    runbooks: Object.entries(EVE_LAUNCH_RUNBOOKS).map(([runbookId, path]) => ({
+    runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
       evidence: evidence(`runbook:${runbookId}`),
       owner: "Eve platform owner",
-      path,
-      runbookId: runbookId as keyof typeof EVE_LAUNCH_RUNBOOKS,
+      path: EVE_LAUNCH_RUNBOOKS[runbookId],
+      runbookId,
     })),
     schemaVersion: "eve-launch-manifest-v1",
     slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
@@ -89,33 +91,27 @@ function validManifest(): EveLaunchManifestDocument {
 function launchAdminSupabase(input: {
   manifestRows: unknown[];
 }): AdminSupabaseClient {
-  const listsByTable: Record<string, unknown[]> = {
-    eve_launch_manifests: input.manifestRows,
-    eve_launch_permission_grants: [],
-    eve_launch_records: [],
-    eve_launch_reviews: [],
-  };
+  const listsByTable = new Map<string, unknown[]>([
+    ["eve_launch_manifests", input.manifestRows],
+    ["eve_launch_permission_grants", []],
+    ["eve_launch_records", []],
+    ["eve_launch_reviews", []],
+  ]);
 
   return {
     from(table: string) {
-      const query: Record<string, unknown> = {};
-      const chain = () => query;
-
-      Object.assign(query, {
-        eq: vi.fn(chain),
-        limit: vi.fn(chain),
-        order: vi.fn(chain),
-        select: vi.fn(chain),
-        maybeSingle: vi.fn(() => Promise.resolve({ data: null, error: null })),
-        then: (
-          resolve: (value: { data: unknown[]; error: null }) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) =>
-          Promise.resolve({
-            data: listsByTable[table] ?? [],
-            error: null,
-          }).then(resolve, reject),
-      });
+      const query = Object.assign(
+        Promise.resolve({ data: listsByTable.get(table) ?? [], error: null }),
+        {
+          eq: vi.fn(() => query),
+          limit: vi.fn(() => query),
+          order: vi.fn(() => query),
+          select: vi.fn(() => query),
+          maybeSingle: vi.fn(() =>
+            Promise.resolve({ data: null, error: null }),
+          ),
+        },
+      );
 
       return query;
     },
@@ -275,24 +271,33 @@ describe("Eve final launch readiness", () => {
     const A = "43700000-0000-4000-8000-0000000000a1";
     const B = "43700000-0000-4000-8000-0000000000b1";
 
-    const answers: Record<string, unknown> = {
-      "43700000-0000-4000-8000-00000000000a": {
-        tenant_id: A,
-        launch_id: "43700000-0000-4000-8000-00000000000a",
-        expired: true,
-      },
-      "43700000-0000-4000-8000-00000000000b": {
-        tenant_id: B,
-        launch_id: "43700000-0000-4000-8000-00000000000b",
-        expired: false,
-      },
-      "43700000-0000-4000-8000-00000000000c": {
-        outcome: "unknown_anchor",
-        launch_id: "43700000-0000-4000-8000-00000000000c",
-      },
-    };
+    const answers = new Map([
+      [
+        "43700000-0000-4000-8000-00000000000a",
+        {
+          tenant_id: A,
+          launch_id: "43700000-0000-4000-8000-00000000000a",
+          expired: true,
+        },
+      ],
+      [
+        "43700000-0000-4000-8000-00000000000b",
+        {
+          tenant_id: B,
+          launch_id: "43700000-0000-4000-8000-00000000000b",
+          expired: false,
+        },
+      ],
+      [
+        "43700000-0000-4000-8000-00000000000c",
+        {
+          outcome: "unknown_anchor",
+          launch_id: "43700000-0000-4000-8000-00000000000c",
+        },
+      ],
+    ]);
 
-    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
+    const rpc = vi.fn(async (name: string, args: unknown) =>
       name === "due_eve_launch_canaries"
         ? {
             data: [
@@ -302,7 +307,12 @@ describe("Eve final launch readiness", () => {
             ],
             error: null,
           }
-        : { data: answers[args.p_launch_id as string], error: null },
+        : {
+            data: answers.get(
+              z.object({ p_launch_id: z.string() }).parse(args).p_launch_id,
+            ),
+            error: null,
+          },
     );
 
     await expect(
@@ -480,14 +490,12 @@ describe("Eve final launch readiness", () => {
       runbook1.path = path;
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
-
-      if (!result.success) {
-        expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
-          "runbooks",
-          0,
-          "path",
-        ]);
-      }
+      assert(!result.success);
+      expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
+        "runbooks",
+        0,
+        "path",
+      ]);
 
       const projected = eveLaunchStoredManifestDocumentSchema.parse(document);
       expect(projected.runbooks[0]?.path).toBe("withheld");

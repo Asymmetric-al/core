@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 import { GET } from "../../../../packages/api/src/missionaries/metrics";
 
 /**
@@ -17,7 +16,7 @@ const TENANT = "00000000-0000-4000-8000-0000000000b1";
 const ROW = "00000000-0000-4000-8000-00000000b0b1";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
+  auth: vi.fn<typeof AuthModule.getAuthContext>(),
   clientOptions: [] as { global?: { headers?: Record<string, string> } }[],
 }));
 
@@ -52,7 +51,7 @@ vi.mock("@supabase/ssr", () => ({
   ) => {
     h.clientOptions.push(options);
 
-    const chain: Record<string, unknown> = {
+    const chain = {
       select: () => chain,
       eq: () => chain,
       limit: async () => ({ data: [], error: null }),
@@ -91,7 +90,7 @@ beforeEach(() => {
       isTenantAdmin: true,
     },
     assignmentDenial: null,
-  } as AuthContext);
+  });
 });
 
 describe("the missionary metrics route without a service-key client", () => {

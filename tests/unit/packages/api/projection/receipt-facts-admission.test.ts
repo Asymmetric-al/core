@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { fixture, policies } from "./fixtures";
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -21,15 +22,19 @@ afterAll(() => {
 
 describe("WP8b PR 2a receipt facts and posted tables field-policy admission", () => {
   it("classifies posted_gifts, posted_gift_lines, posted_gift_entries and gift_receipt_facts in manifest.json while keeping reserved receipt names refused", () => {
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(REPO_ROOT, "docs/security/field-policies/manifest.json"),
-        "utf-8",
-      ),
-    ) as {
-      record_types: Record<string, Record<string, unknown>>;
-      reserved_record_types: Record<string, unknown>;
-    };
+    const manifest = z
+      .object({
+        record_types: z.record(z.string(), z.looseObject({})),
+        reserved_record_types: z.record(z.string(), z.looseObject({})),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(REPO_ROOT, "docs/security/field-policies/manifest.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     for (const table of [
       "posted_gifts",
@@ -110,31 +115,25 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
       from: () => {
         const filters: ((row: (typeof fakeRows)[number]) => boolean)[] = [];
 
-        const query = {
-          select: () => query,
-          eq: (key: keyof (typeof fakeRows)[number], value: unknown) => {
-            filters.push((row) => row[key] === value);
+        const query = Object.assign(
+          Promise.resolve().then(() => ({
+            data: fakeRows.filter((row) => filters.every((f) => f(row))),
+            error: null,
+          })),
+          {
+            select: () => query,
+            eq: (key: keyof (typeof fakeRows)[number], value: unknown) => {
+              filters.push((row) => row[key] === value);
 
-            return query;
-          },
-          is: (key: keyof (typeof fakeRows)[number], value: null) => {
-            filters.push((row) => row[key] === value);
+              return query;
+            },
+            is: (key: keyof (typeof fakeRows)[number], value: null) => {
+              filters.push((row) => row[key] === value);
 
-            return query;
+              return query;
+            },
           },
-          then: (
-            resolve: (result: {
-              data: typeof fakeRows;
-              error: null;
-            }) => unknown,
-          ) =>
-            Promise.resolve(
-              resolve({
-                data: fakeRows.filter((row) => filters.every((f) => f(row))),
-                error: null,
-              }),
-            ),
-        };
+        );
 
         return query;
       },

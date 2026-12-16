@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   giftHoldResolutionAnswerSchema,
   largeGiftThresholdAnswerSchema,
@@ -136,8 +137,10 @@ const RESOLVED = {
   open_holds: 0,
 };
 
+const responseBody = z.looseObject({ error: z.string().optional() });
+
 async function bodyOf(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
+  return responseBody.parse(await response.json());
 }
 
 describe("AL-2681: caller-token gift hold and large-gift threshold commands", () => {

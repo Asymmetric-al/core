@@ -1,14 +1,15 @@
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/posts/comments";
+import type { Json } from "@asym/database/types";
 
 const state = vi.hoisted(() => ({
   selected: [] as string[],
-  comments: [] as Record<string, unknown>[] | null,
-  commentsError: null as unknown,
+  comments: [] as Record<string, Json>[] | null,
+  commentsError: null as { message: string } | null,
   rpcCalls: [] as unknown[][],
   eqs: [] as unknown[][],
   postFound: true,
-  postError: null as unknown,
+  postError: null as { code: string; message: string } | null,
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -229,7 +230,7 @@ describe("GET /api/posts/[postId]/comments", () => {
   });
 
   it("rejects a missing nullable field anywhere in the thread", async () => {
-    const second: Record<string, unknown> = row("c2", "reply", null, null);
+    const second: Record<string, Json> = row("c2", "reply", null, null);
     delete second.updated_at;
     state.comments = [row("c1", "first", null, null), second];
     const { status, body } = await get();

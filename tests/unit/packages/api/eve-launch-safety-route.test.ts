@@ -6,10 +6,12 @@ import {
   EVE_LAUNCH_CANARY_IDS,
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_RUNBOOKS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 
+import type { Json } from "@asym/database/types";
 import type {
   EveLaunchEvidence,
   EveLaunchManifestDocument,
@@ -26,6 +28,10 @@ const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
     sessionRpc: vi.fn(),
   }),
 );
+
+interface LaunchFields {
+  readonly [field: string]: EveLaunchManifestDocument | Json | undefined;
+}
 
 const NO_ORGANIZATION_OR_ACTOR = [
   "p_tenant_id",
@@ -148,11 +154,11 @@ function manifest(): EveLaunchManifestDocument {
       checkId,
       evidence: evidence(`reversal:${checkId}`),
     })),
-    runbooks: Object.entries(EVE_LAUNCH_RUNBOOKS).map(([runbookId, path]) => ({
+    runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
       evidence: evidence(`runbook:${runbookId}`),
       owner: "Eve platform owner",
-      path,
-      runbookId: runbookId as keyof typeof EVE_LAUNCH_RUNBOOKS,
+      path: EVE_LAUNCH_RUNBOOKS[runbookId],
+      runbookId,
     })),
     schemaVersion: "eve-launch-manifest-v1",
     slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
@@ -169,7 +175,7 @@ function manifest(): EveLaunchManifestDocument {
 }
 
 /** What each launch RPC answers when it succeeds. */
-function rpcResult(fn: string, params: Record<string, unknown>) {
+function rpcResult(fn: string, params: LaunchFields) {
   switch (fn) {
     case "create_eve_launch_manifest": {
       return {
@@ -211,7 +217,7 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
   }
 }
 
-function post(body: Record<string, unknown>) {
+function post(body: LaunchFields) {
   return POST(
     // Typed as the browser sends it: the shared JSON reader refuses an
     // untyped or text/plain body (AL-2677, fix check G1).
@@ -226,12 +232,10 @@ function post(body: Record<string, unknown>) {
 beforeEach(() => {
   vi.clearAllMocks();
   governance.mockResolvedValue({ stateVersion: 7 });
-  sessionRpc.mockImplementation(
-    async (fn: string, params: Record<string, unknown>) => ({
-      data: rpcResult(fn, params),
-      error: null,
-    }),
-  );
+  sessionRpc.mockImplementation(async (fn: string, params: LaunchFields) => ({
+    data: rpcResult(fn, params),
+    error: null,
+  }));
   rpc.mockImplementation(async (fn: string) =>
     fn === "attest_eve_launch_runtime"
       ? { data: ATTESTATION, error: null }
@@ -267,27 +271,28 @@ describe("launch safety control authority", () => {
       expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
 
-      if (passed) {
-        expect(response.status).toBe(200);
-        expect(sessionRpc).toHaveBeenCalledExactlyOnceWith(
-          needsOperator
-            ? "set_eve_release_control"
-            : "engage_eve_emergency_off",
-          needsOperator
-            ? {
-                p_mode: mode,
-                p_expected_state_version: 1,
-                p_reason: "Release safety review",
-              }
-            : {
-                p_expected_state_version: 1,
-                p_reason: "Release safety review",
-              },
-        );
-      } else {
-        expect(response.status).toBe(403);
-        expect(sessionRpc).not.toHaveBeenCalled();
-      }
+      expect(response.status).toBe(passed ? 200 : 403);
+      expect(sessionRpc.mock.calls).toEqual(
+        passed
+          ? [
+              [
+                needsOperator
+                  ? "set_eve_release_control"
+                  : "engage_eve_emergency_off",
+                needsOperator
+                  ? {
+                      p_mode: mode,
+                      p_expected_state_version: 1,
+                      p_reason: "Release safety review",
+                    }
+                  : {
+                      p_expected_state_version: 1,
+                      p_reason: "Release safety review",
+                    },
+              ],
+            ]
+          : [],
+      );
     }
   });
 });
@@ -302,7 +307,7 @@ describe("launch safety control authority", () => {
  * no exemption, neither a manifest nor emergency off.
  */
 describe("the launch steps of the platform need the shared operator check", () => {
-  const steps: [string, Record<string, unknown>, string][] = [
+  const steps: [string, LaunchFields, string][] = [
     [
       "a launch review",
       {

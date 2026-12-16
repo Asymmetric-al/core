@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { CRM_IDENTITY_CONCEPTS } from "../../../../packages/api/src/crm/identity/concepts";
 
@@ -37,8 +37,8 @@ const ADD_VALUE = /^ADD\s+VALUE\s+(?:IF\s+NOT\s+EXISTS\s+)?'([^']+)'$/i;
 
 function migrationChain(): string[] {
   return readdirSync(MIGRATIONS_DIR, { recursive: true, encoding: "utf-8" })
-    .filter((path) => CHAIN_FILE.test(basename(path)))
-    .sort((a, b) => (basename(a) < basename(b) ? -1 : 1));
+    .filter((file) => CHAIN_FILE.test(path.basename(file)))
+    .sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1));
 }
 
 /** public.crm_link_entity_type as the migration chain defines it, in order. */
@@ -47,26 +47,34 @@ function enumFromMigrationChain() {
   const labels: string[] = [];
   const unsupported: string[] = [];
 
-  for (const path of migrationChain()) {
-    const sql = readFileSync(join(MIGRATIONS_DIR, path), "utf-8");
+  for (const file of migrationChain()) {
+    const sql = readFileSync(path.join(MIGRATIONS_DIR, file), "utf-8");
 
     for (const [, body] of sql.matchAll(CREATE_TYPE)) {
-      creates.push(path);
-      labels.push(...[...body!.matchAll(/'([^']+)'/g)].map(([, l]) => l!));
+      assert.isDefined(body, `${file}: the enum body is captured`);
+      creates.push(file);
+
+      for (const [, label] of body.matchAll(/'([^']+)'/g)) {
+        assert.isDefined(label, `${file}: the enum label is captured`);
+        labels.push(label);
+      }
     }
 
     for (const [statement, action] of sql.matchAll(ALTER_TYPE)) {
-      const added = ADD_VALUE.exec(action!.trim());
+      assert.isDefined(action, `${file}: the alter action is captured`);
+      const added = ADD_VALUE.exec(action.trim());
 
       if (added) {
-        labels.push(added[1]!);
+        const [, label] = added;
+        assert.isDefined(label, `${file}: the added label is captured`);
+        labels.push(label);
       } else {
-        unsupported.push(`${path}: ${statement}`);
+        unsupported.push(`${file}: ${statement}`);
       }
     }
 
     for (const [statement] of sql.matchAll(DROP_TYPE)) {
-      unsupported.push(`${path}: ${statement.trim()}`);
+      unsupported.push(`${file}: ${statement.trim()}`);
     }
   }
 

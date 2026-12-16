@@ -1,9 +1,10 @@
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json>;
 
 const m = vi.hoisted(() => ({
   ctx: {} as Row,

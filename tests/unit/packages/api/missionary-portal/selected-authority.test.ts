@@ -72,7 +72,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 function query(data: unknown, error: unknown = null) {
   const result = { data, error };
 
-  const chain = {
+  const chain = Object.assign(Promise.resolve(result), {
     select: (columns: string) => {
       fake.selection(columns);
 
@@ -95,8 +95,7 @@ function query(data: unknown, error: unknown = null) {
     limit: () => chain,
     single: async () => result,
     maybeSingle: async () => result,
-    then: (resolve: (value: unknown) => unknown) => resolve(result),
-  };
+  });
 
   return chain;
 }
@@ -104,41 +103,47 @@ function query(data: unknown, error: unknown = null) {
 function fieldPolicyQuery() {
   const filters: Record<string, string> = {};
 
-  const fieldsByRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "bio",
-      "mission_field",
-      "funding_goal",
-      "current_funding",
-      "tagline",
-      "location",
-      "phone",
-      "cover_url",
-      "social_links",
+  const fieldsByRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      [
+        "bio",
+        "mission_field",
+        "funding_goal",
+        "current_funding",
+        "tagline",
+        "location",
+        "phone",
+        "cover_url",
+        "social_links",
+      ],
     ],
-    donors: [
-      "name",
-      "email",
-      "phone",
-      "mobile",
-      "work_phone",
-      "preferred_contact",
-      "avatar_url",
-      "location",
-      "website",
-      "organization",
-      "birthday",
-      "anniversary",
-      "spouse",
-      "total_given",
-      "last_gift_date",
-      "last_gift_amount",
-      "gift_count",
-      "frequency",
-      "has_active_pledge",
+    [
+      "donors",
+      [
+        "name",
+        "email",
+        "phone",
+        "mobile",
+        "work_phone",
+        "preferred_contact",
+        "avatar_url",
+        "location",
+        "website",
+        "organization",
+        "birthday",
+        "anniversary",
+        "spouse",
+        "total_given",
+        "last_gift_date",
+        "last_gift_amount",
+        "gift_count",
+        "frequency",
+        "has_active_pledge",
+      ],
     ],
-  };
+  ]);
 
   const chain = {
     select: () => chain,
@@ -151,7 +156,7 @@ function fieldPolicyQuery() {
       const recordType = filters.record_type ?? "";
       const surface = filters.surface ?? "";
 
-      const rows = (fieldsByRecord[recordType] ?? []).map((field_key) => ({
+      const rows = (fieldsByRecord.get(recordType) ?? []).map((field_key) => ({
         record_type: recordType,
         field_key,
         surface,
@@ -581,7 +586,7 @@ describe("missionary handler delegation", () => {
       fake.from.mockReturnValue(query(null));
       const response = await crm.GET(crmRequest(id));
       expect(response.status).toBe(role === "staff" ? 404 : 403);
-      expect(fake.from.mock.calls.map(([table]) => table)).toEqual(
+      expect(fake.from.mock.calls.map(([table]: unknown[]) => table)).toEqual(
         role === "staff" ? ["donors"] : [],
       );
     },

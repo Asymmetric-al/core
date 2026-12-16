@@ -1,9 +1,11 @@
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   adoptLegacyRefundForReview,
   listLegacyRefundsForReview,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import type { ContributionRefundAttempt } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 type Row = Record<string, unknown>;
@@ -12,9 +14,22 @@ type AuditMode = "ok" | "error" | "unclear";
 
 type Filter = { column: string; op: "eq" | "is" | "in"; value: unknown };
 
+const handedOffContext = z.strictObject({
+  legacy: z.literal(true),
+  needsPerson: z.literal(true),
+  reason: z.string(),
+});
+
 function read(row: Row, column: string) {
-  const [base, key] = column.split("->>");
-  const value = key ? (row[base!] as Row | null)?.[key] : row[base!];
+  const separator = column.indexOf("->>");
+  const base = separator === -1 ? column : column.slice(0, separator);
+  const key = separator === -1 ? "" : column.slice(separator + 3);
+  const nested = row[base];
+  let value = nested;
+
+  if (key) {
+    value = isRecord(nested) ? nested[key] : undefined;
+  }
 
   return value === undefined || value === null ? null : String(value);
 }
@@ -28,7 +43,9 @@ function matches(row: Row, filters: Filter[]) {
     }
 
     if (op === "in") {
-      return (value as unknown[]).map(String).includes(actual!);
+      const options = z.array(z.unknown()).parse(value).map(String);
+
+      return actual !== null && options.includes(actual);
     }
 
     return actual === String(value);
@@ -177,13 +194,13 @@ const relisted = (current: Row): ContributionRefundAttempt => ({
 });
 
 function deferred() {
-  let resolve!: () => void;
+  let release!: () => void;
 
-  const promise = new Promise<void>((settle) => {
-    resolve = settle;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
   });
 
-  return { promise, resolve };
+  return { promise, resolve: release };
 }
 
 describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -194,23 +211,23 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       adoptLegacyRefundForReview({ supabaseAdmin: client, attempt: stale }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);
-    expect(db.audits[0]).toMatchObject({
+    const audit = db.audits[0];
+    assert.isDefined(audit);
+    expect(audit).toMatchObject({
       tenant_id: "tenant-1",
       donation_id: "donation-1",
       resource_id: "donation-1",
       operation: "refund",
       source_surface: "automation",
       actor_profile_id: null,
-      reason: expect.stringContaining("Do not resend"),
       downstream_effects: { refundAttemptId: "attempt-1", needsPerson: true },
     });
+    expect(z.string().parse(audit.reason)).toContain("Do not resend");
     const attempt1 = db.attempts[0];
     assert.isDefined(attempt1);
-    expect(attempt1.recovery_context).toEqual({
-      legacy: true,
-      needsPerson: true,
-      reason: expect.stringContaining("Do not resend"),
-    });
+    expect(handedOffContext.parse(attempt1.recovery_context).reason).toContain(
+      "Do not resend",
+    );
   });
 
   it("records the staff handoff alongside the execution audit for an automation-finalized pending refund", async () => {
@@ -237,9 +254,12 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
 
     db.audits.push(execution);
 
+    const current = db.attempts[0];
+    assert.isDefined(current);
+
     await adoptLegacyRefundForReview({
       supabaseAdmin: client,
-      attempt: relisted(db.attempts[0]!),
+      attempt: relisted(current),
     });
 
     expect(db.audits).toContainEqual(execution);
@@ -264,11 +284,15 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       return release.promise;
     };
 
-    const finish = () =>
-      adoptLegacyRefundForReview({
+    const finish = () => {
+      const current = db.attempts[0];
+      assert.isDefined(current);
+
+      return adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(db.attempts[0]!),
+        attempt: relisted(current),
       });
+    };
 
     const first = finish();
     await atInsert.promise;
@@ -316,7 +340,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
         supabaseAdmin: client,
         attempt: relisted(row()),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Could not record the legacy refund review.");
     expect(db.audits).toHaveLength(1);
     const attempt5 = db.attempts[0];
     assert.isDefined(attempt5);
@@ -329,17 +353,15 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(db.attempts[0]!),
+        attempt: relisted(attempt5),
       }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);
     const attempt6 = db.attempts[0];
     assert.isDefined(attempt6);
-    expect(attempt6.recovery_context).toEqual({
-      legacy: true,
-      needsPerson: true,
-      reason: expect.stringContaining("Do not resend"),
-    });
+    expect(handedOffContext.parse(attempt6.recovery_context).reason).toContain(
+      "Do not resend",
+    );
   });
 
   it("finishes a mark whose audit insert failed on a later sweep", async () => {
@@ -350,7 +372,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
         supabaseAdmin: client,
         attempt: relisted(row()),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Could not record the legacy refund review.");
     expect(db.audits).toHaveLength(0);
     const attempt7 = db.attempts[0];
     assert.isDefined(attempt7);
@@ -363,7 +385,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(db.attempts[0]!),
+        attempt: relisted(attempt7),
       }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);

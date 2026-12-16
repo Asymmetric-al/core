@@ -8,6 +8,7 @@ import {
   vi,
 } from "vitest";
 import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -32,53 +33,52 @@ vi.mock("@asym/database/supabase/admin", () => {
     const filters: ((row: Row) => boolean)[] = [];
     let limit = Infinity;
 
-    const builder = {
-      select: () => builder,
-      is: (column: string, value: unknown) => {
-        filters.push((row) => (row[column] ?? null) === value);
+    const builder = Object.assign(
+      Promise.resolve().then(() =>
+        h.readFails
+          ? { data: null, error: { code: "PGRST000" } }
+          : {
+              data: h.rows
+                .filter((row) => row.table === table)
+                .filter((row) => filters.every((keep) => keep(row)))
+                .slice(0, limit),
+              error: null,
+            },
+      ),
+      {
+        select: () => builder,
+        is: (column: string, value: unknown) => {
+          filters.push((row) => (row[column] ?? null) === value);
 
-        return builder;
-      },
-      eq: (column: string, value: unknown) => {
-        filters.push((row) => row[column] === value);
+          return builder;
+        },
+        eq: (column: string, value: unknown) => {
+          filters.push((row) => row[column] === value);
 
-        return builder;
-      },
-      gte: (column: string, value: string) => {
-        filters.push((row) => String(row[column]) >= value);
+          return builder;
+        },
+        gte: (column: string, value: string) => {
+          filters.push((row) => String(row[column]) >= value);
 
-        return builder;
-      },
-      order: () => builder,
-      limit: (count: number) => {
-        limit = count;
+          return builder;
+        },
+        order: () => builder,
+        limit: (count: number) => {
+          limit = count;
 
-        return builder;
-      },
-      then: (
-        resolve: (value: { data: Row[] | null; error: unknown }) => unknown,
-      ) =>
-        resolve(
-          h.readFails
-            ? { data: null, error: { code: "PGRST000" } }
-            : {
-                data: h.rows
-                  .filter((row) => row.table === table)
-                  .filter((row) => filters.every((keep) => keep(row)))
-                  .slice(0, limit),
-                error: null,
-              },
-        ),
-      insert: async (row: Row) => {
-        h.rows.push({
-          ...row,
-          table,
-          created_at: new Date().toISOString(),
-        });
+          return builder;
+        },
+        insert: async (row: Row) => {
+          h.rows.push({
+            ...row,
+            table,
+            created_at: new Date().toISOString(),
+          });
 
-        return { error: null };
+          return { error: null };
+        },
       },
-    };
+    );
 
     return builder;
   }
@@ -178,9 +178,10 @@ beforeEach(() => {
   h.challengeAndVerify.mockReset().mockResolvedValue({
     error: { code: "mfa_verification_failed", status: 422 },
   });
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   logged = [];
 
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {

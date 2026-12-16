@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { mailRpc } from "./mail-gateway-emulation";
 import { POST } from "../../../../../packages/api/src/email/test-send";
 
@@ -7,6 +8,27 @@ import {
   resendTestSendAnswerSchema,
   resendTestSendRefusalSchema,
 } from "../../../../../packages/api/src/email/resend-answers";
+
+import type { Json } from "@asym/database/types";
+import type { MailWorld } from "./mail-gateway-emulation";
+import type { TenantSenderRow } from "../../../../../packages/api/src/email/sender-secrets";
+
+type ConsentState = {
+  donor: { do_not_email: boolean; do_not_contact: boolean } | null;
+  suppressions: { suppression_type: string }[];
+  suppressionsFail: boolean;
+};
+
+type TestSenderRow = Partial<
+  Omit<TenantSenderRow, "tenant_id" | "domain_authenticated">
+>;
+
+type RpcArgs = Record<string, Json>;
+
+const openedRequest = z.object({
+  metadata: z.unknown(),
+  consent: z.unknown(),
+});
 
 const {
   getAuthContextMock,
@@ -21,33 +43,24 @@ const {
   fromMock,
   consentState,
 } = vi.hoisted(() => {
-  const state: {
-    donor: Record<string, unknown> | null;
-    suppressions: { suppression_type: string }[];
-    suppressionsFail: boolean;
-  } = { donor: null, suppressions: [], suppressionsFail: false };
+  const state: ConsentState = {
+    donor: null,
+    suppressions: [],
+    suppressionsFail: false,
+  };
 
-  const makeQuery = (result: unknown, listed: unknown = result) => {
-    const chain: Record<string, unknown> = {};
-    Object.assign(chain, {
+  const makeQuery = <Result, Listed>(result: Result, listed: Listed) => {
+    const chain = Object.assign(Promise.resolve(listed), {
       select: vi.fn(() => chain),
       eq: vi.fn(() => chain),
       ilike: vi.fn(() => chain),
       in: vi.fn(() => chain),
-      then: (
-        resolve: (value: unknown) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve(listed).then(resolve, reject),
       limit: vi.fn(() => {
         const settled = Promise.resolve(result);
-        const rows = Promise.resolve(listed);
 
-        return {
+        return Object.assign(Promise.resolve(listed), {
           maybeSingle: vi.fn(() => settled),
-          then: rows.then.bind(rows),
-          catch: rows.catch.bind(rows),
-          finally: rows.finally.bind(rows),
-        };
+        });
       }),
     });
 
@@ -63,11 +76,11 @@ const {
     }
 
     if (table === "email_suppressions") {
-      return makeQuery(
-        state.suppressionsFail
-          ? { data: null, error: { message: "read failed" } }
-          : { data: state.suppressions, error: null },
-      );
+      const answer = state.suppressionsFail
+        ? { data: null, error: { message: "read failed" } }
+        : { data: state.suppressions, error: null };
+
+      return makeQuery(answer, answer);
     }
 
     throw new Error(`Unexpected table: ${table}`);
@@ -92,7 +105,7 @@ const {
         ? "default_from_email_domain_not_verified"
         : "domain_not_authenticated",
     ),
-    testSenderMock: vi.fn(),
+    testSenderMock: vi.fn<(args: RpcArgs) => Promise<TestSenderRow | null>>(),
     decryptResendApiKeyMock: vi.fn(),
     getAdminClientMock: vi.fn(),
     fromMock: from,
@@ -121,21 +134,14 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/email", async () => {
-  const actual = (await vi.importActual("@asym/email")) as Record<
-    string,
-    unknown
-  >;
-
-  return {
-    ...actual,
-    sendEmail: sendEmailMock,
-    validateResendApiKey: validateResendApiKeyMock,
-    getFirstBlockingDeliverabilityWarning:
-      getFirstBlockingDeliverabilityWarningMock,
-    toTestSendBlockingErrorCode: toTestSendBlockingErrorCodeMock,
-  };
-});
+vi.mock("@asym/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/email")>()),
+  sendEmail: sendEmailMock,
+  validateResendApiKey: validateResendApiKeyMock,
+  getFirstBlockingDeliverabilityWarning:
+    getFirstBlockingDeliverabilityWarningMock,
+  toTestSendBlockingErrorCode: toTestSendBlockingErrorCodeMock,
+}));
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -165,9 +171,9 @@ const STORED_SENDER = {
   resend_api_key_encrypted: null,
 };
 
-async function senderAnswer(name: string, args: Record<string, unknown>) {
+async function senderAnswer(name: string, args: RpcArgs) {
   if (name !== "mail_read_test_sender") {
-    return undefined;
+    return null;
   }
 
   const row = await testSenderMock(args);
@@ -191,7 +197,7 @@ const accepted = {
 };
 
 describe("api/email/test-send", () => {
-  let logs: Record<string, unknown>[];
+  let logs: MailWorld["logs"];
   let rpc: ReturnType<typeof vi.fn<MailRpc>>;
 
   beforeEach(() => {
@@ -216,17 +222,12 @@ describe("api/email/test-send", () => {
     });
     logs = [];
     const world = { logs, gift: () => undefined };
-    rpc = vi.fn<MailRpc>(
-      async (name: string, args: Record<string, unknown>) => {
-        const answer =
-          (await senderAnswer(name, args)) ??
-          (await mailRpc(world, name, args));
+    rpc = vi.fn<MailRpc>(async (name, args) => {
+      const answer =
+        (await senderAnswer(name, args)) ?? (await mailRpc(world, name, args));
 
-        return (
-          answer ?? { data: null, error: { code: "42883", message: name } }
-        );
-      },
-    );
+      return answer ?? { data: null, error: { code: "42883", message: name } };
+    });
     getAdminClientMock.mockReturnValue({
       client: { from: fromMock, rpc },
       error: null,
@@ -335,7 +336,7 @@ describe("api/email/test-send", () => {
       ([name]) => name === "mail_delivery_open_anchored",
     );
 
-    const request = open?.[1]?.p_request as Record<string, unknown>;
+    const request = openedRequest.parse(open?.[1]?.p_request);
     expect(JSON.stringify(request.metadata)).not.toContain("@");
     expect(JSON.stringify(request.consent)).not.toContain("@");
     expect(JSON.stringify(logs)).not.toContain("recipient@example.com");
@@ -413,7 +414,7 @@ describe("api/email/test-send", () => {
     decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
-      async (name: string, args: Record<string, unknown>) =>
+      async (name, args) =>
         (await senderAnswer(name, args)) ??
         (name === "mail_delivery_open_anchored"
           ? {
@@ -475,7 +476,7 @@ describe("api/email/test-send", () => {
     sendEmailMock.mockResolvedValueOnce(accepted);
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
-      async (name: string, args: Record<string, unknown>) =>
+      async (name, args) =>
         (await senderAnswer(name, args)) ??
         (name === "mail_delivery_settle_anchored"
           ? { data: null, error: { code: "08006", message: "connection lost" } }

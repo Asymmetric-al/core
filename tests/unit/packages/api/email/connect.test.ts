@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   DELETE,
   GET,
@@ -115,6 +123,15 @@ function sessionRequest(method = "GET"): NextRequest {
   });
 }
 
+function verifiedDomain() {
+  const { domainAuthentication } = verifiedResendValidationResult();
+  assert.exists(domainAuthentication, "the verified result lists its domains");
+  const [domain] = domainAuthentication;
+  assert.exists(domain, "the verified result lists a domain");
+
+  return domain;
+}
+
 describe("api/email/connect", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -224,7 +241,7 @@ describe("api/email/connect", () => {
       verifiedResendValidationResult({
         domainAuthentication: [
           {
-            ...verifiedResendValidationResult().domainAuthentication![0]!,
+            ...verifiedDomain(),
             valid: false,
           },
         ],

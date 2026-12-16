@@ -10,7 +10,7 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import { assertProductionReceiptRenderMode } from "../../../../../packages/api/src/receipt-files/render-job";
 
-const ROOT = path.resolve(__dirname, "../../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 describe("assertReceiptSnapshotPdfCapability", () => {
   it("enforces the tenant-configured PDF capability", () => {

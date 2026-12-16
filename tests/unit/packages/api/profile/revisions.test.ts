@@ -4,6 +4,7 @@ import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 import type { ProfileRevision } from "../../../../../packages/api/src/profile/revisions";
 import { GET, PATCH } from "../../../../../packages/api/src/profile";
 import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
@@ -32,15 +33,15 @@ type ProfileCommand = {
 };
 
 const state = vi.hoisted(() => ({
-  auth: {} as Record<string, unknown>,
+  auth: null as AuthContext.AuthenticatedContext | null,
   revisions: [] as ProfileRevision[],
   policyMode: "review" as "review" | "automatic",
   rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   rpcError: null as { code?: string; message?: string; hint?: string } | null,
-  profileRow: {} as Record<string, unknown>,
-  missionaryRow: {} as Record<string, unknown>,
+  profileRow: {} as Record<string, Json>,
+  missionaryRow: {} as Record<string, Json>,
   missionaryPatches: [] as Record<string, unknown>[],
-  profileUpdates: [] as Record<string, unknown>[],
+  profileUpdates: [] as Record<string, Json>[],
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -51,17 +52,13 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 function fieldPoliciesQuery() {
   const filters: Record<string, string> = {};
 
-  const byRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "phone",
-      "location",
-      "tagline",
-      "bio",
-      "cover_url",
-      "social_links",
+  const byRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      ["phone", "location", "tagline", "bio", "cover_url", "social_links"],
     ],
-  };
+  ]);
 
   const chain = {
     select: () => chain,
@@ -71,16 +68,18 @@ function fieldPoliciesQuery() {
       return chain;
     },
     is: async () => ({
-      data: (byRecord[filters.record_type ?? ""] ?? []).map((field_key) => ({
-        record_type: filters.record_type ?? "",
-        field_key,
-        surface: filters.surface ?? "",
-        tenant_id: null,
-        visible: true,
-        editable: true,
-        exportable: false,
-        sensitivity_category: "contact",
-      })),
+      data: (byRecord.get(filters.record_type ?? "") ?? []).map(
+        (field_key) => ({
+          record_type: filters.record_type ?? "",
+          field_key,
+          surface: filters.surface ?? "",
+          tenant_id: null,
+          visible: true,
+          editable: true,
+          exportable: false,
+          sensitivity_category: "contact",
+        }),
+      ),
       error: null,
     }),
   };
@@ -220,7 +219,11 @@ function missionaryAuth() {
   } satisfies AuthContext.AuthenticatedContext;
 }
 
-function patchRequest(body: Record<string, unknown>) {
+interface RequestBody {
+  [field: string]: Json | undefined;
+}
+
+function patchRequest(body: RequestBody) {
   return new NextRequest("http://localhost/api/profile", {
     method: "PATCH",
     headers: {
