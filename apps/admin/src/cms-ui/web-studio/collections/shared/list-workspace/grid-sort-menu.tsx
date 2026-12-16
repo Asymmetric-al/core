@@ -1,6 +1,8 @@
 "use client";
 
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
+import { useDataGridPanelShowsCards } from "@asym/ui/components/data-grid-panel";
 import { getColumnHeaderLabel } from "@asym/ui/components/reui/data-grid/data-grid";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -55,8 +57,10 @@ export function GridSortMenu<TData extends object>({
   sortLabel?: (columnId: string) => string | undefined;
 }) {
   const isMobile = useIsMobile();
+  const hydrated = useIsHydrated();
+  const cards = useDataGridPanelShowsCards();
 
-  if (!isMobile) {
+  if (hydrated && !isMobile && !cards) {
     return null;
   }
 
@@ -109,7 +113,11 @@ export function GridSortMenu<TData extends object>({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            className={hydrated ? undefined : "md:hidden"}
+          >
             <ArrowUpDown aria-hidden="true" />
             Sort
             {currentSummary ? (

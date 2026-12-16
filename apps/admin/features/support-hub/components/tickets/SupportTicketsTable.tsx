@@ -28,8 +28,9 @@ import type {
 
 function TicketSubject({ ticket }: { ticket: SupportTicket }) {
   return (
-    <div className="space-y-1">
+    <div className="min-w-0 space-y-1 wrap-anywhere whitespace-normal">
       <DataGridRowPrimary
+        className="font-medium hover:underline"
         render={<Link href={supportHubRoutes.ticket(ticket.id)} />}
       >
         {ticket.subject}
@@ -161,7 +162,7 @@ export function SupportTicketsTable({
         />
       }
       renderMobileRow={({ original: ticket }) => (
-        <div className="space-y-3 p-4">
+        <div className="min-w-0 space-y-3 rounded-md border p-4 wrap-anywhere">
           <TicketSubject ticket={ticket} />
           <p className="break-words text-sm">
             {ticket.contactEmail ??
@@ -172,13 +173,13 @@ export function SupportTicketsTable({
             {trackLabel(ticket)} · {SUPPORT_TICKET_STATUS_LABELS[ticket.status]}{" "}
             · {CONVERSATION_PRIORITY_LABELS[ticket.priority]}
           </p>
-          <dl className="text-xs text-muted-foreground">
-            <dt>Follow-up</dt>
-            <dd>
+          <dl className="grid gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <dt className="whitespace-nowrap">Follow-up</dt>
+            <dd className="col-start-2 min-w-0">
               <TicketTime value={ticket.followUpAt} />
             </dd>
-            <dt>Updated</dt>
-            <dd>
+            <dt className="whitespace-nowrap">Updated</dt>
+            <dd className="col-start-2 min-w-0">
               <TicketTime value={ticket.updatedAt} />
             </dd>
           </dl>

@@ -500,7 +500,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           {...invalidProps("subject")}
           onChange={() => clearFieldError("subject")}
           name="subject"
-          placeholder="Briefly describe the support request"
+          placeholder="Describe the request"
           required
         />
         <FieldError id={`${pendingActionLabelId}-subject-error`}>

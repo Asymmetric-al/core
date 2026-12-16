@@ -3,7 +3,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 export default function PublicReleasePageLoading() {
   return (
     <div
-      className="mx-auto w-full max-w-5xl px-4 py-16 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 sm:px-6 sm:pt-28 lg:px-8"
       aria-busy="true"
       role="status"
       aria-label="Loading page"
