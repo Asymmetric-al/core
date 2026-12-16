@@ -517,11 +517,7 @@ export async function runMoneySchedule(
     return everyPartFailed(readError);
   }
 
-  const rows = due.filter(
-    (row) =>
-      row.kind !== "payment_event" ||
-      !/^(invoice\.|customer\.subscription\.)/.test(row.detail ?? ""),
-  );
+  const rows = due;
 
   let recurringReadFailed = false;
 

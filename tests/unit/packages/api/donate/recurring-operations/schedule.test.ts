@@ -10,9 +10,7 @@ it("recovers a failed invoice through its reducer and immediately disables autom
   const invoice = { id: "in_1", payments: { data: [] } };
 
   const answers: Record<string, unknown> = {
-    money_due_work: [
-      { kind: "payment_event", id, detail: "invoice.payment_failed" },
-    ],
+    money_due_work: [],
     recurring_due_work: [
       {
         kind: "invoice_event",

@@ -195,6 +195,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         { item_id: "si_0", active_cents: 2000 },
         { item_id: "si_1", active_cents: 3000 },
       ]);
+      expect(await claim(pm)).toMatchObject({ outcome: "not_due" });
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+        [pm],
+      );
       expect(await claim(pm)).toMatchObject({
         outcome: "claimed",
         request: { sub_id: "sub_A", pm_id: "pm_A" },
@@ -469,7 +474,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       }
 
       expect(await due()).toContain(second.op);
+      await enterAs(db, "service_role", second.A.tenant);
       expect(await claim(second.op)).toMatchObject({ outcome: "claimed" });
+      await enterAs(db, "service_role", first.A.tenant);
+      await role(db, null);
 
       await db.query(
         "UPDATE public.tenants SET status='suspended' WHERE id=$1",
