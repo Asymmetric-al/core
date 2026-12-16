@@ -613,34 +613,41 @@ describe("single contribution actions run on the caller's session", () => {
     );
   });
 
-  it("submits the displayed receipt version, and replays the original request without a second handoff", async () => {
-    const { calls } = sessionWith({
-      request_receipt_resend: {
-        data: {
-          outcome: "replay",
-          dispatch_request_id: DISPATCH_ID,
-          current: { state: "not_due", facts_version: 3 },
+  it.each([false, true])(
+    "submits the displayed receipt version and copy choice (%s), and replays without a second handoff",
+    async (copy) => {
+      const { calls } = sessionWith({
+        request_receipt_resend: {
+          data: {
+            outcome: "replay",
+            dispatch_request_id: DISPATCH_ID,
+            current: { state: "not_due", facts_version: 3 },
+          },
+          error: null,
         },
-        error: null,
-      },
-    });
+      });
 
-    const response = await post({
-      ...resendBody,
-      payload: { resendOf: PARENT_DELIVERY_ID, expectedFactsVersion: 2 },
-    });
+      const response = await post({
+        ...resendBody,
+        payload: {
+          resendOf: PARENT_DELIVERY_ID,
+          expectedFactsVersion: 2,
+          copy,
+        },
+      });
 
-    expect(response.status).toBe(202);
-    expect(calls[0]?.[1]).toMatchObject({
-      p_resend_of: PARENT_DELIVERY_ID,
-      p_evidence: { expectedFactsVersion: 2 },
-    });
-    expect((await response.json()).result).toMatchObject({
-      idempotentReplay: true,
-      receiptRequest: { state: "not_due", factsVersion: 3 },
-    });
-    expect(await runAfterTasks()).toBe(0);
-  });
+      expect(response.status).toBe(202);
+      expect(calls[0]?.[1]).toMatchObject({
+        p_resend_of: PARENT_DELIVERY_ID,
+        p_evidence: { expectedFactsVersion: 2, copy },
+      });
+      expect((await response.json()).result).toMatchObject({
+        idempotentReplay: true,
+        receiptRequest: { state: "not_due", factsVersion: 3 },
+      });
+      expect(await runAfterTasks()).toBe(0);
+    },
+  );
 
   it("a first send passes no parent delivery", async () => {
     const { calls } = sessionWith({

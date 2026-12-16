@@ -3,6 +3,8 @@
 -- key. A confirmed additional copy has one key per reviewed current parent.
 -- The command records no address, file content or provider evidence in the
 -- workflow. The original three fields remain valid for a pre-upgrade row.
+-- A retry never authorizes a second copy. A later acceptance on the reviewed
+-- chain satisfies this version without moving the key back to an older log.
 --
 -- Expand only. The command signatures are unchanged. An optional version in
 -- the single command's JSON and in each batch item pins the reviewed head.
@@ -72,6 +74,31 @@ RETURNS uuid LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path 
    ORDER BY l.requested_at DESC, l.id DESC LIMIT 1
 $$;
 
+CREATE FUNCTION private.receipt_copy_chain(
+  p_tenant uuid, p_stage uuid, p_leaf uuid, p_facts uuid, p_version integer
+)
+RETURNS TABLE(id uuid, status text, requested_at timestamptz)
+LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path = '' AS $$
+  WITH RECURSIVE eligible AS NOT MATERIALIZED (
+    SELECT l.id, l.resend_of, l.status, l.requested_at
+      FROM public.email_send_logs l
+      JOIN public.staged_gifts s ON (s.tenant_id,s.id,s.donor_id) = (l.tenant_id,l.staged_gift_id,l.recipient_id)
+     WHERE (s.tenant_id,s.id) = (p_tenant,p_stage)
+       AND (l.purpose,l.source_kind,l.source_id,l.recipient_kind) = ('receipt','staged_gift',p_stage,'donor')
+       AND (l.metadata->>'receipt_facts_id' = p_facts::text
+            OR (p_version = 1 AND l.metadata->>'receipt_facts_id' IS NULL))
+       AND (l.metadata->>'receipt_facts_version' IS NULL OR l.metadata->>'receipt_facts_version' = p_version::text)
+       AND (l.metadata->>'receipt_target' IS NULL OR l.metadata->>'receipt_target' = p_facts::text)
+  ), chain AS (
+    SELECT l.* FROM eligible l WHERE l.id = p_leaf
+    UNION
+    SELECT p.* FROM chain c JOIN eligible p ON p.id = c.resend_of
+  )
+  SELECT c.id, c.status, c.requested_at FROM chain c
+$$;
+ALTER FUNCTION private.receipt_copy_chain(uuid,uuid,uuid,uuid,integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.receipt_copy_chain(uuid,uuid,uuid,uuid,integer) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE FUNCTION private.unresolved_prior_receipt(p_tenant uuid, p_stage uuid, p_facts uuid)
 RETURNS uuid LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path = '' AS $$
   SELECT CASE WHEN l.status IN ('unknown','submitting')
@@ -94,6 +121,7 @@ DECLARE
   body text := pg_catalog.pg_get_functiondef(target);
   original text[] := ARRAY[
     $old$SELECT q.mail_disposition, q.next_attempt_at, q.primary_delivery_id$old$,
+    $old$SELECT l.status, l.error_code, l.requested_at$old$,
     $old$     AND (
        l.id = v_target.primary_delivery_id
        OR l.metadata->>'receipt_target' = v_head.id::text
@@ -104,11 +132,23 @@ DECLARE
 
   IF v_mail.status IS NOT NULL THEN
 $old$,
-    $old$      THEN 'needs_review'$old$
+    $old$      THEN 'needs_review'$old$,
+    $old$  receipt_status := CASE state$old$
   ];
   revised text[] := ARRAY[
     $new$SELECT q.mail_disposition, q.next_attempt_at, q.active_dispatch_id, q.dispatch_error, q.reason_code$new$,
+    $new$SELECT l.status, l.error_code, l.requested_at, l.resend_of$new$,
     $new$     AND l.id = private.receipt_copy_parent(p_tenant,v_stage_id);
+
+  IF v_mail.resend_of IS NOT NULL AND v_mail.status IN ('failed','not_sent','suppressed') THEN
+    SELECT a.requested_at INTO attempted_at
+      FROM private.receipt_copy_chain(p_tenant,v_stage_id,v_mail.resend_of,v_head.id,v_head.facts_version) a
+     WHERE a.status = 'sent' ORDER BY a.requested_at DESC LIMIT 1;
+    IF FOUND THEN
+      v_mail.status := 'sent';
+      v_mail.requested_at := attempted_at;
+    END IF;
+  END IF;
 
   IF v_target.active_dispatch_id IS NOT NULL THEN
     state := 'queued';
@@ -121,7 +161,14 @@ $old$,
     reason := v_target.dispatch_error;
   ELSIF v_mail.status IS NOT NULL THEN
 $new$,
-    $new$      THEN COALESCE(v_target.reason_code,'needs_review')$new$
+    $new$      THEN COALESCE(v_target.reason_code,'needs_review')$new$,
+    $new$  IF v_mail.status = 'sent' AND state IN ('queued','failed') THEN
+    receipt_status := 'sent';
+    attempted_at := v_mail.requested_at;
+    RETURN NEXT;
+    RETURN;
+  END IF;
+  receipt_status := CASE state$new$
   ];
 BEGIN
   FOR i IN 1..pg_catalog.array_length(original, 1) LOOP
@@ -263,13 +310,25 @@ BEGIN
       SELECT 1 FROM public.email_send_logs c
        WHERE (c.tenant_id,c.id,c.resend_of)=(tenant,leaf,p_parent) AND c.status IN ('pending','submitting')
     ) THEN RETURN '{"outcome":"in_progress"}'::jsonb; END IF;
-    IF (p_review ? 'copy' AND copy_requested IS DISTINCT FROM (parent.status='sent'))
-       OR (parent.source_kind,parent.source_id) IS DISTINCT FROM ('staged_gift'::text,p_stage)
+    IF (parent.source_kind,parent.source_id) IS DISTINCT FROM ('staged_gift'::text,p_stage)
        OR (p_parent IS DISTINCT FROM leaf AND (p_parent IS DISTINCT FROM prior OR NOT has_evidence)) THEN
       RAISE EXCEPTION 'Reload and review the current receipt delivery before sending another copy.' USING ERRCODE='40001';
     END IF;
     IF parent.status IN ('pending','submitting') THEN RETURN '{"outcome":"in_progress"}'::jsonb; END IF;
     IF parent.status IN ('bounced','complained') THEN RAISE EXCEPTION 'receipt_delivery_bounced' USING ERRCODE='23514'; END IF;
+    IF p_parent = leaf THEN
+      -- The original single command named an already-sent v1 delivery as its
+      -- confirmation. Versioned callers must supply the choice they reviewed.
+      IF p_review IS NULL AND src.facts_version = 1 AND parent.status = 'sent' THEN
+        copy_requested := true;
+      END IF;
+      IF copy_requested IS DISTINCT FROM (parent.status = 'sent' OR EXISTS (
+        SELECT 1 FROM private.receipt_copy_chain(tenant,p_stage,parent.resend_of,src.facts_id,src.facts_version) a
+         WHERE a.status = 'sent'
+      )) THEN
+        RAISE EXCEPTION 'Reload and review the current receipt delivery before sending another copy.' USING ERRCODE='40001';
+      END IF;
+    END IF;
     IF has_evidence AND parent.status <> 'unknown' THEN
       RAISE EXCEPTION 'This delivery is no longer unknown. Reload the gift.' USING ERRCODE='40001';
     END IF;
@@ -277,7 +336,8 @@ BEGIN
       RAISE EXCEPTION 'Delivery is unresolved. Review the provider outcome before sending another receipt.' USING ERRCODE='23514';
     END IF;
     intent := CASE WHEN p_parent = prior THEN 'resolve'
-                   WHEN parent.status = 'unknown' THEN 'reconcile' ELSE 'copy' END;
+                   WHEN parent.status = 'unknown' THEN 'reconcile'
+                   WHEN copy_requested THEN 'copy' ELSE 'retry' END;
   ELSIF prior IS NOT NULL OR leaf IS NOT NULL THEN
     SELECT l.* INTO parent FROM public.email_send_logs l WHERE (l.tenant_id,l.id) = (tenant,COALESCE(leaf,prior));
     IF parent.status IN ('bounced','complained') THEN RAISE EXCEPTION 'receipt_delivery_bounced' USING ERRCODE='23514'; END IF;
@@ -485,7 +545,11 @@ BEGIN
     IF p_evidence ? 'replayOnly' AND p_evidence->'replayOnly' IS DISTINCT FROM 'true'::jsonb THEN
       RAISE EXCEPTION 'receipt_resend_input_invalid' USING ERRCODE='22023';
     END IF;
-    p_evidence := NULLIF(p_evidence - 'expectedFactsVersion' - 'replayOnly','{}'::jsonb);
+    IF p_evidence ? 'copy' AND (p_resend_of IS NULL OR p_evidence ? 'kind'
+       OR pg_catalog.jsonb_typeof(p_evidence->'copy') IS DISTINCT FROM 'boolean') THEN
+      RAISE EXCEPTION 'receipt_resend_input_invalid' USING ERRCODE='22023';
+    END IF;
+    p_evidence := NULLIF(p_evidence - 'expectedFactsVersion' - 'replayOnly' - 'copy','{}'::jsonb);
   END IF;
   IF p_evidence IS NOT NULL THEN
     IF p_resend_of IS NULL OR pg_catalog.jsonb_typeof(p_evidence) <> 'object' THEN
@@ -636,8 +700,8 @@ BEGIN
        AND l.source_kind='staged_gift' AND l.source_id=p_stage AND l.recipient_id::text=w.context->>'donorId'
        AND l.metadata->>'receipt_target'=q.successor_facts_id::text
        AND l.idempotency_key='receipt-reissue/'||q.successor_facts_id::text||
-         CASE WHEN intent IN ('copy','reconcile') THEN '/resend/'||parent::text ELSE '' END
-       AND l.resend_of IS NOT DISTINCT FROM CASE WHEN intent IN ('copy','reconcile') THEN parent END;
+         CASE WHEN intent IN ('copy','retry','reconcile') THEN '/resend/'||parent::text ELSE '' END
+       AND l.resend_of IS NOT DISTINCT FROM CASE WHEN intent IN ('copy','retry','reconcile') THEN parent END;
     IF FOUND THEN
       RETURN pg_catalog.jsonb_build_object('log_id',existing.id,'outcome',CASE
         WHEN existing.status='sent' THEN 'already_sent'
@@ -657,8 +721,14 @@ BEGIN
      OR admission.facts_version::text IS DISTINCT FROM w.context->>'factsVersion'
      OR admission.staged_gift_id IS DISTINCT FROM p_stage THEN
     p_failure := 'recipient_changed';
-  ELSIF intent IN ('copy','reconcile') AND private.receipt_copy_parent(p_tenant,p_stage) IS DISTINCT FROM parent THEN
+  ELSIF intent IN ('copy','retry','reconcile') AND private.receipt_copy_parent(p_tenant,p_stage) IS DISTINCT FROM parent THEN
     stopped := 'superseded';
+  ELSIF intent IN ('retry','reconcile') AND EXISTS (
+    SELECT 1 FROM private.receipt_copy_chain(p_tenant,p_stage,parent,q.successor_facts_id,admission.facts_version) a
+     WHERE a.status = 'sent'
+  ) THEN
+    stopped := 'already_sent';
+    p_failure := NULL;
   ELSIF intent='reconcile' AND NOT public.receipt_resend_authorized(p_tenant,parent,p_stage) THEN
     stopped := 'superseded';
   END IF;
@@ -673,7 +743,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('outcome','ready','tenant_id',p_tenant,'staged_gift_id',p_stage,
     'donor_id',admission.donor_id,'facts_id',q.successor_facts_id,'facts_version',admission.facts_version,
     'file_id',admission.file_id,'template_version',admission.template_version,'sha256',admission.sha256,
-    'resend_of',CASE WHEN intent IN ('copy','reconcile') THEN parent END,'reconciled',intent='reconcile');
+    'resend_of',CASE WHEN intent IN ('copy','retry','reconcile') THEN parent END,'reconciled',intent='reconcile');
 END $$;
 ALTER FUNCTION private.receipt_request_work(uuid,uuid,uuid,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.receipt_request_work(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated, service_role;
@@ -756,8 +826,13 @@ BEGIN
            ON (w.tenant_id,w.id)=(p.tenant_id,task.active_dispatch_id)
            WHERE (p.tenant_id,p.id,p.recipient_id)=(NEW.tenant_id,NEW.resend_of,NEW.recipient_id)
              AND w.context->>'resendOf'=p.id::text AND w.context->>'factsId'=task.successor_facts_id::text
-             AND ((w.context->>'intent'='reconcile' AND p.status='unknown')
-               OR (w.context->>'intent'='copy' AND p.status IN ('sent','failed','not_sent','suppressed'))))
+             AND ((w.context->>'intent'='copy' AND p.status IN ('sent','failed','not_sent','suppressed'))
+               OR (((w.context->>'intent'='reconcile' AND p.status='unknown')
+                 OR (w.context->>'intent'='retry' AND p.status IN ('failed','not_sent','suppressed')))
+                 AND NOT EXISTS (
+                   SELECT 1 FROM private.receipt_copy_chain(NEW.tenant_id,NEW.staged_gift_id,p.resend_of,
+                     task.successor_facts_id,(w.context->>'factsVersion')::integer) a WHERE a.status='sent'
+                 ))))
        )) THEN
       RAISE EXCEPTION 'Receipt mail is no longer due.' USING ERRCODE='40001';
     END IF;
@@ -818,6 +893,37 @@ BEGIN
 END
 $patch$;
 
+-- Claim already calls this check before locking the donation and staged gift.
+-- Lock the reviewed logs in that same order as the provider event reducer.
+CREATE OR REPLACE FUNCTION authz.reconciled_receipt_parent_accepted(p_tenant uuid,p_child uuid)
+RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  state text;
+  accepted boolean;
+BEGIN
+  SELECT p.status INTO state FROM private.receipt_resend_authorizations a JOIN public.email_send_logs p
+    ON (p.tenant_id,p.id)=(a.tenant_id,a.parent_id)
+   WHERE a.child_id=p_child AND a.tenant_id=p_tenant FOR SHARE OF p;
+  IF state IN ('sent','complained') THEN RETURN true; END IF;
+
+  SELECT pg_catalog.bool_or(locked.status='sent') INTO accepted FROM (
+    SELECT p.status
+      FROM public.email_send_logs c
+      JOIN public.workflow_dispatch_requests w
+        ON w.tenant_id=c.tenant_id AND w.id::text=c.metadata->>'receipt_dispatch_id'
+       AND w.product_area='contributions' AND w.workflow_name='contributions/receipt-resend.requested'
+       AND (w.subject_type,w.subject_id)=('staged_gift',c.staged_gift_id::text)
+       AND w.context->>'factsId'=c.metadata->>'receipt_target' AND w.context->>'resendOf'=c.resend_of::text
+       AND w.context->>'donorId'=c.recipient_id::text AND w.context->>'intent' IN ('retry','reconcile')
+     CROSS JOIN LATERAL private.receipt_copy_chain(p_tenant,c.staged_gift_id,c.resend_of,
+       (w.context->>'factsId')::uuid,(w.context->>'factsVersion')::integer) a
+      JOIN public.email_send_logs p ON (p.tenant_id,p.id)=(p_tenant,a.id)
+     WHERE (c.tenant_id,c.id,c.purpose)=(p_tenant,p_child,'receipt')
+       FOR SHARE OF p
+  ) locked;
+  RETURN COALESCE(accepted,false);
+END $$;
+
 DO $patch$
 DECLARE
   target regprocedure := 'authz.receipt_target_withhold(uuid,uuid)'::regprocedure;
@@ -837,7 +943,7 @@ $old$,
             AND w.product_area='contributions' AND w.workflow_name='contributions/receipt-resend.requested'
             AND (w.subject_type,w.subject_id)=('staged_gift',mail.staged_gift_id::text)
             AND w.context->>'factsId'=q.successor_facts_id::text AND w.context->>'resendOf'=mail.resend_of::text
-            AND w.context->>'donorId'=mail.recipient_id::text AND w.context->>'intent' IN ('copy','reconcile')
+            AND w.context->>'donorId'=mail.recipient_id::text AND w.context->>'intent' IN ('copy','retry','reconcile')
        )));$new$,
     $new$$new$,
     $new$  IF mail.idempotency_key IS DISTINCT FROM 'receipt-reissue/' || target.successor_facts_id::text
@@ -1007,7 +1113,7 @@ DECLARE
     AND (context->>'donorId') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
     AND jsonb_typeof(context->'factsVersion')='number' AND (context->>'factsVersion') ~ '^[1-9][0-9]{0,9}$'
     AND (context->>'requestHash') ~ '^[0-9a-f]{64}$'
-    AND context->>'intent' IN ('primary','copy','reconcile','resolve')
+    AND context->>'intent' IN ('primary','copy','retry','reconcile','resolve')
     AND context->>'receiptReason' IN ('first','money','label','source_correction')
     AND (context->>'intent'='primary') = (context->>'resendOf' IS NULL)
   )$new$;

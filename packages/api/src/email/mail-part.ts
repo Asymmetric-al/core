@@ -305,6 +305,10 @@ export async function deliverReceiptRequest(
     return outcome;
   } catch (error) {
     if (noLongerDue(error)) {
+      if (target.resend_of) {
+        await receiptRequestWork(client, ref, null);
+      }
+
       return { status: "superseded", called: false } as const;
     }
 

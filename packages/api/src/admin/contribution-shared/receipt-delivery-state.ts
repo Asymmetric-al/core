@@ -28,6 +28,7 @@ export const receiptDeliveryStateSchema = z.object({
   reason: z.string().nullable(),
   attemptedAt: z.string().nullable(),
   attemptId: z.guid().optional(),
+  previouslyAccepted: z.literal(true).optional(),
   nextAttemptAt: z.string().nullable(),
 });
 
@@ -127,6 +128,9 @@ export async function loadStaffReceiptDeliveryStates(
             reason: row.reason,
             attemptedAt: row.attempted_at,
             ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
+            ...(row.state === "failed" && row.receipt_status === "sent"
+              ? { previouslyAccepted: true as const }
+              : {}),
             nextAttemptAt: row.next_attempt_at,
           }
         : null,
@@ -241,6 +245,17 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
     }
 
     case "failed": {
+      if (delivery.previouslyAccepted) {
+        const cause =
+          delivery.reason === "receipt_preparation_failed"
+            ? " before sending"
+            : reason
+              ? ` because ${reason}`
+              : "";
+
+        return `${name} was accepted by the email provider. The request for another copy failed${cause}.`;
+      }
+
       return `The email of ${name.toLowerCase()} failed${reason ? ` because ${reason}` : ""}. Fix the cause, then send it again.`;
     }
 
@@ -262,6 +277,7 @@ export interface ReceiptDeliveryActionCopy {
   label: string;
   description: string;
   blocked: boolean;
+  sendsCopy?: true;
 }
 
 export function receiptDeliveryAction(
@@ -271,7 +287,12 @@ export function receiptDeliveryAction(
     ? `version ${delivery.factsVersion} of the receipt`
     : "the current receipt";
 
-  switch (delivery.state) {
+  const actionState =
+    delivery.state === "failed" && delivery.previouslyAccepted
+      ? "sent"
+      : delivery.state;
+
+  switch (actionState) {
     case "not_due": {
       return {
         label: "Send receipt",
@@ -302,6 +323,7 @@ export function receiptDeliveryAction(
       return {
         label: "Resend receipt",
         description: `Emails another copy of ${version} to the donor’s current email address.`,
+        sendsCopy: true,
         blocked: false,
       };
     }
