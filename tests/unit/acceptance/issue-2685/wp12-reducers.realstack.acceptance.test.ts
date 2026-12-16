@@ -873,16 +873,27 @@ describe.skipIf(!ADMIN_URL)(
         expect((await groupOf(c)).status).toBe("past_due");
       }));
 
-    it("a report without a billing period cannot be cleared by collecting an invoice whose period already ended", () =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db);
-        const c = await commitment(A, { status: "active" });
-        const at = T0 + 2 * MONTH;
-        await subscriptionEvent(c, "past_due", { created: at, cycle: null });
-        await paid(c, { cycle: 1 }, at + 2);
-        expect((await groupOf(c)).status).toBe("past_due");
-        expect(await giftsOf(A)).toHaveLength(1);
-      }));
+    it.each(["unknown", "expired"])(
+      "collecting an old invoice cannot clear an undated past due report when the previous billing period is %s",
+      (period) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const at = T0 + 2 * MONTH;
+
+          if (period === "expired") {
+            await subscriptionEvent(c, "active", {
+              created: at - MONTH,
+              cycle: 1,
+            });
+          }
+
+          await subscriptionEvent(c, "past_due", { created: at, cycle: null });
+          await paid(c, { cycle: 1 }, at + 2);
+          expect((await groupOf(c)).status).toBe("past_due");
+          expect(await giftsOf(A)).toHaveLength(1);
+        }),
+    );
 
     it.each(["first", "last"])(
       "keeps a newer failed renewal outstanding when the subscription report naming an older period arrives %s",
@@ -890,7 +901,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const c = await commitment(A, { status: "active" });
-          const at = T0 + 2 * MONTH;
+          const at = T0 + 2 * MONTH - 1;
           const missed = invoiceObject(c, { cycle: 2 });
 
           const report = () =>
