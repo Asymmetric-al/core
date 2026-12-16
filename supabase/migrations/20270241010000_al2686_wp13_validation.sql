@@ -176,16 +176,19 @@ BEGIN
       END IF;
     END IF;
     IF k IN ('worker','fund') THEN
-      IF p_input->>'legal_entity_id' IS NULL THEN
-        SELECT (array_agg(e.id))[1] INTO entity FROM public.legal_entities e
-         WHERE e.tenant_id = p_tenant_id HAVING count(*) = 1;
-      ELSIF p_input->>'legal_entity_id' ~ uuid_pattern THEN
-        SELECT e.id INTO entity FROM public.legal_entities e
-         WHERE e.tenant_id = p_tenant_id AND e.id = (p_input->>'legal_entity_id')::uuid;
-      END IF;
-      IF entity IS NULL THEN
-        problem := 'invalid_entity';
-        EXIT validate;
+      -- An exact repeat with no explicit entity inherits it from the live target below.
+      IF binding.target_id IS NULL OR p_input->>'legal_entity_id' IS NOT NULL THEN
+        IF p_input->>'legal_entity_id' IS NULL THEN
+          SELECT (array_agg(e.id))[1] INTO entity FROM public.legal_entities e
+           WHERE e.tenant_id = p_tenant_id HAVING count(*) = 1;
+        ELSIF p_input->>'legal_entity_id' ~ uuid_pattern THEN
+          SELECT e.id INTO entity FROM public.legal_entities e
+           WHERE e.tenant_id = p_tenant_id AND e.id = (p_input->>'legal_entity_id')::uuid;
+        END IF;
+        IF entity IS NULL THEN
+          problem := 'invalid_entity';
+          EXIT validate;
+        END IF;
       END IF;
       IF k = 'worker' THEN
         level_name := coalesce(p_input->>'security_level', 'standard');
@@ -212,7 +215,6 @@ BEGIN
         problem := 'invalid_restriction';
         EXIT validate;
       END IF;
-      payload := payload || jsonb_build_object('legal_entity_id',entity);
     ELSIF k = 'donor' AND p_input->>'email' IS NOT NULL THEN
       email_key := public.normalize_email(p_input->>'email');
       IF jsonb_typeof(p_input->'email') <> 'string' OR email_key IS NULL OR octet_length(email_key) > 254
@@ -283,7 +285,12 @@ BEGIN
              WHERE r.tenant_id = p_tenant_id AND r.batch_id = p_batch_id
                AND r.external_id = substr(ref,5) AND r.code IS NULL
                AND r.kind = ref_kind AND r.row_no < p_row_no;
-            IF FOUND THEN
+            -- Only a new staged owner can be used without a live target.
+            IF FOUND AND NOT EXISTS (
+              SELECT FROM private.import_bindings ib
+               WHERE ib.tenant_id = p_tenant_id AND ib.source = src
+                 AND ib.external_id = substr(ref,5)
+            ) THEN
               ref_id := (staged->>'id')::uuid;
               target_entity := (staged->>'legal_entity_id')::uuid;
             ELSE
@@ -292,10 +299,12 @@ BEGIN
                WHERE ib.tenant_id = p_tenant_id AND ib.source = src
                  AND ib.external_id = substr(ref,5) AND ib.kind = ref_kind
                  AND ib.archived_at IS NULL
+                 AND (staged IS NULL OR ib.target_id = (staged->>'id')::uuid)
                  AND NOT EXISTS (SELECT FROM public.external_identifiers e
                    WHERE e.tenant_id = p_tenant_id AND e.source = src
                      AND e.external_id = ib.external_id AND (e.target_id <> ib.target_id
                        OR e.target_type <> CASE WHEN ref_kind = 'worker' THEN 'missionary' ELSE ref_kind END));
+              staged := NULL;
             END IF;
           ELSIF left(ref,5) = 'core:' AND substr(ref,6) ~ uuid_pattern THEN
             ref_id := substr(ref,6)::uuid;
@@ -341,7 +350,9 @@ BEGIN
       END LOOP;
     END IF;
 
-    IF k = 'gift' THEN
+    IF k IN ('worker','fund') THEN
+      payload := payload || jsonb_build_object('legal_entity_id',entity);
+    ELSIF k = 'gift' THEN
       IF total <> (p_input->>'amount')::numeric THEN
         problem := 'allocation_sum';
         EXIT validate;

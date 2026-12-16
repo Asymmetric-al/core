@@ -523,6 +523,10 @@ BEGIN
         SELECT 1 FROM public.funds AS f
          WHERE f.tenant_id = p_tenant_id
            AND f.id = v_target
+           AND f.is_active
+           AND f.is_reserved_fee_cover IS FALSE
+           AND f.system_purpose IS NULL
+           FOR SHARE
       ) INTO v_live;
     ELSIF v_row.kind = 'worker' THEN
       SELECT EXISTS (

@@ -8,6 +8,7 @@ import type {
   ImportWorkerFileRow,
   ImportFundFileRow,
   ImportDonorFileRow,
+  ImportGiftFileRow,
   Summary,
 } from "@asym/database/types";
 
@@ -269,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    async function dryRun(t: ImportTenantFixture, rows: FileRow[]) {
+    async function dryRun(t: ImportTenantFixture, rows: FileRow[], eof = true) {
       const { batch_id } = ok(
         await issueImportUploadRpc(db, t.admin, {
           p_source: "legacy-crm",
@@ -278,26 +279,202 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
-      const claim = await claimFor(db, "validate", batch_id);
+
+      return stageRows(t, batch_id, rows, eof);
+    }
+
+    async function stageRows(
+      t: ImportTenantFixture,
+      batchId: string,
+      rows: FileRow[],
+      eof: boolean,
+    ) {
+      const claim = await claimFor(db, "validate", batchId);
 
       const bytes = Buffer.from(
         rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
       );
 
       ok(
-        await stageImportChunkRpc(
-          db,
-          parseImportChunk(claim, { bytes, eof: true }),
-        ),
+        await stageImportChunkRpc(db, parseImportChunk(claim, { bytes, eof })),
       );
 
       return ok(
         await readImportBatchRpc(db, t.admin, {
-          p_batch_id: batch_id,
+          p_batch_id: batchId,
           p_after: 0,
         }),
       );
     }
+
+    async function queueApply(t: ImportTenantFixture, rows: FileRow[]) {
+      const status = await dryRun(t, rows);
+      expect(status).toMatchObject({ state: "ready", rejected: 0 });
+      ok(
+        await commitImportRpc(db, t.admin, {
+          p_batch_id: status.batch_id,
+          p_digest: status.digest!,
+          p_expected: status.expected!,
+          p_reason: "Reviewed the dry run totals",
+        }),
+      );
+
+      return status.batch_id;
+    }
+
+    async function importRows(t: ImportTenantFixture, rows: FileRow[]) {
+      const batchId = await queueApply(t, rows);
+      expect(await applyAll(batchId)).toMatchObject({ state: "committed" });
+
+      return batchId;
+    }
+
+    it("keeps the bound worker and fund entity on an exact repeat after a second entity is added", async () => {
+      const { A } = await world();
+      const person = worker("worker").row;
+      const project = fund("fund").row;
+      await importRows(A, [person, project]);
+      const second = randomUUID();
+      await db.query(
+        `INSERT INTO public.legal_entities (tenant_id, id, name, legal_name, country_code, currency)
+         VALUES ($1, $2, 'Second', 'Second', 'US', 'usd')`,
+        [A.tenant, second],
+      );
+
+      expect(
+        await dryRun(A, [
+          worker("new-worker").row,
+          { ...person, legal_entity_id: second },
+          fund("new-fund").row,
+          { ...project, legal_entity_id: second },
+        ]),
+      ).toMatchObject({
+        state: "rejected",
+        errors: [
+          { row_no: 1, code: "invalid_entity" },
+          { row_no: 2, code: "binding_conflict" },
+          { row_no: 3, code: "invalid_entity" },
+          { row_no: 4, code: "binding_conflict" },
+        ],
+      });
+
+      const repeat = await dryRun(A, [person, project]);
+      expect(repeat).toMatchObject({
+        state: "ready",
+        expected: { created: 0, unchanged: 2 },
+      });
+      expect(
+        await one(
+          `SELECT array_agg(payload->>'legal_entity_id' ORDER BY row_no) AS entities
+             FROM private.import_rows WHERE tenant_id = $1 AND batch_id = $2`,
+          [A.tenant, repeat.batch_id],
+        ),
+      ).toEqual({ entities: [A.entity, A.entity] });
+    });
+
+    it.each(["worker", "fund", "donor"] as const)(
+      "rejects a gift when the repeated %s becomes unavailable between validation chunks",
+      async (kind) => {
+        const { A } = await world();
+        const rows = [worker("W").row, fund("F").row, donor("D", null).row];
+        const original = await importRows(A, rows);
+
+        const gift: ImportGiftFileRow = {
+          kind: "gift",
+          source: "legacy-crm",
+          external_id: "G",
+          donor_ref: "ext:D",
+          gift_date: "2024-03-15",
+          currency: "usd",
+          amount: "300",
+          is_anonymous: false,
+          lines: [
+            { kind: "worker", target_ref: "ext:W", amount: "100" },
+            { kind: "fund", target_ref: "ext:F", amount: "200" },
+          ],
+        };
+
+        const first = await dryRun(A, [...rows, gift], false);
+        expect(first).toMatchObject({
+          state: "validating",
+          rejected: 0,
+          cursor: 4,
+        });
+
+        const close = {
+          worker: `UPDATE public.parties p SET import_archived_at = now()
+                    FROM public.missionaries m
+                   WHERE m.tenant_id = $1 AND m.import_batch_id = $2
+                     AND p.tenant_id = m.tenant_id AND p.id = m.party_id`,
+          fund: `UPDATE public.funds SET is_active = false
+                  WHERE tenant_id = $1 AND import_batch_id = $2`,
+          donor: `UPDATE public.donors SET status = 'inactive'
+                   WHERE tenant_id = $1 AND import_batch_id = $2`,
+        };
+
+        expect(
+          (await db.query(close[kind], [A.tenant, original])).rowCount,
+        ).toBe(1);
+
+        expect(
+          await stageRows(
+            A,
+            first.batch_id,
+            [{ ...gift, external_id: "later" }],
+            true,
+          ),
+        ).toMatchObject({
+          state: "rejected",
+          rejected: 1,
+          errors: [{ row_no: 5, code: "target_unavailable" }],
+        });
+      },
+    );
+
+    it("pauses a repeated fund closed after validation and resumes unchanged once eligible", async () => {
+      const { A } = await world();
+      const rows = [fund("F").row];
+      const original = await importRows(A, rows);
+      const repeat = await queueApply(A, rows);
+
+      const setActive = `UPDATE public.funds SET is_active = $3
+                          WHERE tenant_id = $1 AND import_batch_id = $2 RETURNING id`;
+
+      const closed = await one<{ id: string }>(setActive, [
+        A.tenant,
+        original,
+        false,
+      ]);
+
+      expect(closed).toBeDefined();
+      expect(await applyAll(repeat)).toEqual({
+        state: "paused",
+        cursor: 0,
+        problem: "binding_archived",
+      });
+
+      const outcomes = `SELECT result, target_id FROM private.import_outcomes
+                         WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'apply'`;
+
+      expect(await one(outcomes, [A.tenant, repeat])).toBeUndefined();
+
+      await one(setActive, [A.tenant, original, true]);
+      ok(
+        await resumeImportRpc(db, A.admin, {
+          p_batch_id: repeat,
+          p_phase: "apply",
+          p_reason: "Fund reopened",
+        }),
+      );
+      expect(await applyAll(repeat)).toEqual({
+        state: "committed",
+        cursor: 1,
+        problem: null,
+      });
+      expect((await db.query(outcomes, [A.tenant, repeat])).rows).toEqual([
+        { result: "unchanged", target_id: closed!.id },
+      ]);
+    });
 
     it("rejects oversized names and unsafe fund text by row before the batch can be committed", async () => {
       const { A } = await world();
