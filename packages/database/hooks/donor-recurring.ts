@@ -1,7 +1,11 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 
@@ -12,17 +16,25 @@ export function useDonorRecurring<T>(
   donorId: string,
   parse: (rows: unknown) => T[],
 ) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: key(donorId),
-    queryFn: async ({ signal }) => {
-      const response = await ownApiFetch(root, { signal, cache: "no-store" });
+    initialPageParam: null as string | null,
+    queryFn: async ({ signal, pageParam }) => {
+      const path = pageParam
+        ? `${root}?after=${encodeURIComponent(pageParam)}`
+        : root;
 
-      const { commitments } = await parseJsonResponse<{ commitments: unknown }>(
-        response,
-      );
+      const response = await ownApiFetch(path, { signal, cache: "no-store" });
 
-      return parse(commitments);
+      const { commitments, nextCursor } = await parseJsonResponse<{
+        commitments: unknown;
+        nextCursor: string | null;
+      }>(response);
+
+      return { gifts: parse(commitments), nextCursor };
     },
+    getNextPageParam: (page) => page.nextCursor,
+    select: (data) => data.pages.flatMap((page) => page.gifts),
     retry: false,
   });
 }

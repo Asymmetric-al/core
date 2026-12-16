@@ -235,11 +235,11 @@ export function donorRecurring({
   }
 
   return {
-    async list() {
+    async list(limit = 50) {
       return DonorCommitment.array().parse(
         await call("donor_recurring_commitments", {
           p_tenant: tenantId,
-          p_limit: 50,
+          p_limit: limit,
         }),
       );
     },

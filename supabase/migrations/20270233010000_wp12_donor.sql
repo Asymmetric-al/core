@@ -241,6 +241,7 @@ AS $$
 DECLARE
   v_scope record;
   v_donor uuid;
+  v_after uuid;
   result jsonb;
 BEGIN
   SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
@@ -252,6 +253,12 @@ BEGIN
     RETURN '[]'::jsonb;
   END IF;
   v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
+  v_after := (nullif(current_setting('request.headers',true),'')::jsonb->>'x-asym-recurring-after')::uuid;
+  WITH visible AS NOT MATERIALIZED (
+    SELECT r.*,r.commitment_status IN ('active','past_due','stop_pending') AS current_gift
+      FROM public.recurring_groups r
+     WHERE r.tenant_id=p_tenant AND r.donor_id=v_donor AND NOT r.needs_proof
+  )
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'group_id',g.id,'status',g.commitment_status,'revision',g.commitment_revision,
     'stop_failed',g.commitment_status='stop_pending' AND EXISTS (
@@ -271,15 +278,36 @@ BEGIN
     'next_date',CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
     'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
-    'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
-  ) ORDER BY g.created_at DESC,g.id),'[]'::jsonb) INTO result
+    'card_change',card.outcome,
+    -- A confirmed replacement leaves the previous card summary on the cohort.
+    'pm_brand',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_brand END,
+    'pm_last4',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_last4 END,
+    'pm_exp_month',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_month END,
+    'pm_exp_year',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_year END
+  ) ORDER BY g.current_gift DESC,g.created_at DESC,g.id DESC),'[]'::jsonb) INTO result
   FROM (
-    SELECT * FROM public.recurring_groups WHERE tenant_id=p_tenant AND donor_id=v_donor AND NOT needs_proof
-    ORDER BY created_at DESC,id LIMIT least(greatest(coalesce(p_limit,50),1),100)
+    SELECT v.* FROM visible v
+     WHERE v_after IS NULL OR (v.current_gift,v.created_at,v.id) < (
+       SELECT a.current_gift,a.created_at,a.id FROM visible a WHERE a.id=v_after
+     )
+     ORDER BY v.current_gift DESC,v.created_at DESC,v.id DESC
+     LIMIT least(greatest(coalesce(p_limit,50),1),100)
   ) g
   JOIN public.recurring_cohorts c ON c.tenant_id=p_tenant AND c.group_id=g.id AND c.binding_id=g.binding_id
     AND c.provider_account_id=g.provider_account_id AND c.livemode=g.livemode
   JOIN public.payment_account_bindings b ON b.tenant_id=p_tenant AND b.id=c.binding_id
+  LEFT JOIN LATERAL (
+    SELECT CASE
+      WHEN o.unknown_out OR o.status='parked' THEN 'uncertain'
+      WHEN o.status='linked' THEN 'succeeded'
+      WHEN o.status IN ('refused','dead_letter','abandoned') THEN 'failed'
+      ELSE 'pending' END AS outcome,
+      bool_or(o.status='linked') OVER () AS replaced
+      FROM public.recurring_provider_ops o
+     WHERE o.tenant_id=p_tenant AND o.group_id=g.id AND o.cohort_id=c.id
+       AND o.request_kind='set_payment_method'
+     ORDER BY o.cohort_seq DESC LIMIT 1
+  ) card ON true
   JOIN LATERAL (
     SELECT giving_tz,anchor_date FROM public.recurring_schedule_epochs
     WHERE tenant_id=p_tenant AND cohort_id=c.id ORDER BY epoch_num DESC LIMIT 1

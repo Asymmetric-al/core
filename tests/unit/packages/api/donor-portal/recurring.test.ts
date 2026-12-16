@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
 
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import * as routes from "../../../../../packages/api/src/donor-portal";
 
 import {
@@ -165,16 +167,191 @@ it("retrieves with a params argument before the connected account options", asyn
   expect(method).toHaveBeenCalledWith(intent.payment_method.id, {}, options);
 });
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (_handler: unknown, options: unknown) => options,
+const endpoint = vi.hoisted(() => ({
+  auth: vi.fn(),
+  session: vi.fn(),
+  rpc: vi.fn(),
+  stripe: vi.fn(),
 }));
 
-it("requires a donor session on every recurring portal endpoint before service access", () => {
-  expect(routes).toMatchObject({
-    getDonorRecurring: { roleClasses: ["donor"] },
-    changeRecurringAmount: { roleClasses: ["donor"] },
-    cancelRecurring: { roleClasses: ["donor"] },
-    setupRecurringCard: { roleClasses: ["donor"] },
-    confirmRecurringCard: { roleClasses: ["donor"] },
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: endpoint.auth,
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: endpoint.session,
+  }),
+);
+
+vi.mock("../../../../../packages/api/src/stripe/client", () => ({
+  createStripeClient: endpoint.stripe,
+}));
+
+function signIn(role: "staff" | "donor") {
+  const userId = randomUUID();
+  endpoint.auth.mockResolvedValue({
+    userId,
+    profileId: userId,
+    tenantId,
+    role,
+    isAuthenticated: true,
+    memberships: membershipsForRole(role, tenantId),
+    assignment: { assignmentId: randomUUID(), tenantId, membershipRole: role },
   });
+  endpoint.session.mockResolvedValue({ rpc: endpoint.rpc });
+  endpoint.rpc.mockResolvedValue({ data: [], error: null });
+}
+
+function request(path: string, body?: object) {
+  return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      authorization: "Bearer fixture",
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+it.each([
+  ["list", routes.getDonorRecurring, "", undefined],
+  [
+    "amount",
+    routes.changeRecurringAmount,
+    `/${groupId}/amount`,
+    { revision: 2, key, lineId: randomUUID(), cents: 800, fee: 0 },
+  ],
+  [
+    "cancel",
+    routes.cancelRecurring,
+    `/${groupId}/cancel`,
+    { revision: 2, key },
+  ],
+  [
+    "setup",
+    routes.setupRecurringCard,
+    `/${groupId}/payment-method/setup`,
+    { revision: 2 },
+  ],
+  [
+    "confirm",
+    routes.confirmRecurringCard,
+    `/${groupId}/payment-method/confirm`,
+    confirm,
+  ],
+] as const)(
+  "refuses a staff session on the donor %s route before service access",
+  async (_name, handler, path, body) => {
+    signIn("staff");
+
+    const response = await handler(request(path, body), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(endpoint.session).not.toHaveBeenCalled();
+    expect(endpoint.rpc).not.toHaveBeenCalled();
+    expect(endpoint.stripe).not.toHaveBeenCalled();
+  },
+);
+
+it("allows the signed-in donor to request a stop on their own session", async () => {
+  signIn("donor");
+  endpoint.rpc.mockResolvedValueOnce({
+    data: {
+      group_id: groupId,
+      op_id: randomUUID(),
+      outcome: "queued",
+      status: "stop_pending",
+      revision: 3,
+    },
+    error: null,
+  });
+
+  const response = await routes.cancelRecurring(
+    request(`/${groupId}/cancel`, { revision: 2, key }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({
+    status: "stop_pending",
+    revision: 3,
+  });
+  expect(endpoint.rpc).toHaveBeenCalledWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(endpoint.stripe).not.toHaveBeenCalled();
+});
+
+it("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
+  signIn("donor");
+
+  const rows = Array.from({ length: 51 }, () => ({
+    group_id: randomUUID(),
+    status: "active",
+    revision: 1,
+    ctrl_state: "managed",
+    amount_cents: 2500,
+    currency: "usd",
+    lines: [],
+    giving_tz: "UTC",
+    anchor_date: "2026-11-30",
+    next_date: "2026-12-30",
+    invoice_status: "paid",
+    cover_fees: false,
+    pm_brand: null,
+    pm_last4: null,
+    pm_exp_month: null,
+    pm_exp_year: null,
+  }));
+
+  endpoint.rpc.mockResolvedValueOnce({ data: rows, error: null });
+  const page = await routes.getDonorRecurring(request(""));
+  expect(page.status).toBe(200);
+  expect(await page.json()).toEqual({
+    commitments: rows.slice(0, 50),
+    nextCursor: rows[49]!.group_id,
+  });
+  expect(endpoint.rpc).toHaveBeenCalledWith("donor_recurring_commitments", {
+    p_tenant: tenantId,
+    p_limit: 51,
+  });
+
+  const setHeader = vi
+    .fn()
+    .mockResolvedValue({ data: rows.slice(50), error: null });
+
+  endpoint.rpc.mockReturnValueOnce({ setHeader });
+
+  const later = await routes.getDonorRecurring(
+    request(`?after=${rows[49]!.group_id}`),
+  );
+
+  expect(later.status).toBe(200);
+  expect(setHeader).toHaveBeenCalledWith(
+    "x-asym-recurring-after",
+    rows[49]!.group_id,
+  );
+  expect(await later.json()).toEqual({
+    commitments: rows.slice(50),
+    nextCursor: null,
+  });
+});
+
+it("rejects a malformed monthly gift cursor before calling the database", async () => {
+  signIn("donor");
+  const response = await routes.getDonorRecurring(request("?after=not-an-id"));
+  expect(response.status).toBe(400);
+  expect(endpoint.rpc).not.toHaveBeenCalled();
 });

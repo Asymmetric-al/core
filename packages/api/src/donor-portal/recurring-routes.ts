@@ -21,9 +21,20 @@ function stripe() {
 function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
   return withOperation(
     async ({ request, auth, sessionClient }, context) => {
+      const after =
+        action === "list"
+          ? z.uuid().nullable().parse(request.nextUrl.searchParams.get("after"))
+          : null;
+
       const portal = donorRecurring({
         tenantId: auth.tenantId,
-        rpc: (name, args) => sessionClient.rpc(name, args),
+        rpc: (name, args) => {
+          const query = sessionClient.rpc(name, args);
+
+          return after
+            ? query.setHeader("x-asym-recurring-after", after)
+            : query;
+        },
         adapter: {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
           retrieveSetupIntent: (input) => stripe().retrieveSetupIntent(input),
@@ -31,8 +42,16 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
       });
 
       if (action === "list") {
+        const pageSize = 50;
+        const rows = await portal.list(pageSize + 1);
+        const commitments = rows.slice(0, pageSize);
+
         return NextResponse.json(
-          { commitments: await portal.list() },
+          {
+            commitments,
+            nextCursor:
+              rows.length > pageSize ? commitments.at(-1)?.group_id : null,
+          },
           { headers: SESSION_CACHE_HEADERS },
         );
       }

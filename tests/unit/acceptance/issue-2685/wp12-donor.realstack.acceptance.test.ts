@@ -14,6 +14,8 @@ import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-ev
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { migrationBody } from "../issue-2674/harness";
+import { launch } from "../issue-2681/wp8a-rest2a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -369,17 +371,35 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       },
       tenantId: A.tenant,
       adapter: {
-        createSetupIntent: async () => {
-          throw new Error("unused");
-        },
-        retrieveSetupIntent: async () => {
-          throw new Error("unused");
-        },
+        createSetupIntent: async ({ idempotencyKey }) => ({
+          setupIntentId: `seti_${idempotencyKey.replaceAll(/[^a-zA-Z0-9]/g, "")}`,
+          clientSecret: "fixture",
+        }),
+        retrieveSetupIntent: async ({ setupIntentId }) => ({
+          id: setupIntentId,
+          status: "succeeded",
+          customer: "cus_Example",
+          usage: "off_session",
+          livemode: false,
+          payment_method: {
+            id: "pm_Replacement",
+            customer: "cus_Example",
+            type: "card",
+            card: {
+              brand: "visa",
+              last4: "4242",
+              exp_month: 5,
+              exp_year: 2031,
+            },
+          },
+        }),
       },
     });
 
-    const refusal = async (call: Promise<unknown>) => {
-      await expect(call).rejects.toThrow();
+    const refusal = async (call: () => Promise<unknown>) => {
+      const before = codes.length;
+      await expect(call()).rejects.toThrow();
+      expect(codes).toHaveLength(before + 1);
 
       return codes.at(-1);
     };
@@ -404,6 +424,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       A,
       group,
       cohort,
+      login,
       leg,
       line,
       portal,
@@ -413,6 +434,106 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       recipient,
     };
   }
+
+  it("puts current gifts ahead of history and reaches a tied second page without exposing gifts awaiting proof", () =>
+    inTx(db, async () => {
+      const { A, login, group, portal } = await stoppableGift();
+      const hidden = randomUUID();
+      await db.query(
+        `WITH copies AS (
+          INSERT INTO public.recurring_groups
+            (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision,created_at)
+          SELECT tenant_id,CASE WHEN n=101 THEN $3::uuid ELSE gen_random_uuid() END,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest||n,req_digest,n=101,
+                 CASE WHEN n=101 THEN 'active' ELSE 'cancelled' END,1,created_at+interval '1 day'
+            FROM public.recurring_groups CROSS JOIN generate_series(1,101) n
+           WHERE tenant_id=$1 AND id=$2 RETURNING *
+        ), cohorts AS (
+          INSERT INTO public.recurring_cohorts(tenant_id,group_id,binding_id,provider_account_id,livemode,ctrl_state,cohort_rev)
+          SELECT tenant_id,id,binding_id,provider_account_id,livemode,'managed',1 FROM copies RETURNING *
+        ), epochs AS (
+          INSERT INTO public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+          SELECT tenant_id,id,1,'monthly','UTC',current_date,1,current_date FROM cohorts
+        ), lines AS (
+          INSERT INTO public.recurring_lines(tenant_id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
+          SELECT tenant_id,id,legal_entity_id,1,$4,false,'active' FROM copies RETURNING *
+        )
+        INSERT INTO public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
+        SELECT tenant_id,group_id,id,1,1,fund_id,false,600,current_date,'intake' FROM lines`,
+        [A.tenant, group, hidden, A.fund],
+      );
+      const first = await portal.list();
+      expect(first).toHaveLength(50);
+      expect(first[0]).toMatchObject({ group_id: group, status: "active" });
+      await db.query(
+        `UPDATE public.recurring_groups SET commitment_status='active' WHERE tenant_id=$1 AND id IN
+          (SELECT id FROM public.recurring_groups WHERE tenant_id=$1 AND commitment_status='cancelled' ORDER BY id LIMIT 50)`,
+        [A.tenant],
+      );
+
+      async function after(id: string) {
+        const result = await asCaller(
+          db,
+          login,
+          "select public.donor_recurring_commitments($1,50) as page",
+          [A.tenant],
+          {
+            "x-asym-tenant": A.tenant,
+            "x-asym-assignment": login.assignment,
+            "x-asym-recurring-after": id,
+          },
+        );
+
+        expect(result.ok).toBe(true);
+
+        return result.rows[0]!.page as typeof first;
+      }
+
+      const current = await portal.list();
+      expect(current).toHaveLength(50);
+      expect(current.every((gift) => gift.status === "active")).toBe(true);
+      const next = await after(current[49]!.group_id);
+      expect(next).toHaveLength(50);
+      expect(next[0]).toMatchObject({ group_id: group, status: "active" });
+      const last = await after(next[49]!.group_id);
+      expect(last).toMatchObject([{ status: "cancelled" }]);
+
+      const ids = new Set(
+        [...current, ...next, ...last].map((gift) => gift.group_id),
+      );
+
+      expect(ids.size).toBe(101);
+      expect(ids.has(hidden)).toBe(false);
+      expect(await after(hidden)).toEqual([]);
+      expect(
+        await portal.cancel(group, {
+          revision: next[0]!.revision,
+          key: randomUUID(),
+        }),
+      ).toMatchObject({ status: "stop_pending" });
+    }));
+
+  it("refuses rollback while a first monthly gift is still uncommitted", async () => {
+    const rollback = new pg.Client({ connectionString: ADMIN_URL });
+    await rollback.connect();
+
+    try {
+      await inTx(db, async () => {
+        await stoppableGift();
+        await inTx(rollback, async () => {
+          const down = migrationBody(
+            "supabase/migrations/rollback_20270233010000_wp12_donor.sql",
+          );
+
+          expect(await launch(rollback, down)).toMatchObject({
+            ok: false,
+            code: "55P03",
+          });
+        });
+      });
+    } finally {
+      await rollback.end();
+    }
+  }, 20_000);
 
   describe("monthly stops and effective terms", () => {
     async function service(sql: string, params: unknown[]) {
@@ -491,6 +612,49 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       return { ...gift, readStaff, readSupport, stop, change, request };
     }
+
+    it("reports the latest card attempt separately from the confirmed card and never labels an unknown outcome a refusal", () =>
+      inTx(db, async () => {
+        const { A, cohort, group, portal } = await stoppableGift();
+        await db.query(
+          "UPDATE public.recurring_cohorts SET default_pm_id='pm_Original',pm_last4='1111' WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, cohort],
+        );
+
+        async function requestCard(revision: number) {
+          const setup = await portal.setup(group, { revision });
+
+          return await portal.confirm(group, {
+            revision,
+            key: randomUUID(),
+            setupId: setup.setupId,
+            setupIntentId: setup.setupIntentId,
+          });
+        }
+
+        const first = await requestCard(1);
+        expect(await portal.list()).toMatchObject([
+          { card_change: "pending", pm_last4: "1111" },
+        ]);
+        await send(first.op_id, { result: "refused", errorCode: "declined" });
+        expect(await portal.list()).toMatchObject([
+          { card_change: "failed", pm_last4: "1111" },
+        ]);
+        const retry = await requestCard(first.revision);
+        expect(retry.op_id).not.toBe(first.op_id);
+        await send(retry.op_id, {
+          result: "succeeded",
+          providerObjectId: "sub_Example",
+        });
+        expect(await portal.list()).toMatchObject([
+          { card_change: "succeeded", pm_last4: null },
+        ]);
+        const next = await requestCard(retry.revision);
+        await send(next.op_id, { result: "unknown", errorCode: "timeout" });
+        expect(await portal.list()).toMatchObject([
+          { card_change: "uncertain", pm_last4: null },
+        ]);
+      }));
 
     async function renewal(
       side: Awaited<ReturnType<typeof monthly>>["A"],
@@ -646,7 +810,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         expect(await portal.list()).toMatchObject(unchanged);
         expect(await readStaff()).toMatchObject(unchanged);
         expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
-        expect(await refusal(request())).toBe("55000");
+        expect(await refusal(request)).toBe("55000");
 
         const retry = {
           ...change,
@@ -655,7 +819,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         };
 
         expect(
-          await refusal(portal.amount(group, { ...retry, cents: 5000 })),
+          await refusal(() => portal.amount(group, { ...retry, cents: 5000 })),
         ).toBe("22023");
         const next = await portal.amount(group, retry);
         expect(next.op_id).not.toBe(proposed.op_id);
@@ -719,7 +883,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         expect(await readStaff()).toMatchObject(unconfirmed);
         expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
         expect(
-          await refusal(
+          await refusal(() =>
             portal.amount(group, { ...change, revision: 2, key: randomUUID() }),
           ),
         ).toBe("55000");
@@ -786,7 +950,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       const { group, line, portal, refusal, ops } = await stoppableGift();
 
       expect(
-        await refusal(
+        await refusal(() =>
           portal.amount(group, {
             revision: 1,
             key: randomUUID(),
@@ -869,7 +1033,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_provider_ops set status='dead_letter',park_reason='dead_letter',parked_at=now(),attempts=8 where id=$1",
         [amount.id],
       );
-      expect(await refusal(portal.amount(group, change))).toBe("55000");
+      expect(await refusal(() => portal.amount(group, change))).toBe("55000");
 
       await db.query(
         "update public.recurring_provider_ops set status='parked',park_reason='outcome_unknown',unknown_out=true where id=$1",
@@ -877,12 +1041,13 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       expect(
         await refusal(
-          portal.amount(group, {
-            ...change,
-            revision: await revision(),
-            key: randomUUID(),
-            cents: 900,
-          }),
+          async () =>
+            await portal.amount(group, {
+              ...change,
+              revision: await revision(),
+              key: randomUUID(),
+              cents: 900,
+            }),
         ),
       ).toBe("55000");
 
@@ -940,10 +1105,11 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       expect(
         await refusal(
-          portal.cancel(group, {
-            revision: await revision(),
-            key: randomUUID(),
-          }),
+          async () =>
+            await portal.cancel(group, {
+              revision: await revision(),
+              key: randomUUID(),
+            }),
         ),
       ).toBe("55000");
     }));

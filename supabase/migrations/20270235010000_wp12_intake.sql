@@ -79,6 +79,10 @@ BEGIN
     END IF;
   ELSIF p_surface='donor_account' AND v_user IS NOT NULL THEN
     IF private.lock_donor_assignment(p_tenant_id,v_user) IS NOT TRUE
+       OR NOT EXISTS (
+         SELECT FROM public.account_links al
+          WHERE al.tenant_id=p_tenant_id AND al.user_id=v_user AND al.party_id IS NOT NULL
+       )
        OR private.own_giving_record(p_tenant_id,v_user,p_actor) IS NOT TRUE
        OR v_email IS DISTINCT FROM lower(btrim(p_actor->>'email')) THEN
       RAISE EXCEPTION 'donor_assignment_required' USING ERRCODE='42501';
