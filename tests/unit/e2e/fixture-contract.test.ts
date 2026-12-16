@@ -6,13 +6,18 @@ import {
   requireSetupUnder,
 } from "../../e2e/helpers/fixture-contract";
 
-class Skipped extends Error {}
+class SkippedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SkippedError";
+  }
+}
 
 function fakeTest() {
   return {
     skip: vi.fn((condition: boolean, description: string) => {
       if (condition) {
-        throw new Skipped(description);
+        throw new SkippedError(description);
       }
     }),
   };
@@ -49,7 +54,7 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
       const test = fakeTest();
       const requireDemoSetup = requireSetupUnder(DEMO_AUTH_CONTRACT, test, env);
 
-      expect(() => requireDemoSetup(SESSION_FAILED)).toThrow(Skipped);
+      expect(() => requireDemoSetup(SESSION_FAILED)).toThrow(SkippedError);
       expect(test.skip).toHaveBeenCalledExactlyOnceWith(true, SESSION_FAILED);
     },
   );
@@ -61,7 +66,7 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
       CI: "1",
     });
 
-    expect(() => requireCmsSetup(PAYLOAD_DOWN)).toThrow(Skipped);
+    expect(() => requireCmsSetup(PAYLOAD_DOWN)).toThrow(SkippedError);
     expect(test.skip).toHaveBeenCalledExactlyOnceWith(true, PAYLOAD_DOWN);
   });
 
@@ -81,7 +86,7 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
     }
 
     assert.instanceOf(failure, Error);
-    expect(failure).not.toBeInstanceOf(Skipped);
+    expect(failure).not.toBeInstanceOf(SkippedError);
     const { message } = failure;
     expect(message).toMatch(/^Required E2E setup unavailable: Payload cannot/);
     expect(message).toContain("ASYM_E2E_REQUIRE_CMS_FIXTURES");

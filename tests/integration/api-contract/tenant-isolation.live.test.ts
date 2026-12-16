@@ -72,6 +72,7 @@ import {
   describeLive,
   userClient,
 } from "./live-stack";
+import { readBoolean, readColumn } from "../../fixtures/pg-results";
 import { RULED_PUBLIC_READS } from "./ruled-public-reads";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
@@ -328,9 +329,9 @@ describeLive("tenant isolation through the Data API", (stack) => {
           return { error };
         }
 
-        const rows = (data ?? []) as unknown as Record<string, unknown>[];
-
-        return { rows: rows.map((row) => String(row[column])) };
+        return {
+          rows: (data ?? []).map((row) => String(readColumn(row, column))),
+        };
       },
       settings.maxRows,
     );
@@ -640,7 +641,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
       "select to_regprocedure('private.staff_request_session_id()') is not null as installed",
     );
 
-    expect(installed.rows[0].installed).toBe(true);
+    expect(readBoolean(readColumn(installed.rows[0], "installed"))).toBe(true);
 
     const headers = {
       "x-asym-tenant": b.tenantId,

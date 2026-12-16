@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
 
+import { isRecord } from "../../packages/api/src/shared/json-coerce";
+import { isText } from "../../packages/auth/guards";
+import { jsonValueSchema } from "../../packages/database/types/json";
+import type { Json, JsonObject } from "../../packages/database/types";
+
+type FormValue = string | FormValue[] | FormFields;
+
+type FormFields = { [name: string]: FormValue };
+
 export type FakeHeaders = Record<string, string>;
 
 export type FakeAnswer = {
@@ -16,7 +25,7 @@ export type FakeRequest = {
   key: string | undefined;
   account: string | undefined;
   version: string | undefined;
-  body: Record<string, unknown>;
+  body: FormFields;
   rawBody: string;
   timeout: number;
   replayed: boolean;
@@ -29,7 +38,7 @@ export type FakePaymentIntent = {
   livemode: false;
   amount: number;
   currency: string;
-  metadata: Record<string, unknown>;
+  metadata: FormValue;
   status: "requires_payment_method" | "canceled";
 };
 
@@ -43,7 +52,7 @@ type FakeRefund = {
   object: "refund";
   amount: number;
   currency: string;
-  metadata: Record<string, unknown>;
+  metadata: FormFields;
   payment_intent: string;
   status: "succeeded";
 };
@@ -67,9 +76,9 @@ export type FakeBehaviour = {
 export type FakeResponse = {
   getStatusCode: () => number;
   getHeaders: () => FakeHeaders;
-  toJSON: () => Promise<unknown>;
+  toJSON: () => Promise<Json>;
   getRawResponse: () => object;
-  toStream: (done: () => void) => unknown;
+  toStream: (done: () => void) => null;
 };
 
 export type FakeTransport = {
@@ -91,15 +100,12 @@ export type StripeProviderFakeOptions = {
   wait?: (ms: number) => Promise<void>;
 };
 
-const isMetadataRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function decodeRefundMetadata(value: unknown): Record<string, unknown> {
+function decodeRefundMetadata(value: FormValue | undefined): FormFields {
   if (value === undefined) {
     return {};
   }
 
-  if (!isMetadataRecord(value)) {
+  if (isText(value) || Array.isArray(value)) {
     throw new TypeError("Refund metadata must be an object.");
   }
 
@@ -115,11 +121,16 @@ type Stored = {
   executing: boolean;
 };
 
-type BehaviourOptions = { beforeAnswer?: () => unknown };
+type BehaviourOptions = {
+  beforeAnswer?:
+    | (() => void)
+    | (() => Promise<void>)
+    | (() => Promise<readonly object[]>);
+};
 
 const stripeError = (
   status: number,
-  error: Record<string, unknown>,
+  error: JsonObject,
   headers: FakeHeaders = {},
 ): FakeAnswer => ({ status, body: { error }, headers });
 
@@ -173,13 +184,15 @@ export const refuse = (options: BehaviourOptions = {}): FakeBehaviour =>
   );
 
 export const unexpectedState = (
-  options: BehaviourOptions & { intent?: Record<string, unknown> } = {},
+  options: BehaviourOptions & {
+    intent?: JsonObject & { status?: string };
+  } = {},
 ) =>
   answer(
     stripeError(400, {
       type: "invalid_request_error",
       code: "payment_intent_unexpected_state",
-      message: `This PaymentIntent's status is ${String(options.intent?.status ?? "succeeded")}, which does not allow cancellation.`,
+      message: `This PaymentIntent's status is ${options.intent?.status ?? "succeeded"}, which does not allow cancellation.`,
       ...(options.intent && { payment_intent: options.intent }),
     }),
     { ...options, store: true },
@@ -332,8 +345,50 @@ function decodePart(text: string) {
   return decodeURIComponent(text.replaceAll("+", " "));
 }
 
-export function decodeForm(raw: string): Record<string, unknown> {
-  const root: Record<string, unknown> = {};
+function setFormField(
+  fields: FormFields | FormValue[],
+  segments: string[],
+  value: string,
+) {
+  let node = fields;
+
+  for (const [i, segment] of segments.entries()) {
+    const last = i === segments.length - 1;
+    const nextIsIndex = /^\d+$/.test(segments[i + 1] ?? "");
+    let next: FormValue;
+
+    if (Array.isArray(node)) {
+      const index = Number(segment);
+
+      if (last) {
+        node[index] = value;
+
+        return;
+      }
+
+      node[index] ??= nextIsIndex ? [] : {};
+      next = node[index];
+    } else {
+      if (last) {
+        node[segment] = value;
+
+        return;
+      }
+
+      node[segment] ??= nextIsIndex ? [] : {};
+      next = node[segment];
+    }
+
+    if (isText(next)) {
+      throw new TypeError("Cannot nest a form field inside a string");
+    }
+
+    node = next;
+  }
+}
+
+export function decodeForm(raw: string) {
+  const root: FormFields = {};
 
   for (const pair of raw.split("&")) {
     if (!pair) {
@@ -349,37 +404,18 @@ export function decodeForm(raw: string): Record<string, unknown> {
       path.push(m[1] ?? "");
     }
 
-    let node: Record<string, unknown> | unknown[] = root;
-    path.forEach((segment, i) => {
-      const last = i === path.length - 1;
-      const index = Array.isArray(node) ? Number(segment) : segment;
-      const container = node as Record<string | number, unknown>;
-
-      if (last) {
-        container[index] = value;
-
-        return;
-      }
-
-      const nextIsIndex = /^\d+$/.test(path[i + 1] ?? "");
-
-      if (container[index] === undefined) {
-        container[index] = nextIsIndex ? [] : {};
-      }
-
-      node = container[index] as Record<string, unknown> | unknown[];
-    });
+    setFormField(root, path, value);
   }
 
   return root;
 }
 
-export function formValues(value: unknown): unknown {
+export function formValues(value: unknown): FormValue {
   if (Array.isArray(value)) {
     return value.map(formValues);
   }
 
-  if (isMetadataRecord(value)) {
+  if (isRecord(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [k, formValues(v)]),
     );
@@ -388,12 +424,24 @@ export function formValues(value: unknown): unknown {
   return String(value);
 }
 
+function formText(value: FormValue | undefined): string {
+  if (value === undefined || isText(value)) {
+    return String(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(formText).join(",");
+  }
+
+  return Object.prototype.toString.call(value);
+}
+
 function canonical(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(",")}]`;
   }
 
-  if (isMetadataRecord(value)) {
+  if (isRecord(value)) {
     return `{${Object.keys(value)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
@@ -440,16 +488,13 @@ function responseOf(
   return {
     getStatusCode: () => reply.status,
     getHeaders: () => headers,
-    toJSON: () =>
-      reply.hangBody
-        ? new Promise<unknown>(() => {})
-        : new Promise<unknown>((resolve, reject) => {
-            try {
-              resolve(JSON.parse(text));
-            } catch (error) {
-              reject(error);
-            }
-          }),
+    toJSON: async () => {
+      if (reply.hangBody) {
+        return await Promise.withResolvers<never>().promise;
+      }
+
+      return jsonValueSchema.parse(JSON.parse(text));
+    },
     getRawResponse: () => (method === "GET" ? { status: reply.status } : {}),
     toStream: () => null,
   };
@@ -611,7 +656,7 @@ export function createStripeProviderFake(
         wait,
         act() {
           if (request.method === "POST" && request.path === "/v1/refunds") {
-            const payment = String(request.body.payment_intent);
+            const payment = formText(request.body.payment_intent);
 
             const refund: FakeRefund = {
               id: `re_${randomUUID().replaceAll("-", "")}`,
@@ -659,17 +704,14 @@ export function createStripeProviderFake(
             return intent;
           }
 
-          const metadata = (request.body.metadata ?? {}) as Record<
-            string,
-            unknown
-          >;
+          const metadata = request.body.metadata ?? {};
 
           const intent: FakePaymentIntent = {
             id: `pi_${randomUUID().replaceAll("-", "").slice(0, 24)}`,
             object: "payment_intent",
             livemode: false,
             amount: Number(request.body.amount),
-            currency: String(request.body.currency),
+            currency: formText(request.body.currency),
             metadata,
             status: "requires_payment_method",
           };

@@ -1,6 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -20,6 +18,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import packageJson from "../../../package.json" with { type: "json" };
+import { isText } from "../../../packages/auth/guards";
 import { StripeLiveModeRefusedError } from "../../../packages/api/src/stripe/test-mode-key";
 import * as journeys from "../../e2e/helpers/guest-giving";
 import {
@@ -50,7 +49,12 @@ import {
   verifyTestAccounts,
   waitForQuietOrFail,
 } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
-import type { ProofDeps } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
+import type {
+  CliRun,
+  DbReadbackRow,
+  IntentReadback,
+  ProofDeps,
+} from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
 
 const TEST_SECRET = ["sk", "test", "proofkey0000000000000000"].join("_");
 const LIVE_SECRET = ["sk", "live", "proofkey0000000000000000"].join("_");
@@ -71,7 +75,7 @@ const opted = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
 });
 
 const answer = (body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status: 200,
     headers: { "content-type": "application/json" },
   });
@@ -277,17 +281,11 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
   });
 });
 
-type FakeChild = EventEmitter & {
-  stdout: PassThrough;
-  stderr: PassThrough;
-  kill: ReturnType<typeof vi.fn<(signal?: string) => boolean>>;
-};
-
-function fakeChild(): FakeChild {
-  const child = Object.assign(new EventEmitter(), {
+function fakeChild() {
+  const child = Object.assign(new ChildProcess(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
-    kill: vi.fn<(signal?: string) => boolean>(),
+    kill: vi.fn<ChildProcess["kill"]>(),
   });
 
   child.kill.mockImplementation((signal = "SIGTERM") => {
@@ -315,9 +313,16 @@ const CASES = [
   "C31 a typed amount is the amount charged, and a reload after success shows the same thank-you @level2",
 ];
 
+type ResultStatus =
+  | "passed"
+  | "failed"
+  | "skipped"
+  | "timedOut"
+  | "interrupted";
+
 function report(
-  results: Record<string, string[]> = {},
-  extra: { title: string; statuses: string[] }[] = [],
+  results: Record<string, ResultStatus[]> = {},
+  extra: { title: string; statuses: ResultStatus[] }[] = [],
 ) {
   const specs = [
     ...CASES.map((title) => ({
@@ -325,24 +330,28 @@ function report(
       statuses: results[title.slice(0, 3)] ?? ["passed"],
     })),
     ...extra,
-  ]
-    .filter((spec) => spec.statuses.length > 0)
-    .map((spec) => ({
-      title: spec.title,
-      tests: [
-        {
-          results: spec.statuses.map((status, retry) => ({
-            status,
-            retry,
-            errors: [
+  ].flatMap((spec) =>
+    spec.statuses.length === 0
+      ? []
+      : [
+          {
+            title: spec.title,
+            tests: [
               {
-                message: `opened /checkout?payment_intent_client_secret=${CLIENT_SECRET}`,
+                results: spec.statuses.map((status, retry) => ({
+                  status,
+                  retry,
+                  errors: [
+                    {
+                      message: `opened /checkout?payment_intent_client_secret=${CLIENT_SECRET}`,
+                    },
+                  ],
+                })),
               },
             ],
-          })),
-        },
-      ],
-    }));
+          },
+        ],
+  );
 
   return {
     suites: [
@@ -363,7 +372,7 @@ const TENANTS = {
 const DONATION = "11111111-1111-4111-8111-111111111111";
 const PI = "pi_3Proof0001";
 
-const paidRow = (over: Record<string, unknown> = {}) => ({
+const paidRow = (over: Partial<DbReadbackRow> = {}) => ({
   donation_id: DONATION,
   tenant_id: TENANTS.A,
   status: "completed",
@@ -376,9 +385,9 @@ const paidRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const dbReadback = (rows: unknown[]) => ({ tenants: TENANTS, rows });
+const dbReadback = <Row>(rows: Row[]) => ({ tenants: TENANTS, rows });
 
-const succeeded = (over: Record<string, unknown> = {}) => ({
+const succeeded = (over: Partial<IntentReadback> = {}) => ({
   id: PI,
   livemode: false,
   payment_method_types: ["card"],
@@ -399,6 +408,30 @@ type ListenerPlan = "ready" | "dead" | "enoent" | "silent";
 
 type ProofPlan = "pass" | "hang";
 
+class ProofChildren {
+  declare listener?: ReturnType<typeof fakeChild>;
+  declare proof?: ReturnType<typeof fakeChild>;
+}
+
+const manifestSchema = z.looseObject({
+  failure: z.string().nullish(),
+  cases: z
+    .array(
+      z.looseObject({
+        case: z.string(),
+        results: z.array(z.string()),
+        passed: z.boolean(),
+      }),
+    )
+    .optional(),
+  teardown: z
+    .looseObject({
+      portsAnswering: z.array(z.number()),
+      processesAlive: z.array(z.number()),
+    })
+    .optional(),
+});
+
 function harness(
   listenerPlan: ListenerPlan,
   proofPlan: ProofPlan,
@@ -409,10 +442,10 @@ function harness(
   } = {},
 ) {
   const order: string[] = [];
-  const children: { listener?: FakeChild; proof?: FakeChild } = {};
-  const raw: { json?: string } = {};
+  const children = new ProofChildren();
+  let reportPath: string | undefined;
 
-  const spawn = vi.fn(
+  const spawnProof = vi.fn<ProofDeps["spawn"]>(
     (
       command: string,
       _args: readonly string[],
@@ -449,13 +482,13 @@ function harness(
           }
         });
 
-        return child as unknown as ChildProcess;
+        return child;
       }
 
       children.proof = child;
       order.push("proof");
       const evidence = options.env?.GIVING_PROOF_EVIDENCE_DIR ?? "";
-      raw.json = options.env?.PLAYWRIGHT_JSON_OUTPUT_NAME;
+      reportPath = options.env?.PLAYWRIGHT_JSON_OUTPUT_NAME;
 
       if (proofPlan === "pass") {
         setTimeout(() => {
@@ -466,9 +499,9 @@ function harness(
             );
           }
 
-          if (raw.json) {
+          if (reportPath) {
             writeFileSync(
-              raw.json,
+              reportPath,
               JSON.stringify(readback.report ?? report()),
             );
           }
@@ -487,7 +520,7 @@ function harness(
         }, 5);
       }
 
-      return child as unknown as ChildProcess;
+      return child;
     },
   );
 
@@ -523,7 +556,7 @@ function harness(
 
   const deps = {
     fetch,
-    spawn: spawn as unknown as ProofDeps["spawn"],
+    spawn: spawnProof,
     readStack: () => ({
       apiUrl: "http://127.0.0.1:1",
       anonKey: "anon",
@@ -558,22 +591,22 @@ function harness(
   };
 
   const manifest = () =>
-    JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf-8")) as {
-      failure?: string | null;
-      cases?: { case: string; results: string[]; passed: boolean }[];
-      teardown?: { portsAnswering: number[]; processesAlive: number[] };
-    };
+    manifestSchema.parse(
+      JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf-8")),
+    );
 
   return {
     deps,
-    spawn,
+    spawn: spawnProof,
     fetch,
     order,
     children,
     interrupt,
     requireDisposable,
     sweep,
-    raw,
+    get raw() {
+      return { json: reportPath };
+    },
     runDir,
     manifest,
   };
@@ -613,7 +646,13 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
     await new Promise<void>((resolve) => {
       server.listen(0, "127.0.0.1", resolve);
     });
-    const port = (server.address() as net.AddressInfo).port;
+    const address = server.address();
+
+    if (address === null || isText(address)) {
+      throw new TypeError("Expected a listening TCP address");
+    }
+
+    const { port } = address;
     await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(true);
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -632,11 +671,11 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
       const config = (await import("../../../playwright.guest-giving.config"))
         .default;
 
-      const servers = config.webServer as {
-        command: string;
-        reuseExistingServer: boolean;
-        env: Record<string, string | undefined>;
-      }[];
+      const servers = config.webServer;
+
+      if (!Array.isArray(servers)) {
+        throw new TypeError("Expected an array of proof servers");
+      }
 
       expect(servers).toHaveLength(2);
       expect(servers.map((server) => server.command)).toEqual([
@@ -651,7 +690,7 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
         false,
         false,
       ]);
-      expect(servers[1]!.env.PAYLOAD_SECRET).toBe("secret-from-the-runner");
+      expect(servers[1]?.env?.PAYLOAD_SECRET).toBe("secret-from-the-runner");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -697,7 +736,8 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     const h = harness("ready", "hang");
     const run = main([], opted(), h.deps);
     await vi.waitFor(() => expect(h.order).toContain("proof"));
-    h.children.listener!.emit("exit", 1, null);
+    assert.isDefined(h.children.listener);
+    h.children.listener.emit("exit", 1, null);
     await expect(run).rejects.toThrow(/listener stopped during the run/);
     expect(h.children.proof?.kill).toHaveBeenCalledWith("SIGINT");
   });
@@ -826,9 +866,16 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
 
     await expect(main([], opted(), h.deps)).resolves.toBe(1);
 
-    const comparison = JSON.parse(
-      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf-8"),
-    ) as { problems: string[] };
+    const comparison = z
+      .looseObject({ problems: z.array(z.string()) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(h.runDir(), "readback-comparison.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     expect(comparison.problems.join("\n")).toMatch(
       /succeeded on acct_1ProofA1/,
@@ -1004,7 +1051,8 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     const lost = harness("ready", "hang");
     const lostRun = main([], opted(), lost.deps);
     await vi.waitFor(() => expect(lost.order).toContain("proof"));
-    lost.children.listener!.emit("exit", 1, null);
+    assert.isDefined(lost.children.listener);
+    lost.children.listener.emit("exit", 1, null);
     await expect(lostRun).rejects.toThrow(/listener stopped/);
     expect(lost.sweep.stopAll).toHaveBeenCalledWith();
   });
@@ -1018,7 +1066,8 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       });
 
       const sweep = processSweep(undefined, 50);
-      sweep.track(root.pid!);
+      assert.isDefined(root.pid);
+      sweep.track(root.pid);
       await new Promise((resolve) => {
         setTimeout(resolve, 300);
       });
@@ -1041,7 +1090,13 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       await new Promise<void>((resolve) => {
         free.listen(0, "127.0.0.1", resolve);
       });
-      const port = (free.address() as net.AddressInfo).port;
+      const address = free.address();
+
+      if (address === null || isText(address)) {
+        throw new TypeError("Expected a listening TCP address");
+      }
+
+      const { port } = address;
       await new Promise<void>((resolve) => {
         free.close(() => resolve());
       });
@@ -1070,7 +1125,8 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       );
 
       const sweep = processSweep(undefined, 200);
-      sweep.track(proof.pid!);
+      assert.isDefined(proof.pid);
+      sweep.track(proof.pid);
 
       try {
         await vi.waitFor(
@@ -1242,7 +1298,7 @@ describe("AL-2681 first real runs N4: the Stripe CLI answers for the key's own a
   });
 
   it("reads the CLI's account with the key in its environment, never on its command line, and says when the CLI is not on PATH", () => {
-    const run = vi.fn(() => ({
+    const run = vi.fn<CliRun>(() => ({
       status: 0,
       stdout: JSON.stringify({ id: "acct_1Platform", object: "account" }),
     }));
@@ -1416,14 +1472,14 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
 
   it("the journeys record no Playwright trace, at either level", async () => {
     const config = (await import("../../../playwright.guest-giving.config"))
-      .default as { use?: { trace?: unknown } };
+      .default;
 
     expect(config.use?.trace).toBe("off");
   });
 });
 
 describe("AL-2674: every Stripe answer the proof reads is parsed with a schema", () => {
-  const refusal = (run: () => unknown): string => {
+  const refusal = (run: () => object | null): string => {
     try {
       run();
     } catch (error) {
@@ -1464,7 +1520,7 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
 
   it("a payment-intent page of the wrong shape stops the read, naming the call and the field", async () => {
     const fetch = vi.fn(async () =>
-      answer({ data: [succeeded({ amount: "1100" })], has_more: false }),
+      answer({ data: [{ ...succeeded(), amount: "1100" }], has_more: false }),
     );
 
     await expect(
@@ -1506,8 +1562,18 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
   });
 });
 
+async function failure(promise: Promise<unknown>) {
+  try {
+    await promise;
+
+    return "";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 describe("AL-2674: the proof's own readback and report files are read with a schema", () => {
-  const refusal = (run: () => unknown): string => {
+  const refusal = (run: () => object | null): string => {
     try {
       run();
     } catch (error) {
@@ -1557,15 +1623,13 @@ describe("AL-2674: the proof's own readback and report files are read with a sch
 
   it("a database readback of another shape stops the run, naming the file and the fields, with no value from it", async () => {
     const h = harness("ready", "pass", {
-      db: dbReadback([paidRow({ amount: "1100", currency: { TEST_SECRET } })]),
+      db: dbReadback([
+        { ...paidRow(), amount: "1100", currency: { TEST_SECRET } },
+      ]),
       intents: { acct_1ProofA1: [succeeded()] },
     });
 
-    const message = await main([], opted(), h.deps).then(
-      () => "",
-      (error: unknown) =>
-        error instanceof Error ? error.message : String(error),
-    );
+    const message = await failure(main([], opted(), h.deps));
 
     expect(message).toBe(
       "db-readback.json is not the shape the proof reads (rows.0.amount, rows.0.currency)",
@@ -1589,13 +1653,6 @@ describe("AL-2674: the proof's own readback and report files are read with a sch
 });
 
 describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked first, and each failure says what it is", () => {
-  const failure = (promise: Promise<unknown>) =>
-    promise.then(
-      () => "",
-      (error: unknown) =>
-        error instanceof Error ? error.message : String(error),
-    );
-
   it("a success answer that is not JSON stops the read, naming the call (note 1)", async () => {
     const fetch = vi.fn(
       async () =>
@@ -1619,23 +1676,28 @@ describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked fir
   });
 
   it("an error answer's code is named only when it has the shape of Stripe's codes (note 1)", async () => {
-    const fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            error: { code: `resource_missing ${TEST_SECRET}` },
-          }),
-          { status: 404 },
-        ),
+    const fetch = vi.fn(async () =>
+      Response.json(
+        {
+          error: { code: `resource_missing ${TEST_SECRET}` },
+        },
+        {
+          status: 404,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
+      ),
     );
 
     const odd = await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"));
     expect(odd).toBe("Stripe answered 404 for /v1/account");
-    fetch.mockImplementationOnce(
-      async () =>
-        new Response(JSON.stringify({ error: { code: "resource_missing" } }), {
+    fetch.mockImplementationOnce(async () =>
+      Response.json(
+        { error: { code: "resource_missing" } },
+        {
           status: 404,
-        }),
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
+      ),
     );
     await expect(
       failure(stripeGetter(fetch, TEST_SECRET)("/v1/account")),

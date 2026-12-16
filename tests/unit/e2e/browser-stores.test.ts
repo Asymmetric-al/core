@@ -18,12 +18,20 @@ function fakeStorage(items: Record<string, string>) {
   };
 }
 
+class StoreRequest<T> {
+  declare result?: T;
+
+  succeed(result: T) {
+    this.result = result;
+    this.onsuccess?.();
+  }
+
+  onsuccess: null | (() => void) = null;
+  onerror: null | (() => void) = null;
+}
+
 function settle<T>(fails: boolean | undefined, result: T) {
-  const request: {
-    result?: T;
-    onsuccess: null | (() => void);
-    onerror: null | (() => void);
-  } = { onsuccess: null, onerror: null };
+  const request = new StoreRequest<T>();
 
   queueMicrotask(() => {
     if (fails) {
@@ -32,8 +40,7 @@ function settle<T>(fails: boolean | undefined, result: T) {
       return;
     }
 
-    request.result = result;
-    request.onsuccess?.();
+    request.succeed(result);
   });
 
   return request;

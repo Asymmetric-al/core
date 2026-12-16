@@ -51,18 +51,18 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       b.tenantId,
       "missionary",
     );
-    clientA = (await userClient(stack, db, SEED_USER_A, {
+    clientA = await userClient(stack, db, SEED_USER_A, {
       "x-asym-tenant": TENANT_A,
       "x-asym-assignment": aAssignmentId,
-    })) as unknown as RequestSessionClient;
-    clientB = (await userClient(stack, db, b.userId, {
+    });
+    clientB = await userClient(stack, db, b.userId, {
       "x-asym-tenant": b.tenantId,
       "x-asym-assignment": bAssignmentId,
-    })) as unknown as RequestSessionClient;
-    wrongTenantClient = (await userClient(stack, db, b.userId, {
+    });
+    wrongTenantClient = await userClient(stack, db, b.userId, {
       "x-asym-tenant": TENANT_A,
       "x-asym-assignment": bAssignmentId,
-    })) as unknown as RequestSessionClient;
+    });
     aDonorIds = (
       await db.query<{ id: string }>(
         "select id::text from public.donors where tenant_id = $1 and ministry_assignment_id = $2",

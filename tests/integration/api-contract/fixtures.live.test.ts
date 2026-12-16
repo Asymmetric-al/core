@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import type { FixtureDatabase } from "./live-stack";
 import { adminDatabase, describeLive } from "./live-stack";
 
 import type pg from "pg";
@@ -37,32 +38,24 @@ describeLive("tenant fixture cleanup", (stack) => {
   });
 
   /** The real client, except that the insert into `failAt` throws. */
-  function failingAt(failAt: string): pg.Client {
-    return new Proxy(db, {
-      get(target, property, receiver) {
-        if (property !== "query") {
-          return Reflect.get(target, property, receiver);
+  function failingAt(failAt: string): FixtureDatabase {
+    return {
+      async query(text, values) {
+        if (text.startsWith('insert into "public"."tenants"')) {
+          written.tenantId = String(values?.[0]);
         }
 
-        return async (sql: unknown, values?: unknown[]) => {
-          const text = typeof sql === "string" ? sql : "";
+        if (text.startsWith('insert into "auth"."users"')) {
+          written.userId = String(values?.[0]);
+        }
 
-          if (text.startsWith('insert into "public"."tenants"')) {
-            written.tenantId = String(values?.[0]);
-          }
+        if (text.startsWith(`insert into ${failAt}`)) {
+          throw new Error(`injected failure at ${failAt}`);
+        }
 
-          if (text.startsWith('insert into "auth"."users"')) {
-            written.userId = String(values?.[0]);
-          }
-
-          if (text.startsWith(`insert into ${failAt}`)) {
-            throw new Error(`injected failure at ${failAt}`);
-          }
-
-          return await target.query(sql as string, values);
-        };
+        return await db.query(text, values);
       },
-    });
+    };
   }
 
   test("removes every row it wrote when a later write fails, then rethrows (D-18, AL-2678: the fixture's missionary names a Party, its login is linked to that Party as the migration's backfill links it, and its task carries the tenant, so the Parties and the link are removed and counted too)", async () => {

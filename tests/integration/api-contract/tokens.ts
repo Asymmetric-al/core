@@ -5,7 +5,9 @@
  */
 import { createHmac } from "node:crypto";
 
-export type JwtClaims = Record<string, unknown>;
+import type { JsonObject } from "../../../packages/database/types/json";
+
+export type JwtClaims = JsonObject & { role: string };
 
 const encode = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -34,8 +36,8 @@ export function mintToken(
 export type AuthUserRow = {
   id: string;
   email: string | null;
-  raw_app_meta_data: Record<string, unknown> | null;
-  raw_user_meta_data: Record<string, unknown> | null;
+  raw_app_meta_data: JsonObject | null;
+  raw_user_meta_data: JsonObject | null;
 };
 
 /**

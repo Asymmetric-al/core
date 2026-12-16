@@ -21,7 +21,19 @@ import {
   strictTableClient,
 } from "../../packages/api/tests/fixtures/strict-table-client";
 
-type Row = Record<string, unknown>;
+import { isText } from "../../packages/auth/guards";
+import type { JsonObject } from "../../packages/database/types/json";
+
+type MemberFilters = {
+  p_tenant_id?: string;
+  p_profile_ids?: string[] | null;
+  p_user_ids?: string[] | null;
+  p_role?: string | null;
+  p_tenant_admin?: boolean | null;
+  p_include_revoked?: boolean;
+  p_after_membership_id?: string | null;
+  p_limit?: number | string;
+};
 
 export interface FakeMembership {
   id: string;
@@ -35,12 +47,54 @@ export interface FakeMembership {
 }
 
 export interface FakeServiceData {
-  tables: Record<string, Row[]>;
+  tables: Record<string, JsonObject[]> & {
+    profiles?: (JsonObject & {
+      id: string;
+      first_name?: string | null;
+      last_name?: string | null;
+    })[];
+  };
   memberships: FakeMembership[];
 }
 
 /** `max_rows` in supabase/config.toml: the Data API's cut on any response. */
 export const DATA_API_MAX_ROWS = 1000;
+
+/**
+ * `public.tenant_member_directory(tenant)`'s rows, as the SQL function
+ * returns them on the caller's token: every live member of the tenant with
+ * its profile's display name and email (council round 1 on WP2a, F8). The
+ * function's check of the caller's staff row is proved on the real stack.
+ */
+function directoryRows(data: FakeServiceData, tenantId: string | undefined) {
+  const profiles = data.tables.profiles ?? [];
+
+  const text = (value: unknown) =>
+    isText(value) && value.trim() ? value.trim() : null;
+
+  return data.memberships
+    .filter((m) => m.tenant_id === tenantId && m.is_active)
+    .map((m) => {
+      const profile = profiles.find((p) => p.user_id === m.user_id);
+
+      return {
+        membership_id: m.id,
+        user_id: m.user_id,
+        profile_id: profile?.id ?? null,
+        display_name:
+          text(profile?.display_name) ??
+          text(profile?.full_name) ??
+          text(
+            [profile?.first_name, profile?.last_name].filter(Boolean).join(" "),
+          ),
+        email: profile?.email ?? null,
+        role: m.role,
+        staff_role: m.staff_role,
+        is_tenant_admin: m.is_tenant_admin,
+        updated_at: m.updated_at ?? "2026-11-23T00:00:00.000Z",
+      };
+    });
+}
 
 export function fakeServiceClient(
   data: FakeServiceData,
@@ -56,19 +110,19 @@ export function fakeServiceClient(
 
   const client = {
     calls,
-    from: tables.from,
-    rpc(fn: string, args: Record<string, unknown>) {
+    from: (table: string) => tables.from(table),
+    rpc(fn: string, args: MemberFilters) {
       calls.push(`rpc:${fn}`);
 
       if (fn === "tenant_member_directory") {
         return new StrictTableQuery(
           "tenant_member_directory",
-          directoryRows(data, args.p_tenant_id as string),
+          directoryRows(data, args.p_tenant_id),
         );
       }
 
       if (fn === "support_member_names") {
-        const profileIds = (args.p_profile_ids as string[] | null) ?? [];
+        const profileIds = args.p_profile_ids ?? [];
         const profiles = data.tables.profiles ?? [];
         const seen = new Set<string>();
 
@@ -81,7 +135,7 @@ export function fakeServiceClient(
               return [];
             }
 
-            const id = profile.id as string;
+            const id = profile.id;
 
             if (!profileIds.includes(id) || seen.has(id)) {
               return [];
@@ -108,16 +162,22 @@ export function fakeServiceClient(
         });
       }
 
-      const profileIds = args.p_profile_ids as string[] | null;
-      const userIds = args.p_user_ids as string[] | null;
+      const profileIds = args.p_profile_ids;
+      const userIds = args.p_user_ids;
       const role = args.p_role ?? null;
       const tenantAdmin = args.p_tenant_admin ?? null;
-      const after = (args.p_after_membership_id ?? null) as string | null;
+      const after = args.p_after_membership_id ?? null;
       const limit = Math.min(Math.max(Number(args.p_limit ?? 1000), 1), 1000);
       const profiles = data.tables.profiles ?? [];
 
       const rows = [...data.memberships]
-        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .sort((a, b) => {
+          if (a.id === b.id) {
+            return 0;
+          }
+
+          return a.id < b.id ? -1 : 1;
+        })
         .filter(
           (m) =>
             m.tenant_id === args.p_tenant_id &&
@@ -133,7 +193,7 @@ export function fakeServiceClient(
             return [];
           }
 
-          if (profileIds && !profileIds.includes(profile.id as string)) {
+          if (profileIds && !profileIds.includes(profile.id)) {
             return [];
           }
 
@@ -165,49 +225,13 @@ export function fakeServiceClient(
 }
 
 /**
- * `public.tenant_member_directory(tenant)`'s rows, as the SQL function
- * returns them on the caller's token: every live member of the tenant with
- * its profile's display name and email (council round 1 on WP2a, F8). The
- * function's check of the caller's staff row is proved on the real stack.
- */
-function directoryRows(data: FakeServiceData, tenantId: string) {
-  const profiles = data.tables.profiles ?? [];
-
-  const text = (value: unknown) =>
-    typeof value === "string" && value.trim() ? value.trim() : null;
-
-  return data.memberships
-    .filter((m) => m.tenant_id === tenantId && m.is_active)
-    .map((m) => {
-      const profile = profiles.find((p) => p.user_id === m.user_id);
-
-      return {
-        membership_id: m.id,
-        user_id: m.user_id,
-        profile_id: profile?.id ?? null,
-        display_name:
-          text(profile?.display_name) ??
-          text(profile?.full_name) ??
-          text(
-            [profile?.first_name, profile?.last_name].filter(Boolean).join(" "),
-          ),
-        email: profile?.email ?? null,
-        role: m.role,
-        staff_role: m.staff_role,
-        is_tenant_admin: m.is_tenant_admin,
-        updated_at: m.updated_at ?? "2026-11-23T00:00:00.000Z",
-      };
-    });
-}
-
-/**
  * A mock `rpc` answer for `tenant_member_profiles`: `rows` as the first page
  * and an empty page once the reader passes a cursor, as the SQL function
  * answers. The reader goes on until a page comes back empty (council round 2
  * on WP2a, R2), so a mock that ignored the cursor would repeat its page.
  */
-export function memberPages(rows: readonly Row[]) {
-  return async (_fn?: string, args?: Record<string, unknown>) => ({
+export function memberPages(rows: readonly JsonObject[]) {
+  return async (_fn?: string, args?: MemberFilters) => ({
     data: args?.p_after_membership_id ? [] : [...rows],
     error: null,
   });
@@ -222,17 +246,16 @@ export function memberRow(input: {
   isTenantAdmin?: boolean;
   isLive?: boolean;
 }) {
+  const role = input.role ?? "staff";
+  const defaultStaffRole = role === "staff" ? "development" : null;
+
   return {
     membership_id: `membership-${input.profileId}`,
     user_id: input.userId ?? `user-${input.profileId}`,
     profile_id: input.profileId,
-    role: input.role ?? "staff",
+    role,
     staff_role:
-      input.staffRole === undefined
-        ? (input.role ?? "staff") === "staff"
-          ? "development"
-          : null
-        : input.staffRole,
+      input.staffRole === undefined ? defaultStaffRole : input.staffRole,
     is_tenant_admin: input.isTenantAdmin ?? false,
     is_live: input.isLive ?? true,
   };
