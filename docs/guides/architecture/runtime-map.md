@@ -356,6 +356,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
 | donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
+| donor      | `/api/donate/recurring`                                        | Node.js (no `runtime` segment export) | Monthly gift intake, admin client, Stripe invoice                       |
 | donor      | `/api/donations`                                               | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/donor/billing-portal`                                    | Node.js (no `runtime` segment export) | Stripe Billing Portal, admin client                                     |
 | donor      | `/api/donor/feed-preferences`                                  | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |

@@ -120,7 +120,10 @@ const SQL_WRITERS: readonly {
   {
     fn: "private.recurring_gift",
     rpc: "apply_invoice",
-    callers: ["packages/api/src/stripe/payment-events-webhook.ts"],
+    callers: [
+      "packages/api/src/donate/money-schedule.ts",
+      "packages/api/src/stripe/payment-events-webhook.ts",
+    ],
     reason:
       "copies the commitment's sealed term lines for a paid renewal (Closed Fund Rule); staff adoption of a held invoice reaches it with lines checked for an active, visible fund of the commitment's legal entity",
   },
