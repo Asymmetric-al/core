@@ -314,12 +314,6 @@
     "count": 99
   },
   {
-    "rule": "eslint/no-sparse-arrays",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
     "rule": "eslint/no-throw-literal",
     "workspace": "tests",
     "task": "RS-tests",

@@ -1018,9 +1018,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "vitest/no-alias-methods",
           file: "tests/unit/m2-no-alias.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("uses alias", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toBeCalled();\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("uses alias", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toBeCalled();\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("uses canonical", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toHaveBeenCalled();\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("uses canonical", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toHaveBeenCalled();\n});\n',
         },
         {
           rule: "vitest/padding-around-after-all-blocks",
@@ -1039,29 +1039,30 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "vitest/prefer-mock-promise-shorthand",
           file: "tests/unit/m2-mock-promise.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockReturnValue(Promise.resolve(1));\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("resolves", async () => {\n  const fn = vi.fn().mockReturnValue(Promise.resolve(1));\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockResolvedValue(1);\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("resolves", async () => {\n  const fn = vi.fn().mockResolvedValue(1);\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
         },
         {
           rule: "vitest/prefer-to-have-been-called-times",
           file: "tests/unit/m2-called-times.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn.mock.calls).toHaveLength(2);\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn.mock.calls).toHaveLength(2);\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn).toHaveBeenCalledTimes(2);\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn).toHaveBeenCalledTimes(2);\n});\n',
         },
         {
           rule: "vitest/prefer-to-have-length",
           file: "tests/unit/m2-have-length.test.ts",
-          fail: 'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2].length).toBe(2);\n});\n',
+          fail: 'import { expect, test } from "vitest";\n\ntest("checks length", () => {\n  expect([1, 2].length).toBe(2);\n});\n',
           clean:
-            'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2]).toHaveLength(2);\n});\n',
+            'import { expect, test } from "vitest";\n\ntest("checks length", () => {\n  expect([1, 2]).toHaveLength(2);\n});\n',
         },
         {
           rule: "vitest/prefer-todo",
           file: "tests/unit/m2-prefer-todo.test.ts",
-          fail: 'import { it } from "vitest";\n\nit("pending case");\n',
-          clean: 'import { it } from "vitest";\n\nit.todo("pending case");\n',
+          fail: 'import { test } from "vitest";\n\ntest("pending case");\n',
+          clean:
+            'import { test } from "vitest";\n\ntest.todo("pending case");\n',
         },
       ];
 
@@ -1574,6 +1575,12 @@ describe("lint scopes through the real root config", () => {
           file: "tests/support/policy-scope/no-unused-vars.ts",
           fail: "const unused = 1;\n\nexport const used = 2;\n",
           clean: "export const used = 2;\n",
+        },
+        {
+          rule: "eslint/no-sparse-arrays",
+          file: "tests/support/policy-scope/no-sparse-arrays.ts",
+          fail: "export const values = [, 1];\n",
+          clean: "export const values = [undefined, 1];\n",
         },
       ];
 
