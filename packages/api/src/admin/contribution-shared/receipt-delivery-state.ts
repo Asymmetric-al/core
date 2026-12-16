@@ -118,6 +118,10 @@ export async function loadStaffReceiptDeliveryStates(
       continue;
     }
 
+    const previouslyAccepted =
+      row.receipt_status === "sent" &&
+      (row.state === "failed" || row.state === "unknown");
+
     answers.set(row.contribution_id, {
       receiptStatus: row.receipt_status,
       delivery: row.state
@@ -128,7 +132,7 @@ export async function loadStaffReceiptDeliveryStates(
             reason: row.reason,
             attemptedAt: row.attempted_at,
             ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
-            ...(row.state === "failed" && row.receipt_status === "sent"
+            ...(previouslyAccepted
               ? { previouslyAccepted: true as const }
               : {}),
             nextAttemptAt: row.next_attempt_at,
@@ -262,6 +266,10 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
     case "unknown": {
       if (delivery.reason === "previous_receipt_unresolved") {
         return `${name} is waiting for delivery review of an earlier version. Review the provider’s evidence before sending the current receipt.`;
+      }
+
+      if (delivery.previouslyAccepted) {
+        return `The provider accepted ${name.toLowerCase()}. Delivery of the latest copy is unknown. Review the provider’s evidence before requesting another copy.`;
       }
 
       return `Delivery of ${name.toLowerCase()} is unknown. Review the provider’s evidence before sending it again.`;
