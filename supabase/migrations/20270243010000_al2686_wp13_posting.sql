@@ -17,7 +17,10 @@
 --    entity, a currency that is not the entity's, or a malformed or
 --    unbalanced payload pauses the batch with a safe problem code and writes
 --    nothing for the row. A donor must still be active and a fund still open
---    and not a system fund, as the dry run requires.
+--    and not a system fund, as the dry run requires. For a new gift the
+--    transaction holds shared row locks on the entity, donor, parties and
+--    allocation targets through posting. Targets lock in kind and UUID
+--    order regardless of the order of the lines in the file.
 -- 2. tenant_guard.commit_import(uuid, uuid, text, jsonb, text) refuses with
 --    55000 dry_run_stale when, after this batch was created, another batch
 --    of the same organization and source committed, or another batch of the
@@ -129,6 +132,7 @@ DECLARE
   v_line_count BIGINT;
   v_bad_lines BIGINT;
   v_line_total NUMERIC;
+  v_target RECORD;
   v_binding private.import_bindings%ROWTYPE;
 BEGIN
   SELECT b.source, b.actor_id, b.assignment_id
@@ -241,7 +245,8 @@ BEGIN
     INTO v_entity_currency
     FROM public.legal_entities AS le
    WHERE le.tenant_id = p_tenant_id
-     AND le.id = v_entity_id;
+     AND le.id = v_entity_id
+     FOR SHARE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'gift_target_unavailable' USING HINT = 'import_pause';
@@ -251,45 +256,53 @@ BEGIN
     RAISE EXCEPTION 'gift_currency_mismatch' USING HINT = 'import_pause';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1
-      FROM public.donors AS d
-      JOIN public.parties AS p
-        ON p.tenant_id = d.tenant_id
-       AND p.id = d.party_id
-     WHERE d.tenant_id = p_tenant_id
-       AND d.id = v_donor_id
-       AND d.status = 'active'
-       AND p.import_archived_at IS NULL
-  ) OR EXISTS (
-    SELECT 1
-      FROM pg_catalog.jsonb_array_elements(v_lines) AS l(value)
-     WHERE NOT CASE l.value->>'kind'
-             WHEN 'fund' THEN EXISTS (
-               SELECT 1
-                 FROM public.funds AS f
-                WHERE f.tenant_id = p_tenant_id
-                  AND f.id = (l.value->>'target_ref')::uuid
-                  AND f.legal_entity_id = v_entity_id
-                  AND f.is_active
-                  AND f.is_reserved_fee_cover IS FALSE
-                  AND f.system_purpose IS NULL
-             )
-             ELSE EXISTS (
-               SELECT 1
-                 FROM public.missionaries AS m
-                 JOIN public.parties AS p
-                   ON p.tenant_id = m.tenant_id
-                  AND p.id = m.party_id
-                WHERE m.tenant_id = p_tenant_id
-                  AND m.id = (l.value->>'target_ref')::uuid
-                  AND m.legal_entity_id = v_entity_id
-                  AND p.import_archived_at IS NULL
-             )
-           END
-  ) THEN
+  PERFORM 1
+    FROM public.donors AS d
+    JOIN public.parties AS p
+      ON p.tenant_id = d.tenant_id
+     AND p.id = d.party_id
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = v_donor_id
+     AND d.status = 'active'
+     AND p.import_archived_at IS NULL
+     FOR SHARE OF d, p;
+
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'gift_target_unavailable' USING HINT = 'import_pause';
   END IF;
+
+  FOR v_target IN
+    SELECT DISTINCT l.value->>'kind' AS kind, (l.value->>'target_ref')::uuid AS id
+      FROM pg_catalog.jsonb_array_elements(v_lines) AS l(value)
+     ORDER BY kind, id
+  LOOP
+    IF v_target.kind = 'fund' THEN
+      PERFORM 1
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.id = v_target.id
+         AND f.legal_entity_id = v_entity_id
+         AND f.is_active
+         AND f.is_reserved_fee_cover IS FALSE
+         AND f.system_purpose IS NULL
+         FOR SHARE;
+    ELSE
+      PERFORM 1
+        FROM public.missionaries AS m
+        JOIN public.parties AS p
+          ON p.tenant_id = m.tenant_id
+         AND p.id = m.party_id
+       WHERE m.tenant_id = p_tenant_id
+         AND m.id = v_target.id
+         AND m.legal_entity_id = v_entity_id
+         AND p.import_archived_at IS NULL
+         FOR SHARE OF m, p;
+    END IF;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'gift_target_unavailable' USING HINT = 'import_pause';
+    END IF;
+  END LOOP;
 
   INSERT INTO public.posted_gifts (
     id,
