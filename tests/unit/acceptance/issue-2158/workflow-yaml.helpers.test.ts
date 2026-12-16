@@ -315,6 +315,20 @@ describe("isForkAwareRunsOnExpression (evaluated per event)", () => {
 });
 
 describe("referencesSecrets", () => {
+  it.each(["secrets.X &&", "github.TOKEN ||"])(
+    "detects a malformed expression mentioning %s",
+    (body) => {
+      expect(referencesSecrets({ env: { A: `\${{ ${body} }}` } })).toBe(true);
+    },
+  );
+
+  it.each(["vars.secretsFile &&", "vars.my_token ||", "github.repository &&"])(
+    "ignores a malformed expression without a standalone secret name: %s",
+    (body) => {
+      expect(referencesSecrets({ run: `echo "\${{ ${body} }}"` })).toBe(false);
+    },
+  );
+
   it.each([
     ["secrets.X", { env: { A: `\${{ secrets.X }}` } }],
     ["secrets['X']", { with: { token: `\${{ secrets['X'] }}` } }],
@@ -340,6 +354,15 @@ describe("fork-reject step ordering and job-level secrets", () => {
     "runs-on": FORK_AWARE_RUNS_ON,
     steps: [REJECT_STEP, { uses: "actions/checkout@v4" }],
     ...overrides,
+  });
+
+  it("reports job-level secret use for a malformed token expression", () => {
+    const job = forkJob({ env: { T: `\${{ github.token && }}` } });
+
+    expect(forkRejectProblems(job)).toContain(
+      "job-level keys reference secrets in a fork-reachable job",
+    );
+    expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
   it("passes when the reject step is first and nothing job-level reads secrets", () => {
