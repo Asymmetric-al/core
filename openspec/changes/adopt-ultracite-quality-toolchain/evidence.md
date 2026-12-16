@@ -3523,3 +3523,28 @@ node scripts/e2e/run-auth-mail.mjs tests/e2e/auth-password-recovery.spec.ts test
 
 The run covers local Core origins. It does not establish parity for every
 older journey or cover the hosted domain check in N8.
+
+## E127. Native Windows Codex edit hook [X]
+
+The standalone Windows checkout `al2728-wf7-native-clean-1612` used commit
+`87ba76a565`. Its Git tree matches the merge at `8214f98732`. A clean
+`bun install --frozen-lockfile --backend=copyfile` installed 1,953 packages.
+The probe used Codex CLI 0.178.0 in native app-server mode, Oxfmt 0.81.0
+and Oxlint 1.96.0. The isolated `al2728-wf7-codex-profile-1612` settings
+trusted this checkout and the reviewed command in `.codex/hooks.json`.
+The normal Codex configuration had the same hash before and after.
+
+The hook list showed one enabled, trusted `PostToolUse` command for
+`apply_patch`. Each of two separate turns completed one patch and one
+hook invocation. Oxfmt rewrote the disposable script in both turns.
+After the first edit, both the hook result and the assistant's message
+identified `no-debugger` at 2:3, `no-eq-null` at 3:10 and
+`require-readable-spacing` at 3:3. The second edit removed the offending
+code. The hook and assistant reported formatting only. Direct untyped
+lint and formatting checks passed. Removing the probe left Git clean.
+
+The linked Windows worktrees `t3-608efe9f-142eb8d05eee6516` and
+`al2728-giving-publish-e846f0813` returned empty hook lists in the
+discovery check. E124 records the T3 edits. Native success here does
+not establish hook delivery in T3. The Cursor provider stopped before
+the edit again, so there is no Cursor observation to count.

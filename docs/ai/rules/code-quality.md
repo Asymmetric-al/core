@@ -143,6 +143,10 @@ from the rules below by hand rather than relying on autofix:
   feedback is missing, run `bun run format:check <paths>` and, for JS/TS,
   `bun run lint:fast -- <paths>`. Check the active harness and worktree
   before assuming the hook ran.
+- **Codex:** In the checkout you edit, use `/hooks` to check that the
+  `apply_patch` hook from `.codex/hooks.json` is listed and enabled. Review
+  the command and its script before granting trust. A linked worktree can
+  have an empty hook list even when the file is present.
 - **Before commit:** `.husky/pre-commit` checks for partially staged files
   before and after read-only lint-staged tasks. These check staged JS/TS with
   untyped Oxlint and staged files with `oxfmt --check`. Set aside unstaged
