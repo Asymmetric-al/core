@@ -183,10 +183,12 @@ describe("shared form accessible relationships", () => {
     // Base UI Switch labels both its focusable root and hidden form input.
     expect(screen.getAllByLabelText(name)).toContain(control);
     expect(control.id).not.toBe("");
+  });
 
-    if (name === "Amount") {
-      expect(control.id).toBe("custom-amount");
-    }
+  it("keeps the custom id on the Amount textbox", () => {
+    render(<FormExample />);
+    const control = screen.getByRole("textbox", { name: "Amount" });
+    expect(control.id).toBe("custom-amount");
   });
 
   it("links visible validation errors and descriptions, then removes resolved errors", async () => {
@@ -201,7 +203,9 @@ describe("shared form accessible relationships", () => {
     assert.isNotNull(describedBy);
     const descriptionIds = describedBy.split(" ");
     expect(
-      descriptionIds.map((id) => document.getElementById(id)?.textContent),
+      descriptionIds.map(
+        (id) => document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent,
+      ),
     ).toEqual(["Enter your full name", "Name is required"]);
     expect(input.getAttribute("aria-invalid")).toBe("true");
 
@@ -212,9 +216,10 @@ describe("shared form accessible relationships", () => {
     expect(input.getAttribute("aria-invalid")).toBe("false");
     const descriptionId = input.getAttribute("aria-describedby");
     assert.isNotNull(descriptionId);
-    expect(document.getElementById(descriptionId)?.textContent).toBe(
-      "Enter your full name",
-    );
+    expect(
+      document.querySelector(`[id="${CSS.escape(descriptionId)}"]`)
+        ?.textContent,
+    ).toBe("Enter your full name");
   });
 
   it("names the select and its open listbox after the field label, not the selected value", async () => {

@@ -108,7 +108,7 @@ test("ties each published update's reactions to its title", () => {
     screen
       .getAllByRole("button", { name: "Love 0" })
       .map((button) => button.getAttribute("aria-describedby"))
-      .map((ids) => document.getElementById(ids ?? "")?.textContent),
+      .map((ids) => document.querySelector(`[id="${ids ?? ""}"]`)?.textContent),
   ).toEqual(["New classroom", "Clinic opening"]);
   expect(
     screen.getByRole("button", {

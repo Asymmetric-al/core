@@ -182,7 +182,7 @@ describe("the HTTP engagement transport reports failures", () => {
 
     const failure = await httpEngagementTransport
       .listComments("update-1")
-      .catch((error: Error) => error);
+      .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(EngagementError);
     expect(failure).toMatchObject({ code, retryable, status });
@@ -194,7 +194,7 @@ describe("the HTTP engagement transport reports failures", () => {
 
     const failure = await httpEngagementTransport
       .addComment("update-1", "Amen")
-      .catch((error: Error) => error);
+      .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(EngagementError);
     expect(failure).toMatchObject({

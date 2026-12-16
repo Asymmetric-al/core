@@ -10,7 +10,7 @@ import {
 } from "../../../../../../packages/ui/components/primitives/map";
 
 const mapMocks = vi.hoisted(() => {
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     return {
       loaded: () => true,
       on: vi.fn(),
@@ -20,11 +20,11 @@ const mapMocks = vi.hoisted(() => {
       setStyle: vi.fn(),
       flyTo: vi.fn(),
     };
-  });
+  }
 
-  const Marker = vi.fn(function MarkerConstructor(options: {
-    element: HTMLElement;
-  }) {
+  const Map = vi.fn(MapConstructor);
+
+  function MarkerConstructor(options: { element: HTMLElement }) {
     const marker = {
       setLngLat: () => marker,
       addTo: () => {
@@ -36,7 +36,9 @@ const mapMocks = vi.hoisted(() => {
     };
 
     return marker;
-  });
+  }
+
+  const Marker = vi.fn(MarkerConstructor);
 
   return {
     Map,
@@ -55,8 +57,6 @@ vi.mock("maplibre-gl", () => ({
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
-
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 vi.mock("next-themes", () => ({
   useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),

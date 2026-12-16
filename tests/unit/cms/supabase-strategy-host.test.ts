@@ -1,3 +1,5 @@
+import { AuthSessionMissingError, createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createWebStudioCallerResolver } from "../../../apps/admin/src/cms/auth/supabase-strategy";
@@ -12,14 +14,25 @@ const createSupabaseClient = vi.fn(
   ) => {
     names.push(options.cookieOptions.name);
 
-    return {
+    const client = createClient<Database>(_url, _key, {
       auth: {
-        getUser: async () => ({ data: { user: null }, error: null }),
-        getSession: async () => ({ data: { session: null }, error: null }),
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
       },
-      rpc: vi.fn(async () => ({ data: null, error: null })),
-      from: vi.fn(),
-    };
+      global: { fetch: async () => Response.json(null) },
+    });
+
+    vi.spyOn(client.auth, "getUser").mockResolvedValue({
+      data: { user: null },
+      error: new AuthSessionMissingError(),
+    });
+    vi.spyOn(client.auth, "getSession").mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+
+    return client;
   },
 );
 
@@ -45,7 +58,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A8(b): Web Studio's two server-client site
     "the caller resolver names the cookie from the request's own address %s, as openCoreSession does",
     async (url, name) => {
       const resolve = createWebStudioCallerResolver({
-        createSupabaseClient: createSupabaseClient as never,
+        createSupabaseClient,
         readWebStudioCookie: async () => null,
       });
 

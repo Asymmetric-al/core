@@ -33,6 +33,7 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 import {
   createEngineState,
@@ -54,7 +55,7 @@ vi.mock("sonner", () => ({
 }));
 
 beforeAll(() => {
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: (query: string) => ({
@@ -96,11 +97,9 @@ function gateSetReaction(inner: EngagementTransport) {
     setReaction(updateId, kind, active, signal) {
       started += 1;
 
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         queued.push(() => {
-          inner
-            .setReaction(updateId, kind, active, signal)
-            .then(resolve, reject);
+          resolve(inner.setReaction(updateId, kind, active, signal));
         });
       });
     },
@@ -768,10 +767,7 @@ describe("ReactionBar interactive", () => {
     for (const kind of kinds) {
       expect(
         screen.getByRole("button", {
-          name: new RegExp(
-            kind === "love" ? "love" : kind === "prayer" ? "pray" : "fire",
-            "i",
-          ),
+          name: new RegExp(kind === "prayer" ? "pray" : kind, "i"),
         }),
       ).toBeTruthy();
     }

@@ -147,7 +147,12 @@ async function failThenHoldRetry() {
 
 test("retries the profile request in place, then lands on the page heading", async () => {
   const reload = vi.fn();
-  vi.stubGlobal("location", { ...window.location, reload });
+  vi.stubGlobal("location", {
+    href: window.location.href,
+    origin: window.location.origin,
+    pathname: window.location.pathname,
+    reload,
+  });
   const { button, answer } = await failThenHoldRetry();
   expect(reload).not.toHaveBeenCalled();
 

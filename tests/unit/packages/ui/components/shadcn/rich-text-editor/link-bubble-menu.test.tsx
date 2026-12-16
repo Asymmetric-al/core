@@ -196,6 +196,6 @@ describe("rich-text-editor/link-bubble-menu", () => {
       </InEditor>,
     );
 
-    expect(bubbleMenuShouldShowResults.some((v) => v === false)).toBe(true);
+    expect(bubbleMenuShouldShowResults).toContain(false);
   });
 });

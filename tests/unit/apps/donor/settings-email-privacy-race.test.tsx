@@ -2,7 +2,15 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import type { ComponentType } from "react";
-import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
+import {
+  beforeEach,
+  afterEach,
+  assert,
+  beforeAll,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
@@ -80,11 +88,6 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
-
 let DonorSettingsPage: ComponentType;
 
 beforeAll(async () => {
@@ -94,7 +97,18 @@ beforeAll(async () => {
   DonorSettingsPage = module.default;
 }, 20_000);
 
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   store.reset();
 });

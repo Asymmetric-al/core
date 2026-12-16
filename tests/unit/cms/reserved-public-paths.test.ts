@@ -22,12 +22,6 @@ vi.mock("next/headers", () => ({
     }),
 }));
 
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("not found");
-  },
-}));
-
 const app = "apps/donor/app";
 const route = "(public)/(solid)/[[...cmsSlug]]";
 
@@ -122,7 +116,10 @@ describe("the public catch-all streams again, and still refuses a reserved slug 
       await expect(page.generateMetadata(props)).resolves.toEqual({
         title: "Page not found",
       });
-      await expect(page.default(props)).rejects.toThrow("not found");
+      await expect(page.default(props)).rejects.toMatchObject({
+        digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+        message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
       expect(fetchPage).not.toHaveBeenCalled();
       vi.unstubAllEnvs();
     },

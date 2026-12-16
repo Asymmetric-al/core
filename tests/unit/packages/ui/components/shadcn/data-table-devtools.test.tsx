@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
@@ -56,7 +57,7 @@ beforeAll(() => {
     Element.prototype.scrollIntoView = () => {};
   }
 
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -74,12 +75,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("DataTable devtoolsKey", () => {

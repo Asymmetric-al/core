@@ -9,26 +9,35 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { assert, afterEach, expect, test, vi } from "vitest";
+import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 
 import { EditDonorDialog } from "../../../../apps/missionary/app/donors/edit-donor-dialog";
 
-import type { updateDonorDetails } from "../../../../apps/missionary/app/donors/donor-mutation-client";
+import { z } from "zod";
 
-const boundary = vi.hoisted(() => ({
-  update: vi.fn<typeof updateDonorDetails>(),
-}));
+const transport =
+  vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
 
-vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  updateDonorDetails: boundary.update,
-}));
+beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
+});
+
+async function patch([path, init]: [string, RequestInit]) {
+  expect(path).toMatch(/^\/api\/missionary\/donors\/[^/]+$/);
+  expect(init.method).toBe("PATCH");
+
+  return z
+    .looseObject({ name: z.string().optional() })
+    .parse(await new Response(init.body).json());
+}
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  boundary.update.mockReset();
+  transport.mockReset();
+  vi.unstubAllGlobals();
 });
 
 const donor = {
@@ -56,9 +65,9 @@ function pressSave() {
 
 test("parks focus on the form while saving, then returns it to Save on failure", async () => {
   let finish!: (value: { ok: false; error: string }) => void;
-  boundary.update.mockReturnValueOnce(
+  transport.mockReturnValueOnce(
     new Promise((resolve) => {
-      finish = resolve;
+      finish = (body) => resolve(Response.json(body, { status: 500 }));
     }),
   );
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -107,13 +116,18 @@ function Page() {
 test("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
   const { toast } = await import("sonner");
   vi.mocked(toast.error).mockClear();
-  boundary.update.mockResolvedValueOnce({
-    ok: false,
-    error:
-      "Your sign-in isn’t connected to a worker record in this organization yet.",
-    status: 409,
-    code: "WORKER_RECORD_NOT_SET_UP",
-  });
+  transport.mockResolvedValueOnce(
+    Response.json(
+      {
+        ok: false,
+        error:
+          "Your sign-in isn’t connected to a worker record in this organization yet.",
+        status: 409,
+        code: "WORKER_RECORD_NOT_SET_UP",
+      },
+      { status: 409 },
+    ),
+  );
   vi.spyOn(console, "error").mockImplementation(() => {});
   render(<Page />);
   fireEvent.change(screen.getByLabelText("Full name"), {
@@ -148,22 +162,22 @@ test("moves focus to the first invalid field when validation stops the save (fix
   pressSave();
   await waitFor(() => expect(document.activeElement).toBe(name));
   expect(name.getAttribute("aria-invalid")).toBe("true");
-  expect(boundary.update).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
 });
 
 test("saves a change of name alone for a partner with no e-mail, with no e-mail field and no e-mail in what it sends (fix round F17 case 4; red: the required e-mail stops the save)", async () => {
-  boundary.update.mockResolvedValueOnce({ ok: true });
+  transport.mockResolvedValueOnce(Response.json({ ok: true }));
   await openDialog({ ...donor, email: "" });
   expect(screen.queryByLabelText("Email")).toBeNull();
   fireEvent.change(screen.getByLabelText("Full name"), {
     target: { value: "Avery Stone Jr" },
   });
   pressSave();
-  await waitFor(() => expect(boundary.update).toHaveBeenCalledOnce());
+  await waitFor(() => expect(transport).toHaveBeenCalledOnce());
 
-  const [call] = boundary.update.mock.calls;
+  const [call] = transport.mock.calls;
   assert.isDefined(call);
-  const [{ value }] = call;
+  const value = await patch(call);
 
   expect(value.name).toBe("Avery Stone Jr");
   expect(value).not.toHaveProperty("email");
@@ -174,11 +188,11 @@ test("closes without a request when Save is pressed with nothing changed (audit 
   render(<EditDonorDialog donor={donor} open onOpenChange={onOpenChange} />);
   pressSave();
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  expect(boundary.update).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
 });
 
 test("sends only the changed field, never the address it did not touch (audit 3 H2)", async () => {
-  boundary.update.mockResolvedValueOnce({ ok: true });
+  transport.mockResolvedValueOnce(Response.json({ ok: true }));
 
   const partner = {
     ...donor,
@@ -193,11 +207,11 @@ test("sends only the changed field, never the address it did not touch (audit 3 
     target: { value: "+1-416-555-0199" },
   });
   pressSave();
-  await waitFor(() => expect(boundary.update).toHaveBeenCalledOnce());
+  await waitFor(() => expect(transport).toHaveBeenCalledOnce());
 
-  const [call] = boundary.update.mock.calls;
+  const [call] = transport.mock.calls;
   assert.isDefined(call);
-  const [{ value }] = call;
+  const value = await patch(call);
 
   expect(value).toEqual({ phone: "+1-416-555-0199" });
 });
@@ -253,7 +267,7 @@ function StalePartnerPage({
 }
 
 test("Audit C1 F8.1: before the refresh after a save lands, the dialog compares with the saved values, so setting a field back is sent and Cancel shows the saved value", async () => {
-  boundary.update.mockResolvedValue({ ok: true });
+  transport.mockImplementation(async () => Response.json({ ok: true }));
 
   const { rerender } = render(
     <StalePartnerPage source={{ ...donor, phone: "+1-416-555-0100" }} />,
@@ -284,8 +298,8 @@ test("Audit C1 F8.1: before the refresh after a save lands, the dialog compares 
 
   fireEvent.change(phone(), { target: { value: "+1-416-555-0100" } });
   pressSave();
-  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(2));
-  expect(boundary.update.mock.calls.map(([call]) => call.value)).toEqual([
+  await waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+  await expect(Promise.all(transport.mock.calls.map(patch))).resolves.toEqual([
     { phone: "+1-416-555-0199" },
     { phone: "+1-416-555-0100" },
   ]);

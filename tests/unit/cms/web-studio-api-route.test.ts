@@ -1,3 +1,7 @@
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -496,13 +500,15 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     name: "Forbidden",
   });
 
-  function refusalFor(
+  async function refusalFor(
     refusal: Parameters<typeof markWebStudioRefusal>[1] | null,
     error = forbidden,
   ) {
-    const req: NonNullable<Parameters<typeof markWebStudioRefusal>[0]> = {
-      context: {},
-    };
+    const payload = new BasePayload();
+    payload.config = await (
+      await import("../../../apps/admin/payload.config")
+    ).default;
+    const req = await createPayloadRequest({ payload });
 
     if (refusal) {
       markWebStudioRefusal(req, refusal);
@@ -512,7 +518,7 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
       error,
       req,
       context: req.context,
-    } as never);
+    });
 
     assert(!(result instanceof Promise));
 
@@ -522,9 +528,9 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     };
   }
 
-  it("is a JSON 401 for an expired session, never a redirect", () => {
+  it("is a JSON 401 for an expired session, never a redirect", async () => {
     const message = "Your session has ended. Sign in again to continue.";
-    expect(refusalFor("no_session")).toEqual({
+    await expect(refusalFor("no_session")).resolves.toEqual({
       status: 401,
       // A top-level message for any reader, Payload's errors for its own
       // screens, an empty `docs` so Payload's bulk actions show the message
@@ -535,8 +541,8 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     });
   });
 
-  it("is a 409 asking for a reload when the page was opened for another organization", () => {
-    expect(refusalFor("scope_mismatch")).toMatchObject({
+  it("is a 409 asking for a reload when the page was opened for another organization", async () => {
+    await expect(refusalFor("scope_mismatch")).resolves.toMatchObject({
       status: 409,
       response: {
         message: reloadMessage,
@@ -547,19 +553,21 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     });
   });
 
-  it("stays a 403 without a usable organization", () => {
-    expect(refusalFor("no_selection")).toMatchObject({
+  it("stays a 403 without a usable organization", async () => {
+    await expect(refusalFor("no_selection")).resolves.toMatchObject({
       status: 403,
       header: "no_selection",
     });
   });
 
-  it("turns a marked UnauthorizedError from preferences operations into the refusal response and header", () => {
+  it("turns a marked UnauthorizedError from preferences operations into the refusal response and header", async () => {
     const unauthorized = Object.assign(new Error("Unauthorized"), {
       name: "UnauthorizedError",
     });
 
-    expect(refusalFor("scope_mismatch", unauthorized)).toMatchObject({
+    await expect(
+      refusalFor("scope_mismatch", unauthorized),
+    ).resolves.toMatchObject({
       status: 409,
       response: {
         message: reloadMessage,
@@ -570,14 +578,14 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     });
   });
 
-  it("leaves every other error, and a refusal of a signed-in caller, as Payload made it", () => {
-    expect(refusalFor(null)).toEqual({ header: null });
-    expect(
+  it("leaves every other error, and a refusal of a signed-in caller, as Payload made it", async () => {
+    await expect(refusalFor(null)).resolves.toEqual({ header: null });
+    await expect(
       refusalFor(
         "no_session",
         Object.assign(new Error("x"), { name: "ValidationError" }),
       ),
-    ).toEqual({ header: null });
+    ).resolves.toEqual({ header: null });
   });
 });
 

@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { Client } from "pg";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { getLogger } from "../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -1015,12 +1015,6 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
 });
 
 describe("what the installed Postgres adapter's logger receives when the role check refuses (832, T-B6)", () => {
-  const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
-
-  const dbPostgresUrl = pathToFileURL(
-    adminRequire.resolve("@payloadcms/db-postgres"),
-  ).href;
-
   const LEAKS = [
     "synthetic-db.internal.example",
     "hunter2",
@@ -1033,40 +1027,49 @@ describe("what the installed Postgres adapter's logger receives when the role ch
   function fakeClient(
     query: () => Promise<{ rows: PayloadDatabaseSessionRoleRow[] }>,
   ) {
-    return class FakeClient extends EventEmitter {
-      connect(callback: (error: Error | null) => void) {
-        queueMicrotask(() => callback(null));
-      }
-      query() {
-        return query();
-      }
-      end(callback?: () => void) {
-        callback?.();
+    function installRoleQuery(session: {
+      connect: (ready: (error: null) => void) => void;
+      query: (
+        text: string,
+      ) => Promise<{ rows: PayloadDatabaseSessionRoleRow[] }>;
+      end: (closed: () => void) => void;
+    }) {
+      vi.spyOn(session, "connect").mockImplementation((ready) => {
+        queueMicrotask(() => ready(null));
+      });
+      vi.spyOn(session, "query").mockImplementation(query);
+      vi.spyOn(session, "end").mockImplementation((closed) => {
+        closed();
+      });
+    }
+
+    return class RoleCheckClient extends Client {
+      constructor() {
+        super();
+        installRoleQuery(this);
       }
     };
   }
 
-  let postgresAdapter: (args: Record<string, unknown>) => {
-    init: (args: unknown) => unknown;
-  };
+  let postgresAdapter: typeof import("../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js").postgresAdapter;
 
   beforeAll(async () => {
-    ({ postgresAdapter } = (await import(dbPostgresUrl)) as {
-      postgresAdapter: typeof postgresAdapter;
-    });
+    ({ postgresAdapter } =
+      await import("../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js"));
   }, 180_000);
 
   async function connectThroughAdapter(
     query: () => Promise<{ rows: PayloadDatabaseSessionRoleRow[] }>,
   ) {
+    const payload = new BasePayload();
+    payload.logger = getLogger();
+
     const logger = {
-      error:
-        vi.fn<
-          (entry: { err: Error & { code?: string }; msg: string }) => void
-        >(),
-      info: vi.fn(),
-      warn: vi.fn(),
+      error: vi.spyOn(payload.logger, "error").mockImplementation(() => {}),
     };
+
+    vi.spyOn(payload.logger, "info").mockImplementation(() => {});
+    vi.spyOn(payload.logger, "warn").mockImplementation(() => {});
 
     const { pool } = resolvePayloadDatabaseConfig({
       PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
@@ -1074,13 +1077,16 @@ describe("what the installed Postgres adapter's logger receives when the role ch
       VERCEL_ENV: "production",
     });
 
+    const options = { ...pool, Client: fakeClient(query) };
+
     const adapter = postgresAdapter({
       migrationDir: path.resolve("apps/admin/src/migrations"),
-      pool: { ...pool, Client: fakeClient(query) },
-    }).init({ payload: { logger } }) as {
-      connect: () => Promise<void>;
-      initializing: Promise<void>;
-    };
+      pool: options,
+    }).init({ payload });
+
+    if (!adapter.connect) {
+      throw new Error("No adapter connection");
+    }
 
     adapter.initializing.catch(() => {});
 
@@ -1127,9 +1133,14 @@ describe("what the installed Postgres adapter's logger receives when the role ch
 
       const logged = logger.error.mock.calls[0];
       assert.isDefined(logged);
-      const [{ err, msg }] = logged;
 
-      expect(err.code).toBe(code);
+      const { err, msg } = z
+        .object({ err: z.instanceof(Error), msg: z.string() })
+        .parse(logged[0]);
+
+      const { code: loggedCode } = z.object({ code: z.string() }).parse(err);
+
+      expect(loggedCode).toBe(code);
       expect(err.cause).toBeUndefined();
       expectNothingLeaked(msg);
       expectNothingLeaked(err.message);
@@ -1150,9 +1161,14 @@ describe("what the installed Postgres adapter's logger receives when the role ch
 
       const logged = logger.error.mock.calls[0];
       assert.isDefined(logged);
-      const [{ err, msg }] = logged;
 
-      expect(err.code).toBe("session-role-query-timeout");
+      const { err, msg } = z
+        .object({ err: z.instanceof(Error), msg: z.string() })
+        .parse(logged[0]);
+
+      const { code: loggedCode } = z.object({ code: z.string() }).parse(err);
+
+      expect(loggedCode).toBe("session-role-query-timeout");
       expectNothingLeaked(msg);
     } finally {
       vi.useRealTimers();

@@ -64,6 +64,18 @@ function SelectPartner() {
   );
 }
 
+function mediaMatches(query: string) {
+  if (query.includes("max-width")) {
+    return window.innerWidth <= Number(/max-width:\s*(\d+)/.exec(query)?.[1]);
+  }
+
+  if (query.includes("min-width")) {
+    return window.innerWidth >= Number(/min-width:\s*(\d+)/.exec(query)?.[1]);
+  }
+
+  return query.includes("prefers-reduced-motion");
+}
+
 beforeEach(() => {
   fixture.rows = [
     {
@@ -119,11 +131,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: query.includes("max-width")
-        ? window.innerWidth <= Number(query.match(/max-width:\s*(\d+)/)?.[1])
-        : query.includes("min-width")
-          ? window.innerWidth >= Number(query.match(/min-width:\s*(\d+)/)?.[1])
-          : query.includes("prefers-reduced-motion"),
+      matches: mediaMatches(query),
       media: query,
       onchange: null,
       addEventListener: vi.fn(),

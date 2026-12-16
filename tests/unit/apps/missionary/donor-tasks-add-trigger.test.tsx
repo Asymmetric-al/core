@@ -28,7 +28,7 @@ const boundaries = vi.hoisted(() => {
     profile: { id: "missionary-fixture" },
     taskWrites,
     donorRead,
-    ownApiFetch: vi.fn(async (path: string, init: RequestInit = {}) => {
+    fetch: vi.fn(async (path: string, init: RequestInit = {}) => {
       if (path.startsWith("/api/missionary/donors")) {
         donorRead(path);
 
@@ -82,14 +82,11 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: boundaries.ownApiFetch,
-}));
-
 const { DonorTasks } =
   await import("../../../../apps/missionary/app/donors/donor-tasks");
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", boundaries.fetch);
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -127,7 +124,7 @@ function expectNoTaskWrites() {
   expect(boundaries.reopenTask).not.toHaveBeenCalled();
   expect(boundaries.deleteTask).not.toHaveBeenCalled();
   expect(boundaries.refresh).not.toHaveBeenCalled();
-  expect(boundaries.ownApiFetch).not.toHaveBeenCalledWith(
+  expect(boundaries.fetch).not.toHaveBeenCalledWith(
     expect.stringMatching(/^\/api\/missionary\/tasks/),
     expect.anything(),
   );

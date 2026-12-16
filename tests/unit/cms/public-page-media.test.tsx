@@ -1,19 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import type { ComponentProps } from "react";
+import { ImageConfigContext } from "next/dist/shared/lib/image-config-context.shared-runtime";
+import { imageConfigDefault } from "next/dist/shared/lib/image-config";
+import type { ReactElement } from "react";
 
-// next/image validates hostnames against the running app's image config,
-// which does not exist under vitest — pass through to a plain img so the
-// tests assert THIS contract (fail-safe resolution, alt, dimensions), not
-// Next internals.
-vi.mock("next/image", () => ({
-  default: (props: ComponentProps<"img"> & { priority?: boolean }) => {
-    const { priority: _priority, sizes: _sizes, alt, ...imgProps } = props;
-
-    return <img {...imgProps} alt={alt} />;
-  },
-}));
+function renderMedia(element: ReactElement) {
+  return renderToStaticMarkup(
+    <ImageConfigContext value={{ ...imageConfigDefault, unoptimized: true }}>
+      {element}
+    </ImageConfigContext>,
+  );
+}
 
 type PublicPageMediaModule =
   typeof import("../../../apps/donor/components/cms/public-page-media");
@@ -107,7 +105,7 @@ describe("readMediaBearingBlocks", () => {
 
 describe("PublicCmsPageMedia", () => {
   it("renders hero and media-feature images via next/image with alt text and resolved public URLs", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMedia(
       <PublicCmsPageMedia
         layout={[HERO_BLOCK, MEDIA_FEATURE_BLOCK]}
         cmsBaseUrl={CMS_BASE_URL}
@@ -118,6 +116,7 @@ describe("PublicCmsPageMedia", () => {
       'src="http://127.0.0.1:3030/web-studio/api/media/file/jane.jpg"',
     );
     expect(markup).toContain('alt="Jane in field"');
+
     expect(markup).toContain('width="1200"');
     expect(markup).toContain('height="800"');
     // Media-only seam: block text (title/body) is #530's template, not media
@@ -130,7 +129,7 @@ describe("PublicCmsPageMedia", () => {
   });
 
   it("falls back to the media document caption when the block has none", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMedia(
       <PublicCmsPageMedia
         layout={[{ ...MEDIA_FEATURE_BLOCK, mediaCaption: null }]}
         cmsBaseUrl={CMS_BASE_URL}
@@ -141,7 +140,7 @@ describe("PublicCmsPageMedia", () => {
   });
 
   it("renders nothing at all when no media resolves (fail-safe, no empty shells)", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMedia(
       <PublicCmsPageMedia
         layout={[
           { ...HERO_BLOCK, backgroundImage: "44" },
@@ -155,7 +154,7 @@ describe("PublicCmsPageMedia", () => {
   });
 
   it("never renders a raw Payload media object's private fields", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMedia(
       <PublicCmsPageMedia
         layout={[
           {
@@ -181,7 +180,7 @@ describe("PublicCmsPageMedia", () => {
   });
 
   it("does not render media when the CMS base URL is unavailable (no unresolvable relative sources)", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMedia(
       <PublicCmsPageMedia layout={[HERO_BLOCK]} cmsBaseUrl={null} />,
     );
 

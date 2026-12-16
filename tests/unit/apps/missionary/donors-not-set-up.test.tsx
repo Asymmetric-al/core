@@ -73,24 +73,9 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock("../../../../apps/missionary/app/donors/donors-page-stats", () => ({
-  DonorsPageStats: () => null,
-}));
-
 vi.mock("../../../../apps/missionary/app/donors/donors-page-detail", () => ({
   DonorsPageDetail: () => null,
 }));
-
-vi.mock("../../../../apps/missionary/app/donors/donors-page-dialogs", () => ({
-  DonorsPageActivityDialogs: () => null,
-}));
-
-vi.mock(
-  "../../../../apps/missionary/app/donors/open-partner-from-link",
-  () => ({
-    OpenPartnerFromLink: () => null,
-  }),
-);
 
 const NOT_SET_UP_BODY = {
   error:

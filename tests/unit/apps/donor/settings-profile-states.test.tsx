@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { assert, afterEach, expect, test, vi } from "vitest";
+import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
@@ -57,12 +57,18 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.resetAllMocks();
   fixture.isLoading = false;
@@ -82,7 +88,7 @@ function describedText(input: HTMLElement) {
   return (input.getAttribute("aria-describedby") ?? "")
     .split(/\s+/)
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -188,13 +194,7 @@ test("shows each settings tab loading, not a blank form or a failure, while a fi
 });
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function failToLoad({ cached = false } = {}) {

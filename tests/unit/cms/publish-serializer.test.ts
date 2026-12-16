@@ -851,30 +851,41 @@ describe("AL-2680 publish serializer", () => {
           },
         );
 
-      if (buttonHref === null) {
-        const dropped = publish();
-        expect({
-          blocks: dropped.body.blocks,
-          pagePaths: dropped.referencedPagePaths,
-          workerIds: dropped.referencedWorkerIds,
-          fundIds: dropped.referencedFundIds,
-        }).toEqual({ blocks: [], pagePaths: [], workerIds: [], fundIds: [] });
+      const outcome = () => {
+        try {
+          const serialized = publish();
 
-        return;
-      }
+          const targets = {
+            pagePaths: serialized.referencedPagePaths,
+            workerIds: serialized.referencedWorkerIds,
+            fundIds: serialized.referencedFundIds,
+          };
 
-      if (unreadable) {
-        expect(publish).toThrow(/an address Web Studio cannot read/);
+          return buttonHref === null
+            ? { blocks: serialized.body.blocks, ...targets }
+            : targets;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message.includes("an address Web Studio cannot read")
+          ) {
+            return "unreadable";
+          }
 
-        return;
-      }
+          throw error;
+        }
+      };
 
-      const serialized = publish();
-      expect({
-        pagePaths: serialized.referencedPagePaths,
-        workerIds: serialized.referencedWorkerIds,
-        fundIds: serialized.referencedFundIds,
-      }).toEqual({ pagePaths, workerIds, fundIds });
+      const accepted = unreadable
+        ? "unreadable"
+        : { pagePaths, workerIds, fundIds };
+
+      const expected =
+        buttonHref === null
+          ? { blocks: [], pagePaths: [], workerIds: [], fundIds: [] }
+          : accepted;
+
+      expect(outcome()).toEqual(expected);
     },
   );
 

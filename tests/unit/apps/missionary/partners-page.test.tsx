@@ -158,9 +158,9 @@ describe("open partner in the desktop roster", () => {
     assert.isNotNull(openRow);
     const otherRow = openControl("Roster Partner A").closest("tr");
     assert.isNotNull(otherRow);
-    expect(openControl("Roster Partner A").getAttribute("aria-current")).toBe(
-      null,
-    );
+    expect(
+      openControl("Roster Partner A").getAttribute("aria-current"),
+    ).toBeNull();
     // The table's own selected row: a muted fill.
     expect(openRow.getAttribute("data-state")).toBe("selected");
     expect(otherRow.getAttribute("data-state")).not.toBe("selected");
@@ -347,9 +347,9 @@ describe("partner open on a phone", () => {
       expect.arrayContaining(["px-4", "sm:px-6"]),
     );
 
-    const cues = Array.from(
-      frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true']"),
-    );
+    const cues = [
+      ...frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true']"),
+    ];
 
     expect(cues).toHaveLength(2);
     const [start, end] = cues;
@@ -387,7 +387,7 @@ describe("partner open on a phone", () => {
     const TABS = ["Overview", "Tasks", "Contact", "Recurring", "Giving"];
     const WIDTHS = [79, 54, 71, 77.56, 59.8];
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: Element) {
+      function measureRail(this: Element) {
         if (this.getAttribute("data-slot") === "scroll-area-viewport") {
           return new DOMRect(RAIL.left, 220, RAIL.width, 44);
         }

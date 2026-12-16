@@ -24,13 +24,15 @@ const h = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: { error: h.toastError } }));
 
-function StatementButton() {
+function StatementButton({ downloads }: { downloads: Promise<void>[] }) {
   const { download, buttonProps } = useOwnApiDownload();
 
   return (
     <Button
       {...buttonProps}
-      onClick={() => void download("/api/donor/statements/2026")}
+      onClick={() => {
+        downloads.push(download("/api/donor/statements/2026"));
+      }}
     >
       2026 giving statement
     </Button>
@@ -88,7 +90,8 @@ describe("useOwnApiDownload", () => {
         clicked(this.href, this.download);
       },
     );
-    render(<StatementButton />);
+    const downloads: Promise<void>[] = [];
+    render(<StatementButton downloads={downloads} />);
 
     const button = screen.getByRole("button", {
       name: "2026 giving statement",
@@ -109,7 +112,10 @@ describe("useOwnApiDownload", () => {
     expect(h.send).toHaveBeenCalledOnce();
 
     expectStatementRequest();
-    await act(async () => finish(new Response("file")));
+    await act(async () => {
+      finish(new Response("file"));
+      await Promise.all(downloads);
+    });
     expect(clicked).toHaveBeenCalledExactlyOnceWith(
       "blob:download",
       "download",
@@ -134,12 +140,14 @@ describe("useOwnApiDownload", () => {
       h.send.mockResolvedValueOnce(
         Response.json({ error: "Unauthorized" }, { status }),
       );
-      render(<StatementButton />);
+      const downloads: Promise<void>[] = [];
+      render(<StatementButton downloads={downloads} />);
 
       fireEvent.click(
         screen.getByRole("button", { name: "2026 giving statement" }),
       );
 
+      await Promise.all(downloads);
       await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
       expectStatementRequest();
       expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {
@@ -153,12 +161,14 @@ describe("useOwnApiDownload", () => {
 
   it("tells a lost connection in plain words", async () => {
     h.send.mockRejectedValue(new TypeError("Failed to fetch"));
-    render(<StatementButton />);
+    const downloads: Promise<void>[] = [];
+    render(<StatementButton downloads={downloads} />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "2026 giving statement" }),
     );
 
+    await Promise.all(downloads);
     await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
     expectStatementRequest();
     expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {

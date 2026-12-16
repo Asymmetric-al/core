@@ -11,7 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { useWorkerFeedPageView } from "../../../../apps/missionary/app/feed/use-worker-feed-page-view";
@@ -208,7 +208,11 @@ test("does not autosave on rights regain after eviction, but rearms after an exp
 
   const view = render(<AccessView />);
   await waitFor(() => expect(feed.isLoadingDrafts).toBe(false));
-  act(() => feed.handleEditDraft(feed.drafts[0]!));
+  act(() => {
+    const [loadedDraft] = feed.drafts;
+    assert.isDefined(loadedDraft);
+    feed.handleEditDraft(loadedDraft);
+  });
   expect(feed.hasUnsavedWriting).toBe(false);
   const cleanUnload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(cleanUnload);
@@ -428,7 +432,11 @@ test("does not dispatch a queued publish after the composer is discarded", async
   });
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoadingDrafts).toBe(false));
-  act(() => feed.handleEditDraft(feed.drafts[0]!));
+  act(() => {
+    const [loadedDraft] = feed.drafts;
+    assert.isDefined(loadedDraft);
+    feed.handleEditDraft(loadedDraft);
+  });
   vi.useFakeTimers();
   act(() => feed.setPostContent("Ready to publish"));
   await act(async () => {

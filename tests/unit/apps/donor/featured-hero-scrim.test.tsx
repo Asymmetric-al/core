@@ -1,25 +1,10 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { assert, afterEach, expect, test, vi } from "vitest";
+
+import { assert, afterEach, expect, test } from "vitest";
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
 import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
-
-vi.mock("next/image", () => ({
-  default: ({
-    src,
-    alt,
-    fill: _fill,
-    unoptimized: _unoptimized,
-    ...props
-  }: {
-    src: string;
-    alt: string;
-    fill?: boolean;
-    unoptimized?: boolean;
-  }) => <img src={src} alt={alt} {...props} />,
-}));
 
 afterEach(cleanup);
 

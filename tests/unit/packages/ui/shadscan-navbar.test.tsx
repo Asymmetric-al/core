@@ -80,7 +80,7 @@ test("removes closed mobile links from keyboard navigation and owns dismissal wi
       shortName="GH"
     />,
   );
-  expect(document.getElementById("mobile-menu")).toBeNull();
+  expect(document.querySelector("#mobile-menu")).toBeNull();
   const trigger = screen.getByRole("button", { name: "Open menu" });
   fireEvent.click(trigger);
   await expect(

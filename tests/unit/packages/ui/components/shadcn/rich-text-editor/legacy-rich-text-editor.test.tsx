@@ -2,7 +2,7 @@
 /** #2407 PR (a) (B): LegacyRichTextEditor uploads through the server route. */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { LegacyRichTextEditor } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 import type { EditorImagePurpose } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
@@ -33,7 +33,9 @@ function upload(imagePurpose: EditorImagePurpose = "care-note") {
     type: "image/png",
   });
 
-  fireEvent.change(container.querySelector('input[type="file"]')!, {
+  const input = container.querySelector('input[type="file"]');
+  assert.instanceOf(input, HTMLInputElement);
+  fireEvent.change(input, {
     target: { files: [file] },
   });
 
@@ -65,9 +67,13 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
         ),
       ),
     );
-    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    const request = fetch.mock.calls[0];
+    assert.isDefined(request);
+    const [url, init] = request;
+    assert.isDefined(init);
     expect(url).toBe("/api/upload/editor-image");
-    const body = init.body as FormData;
+    const { body } = init;
+    assert.instanceOf(body, FormData);
     expect([body.get("purpose"), body.get("file")]).toEqual([
       "care-note",
       file,
@@ -125,7 +131,10 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
         ),
       ),
     );
-    const [, init] = fetch.mock.calls[0] as [string, RequestInit];
+    const request = fetch.mock.calls[0];
+    assert.isDefined(request);
+    const [, init] = request;
+    assert.isDefined(init);
     expect(new Headers(init.headers).has("authorization")).toBe(false);
   });
 });

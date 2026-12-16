@@ -22,6 +22,7 @@ import {
 } from "@testing-library/react";
 import * as React from "react";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -30,6 +31,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 import { DataTablePagination } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
@@ -42,7 +44,6 @@ import type {
   ColumnDef,
   PaginationState,
   RowSelectionState,
-  Updater,
 } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type Person = {
@@ -74,7 +75,7 @@ beforeAll(() => {
     Element.prototype.scrollIntoView = () => {};
   }
 
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -92,12 +93,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 function renderPeopleTable() {
@@ -151,9 +152,9 @@ describe("memoized action bar behavior", () => {
       screen.queryByRole("button", { name: "Clear selection" }),
     ).toBeNull();
 
-    fireEvent.click(
-      screen.getAllByRole("checkbox", { name: "Select row" })[0] as Element,
-    );
+    const first = screen.getAllByRole("checkbox", { name: "Select row" })[0];
+    assert.isDefined(first);
+    fireEvent.click(first);
 
     expect(screen.getByText("selected")).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
@@ -165,12 +166,6 @@ describe("memoized action bar behavior", () => {
     expect(screen.getByText("0 of 4 row(s) selected")).toBeTruthy();
   });
 });
-
-function resolveUpdater<T>(updater: Updater<T>, previous: T): T {
-  return typeof updater === "function"
-    ? (updater as (old: T) => T)(previous)
-    : updater;
-}
 
 /**
  * Standalone table owner that mirrors the shared layer: `useTable` with the
@@ -192,16 +187,12 @@ function PaginationProbeHarness({
   const table = useTable({
     features: dataTableFeatures,
     data: people,
-    columns: columns as ColumnDef<Person>[],
+    columns,
     getRowId: (row) => row.id,
     state: { rowSelection, pagination },
     enableRowSelection: true,
-    onRowSelectionChange: (updater) => {
-      setRowSelection((old) => resolveUpdater(updater, old));
-    },
-    onPaginationChange: (updater) => {
-      setPagination((old) => resolveUpdater(updater, old));
-    },
+    onRowSelectionChange: setRowSelection,
+    onPaginationChange: setPagination,
   });
 
   const firstRow = table.getRowModel().rows[0];
@@ -230,7 +221,7 @@ describe("pagination chrome focused subscriptions", () => {
     // stable proxied array counts its renders without touching the component.
     const paginationRenderProbe = vi.fn();
 
-    const probedPageSizes = new Proxy([2, 4] as readonly number[], {
+    const probedPageSizes: readonly number[] = new Proxy([2, 4], {
       get(target, property, receiver) {
         if (property === "map") {
           paginationRenderProbe();
@@ -238,7 +229,7 @@ describe("pagination chrome focused subscriptions", () => {
 
         return Reflect.get(target, property, receiver) as unknown;
       },
-    }) as readonly number[];
+    });
 
     render(<PaginationProbeHarness pageSizes={probedPageSizes} />);
 

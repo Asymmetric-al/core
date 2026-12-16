@@ -49,12 +49,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
   redirect: h.redirect,
 }));
 
-// The header's own behaviour has its own suites; here it is a marker.
-vi.mock(
-  "../../../../apps/donor/features/donor/components/donor-portal-header",
-  () => ({ DonorPortalHeader: () => null }),
-);
-
 const USER = "00000000-0000-4000-9000-0000000000d1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ROW = "00000000-0000-4000-8000-0000000000d1";

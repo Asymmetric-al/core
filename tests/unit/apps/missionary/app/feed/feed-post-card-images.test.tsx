@@ -12,6 +12,17 @@ type Post = Parameters<typeof PublishedPostCard>[0]["post"];
 const PHOTO_A = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 const PHOTO_B = "1c0e9b63-4d2f-4e8b-8f32-6a7b8c9d0e1f";
 
+function Observer() {
+  return {
+    observe() {},
+    unobserve() {},
+    disconnect() {},
+    takeRecords() {
+      return [];
+    },
+  };
+}
+
 beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -26,17 +37,7 @@ beforeEach(() => {
   }));
 
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
-    vi.stubGlobal(
-      name,
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-        takeRecords() {
-          return [];
-        }
-      },
-    );
+    vi.stubGlobal(name, Observer);
   }
 });
 

@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { afterEach, expect, test, vi } from "vitest";
 
 // Use the admin workspace's public client export so the preferences mock and
@@ -39,11 +40,10 @@ type ActivityItem = {
 };
 
 const fixture = vi.hoisted(() => ({
-  pathname: "/web-studio",
   items: [] as ActivityItem[],
   collections: undefined as { slug: string }[] | undefined,
   serverFunctionMissing: false,
-  getPreference: vi.fn(async (key: string): Promise<unknown> => {
+  getPreference: vi.fn(async (key: string) => {
     if (key === "web-studio.navCollapsed") {
       return { collapsed: false };
     }
@@ -62,7 +62,21 @@ const fixture = vi.hoisted(() => ({
     return null;
   }),
   setPreference: vi.fn(),
-  serverFunction: vi.fn(async (_call: unknown): Promise<unknown> => null),
+  serverFunction: vi.fn(
+    async (_call: {
+      name: string;
+      args: {
+        type: string;
+        limit: number;
+        page: number;
+        excludedCollections: string[];
+      };
+    }): Promise<{
+      items: ActivityItem[];
+      page: number;
+      totalDocs: number;
+    } | null> => null,
+  ),
   permissions: undefined as unknown,
   push: vi.fn<RouterAdapterRouter["push"]>(),
   replace: vi.fn(),
@@ -93,8 +107,6 @@ vi.mock(
   },
 );
 
-vi.mock("next/navigation", () => ({ usePathname: () => fixture.pathname }));
-
 function configured() {
   return [...STUDIO_SLUGS, ...OTHER_SLUGS].map((slug) => ({ slug }));
 }
@@ -104,7 +116,6 @@ function quarterlyUpdate(): ActivityItem {
 }
 
 function resetFixture() {
-  fixture.pathname = "/web-studio";
   fixture.permissions = undefined;
   fixture.items = [quarterlyUpdate()];
   fixture.collections = configured();
@@ -134,27 +145,27 @@ function NativeLink({ href, children, ...props }: LinkAdapterProps) {
 }
 
 function renderRail(pathname: string) {
-  fixture.pathname = pathname;
-
   return render(
-    <RouterAdapterContext
-      value={{
-        Link: NativeLink,
-        pathname,
-        params: {},
-        searchParams: new URLSearchParams(),
-        router: {
-          push: fixture.push,
-          replace: fixture.replace,
-          refresh: vi.fn<() => void>(),
-          back: vi.fn<() => void>(),
-          forward: vi.fn(),
-          prefetch: vi.fn(),
-        },
-      }}
-    >
-      <StudioNavRail />
-    </RouterAdapterContext>,
+    <PathnameContext value={pathname}>
+      <RouterAdapterContext
+        value={{
+          Link: NativeLink,
+          pathname,
+          params: {},
+          searchParams: new URLSearchParams(),
+          router: {
+            push: fixture.push,
+            replace: fixture.replace,
+            refresh: vi.fn<() => void>(),
+            back: vi.fn<() => void>(),
+            forward: vi.fn(),
+            prefetch: vi.fn(),
+          },
+        }}
+      >
+        <StudioNavRail />
+      </RouterAdapterContext>
+    </PathnameContext>,
   );
 }
 

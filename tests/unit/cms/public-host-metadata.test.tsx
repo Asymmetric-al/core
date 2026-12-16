@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const S1 = "00000000-0000-4000-8000-0000000000b1";
@@ -23,31 +22,6 @@ const readPublicSite = vi.hoisted(() =>
 
 vi.mock("next/headers", () => ({
   headers: async () => state.headers,
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a data-policy-aware="" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("@asym/api/cms/public", () => ({

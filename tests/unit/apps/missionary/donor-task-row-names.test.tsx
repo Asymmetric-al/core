@@ -3,14 +3,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ReactNode } from "react";
-
 const tasks = vi.hoisted(() => ({
   completeTask: vi.fn(),
   reopenTask: vi.fn(),
 }));
 
 vi.mock("@asym/lib/hooks", () => ({
+  useAuth: () => ({ profile: { id: "missionary-fixture" } }),
   useTasks: () => ({
     filteredTasks: [
       {
@@ -39,11 +38,6 @@ vi.mock("@asym/lib/hooks", () => ({
     deleteTask: vi.fn(),
     refresh: vi.fn(),
   }),
-}));
-
-// Editing is a separate service-backed flow; retain its actual trigger.
-vi.mock("@asym/missionary/components/task-dialog", () => ({
-  TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
 }));
 
 const { DonorTasks } =

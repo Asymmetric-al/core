@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import {
   cleanup,
@@ -242,7 +242,7 @@ test("keeps the hidden chart out of the tab order", () => {
   // Recharts 3 makes the chart surface focusable by default; a focusable
   // element inside aria-hidden would be announced as nothing.
   const source = readFileSync(
-    join(
+    path.join(
       process.cwd(),
       "apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-chart.tsx",
     ),

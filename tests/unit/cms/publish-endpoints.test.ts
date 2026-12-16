@@ -577,15 +577,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     const res = await webStudioHeadsEndpoint.handler(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+
+    const expectedFilters: unknown = expect.arrayContaining([
+      { parent: { equals: PAGE_DOC } },
+      { latest: { equals: true } },
+      { "version.tenant": { equals: TENANT } },
+      { "version.site": { equals: SITE } },
+    ]);
+
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          and: expect.arrayContaining([
-            { parent: { equals: PAGE_DOC } },
-            { latest: { equals: true } },
-            { "version.tenant": { equals: TENANT } },
-            { "version.site": { equals: SITE } },
-          ]),
+          and: expectedFilters,
         },
       }),
     );

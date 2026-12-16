@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
@@ -53,10 +53,6 @@ vi.mock("@asym/auth/tenant-server", () => ({
 
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
-
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
   // The sidebar identity subscribes to client auth state; stay "loading".
@@ -66,7 +62,13 @@ vi.mock("@asym/auth/client-session", () => ({
 let layoutShell: (children: ReactNode) => ReactElement;
 
 beforeAll(async () => {
-  layoutShell = await shellFromLayout();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+
+  try {
+    layoutShell = await shellFromLayout();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 /** The shell exactly as `app/layout.tsx` composes it (A24). */

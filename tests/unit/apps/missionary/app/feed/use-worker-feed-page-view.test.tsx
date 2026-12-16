@@ -42,6 +42,13 @@ vi.mock("sonner", () => ({
   },
 }));
 
+function firstDraft(drafts: readonly Post[]) {
+  const [draft] = drafts;
+  assert.isDefined(draft);
+
+  return draft;
+}
+
 function jsonResponse(status: number, body: unknown): Response {
   return Response.json(body, { status });
 }
@@ -141,8 +148,8 @@ describe("useWorkerFeedPageView initial loads", () => {
       },
     ];
 
-    fetchMock.mockImplementation(async (input) => {
-      const url = input instanceof Request ? input.url : input.toString();
+    fetchMock.mockImplementation(async (input: Request | string) => {
+      const url = input instanceof Request ? input.url : input;
 
       if (url.startsWith("/api/follower-requests?")) {
         return jsonResponse(200, { requests });
@@ -1585,7 +1592,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const patched = /^\/api\/posts\/([^/?]+)$/.exec(url);
 
       if (patched && init?.method === "PATCH") {
-        const row = storedPost(patched[1]!);
+        const id = patched[1];
+        assert.isDefined(id);
+        const row = storedPost(id);
         const body = readPost(init);
         sent.push(body.expected_updated_at);
 
@@ -1635,7 +1644,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       }
 
       if (patched && init?.method === "DELETE") {
-        stored.delete(patched[1]!);
+        const id = patched[1];
+        assert.isDefined(id);
+        stored.delete(id);
 
         return jsonResponse(200, { success: true });
       }
@@ -1643,7 +1654,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
 
       if (withdrawn) {
-        const row = storedPost(withdrawn[1]!);
+        const id = withdrawn[1];
+        assert.isDefined(id);
+        const row = storedPost(id);
 
         if (!["submitted", "approved"].includes(row.review_state ?? "")) {
           return jsonResponse(409, {
@@ -1713,10 +1726,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     const { sent } = server();
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
-    act(() => result.current.handleEditDraft(result.current.drafts[0]!));
+    act(() =>
+      result.current.handleEditDraft(firstDraft(result.current.drafts)),
+    );
     act(() => result.current.setPostContent("<p>Two</p>"));
     await act(() => result.current.handlePost("draft"));
-    act(() => result.current.handleEditDraft(result.current.drafts[0]!));
+    act(() =>
+      result.current.handleEditDraft(firstDraft(result.current.drafts)),
+    );
     act(() => result.current.setPostContent("<p>Three</p>"));
     await act(() => result.current.handlePost("draft"));
     expect(sent).toEqual([R1, R2]);
@@ -1728,7 +1745,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    act(() => result.current.handleEditDraft(result.current.drafts[0]!));
+    act(() =>
+      result.current.handleEditDraft(firstDraft(result.current.drafts)),
+    );
     act(() => result.current.setPostContent("<p>Two</p>"));
     await act(async () => {
       vi.advanceTimersByTime(31_000);
@@ -1757,8 +1776,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       const row =
         list === "drafts"
-          ? view.result.current.drafts[0]!
-          : view.result.current.posts[0]!;
+          ? view.result.current.drafts[0]
+          : view.result.current.posts[0];
+
+      assert.isDefined(row);
 
       act(() => view.result.current.handleEditDraft(row));
 
@@ -1986,7 +2007,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const view = remountable();
       await waitFor(() => expect(view.result.current.drafts).toHaveLength(1));
       act(() =>
-        view.result.current.handleEditDraft(view.result.current.drafts[0]!),
+        view.result.current.handleEditDraft(
+          firstDraft(view.result.current.drafts),
+        ),
       );
 
       return view;
@@ -2139,7 +2162,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const view = await editingDraft();
       act(() => view.result.current.setPostContent("<p>Mine</p>"));
       act(() =>
-        view.result.current.requestEditPost(view.result.current.drafts[0]!),
+        view.result.current.requestEditPost(
+          firstDraft(view.result.current.drafts),
+        ),
       );
       expect(view.result.current.pendingEdit?.id).toBe("draft-1");
       expect(view.result.current.postContent).toBe("<p>Mine</p>");
@@ -2171,7 +2196,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       await act(() => view.result.current.handlePost("draft"));
       expect(view.result.current.saveHold).toBeNull();
       act(() =>
-        view.result.current.handleEditDraft(view.result.current.drafts[0]!),
+        view.result.current.handleEditDraft(
+          firstDraft(view.result.current.drafts),
+        ),
       );
       act(() => view.result.current.setPostContent("<p>Next</p>"));
       await act(() => view.result.current.handlePost("draft"));
@@ -2330,7 +2357,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           saving = view.result.current.handlePost("draft");
         });
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
-        const id = [...srv.stored.keys()][0]!;
+        const [id] = srv.stored.keys();
+        assert.isDefined(id);
         act(() => view.remount());
         await waitFor(() =>
           expect(view.result.current.isLoadingDrafts).toBe(false),
@@ -2363,7 +2391,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           saving = view.result.current.handlePost("draft");
         });
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
-        const id = [...srv.stored.keys()][0]!;
+        const [id] = srv.stored.keys();
+        assert.isDefined(id);
         act(() => view.remount());
         await waitFor(() =>
           expect(view.result.current.drafts.map((d) => d.id)).toEqual([id]),
@@ -2448,7 +2477,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.saveHold?.message).toBe(CHANGED);
         expect(view.result.current.hasUnsavedWriting).toBe(true);
         act(() =>
-          view.result.current.requestEditPost(view.result.current.drafts[0]!),
+          view.result.current.requestEditPost(
+            firstDraft(view.result.current.drafts),
+          ),
         );
         expect(view.result.current.pendingEdit?.id).toBe("draft-1");
         act(() => view.result.current.cancelEditPost());
@@ -2831,7 +2862,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const view = await editingDraft();
         act(() =>
           view.result.current.handleEditDraft({
-            ...view.result.current.drafts[0]!,
+            ...firstDraft(view.result.current.drafts),
             updated_at: undefined,
           }),
         );

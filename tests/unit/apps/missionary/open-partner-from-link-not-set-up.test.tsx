@@ -17,12 +17,9 @@ const fixture = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: fixture.toast }));
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/donors",
+  useRouter: () => ({ replace: fixture.replace }),
   useSearchParams: () => new URLSearchParams("partner=gone-partner"),
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  useRoutePathname: () => "/donors",
-  useTenantRouter: () => ({ replace: fixture.replace }),
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({

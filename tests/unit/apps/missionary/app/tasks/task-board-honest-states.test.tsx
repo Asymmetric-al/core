@@ -31,7 +31,9 @@ function makeTask(overrides: Partial<Task>): Task {
 }
 
 const state = vi.hoisted(() => ({
-  tasks: [] as Task[],
+  tasks: new Array<
+    Omit<Task, "status"> & { status: Task["status"] | "pending" }
+  >(),
   error: null as string | null,
   overdue: 0,
   dueToday: 0,
@@ -57,10 +59,6 @@ vi.mock("@asym/lib/hooks", () => ({
       dueToday: state.dueToday,
     },
   }),
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 /** Opens the list and picks one of its filter tabs. */
@@ -106,7 +104,9 @@ test.each(["List view", "Board view"])(
       fireEvent.click(screen.getByRole("tab", { name: "Done" }));
     }
 
-    const search = screen.getByPlaceholderText("Search tasks…");
+    const search =
+      screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+
     fireEvent.change(search, { target: { value: "unmatched search" } });
     await expect(
       screen.findByRole("heading", { name: "No matching tasks" }),
@@ -119,7 +119,7 @@ test.each(["List view", "Board view"])(
     reset.focus();
     fireEvent.click(reset);
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect((search as HTMLInputElement).value).toBe("");
+    expect(search.value).toBe("");
     await expect(screen.findByText("Send thank-you")).resolves.toBeTruthy();
 
     if (view === "List view") {
@@ -133,7 +133,7 @@ test.each(["List view", "Board view"])(
 test("keeps the board rendering when a task has a status it has no column for", () => {
   state.tasks = [
     makeTask({}),
-    makeTask({ id: "task-2", title: "Legacy", status: "pending" as never }),
+    { ...makeTask({ id: "task-2", title: "Legacy" }), status: "pending" },
   ];
   render(<TasksPage />);
   expect(screen.getByRole("heading", { name: "To do 1" })).toBeTruthy();

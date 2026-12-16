@@ -1,4 +1,9 @@
-import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import type { PayloadRequest } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { Pages } from "../../../apps/admin/src/cms/collections/pages";
@@ -23,7 +28,37 @@ type Lock =
   | { user: string; updatedAt: boolean }
   | { unexpected: boolean };
 
-function makeReq({
+async function pageRequest(
+  user: { id: string; collection: string },
+  lockDocuments?: { duration: number },
+) {
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  const pages = payload.config.collections.find(({ slug }) => slug === "pages");
+
+  if (!pages) {
+    throw new Error("Missing pages collection");
+  }
+
+  payload.collections = { pages: { config: { ...pages, lockDocuments } } };
+
+  return await createPayloadRequest({ payload, user });
+}
+
+function pagesOf(req: PayloadRequest) {
+  const pages = req.payload.collections.pages;
+
+  if (!pages) {
+    throw new Error("Missing pages collection");
+  }
+
+  return pages;
+}
+
+async function makeReq({
   locks = [],
   lockDocuments,
   versionMissing = false,
@@ -32,25 +67,38 @@ function makeReq({
   lockDocuments?: { duration: number };
   versionMissing?: boolean;
 } = {}) {
-  const find = vi.fn(async () => ({ docs: locks }));
+  const req = await pageRequest(
+    { id: ME, collection: "principal-links" },
+    lockDocuments,
+  );
 
-  const findVersionByID = vi.fn(async () => {
-    if (versionMissing) {
-      throw Object.assign(new Error("Not Found"), { status: 404 });
-    }
+  const docs = locks.map((lock, index) => ({ ...lock, id: String(index) }));
 
-    return { id: VERSION, parent: PAGE };
+  const find = vi.spyOn(req.payload, "find").mockResolvedValue({
+    docs,
+    hasNextPage: false,
+    hasPrevPage: false,
+    limit: 0,
+    pagingCounter: 1,
+    totalDocs: docs.length,
+    totalPages: 1,
   });
 
-  const req = {
-    user: { id: ME, collection: "principal-links" },
-    context: {},
-    payload: {
-      collections: { pages: { config: { lockDocuments } } },
-      find,
-      findVersionByID,
-    },
-  };
+  const findVersionByID = vi
+    .spyOn(req.payload, "findVersionByID")
+    .mockImplementation(async () => {
+      if (versionMissing) {
+        throw Object.assign(new Error("Not Found"), { status: 404 });
+      }
+
+      return {
+        id: VERSION,
+        parent: PAGE,
+        version: { id: PAGE },
+        createdAt: "2026-11-25T00:00:00Z",
+        updatedAt: "2026-11-25T00:00:00Z",
+      };
+    });
 
   return { req, find, findVersionByID };
 }
@@ -58,19 +106,38 @@ function makeReq({
 const secondsAgo = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
-async function restore(req: unknown, operation = "restoreVersion") {
-  return await refuseRestoreUnderLock({
-    args: { id: VERSION, draft: true },
-    collection: { slug: "pages" },
-    context: {},
+function operationInput(
+  req: PayloadRequest,
+  operation: "restoreVersion" | "update",
+  args: { id: string; draft: boolean; unpublishAllLocales?: boolean },
+): Parameters<typeof refuseRestoreUnderLock>[0] {
+  const collection = pagesOf(req);
+  const common = { req, context: req.context, collection: collection.config };
+  const input = { ...args, collection, req };
+
+  if (operation === "restoreVersion") {
+    return { ...common, operation, args: input };
+  }
+
+  return {
+    ...common,
     operation,
-    req,
-  } as never);
+    args: { ...input, where: { id: { equals: args.id } }, data: {} },
+  };
+}
+
+async function restore(
+  req: PayloadRequest,
+  operation: "restoreVersion" | "update" = "restoreVersion",
+) {
+  return await refuseRestoreUnderLock(
+    operationInput(req, operation, { id: VERSION, draft: true }),
+  );
 }
 
 describe("a restore over another person's lock is refused (WP6 rest, pull request 2, invariant 7; #2809 F4)", () => {
   it("refuses while another person holds an unexpired lock on the page the version belongs to", async () => {
-    const { req, find, findVersionByID } = makeReq({
+    const { req, find, findVersionByID } = await makeReq({
       locks: [{ user: { value: OTHER }, updatedAt: secondsAgo(10) }],
     });
 
@@ -99,7 +166,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
   });
 
   it("refuses a lock whose holder arrives populated", async () => {
-    const { req } = makeReq({
+    const { req } = await makeReq({
       locks: [{ user: { value: { id: OTHER } }, updatedAt: secondsAgo(10) }],
     });
 
@@ -107,7 +174,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
   });
 
   it("fails closed when a lock document fails schema parsing or has an unreadable timestamp", async () => {
-    const { req: invalidSchemaReq } = makeReq({
+    const { req: invalidSchemaReq } = await makeReq({
       locks: [{ user: "x", updatedAt: true }],
     });
 
@@ -115,7 +182,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
       status: 423,
     });
 
-    const { req: missingDateReq } = makeReq({
+    const { req: missingDateReq } = await makeReq({
       locks: [{ unexpected: true }],
     });
 
@@ -125,7 +192,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
   });
 
   it("lets the holder restore", async () => {
-    const { req } = makeReq({
+    const { req } = await makeReq({
       locks: [{ user: { value: ME }, updatedAt: secondsAgo(10) }],
     });
 
@@ -134,23 +201,25 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
 
   it("lets anyone restore once the lock has expired, at the collection's own duration", async () => {
     const stale = [{ user: { value: OTHER }, updatedAt: secondsAgo(360) }];
-    await expect(restore(makeReq({ locks: stale }).req)).resolves.toMatchObject(
-      { id: VERSION },
-    );
     await expect(
-      restore(makeReq({ locks: stale, lockDocuments: { duration: 900 } }).req),
+      restore((await makeReq({ locks: stale })).req),
+    ).resolves.toMatchObject({ id: VERSION });
+    await expect(
+      restore(
+        (await makeReq({ locks: stale, lockDocuments: { duration: 900 } })).req,
+      ),
     ).rejects.toMatchObject({ status: 423 });
   });
 
   it("passes with no lock, leaves a missing version to the restore's own answer, and reads nothing for another operation", async () => {
-    await expect(restore(makeReq().req)).resolves.toMatchObject({
+    await expect(restore((await makeReq()).req)).resolves.toMatchObject({
       id: VERSION,
     });
     await expect(
-      restore(makeReq({ versionMissing: true }).req),
+      restore((await makeReq({ versionMissing: true })).req),
     ).resolves.toMatchObject({ id: VERSION });
 
-    const { req, find, findVersionByID } = makeReq({
+    const { req, find, findVersionByID } = await makeReq({
       locks: [{ user: { value: OTHER }, updatedAt: secondsAgo(10) }],
     });
 
@@ -173,44 +242,38 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   };
 
   function runWriteMode(
-    req: { user: typeof actorUser; context: object },
-    operation: string,
+    req: PayloadRequest,
+    operation: "restoreVersion" | "update",
     args: { id: string; draft: boolean; unpublishAllLocales?: boolean },
   ) {
-    return recordPageWriteMode({
-      args,
-      collection: { slug: "pages" },
-      context: req.context,
-      operation,
-      req,
-    } as never);
+    return recordPageWriteMode(operationInput(req, operation, args));
   }
 
   function runBeforeValidate(
-    req: { user: typeof actorUser; context: object },
+    req: PayloadRequest,
     operation: "create" | "update",
-    data: { _status: unknown; title?: string },
+    data: { _status: string; title?: string },
   ) {
     const result: unknown = coerceRestoreAsDraft({
-      collection: { slug: "pages" },
+      collection: pagesOf(req).config,
       context: req.context,
       data,
       operation,
       originalDoc: undefined,
       req,
-    } as never);
+    });
 
     assert(isObjectValue(result));
     assert("_status" in result);
-    assert.isString(result._status);
+    assert(isString(result._status));
 
-    return result;
+    return { ...result, _status: result._status };
   }
 
   function ruleCheck(
-    req: { user: typeof actorUser; context: object },
+    req: PayloadRequest,
     operation: "create" | "update",
-    data: { _status: unknown; title?: string },
+    data: { _status: string; title?: string },
   ) {
     const args = {
       req,
@@ -220,7 +283,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
       originalDoc: undefined,
       tenant: TENANT,
       asActor: true,
-    } as never;
+    };
 
     const status = refusePublishedStatus(args);
     const live = refuseLiveWrite(args);
@@ -232,7 +295,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   }
 
   it("coerces _status to draft on restoreVersion with draft: true and passes publish/live rules", async () => {
-    const req = { user: actorUser, context: {} };
+    const req = await pageRequest(actorUser);
     await runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
 
     const coerced = runBeforeValidate(req, "update", {
@@ -249,7 +312,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
       { id: VERSION, draft: false },
       { id: VERSION, draft: true, unpublishAllLocales: true },
     ]) {
-      const req = { user: actorUser, context: {} };
+      const req = await pageRequest(actorUser);
       await runWriteMode(req, "restoreVersion", args);
       const result = runBeforeValidate(req, "update", { _status: "published" });
       expect(result._status).toBe("published");
@@ -258,7 +321,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   });
 
   it("still refuses actor create or update with _status: published, and clears restore mode on later update", async () => {
-    const req = { user: actorUser, context: {} };
+    const req = await pageRequest(actorUser);
     await runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
     await runWriteMode(req, "update", { id: PAGE, draft: true });
     const updated = runBeforeValidate(req, "update", { _status: "published" });
@@ -267,7 +330,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
       expect.objectContaining({ path: "_status" }),
     ]);
 
-    const createReq = { user: actorUser, context: {} };
+    const createReq = await pageRequest(actorUser);
 
     const created = runBeforeValidate(createReq, "create", {
       _status: "published",
@@ -280,7 +343,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   });
 
   it("keeps draft write and restore-as-draft flags when Payload shallow-copies req.context on a nested find", async () => {
-    const draftReq = { user: actorUser, context: {} };
+    const draftReq = await pageRequest(actorUser);
     await runWriteMode(draftReq, "update", { id: PAGE, draft: true });
     draftReq.context = {
       ...draftReq.context,
@@ -289,7 +352,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
 
     expect(ruleCheck(draftReq, "update", { _status: "draft" })).toEqual([]);
 
-    const restoreReq = { user: actorUser, context: {} };
+    const restoreReq = await pageRequest(actorUser);
     await runWriteMode(restoreReq, "restoreVersion", {
       id: VERSION,
       draft: true,
@@ -328,15 +391,16 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     expect(beforeChange).toBeTypeOf("function");
     assert.isDefined(beforeChange);
 
-    const req = {
-      user: actorUser,
-      context: {},
-      t: (key: string) => key,
-      payload: {
-        config: { blocks: [] },
-        find: vi.fn(async () => ({ docs: [{ id: SITE, tenant: TENANT }] })),
-      },
-    };
+    const req = await pageRequest(actorUser);
+    vi.spyOn(req.payload, "find").mockResolvedValue({
+      docs: [{ id: SITE, tenant: TENANT }],
+      hasNextPage: false,
+      hasPrevPage: false,
+      limit: 0,
+      pagingCounter: 1,
+      totalDocs: 1,
+      totalPages: 1,
+    });
 
     const data = {
       tenant: TENANT,
@@ -348,13 +412,13 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     };
 
     const result: unknown = await beforeChange({
-      collection: Pages,
+      collection: pagesOf(req).config,
       context: req.context,
       data,
       operation: "create",
       originalDoc: undefined,
       req,
-    } as never);
+    });
 
     return result;
   }

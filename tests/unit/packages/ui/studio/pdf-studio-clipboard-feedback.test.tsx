@@ -41,7 +41,15 @@ vi.mock("@asym/config/pdf-studio", () => ({
   },
 }));
 
+const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
 afterEach(() => {
+  if (clipboard) {
+    Object.defineProperty(navigator, "clipboard", clipboard);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
+
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -66,7 +74,10 @@ describe("PDF Studio clipboard feedback", () => {
         }),
     );
 
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
       screen.getByRole("button", { name: "Copy Set project ID setting" }),
@@ -83,7 +94,10 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("reports clipboard failure without a successful copy announcement", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("Clipboard denied"));
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
       screen.getByRole("button", { name: "Copy Set project ID setting" }),

@@ -18,11 +18,13 @@ const mapMocks = vi.hoisted(() => {
     }
   }
 
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     throw new GPUInitializationError(
       "Failed to initialize WebGL: check that WebGL2 is supported",
     );
-  });
+  }
+
+  const Map = vi.fn(MapConstructor);
 
   return {
     GPUInitializationError,
@@ -42,8 +44,6 @@ vi.mock("maplibre-gl", () => ({
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
-
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 vi.mock("next-themes", () => ({
   useTheme: () => ({

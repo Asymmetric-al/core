@@ -25,7 +25,7 @@ describe("@asym/ui EmailStudioPreviewDialog", () => {
 
     expect(screen.getByText("May update · A short note")).toBeTruthy();
 
-    const iframe = screen.getByTitle("Email preview") as HTMLIFrameElement;
+    const iframe = screen.getByTitle("Email preview");
     expect(iframe.getAttribute("sandbox")).toBe("");
     expect(iframe.getAttribute("srcdoc")).toBe("<h1>Hello {{first_name}}</h1>");
 
@@ -82,7 +82,7 @@ describe("@asym/ui EmailStudioPreviewDialog", () => {
       />,
     );
 
-    const iframe = screen.getByTitle("Email preview") as HTMLIFrameElement;
+    const iframe = screen.getByTitle("Email preview");
     expect(iframe.className).toContain("w-97.5");
 
     fireEvent.click(screen.getByRole("button", { name: /desktop preview/i }));
@@ -109,7 +109,7 @@ describe("@asym/ui EmailStudioPreviewDialog", () => {
       />,
     );
 
-    const reopened = screen.getByTitle("Email preview") as HTMLIFrameElement;
+    const reopened = screen.getByTitle("Email preview");
     expect(reopened.className).toContain("max-w-190");
     expect(reopened.className).not.toContain("w-97.5");
   });

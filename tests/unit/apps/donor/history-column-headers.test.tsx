@@ -6,27 +6,11 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
+
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
 
 const transactions: Transaction[] = [
   {

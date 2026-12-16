@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { assert, afterEach, beforeEach, expect, test } from "vitest";
 
 import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitives/unsaved-changes-guard";
 
@@ -16,7 +16,8 @@ import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitiv
 let clicks: { href: string; allowed: boolean }[] = [];
 
 const record = (event: MouseEvent) => {
-  const link = (event.target as Element).closest("a");
+  assert.instanceOf(event.target, Element);
+  const link = event.target.closest("a");
 
   if (link) {
     clicks.push({

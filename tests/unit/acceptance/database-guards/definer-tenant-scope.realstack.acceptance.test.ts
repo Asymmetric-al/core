@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { readRowId, readText } from "../issue-2681/postgres-result";
 import { insertPostedGift, seedTenant } from "./harness";
 import type { Tenant } from "./harness";
 import {
@@ -63,12 +64,14 @@ describe.skipIf(!ADMIN_URL)(
     async function createSite(side: Tenant, label: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "INSERT INTO public.sites (tenant_id, name) VALUES ($1, $2) RETURNING id",
-          [side.tenant, `Guard site ${label}`],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.sites (tenant_id, name) VALUES ($1, $2) RETURNING id",
+            [side.tenant, `Guard site ${label}`],
+          )
+        ).rows[0],
+      );
     }
 
     async function verifiedHost(side: Tenant, label: string) {
@@ -196,8 +199,8 @@ describe.skipIf(!ADMIN_URL)(
           headers,
         );
 
-      const hosts = (rows: Record<string, unknown>[]) =>
-        rows.map((r) => r.host as string);
+      const hosts = (rows: Awaited<ReturnType<typeof read>>["rows"]) =>
+        rows.map((r) => readText(r.host));
 
       it("lists tenant A's verified host to tenant A staff, and none of A's hosts to tenant B staff", () =>
         inTx(db, async () => {
@@ -465,12 +468,14 @@ describe.skipIf(!ADMIN_URL)(
       async function createDefaultSiteWithHost(side: Tenant, label: string) {
         await role(db, null);
 
-        const site = (
-          await db.query(
-            "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, true) RETURNING id",
-            [side.tenant, `Default site ${label}`],
-          )
-        ).rows[0].id as string;
+        const site = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, true) RETURNING id",
+              [side.tenant, `Default site ${label}`],
+            )
+          ).rows[0],
+        );
 
         const host = `org-${label.toLowerCase()}-${side.tenant.slice(0, 8)}.guard.example.org`;
         await db.query(
@@ -491,8 +496,8 @@ describe.skipIf(!ADMIN_URL)(
       async function addMembershipWithRole(
         side: Tenant,
         membershipRole: "donor" | "missionary",
-        existingUserId?: string,
-      ): Promise<Staff> {
+        existingUserId?: Staff["user"],
+      ): Promise<Staff & { email: string }> {
         await role(db, null);
         const userId = existingUserId ?? randomUUID();
 
@@ -510,14 +515,16 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const assignment = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+        const assignment = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, $3, true)
              RETURNING id`,
-            [userId, side.tenant, membershipRole],
-          )
-        ).rows[0].id as string;
+              [userId, side.tenant, membershipRole],
+            )
+          ).rows[0],
+        );
 
         return {
           user: userId,

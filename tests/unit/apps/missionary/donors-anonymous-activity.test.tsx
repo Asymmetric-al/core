@@ -19,6 +19,7 @@ import {
   vi,
 } from "vitest";
 
+import { runDetached } from "../../../../packages/database/detached";
 import {
   QueryClient,
   QueryClientProvider,
@@ -36,7 +37,7 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
-  insertActivity: vi.fn(),
+  transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
@@ -53,10 +54,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
-}));
-
-vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  insertDonorActivity: mocks.insertActivity,
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -117,7 +114,12 @@ function Probe() {
       >
         Type note
       </button>
-      <button type="button" onClick={() => void view.noteComposer.save()}>
+      <button
+        type="button"
+        onClick={() => {
+          runDetached(view.noteComposer.save());
+        }}
+      >
         Save note
       </button>
       <output aria-label="Composer open">
@@ -170,7 +172,7 @@ function descriptionOf(element: HTMLElement) {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -218,7 +220,8 @@ function composer() {
 
 beforeEach(() => {
   mocks.rows = [donor("named", false), donor("anon", true)];
-  mocks.insertActivity.mockReset();
+  mocks.transport.mockReset();
+  vi.stubGlobal("fetch", mocks.transport);
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -244,6 +247,7 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
   it("the top bar's Note button is disabled, stays focusable and says why", () => {
     renderPage(<DonorsPageDetail />, "anon");
     expectFocusableWithReason(topBarNoteButton());
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("Log a call, Log a meeting and Log an email are disabled and say why", async () => {
@@ -264,7 +268,7 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     }
 
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("the Overview's note, activity type and Post are disabled and say why", () => {
@@ -314,13 +318,13 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
   });
 
   it("the view model sends nothing when asked to save on an anonymous partner", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
     renderPage(<DonorsPageDetailOverview />, "anon");
     fireEvent.click(screen.getByRole("button", { name: "Type note" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     });
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("an open composer closes when the selection moves to an anonymous partner", async () => {
@@ -340,7 +344,7 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
   });
 
   it("a named partner keeps every activity control (guard)", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
     renderPage(
       <>
         <DonorsPageDetail />
@@ -370,15 +374,20 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
       assert.isNotNull(form);
       fireEvent.submit(form);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
-      donorId: "named",
-      activityType: "meeting",
-      note: "Met for coffee",
-    });
+    expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/named/activities",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          activityType: "meeting",
+          note: "Met for coffee",
+        }),
+      }),
+    );
   });
 
   it("a named partner keeps the Overview composer and its invitation (guard)", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
     renderPage(<DonorsPageDetailOverview />, "named");
     const { note, type, post } = composer();
     expect(note.disabled).toBe(false);
@@ -393,11 +402,16 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     await act(async () => {
       fireEvent.click(post);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
-      donorId: "named",
-      activityType: "note",
-      note: "Called to say thanks",
-    });
+    expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/named/activities",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          activityType: "note",
+          note: "Called to say thanks",
+        }),
+      }),
+    );
   });
 });
 
@@ -427,7 +441,7 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
   }
 
   it("a note typed on a partner who then turns anonymous is gone, and nothing reopens on the next named partner, whose own note starts empty", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
     const refresh = await openNoteOnFirst();
     refresh([donor("named", true), donor("second", false)]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -437,7 +451,7 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     const note = within(reopened).getByLabelText("Activity note");
     assert.instanceOf(note, HTMLTextAreaElement);
     expect(note.value).toBe("");
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("a note typed before the selection moves to an anonymous partner does not reopen on the next named partner", async () => {

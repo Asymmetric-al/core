@@ -93,7 +93,22 @@ async function documentLoadedAt(pathname: string) {
   vi.resetModules();
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation"
-      ? ([{ name: `http://localhost:3005${pathname}` }] as PerformanceEntryList)
+      ? [
+          {
+            name: `http://localhost:3005${pathname}`,
+            entryType: "navigation",
+            startTime: 0,
+            duration: 0,
+            toJSON() {
+              return {
+                name: `http://localhost:3005${pathname}`,
+                entryType: "navigation",
+                duration: 0,
+                startTime: 0,
+              };
+            },
+          },
+        ]
       : [],
   );
   const [path] = pathname.split("?");
@@ -218,11 +233,11 @@ describe("crossing the donor portal's boundary", () => {
       const mod = await documentLoadedAt(screenPath);
       let router: ReturnType<typeof mod.useTenantRouter> | null = null;
 
-      function AuthScreen() {
+      const AuthScreen = () => {
         router = mod.useTenantRouter();
 
         return null;
-      }
+      };
 
       render(
         <mod.PortalSegmentBoundary>
@@ -289,7 +304,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
     return null;
   }
 
-  if (!isValidElement(node)) {
+  if (!isValidElement<object>(node)) {
     return null;
   }
 
@@ -299,9 +314,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
     return node;
   }
 
-  for (const value of Object.values(
-    (node.props ?? {}) as Record<string, unknown>,
-  )) {
+  for (const value of Object.values(node.props ?? {})) {
     const found = findElement(value, name);
 
     if (found) {
@@ -322,12 +335,12 @@ function contains(node: unknown, target: ReactElement): boolean {
     return node.some((child) => contains(child, target));
   }
 
-  if (!isValidElement(node)) {
+  if (!isValidElement<object>(node)) {
     return false;
   }
 
-  return Object.values((node.props ?? {}) as Record<string, unknown>).some(
-    (value) => contains(value, target),
+  return Object.values(node.props ?? {}).some((value) =>
+    contains(value, target),
   );
 }
 

@@ -17,34 +17,30 @@ import {
 
 import type { ReactNode } from "react";
 
+import type {
+  PublicWorkerFrame,
+  PublicProjectFrame,
+} from "../../../../packages/api/src/cms/public/frames";
+
 const HOST = "site-a.example.org";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const WORKER = "00000000-0000-4000-8000-0000000000b1";
 const FUND = "00000000-0000-4000-8000-0000000000c1";
 
-const state = vi.hoisted(() => ({
-  worker: null as unknown,
-  project: null as unknown,
-  accepted: new Set<string>(),
-  reads: [] as unknown[][],
-  asked: [] as unknown[][],
-}));
+interface FrameState {
+  worker: PublicWorkerFrame | null;
+  project: PublicProjectFrame | null;
+  accepted: Set<string>;
+  reads: unknown[][];
+  asked: unknown[][];
+}
 
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
+const state = vi.hoisted((): FrameState => ({
+  worker: null,
+  project: null,
+  accepted: new Set<string>(),
+  reads: [],
+  asked: [],
 }));
 
 vi.mock("@asym/api/cms/public", () => ({
@@ -80,6 +76,7 @@ const PROPS = {
 
 const FRAME = {
   workerId: WORKER,
+  photoAssetId: null,
   name: "Alias ok",
   tagline: "Water for every village",
   story: ["We dig wells.", "We train local teams."],
@@ -153,12 +150,14 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
   });
 
   it("draws the approved photo and update images directly from the media route", async () => {
+    const [update] = FRAME.updates;
+    assert.isDefined(update);
     state.worker = {
       ...FRAME,
       photoAssetId: R1,
       updates: [
         {
-          ...FRAME.updates[0],
+          ...update,
           images: [{ assetId: FUND, alt: "The new well" }],
         },
       ],
@@ -213,6 +212,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
   it("names nobody when the frame has no name: a plain heading, and Give named for the page", async () => {
     state.worker = {
       workerId: WORKER,
+      photoAssetId: null,
       name: null,
       tagline: null,
       story: [],

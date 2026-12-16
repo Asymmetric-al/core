@@ -5,7 +5,10 @@ import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 
 import { serializePageForPublish } from "../../../apps/admin/src/cms/publish-serializer";
 
-function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
+function renderLinkMarkup(
+  url: unknown,
+  fields?: { linkType: "custom"; url: string; newTab?: boolean },
+) {
   const content = {
     root: {
       children: [

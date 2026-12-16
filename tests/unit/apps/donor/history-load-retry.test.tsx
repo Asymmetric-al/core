@@ -42,15 +42,7 @@ vi.mock("next/dynamic", () => ({
 }));
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle;
-    reject = fail;
-  });
-
-  return { promise, resolve, reject };
+  return Promise.withResolvers<T>();
 }
 
 beforeEach(() => {

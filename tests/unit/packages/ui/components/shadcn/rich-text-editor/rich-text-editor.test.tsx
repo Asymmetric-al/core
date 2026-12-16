@@ -190,9 +190,9 @@ describe("rich-text-editor/rich-text-editor", () => {
 
     await waitFor(() => {
       expect(onChange).toHaveBeenCalledWith(expect.any(String));
-      expect(() =>
-        JSON.parse(onChange.mock.calls.at(-1)?.[0] ?? ""),
-      ).not.toThrow();
+      expect(() => {
+        JSON.parse(onChange.mock.calls.at(-1)?.[0] ?? "");
+      }).not.toThrow();
     });
   });
 

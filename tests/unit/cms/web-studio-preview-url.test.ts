@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { beforeAll, afterEach, describe, expect, it, test, vi } from "vitest";
 import { resolveConfiguredDonorOrigin } from "../../../apps/admin/src/cms-ui/web-studio/adapters/resolve-donor-origin";
 import { getWebStudioCollectionConfig } from "../../../apps/admin/src/cms-ui/web-studio/collections/config";
 
@@ -25,10 +29,20 @@ describe("buildDonorPreviewPathForPageSlug", () => {
 });
 
 describe("pagesGeneratePreviewURL", () => {
+  let req: Awaited<ReturnType<typeof createPayloadRequest>>;
+
+  beforeAll(async () => {
+    const payload = new BasePayload();
+    payload.config = await (
+      await import("../../../apps/admin/payload.config")
+    ).default;
+    req = await createPayloadRequest({ payload });
+  });
+
   it("returns an authenticated Web Studio preview path", () => {
     const url = pagesGeneratePreviewURL(
       { id: 123, slug: "about" },
-      { locale: "en", req: {} as never, token: null },
+      { locale: "en", req, token: null },
     );
 
     expect(url).toBe("/web-studio/preview/pages/123");
@@ -37,7 +51,7 @@ describe("pagesGeneratePreviewURL", () => {
   it("falls back to the authenticated collection when the document is unsaved", () => {
     const url = pagesGeneratePreviewURL(
       { slug: "about" },
-      { locale: "en", req: {} as never, token: null },
+      { locale: "en", req, token: null },
     );
 
     expect(url).toBe("/web-studio/collections/pages");
@@ -54,7 +68,7 @@ describe("pagesGeneratePreviewURL", () => {
     expect(
       createWebStudioAuthenticatedPreviewURL("pages")(
         { id: "page_1" },
-        { locale: "en", req: {} as never, token: null },
+        { locale: "en", req, token: null },
       ),
     ).toBe("/web-studio/preview/pages/page_1");
   });

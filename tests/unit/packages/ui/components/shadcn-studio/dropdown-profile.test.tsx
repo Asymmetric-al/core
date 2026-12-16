@@ -8,29 +8,16 @@ import ProfileDropdown, {
   initialsOf,
 } from "../../../../../../packages/ui/components/shadcn-studio/blocks/dropdown-profile";
 
-vi.mock("next/link", async () => {
-  const React = await import("react");
-
-  return {
-    default: ({
-      children,
-      href,
-      ...props
-    }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
-      href: string;
-      children: React.ReactNode;
-    }) => React.createElement("a", { href, ...props }, children),
-  };
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-function TestIcon(props: React.SVGProps<SVGSVGElement>) {
-  return <svg aria-hidden="true" {...props} />;
-}
+const TestIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  (props, ref) => <svg aria-hidden="true" {...props} ref={ref} />,
+);
+
+TestIcon.displayName = "TestIcon";
 
 function renderOpenProfileDropdown(
   props: Partial<React.ComponentProps<typeof ProfileDropdown>> = {},

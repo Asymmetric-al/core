@@ -38,7 +38,7 @@ import type { DonorMutationResult } from "../../../../apps/missionary/app/donors
 
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
-  insertActivity: vi.fn(),
+  transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
@@ -55,10 +55,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
-}));
-
-vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  insertDonorActivity: mocks.insertActivity,
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -91,13 +87,14 @@ function donor(anonymous = false): Donor {
 
 /** A save the test answers when it wants to. */
 function deferred() {
-  let answer!: (value: DonorMutationResult) => void;
+  const { promise, resolve } = Promise.withResolvers<Response>();
 
-  const promise = new Promise<DonorMutationResult>((resolve) => {
-    answer = resolve;
-  });
-
-  return { promise, answer };
+  return {
+    promise,
+    answer(value: DonorMutationResult) {
+      resolve(Response.json(value, { status: value.ok ? 200 : 500 }));
+    },
+  };
 }
 
 function Probe() {
@@ -129,7 +126,8 @@ function renderPage(children: React.ReactNode) {
 
 beforeEach(() => {
   mocks.rows = [donor()];
-  mocks.insertActivity.mockReset();
+  mocks.transport.mockReset();
+  vi.stubGlobal("fetch", mocks.transport);
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -154,7 +152,7 @@ afterEach(() => {
 describe("partner overview Post", () => {
   function startPost() {
     const save = deferred();
-    mocks.insertActivity.mockReturnValueOnce(save.promise);
+    mocks.transport.mockReturnValueOnce(save.promise);
     renderPage(<DonorsPageDetailOverview />);
     const note = screen.getByLabelText("Activity note");
     fireEvent.change(note, { target: { value: "Called to say thanks" } });
@@ -196,7 +194,7 @@ describe("Log call dialog", () => {
   }
 
   it("is a form that saves on submit", async () => {
-    mocks.insertActivity.mockResolvedValueOnce({ ok: true });
+    mocks.transport.mockResolvedValueOnce(Response.json({ ok: true }));
     const dialog = await openDialog();
     const form = dialog.querySelector("form");
     assert.isNotNull(form);
@@ -206,11 +204,16 @@ describe("Log call dialog", () => {
     await act(async () => {
       fireEvent.submit(form);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
-      donorId: "donor-1",
-      activityType: "call",
-      note: "Talked about the trip",
-    });
+    expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/donor-1/activities",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          activityType: "call",
+          note: "Talked about the trip",
+        }),
+      }),
+    );
   });
 
   it("requires a note within the server's 4000-character limit", async () => {
@@ -224,13 +227,13 @@ describe("Log call dialog", () => {
     await act(async () => {
       fireEvent.submit(form);
     });
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("parks focus on the form while saving, then returns it to Save on failure", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const save = deferred();
-    mocks.insertActivity.mockReturnValueOnce(save.promise);
+    mocks.transport.mockReturnValueOnce(save.promise);
     const dialog = await openDialog();
     const saveButton = within(dialog).getByRole("button", { name: "Save" });
     saveButton.focus();
@@ -244,7 +247,7 @@ describe("Log call dialog", () => {
     await act(async () => {
       fireEvent.submit(form);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledOnce();
+    expect(mocks.transport).toHaveBeenCalledOnce();
     await act(async () => save.answer({ ok: false, error: "Fixture" }));
     expect(document.activeElement).toBe(
       within(dialog).getByRole("button", { name: "Save" }),
@@ -262,7 +265,7 @@ describe("anonymous partner actions", () => {
 
     const description = describedBy
       .split(" ")
-      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ");
 
     expect(description).toMatch(reason);
@@ -271,6 +274,7 @@ describe("anonymous partner actions", () => {
   it("keeps contact Edit reachable and says why it is unavailable", () => {
     mocks.rows = [donor(true)];
     renderPage(<DonorsPageDetailContact />);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expectFocusableWithReason(
       screen.getByRole("button", { name: /^Edit/ }),
       /Anonymous partners’ details can’t be edited/,

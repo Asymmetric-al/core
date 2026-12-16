@@ -8,26 +8,28 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, assert, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
 const fixture = vi.hoisted(() => {
-  const givingPreferences: {
+  type GivingPreferences = {
     causes: string[];
     defaultAnonymousToRecipient?: boolean;
-  } = {
+  };
+
+  const givingPreferences = (): GivingPreferences => ({
     causes: ["water"],
     defaultAnonymousToRecipient: false,
-  };
+  });
 
   return {
     snapshotError: null as Error | null,
     pending: false,
-    desktop: false,
+
     mutateAsync: vi.fn(),
-    givingPreferences,
+    givingPreferences: givingPreferences(),
   };
 });
 
@@ -62,17 +64,23 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => fixture.desktop,
-}));
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.resetAllMocks();
   fixture.snapshotError = null;
   fixture.pending = false;
-  fixture.desktop = false;
+
   fixture.givingPreferences = {
     causes: ["water"],
     defaultAnonymousToRecipient: false,
@@ -187,7 +195,7 @@ test("announces profile saving and completion while keeping the save action disa
 function pressEnterIn(field: HTMLInputElement) {
   fireEvent.keyDown(field, { key: "Enter" });
 
-  const defaultButton = Array.from(field.form?.elements ?? []).find(
+  const defaultButton = [...(field.form?.elements ?? [])].find(
     (element): element is HTMLButtonElement =>
       element instanceof HTMLButtonElement && element.type === "submit",
   );
@@ -274,7 +282,7 @@ test("does not save from Enter while a profile save is pending", () => {
 test.each([false, true])(
   "gives profile, email & privacy and security sections keyboard-operated tabs and named panels (desktop=%s)",
   async (desktop) => {
-    fixture.desktop = desktop;
+    vi.stubGlobal("innerWidth", desktop ? 1280 : 800);
     render(<DonorSettingsPage />);
     const profile = screen.getByRole("tab", { name: "Profile" });
     expect(profile.getAttribute("aria-selected")).toBe("true");
@@ -366,11 +374,11 @@ test("saves a switch's changes in click order, so a slow save can't win", async 
 });
 
 test("ignores an older switch failure while the latest choice is saving", async () => {
-  const reject: ((error: Error) => void)[] = [];
+  const failures: ((error: Error) => void)[] = [];
 
   const rejectLater = () =>
-    new Promise<void>((_resolve, fail) => {
-      reject.push(fail);
+    new Promise<void>((_resolve, reject) => {
+      failures.push(reject);
     });
 
   fixture.mutateAsync.mockImplementation(rejectLater);
@@ -385,11 +393,11 @@ test("ignores an older switch failure while the latest choice is saving", async 
   fireEvent.click(news);
   fireEvent.click(news);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
-  await act(async () => reject[0](new Error("Older save failed")));
+  await act(async () => failures[0](new Error("Older save failed")));
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(within(panel).queryByRole("alert")).toBeNull();
   expect(news.getAttribute("aria-checked")).toBe("true");
-  await act(async () => reject[1](new Error("Latest save failed")));
+  await act(async () => failures[1](new Error("Latest save failed")));
   expect(within(panel).getByRole("alert").textContent).toContain(
     "Couldn’t save that change",
   );
@@ -484,7 +492,7 @@ test("shows the sign-in email as text the organization manages", () => {
 });
 
 test("keeps unsaved profile edits when the donor checks another tab", async () => {
-  fixture.desktop = true;
+  vi.stubGlobal("innerWidth", 1280);
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByLabelText("First name"), {
     target: { value: "Ava" },

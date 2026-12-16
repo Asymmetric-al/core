@@ -9,7 +9,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { SidebarProvider } from "@asym/ui/components/shadcn/sidebar";
+import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { SidebarAccountMenu } from "../../../../apps/missionary/components/sidebar-account-menu";
 
 const session = vi.hoisted(() => ({ signOut: vi.fn() }));
@@ -32,24 +33,21 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/ui/components/shadcn/sidebar", async () => {
-  const React = await import("react");
-
-  const Pass = ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
+function AccountMenu() {
+  return (
+    <SidebarProvider>
+      <SidebarAccountMenu roleLabel="Missionary" />
+    </SidebarProvider>
   );
+}
 
-  return {
-    SidebarMenu: Pass,
-    SidebarMenuItem: Pass,
-    SidebarMenuButton: React.forwardRef<
-      HTMLButtonElement,
-      React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: string }
-    >(function SidebarMenuButton({ size: _size, ...props }, ref) {
-      return <button ref={ref} type="button" {...props} />;
-    }),
-    useSidebar: () => ({ isMobile: false, setOpenMobile: vi.fn() }),
-  };
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
 });
 
 afterEach(() => {
@@ -68,7 +66,7 @@ test("keeps sign-out pending until the session operation finishes", async () => 
         finish = resolve;
       }),
   );
-  render(<SidebarAccountMenu roleLabel="Missionary" />);
+  render(<AccountMenu />);
 
   const trigger = screen.getByRole("button", {
     name: "Account menu for Jordan Hale",
@@ -92,7 +90,7 @@ test("keeps sign-out pending until the session operation finishes", async () => 
 });
 
 test("offers settings and help from the account menu", async () => {
-  render(<SidebarAccountMenu roleLabel="Missionary" />);
+  render(<AccountMenu />);
   fireEvent.click(
     screen.getByRole("button", { name: "Account menu for Jordan Hale" }),
   );
@@ -119,7 +117,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
   );
   render(
     <>
-      <SidebarAccountMenu roleLabel="Missionary" />
+      <AccountMenu />
       <ShortcutHelp />
     </>,
   );

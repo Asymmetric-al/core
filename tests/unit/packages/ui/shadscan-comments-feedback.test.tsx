@@ -97,8 +97,8 @@ function pendingPosts() {
 
   const addComment = vi.fn(
     () =>
-      new Promise<{ persisted: false }>((accept, fail) => {
-        posts.push({ accept, fail });
+      new Promise<{ persisted: false }>((resolve, reject) => {
+        posts.push({ accept: resolve, fail: reject });
       }),
   );
 
@@ -137,7 +137,9 @@ test("keeps focus in the composer while a comment posts, then returns it to the 
   expect(input.hasAttribute("disabled")).toBe(true);
   expect(document.activeElement).toBe(form);
 
-  await act(async () => posts[0]!.accept({ persisted: false }));
+  const firstPost = posts[0];
+  assert.isDefined(firstPost);
+  await act(async () => firstPost.accept({ persisted: false }));
   await screen.findByText("Praying for the team");
   expect(input.hasAttribute("disabled")).toBe(false);
   expect(input.value).toBe("");
@@ -149,7 +151,9 @@ test("keeps focus in the composer while a comment posts, then returns it to the 
   send.focus();
   fireEvent.click(send);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[1]!.accept({ persisted: false }));
+  const secondPost = posts[1];
+  assert.isDefined(secondPost);
+  await act(async () => secondPost.accept({ persisted: false }));
   await screen.findByText("And for the clinic");
   expect(input.value).toBe("");
   expect(document.activeElement).toBe(input);
@@ -164,7 +168,9 @@ test("returns focus to where the comment was sent from when it fails, keeping th
   send.focus();
   fireEvent.click(send);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[0]!.fail(new Error("Offline")));
+  const firstPost = posts[0];
+  assert.isDefined(firstPost);
+  await act(async () => firstPost.fail(new Error("Offline")));
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   expect(toast.error).toHaveBeenCalledWith(
     "Couldn't add your comment. Please try again.",
@@ -175,7 +181,9 @@ test("returns focus to where the comment was sent from when it fails, keeping th
   input.focus();
   fireEvent.submit(form);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[1]!.fail(new Error("Offline")));
+  const secondPost = posts[1];
+  assert.isDefined(secondPost);
+  await act(async () => secondPost.fail(new Error("Offline")));
   await waitFor(() => expect(input.hasAttribute("disabled")).toBe(false));
   expect(toast.error).toHaveBeenCalledTimes(2);
   expect(input.value).toBe("Thank you");
@@ -234,7 +242,9 @@ test("keeps focus in the dialog through a retry that loads from nothing: the hea
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));
-  await act(async () => attempts[0]!.reject(new Error("Offline")));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.reject(new Error("Offline")));
   const heading = screen.getByRole("heading", { name: "Comments" });
 
   // With nothing cached the retry shows the spinner, which removes the button.
@@ -244,14 +254,18 @@ test("keeps focus in the dialog through a retry that loads from nothing: the hea
   await screen.findByRole("status", { name: "Loading" });
   expect(document.activeElement).toBe(heading);
 
-  await act(async () => attempts[1]!.reject(new Error("Offline")));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  await act(async () => secondAttempt.reject(new Error("Offline")));
   const secondRetry = await screen.findByRole("button", { name: "Try again" });
   expect(document.activeElement).toBe(secondRetry);
 
   fireEvent.click(secondRetry);
   await screen.findByRole("status", { name: "Loading" });
   expect(document.activeElement).toBe(heading);
-  await act(async () => attempts[2]!.resolve([comment]));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  await act(async () => thirdAttempt.resolve([comment]));
   await screen.findByText("Praying for you");
   expect(document.activeElement).toBe(heading);
 });
@@ -260,14 +274,19 @@ test("keeps focus on Try again while a refetch of loaded comments retries, then 
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));
-  await act(async () => attempts[0]!.resolve([]));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.resolve([]));
   await screen.findByText("No comments yet. Be the first to comment!");
   const client1 = clients[0];
   assert.isDefined(client1);
-  void client1.refetchQueries();
+  const refetch = client1.refetchQueries();
   await waitFor(() => expect(attempts).toHaveLength(2));
-  await act(async () => attempts[1]!.reject(new Error("Offline")));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  await act(async () => secondAttempt.reject(new Error("Offline")));
 
+  await refetch;
   const retry = await screen.findByRole("button", { name: "Try again" });
   retry.focus();
   fireEvent.click(retry);
@@ -278,7 +297,9 @@ test("keeps focus on Try again while a refetch of loaded comments retries, then 
   expect(listComments).toHaveBeenCalledTimes(3);
 
   // A failed retry leaves the same button focused and ready again.
-  await act(async () => attempts[2]!.reject(new Error("Offline")));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  await act(async () => thirdAttempt.reject(new Error("Offline")));
   await waitFor(() =>
     expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
   );
@@ -287,7 +308,9 @@ test("keeps focus on Try again while a refetch of loaded comments retries, then 
   await waitFor(() => expect(attempts).toHaveLength(4));
   expect(document.activeElement).toBe(retry);
 
-  await act(async () => attempts[3]!.resolve([comment]));
+  const fourthAttempt = attempts[3];
+  assert.isDefined(fourthAttempt);
+  await act(async () => fourthAttempt.resolve([comment]));
   await screen.findByText("Praying for you");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(document.activeElement).toBe(

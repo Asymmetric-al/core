@@ -88,7 +88,12 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 10));
   Object.defineProperty(window, "location", {
     configurable: true,
-    value: { ...window.location, assign },
+    value: {
+      href: window.location.href,
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      assign,
+    },
   });
   state.wallet.isLoading = false;
   state.wallet.isPaused = false;
@@ -378,13 +383,7 @@ describe("WalletPage", () => {
   });
 
   function deferred<T>() {
-    let resolve!: (value: T) => void;
-
-    const promise = new Promise<T>((settle) => {
-      resolve = settle;
-    });
-
-    return { promise, resolve };
+    return Promise.withResolvers<T>();
   }
 
   const heading = () =>

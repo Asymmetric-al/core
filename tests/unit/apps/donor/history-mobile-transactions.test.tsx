@@ -6,41 +6,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import React from "react";
+
 import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
 import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: {
-    children?: React.ReactNode;
-    href: string;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
-
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: ownApiDownloadMock,
-  ownApiFetch: vi.fn(),
-}));
 
 const transactions: Transaction[] = getDemoDonorPortalSnapshot(
   "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
@@ -114,18 +86,63 @@ test("keeps the receipt link bound to its paid gift and offers none for a proces
     name: /^Download receipt for Field Team 1, /,
   });
 
-  receipt.focus();
-  expect(document.activeElement).toBe(receipt);
-  const activate = vi.fn((event: Event) => event.preventDefault());
-  receipt.addEventListener("click", activate);
-  fireEvent.click(receipt);
-  expect(activate).toHaveBeenCalledOnce();
-  const transaction = transactions[0];
-  assert.isDefined(transaction);
-  expect(ownApiDownloadMock).toHaveBeenCalledWith(
-    `/api/donor/receipt-files/${transaction.id}`,
-    {},
+  const transport = vi.fn<
+    (path: string, init: RequestInit) => Promise<Response>
+  >(async () => new Response("receipt"));
+
+  vi.stubGlobal("fetch", transport);
+  const clicked = vi.fn<(fileName: string) => void>();
+
+  const record = (event: MouseEvent) => {
+    const link = event.target;
+
+    if (link instanceof HTMLAnchorElement && link.href === "blob:receipt") {
+      event.preventDefault();
+      clicked(link.download);
+    }
+  };
+
+  document.addEventListener("click", record);
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static override createObjectURL() {
+        return "blob:receipt";
+      }
+      static override revokeObjectURL = revoke;
+    },
   );
+  vi.useFakeTimers();
+
+  try {
+    receipt.focus();
+    expect(document.activeElement).toBe(receipt);
+    const activate = vi.fn((event: Event) => event.preventDefault());
+    receipt.addEventListener("click", activate);
+    fireEvent.click(receipt);
+    expect(activate).toHaveBeenCalledOnce();
+    const transaction = transactions[0];
+    assert.isDefined(transaction);
+    expect(transport).toHaveBeenCalledWith(
+      `/api/donor/receipt-files/${transaction.id}`,
+      {
+        credentials: "same-origin",
+        headers: new Headers(),
+        cache: "no-store",
+        signal: undefined,
+      },
+    );
+    await vi.waitFor(() =>
+      expect(clicked).toHaveBeenCalledExactlyOnceWith("download"),
+    );
+    vi.advanceTimersByTime(60_000);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:receipt");
+  } finally {
+    document.removeEventListener("click", record);
+    vi.useRealTimers();
+  }
+
   expect(
     screen.queryByRole("button", {
       name: /^Download receipt for General fund, /,

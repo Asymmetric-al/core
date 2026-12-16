@@ -23,7 +23,7 @@ test("associates a profile field's label, help, and validation error with its co
   expect(screen.getByLabelText("First name")).toBe(control);
   const helpId = control.getAttribute("aria-describedby");
   assert.isNotNull(helpId);
-  expect(document.getElementById(helpId)?.textContent).toBe(
+  expect(document.querySelector(`[id="${helpId}"]`)?.textContent).toBe(
     "Shown to supporters",
   );
   rerender(
@@ -34,7 +34,7 @@ test("associates a profile field's label, help, and validation error with its co
   expect(control.getAttribute("aria-invalid")).toBe("true");
   const errorId = control.getAttribute("aria-errormessage");
   assert.isNotNull(errorId);
-  expect(document.getElementById(errorId)?.textContent).toBe(
+  expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toBe(
     "Name is too long",
   );
 });
@@ -49,7 +49,9 @@ test("labels the native textarea through the same shared field relationships", (
   expect(control.getAttribute("aria-invalid")).toBe("true");
   const errorId = control.getAttribute("aria-describedby");
   assert.isNotNull(errorId);
-  expect(document.getElementById(errorId)?.textContent).toBe("Add more detail");
+  expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toBe(
+    "Add more detail",
+  );
 });
 
 test("exposes the selected profile preview and preserves the requested mode", () => {

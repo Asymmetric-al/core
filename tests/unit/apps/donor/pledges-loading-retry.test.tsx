@@ -6,7 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React from "react";
+
 import type { ComponentType } from "react";
 import { assert, afterEach, beforeAll, expect, test, vi } from "vitest";
 
@@ -19,18 +19,6 @@ const state = vi.hoisted(() => ({
   error: null as Error | null,
   data: undefined as unknown,
   refetch: vi.fn(),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("../../../../packages/database/hooks/index", () => ({
@@ -61,13 +49,7 @@ beforeAll(async () => {
 }, 20_000);
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {

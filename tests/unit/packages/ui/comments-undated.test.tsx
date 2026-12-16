@@ -62,16 +62,6 @@ function rowText(content: string): string {
   return row.textContent ?? "";
 }
 
-function expectUndatedShowsNoTime() {
-  expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
-    /ago/,
-  );
-  expect(
-    rowText(UNDATED.content),
-    "a comment with no creation time shows no time, not an age counted from 1970",
-  ).not.toMatch(/ago|1970/);
-}
-
 describe("a comment with no creation time (post_comments.created_at is nullable; AL-2671)", () => {
   it("keeps the reply link and no author identifier in the shared HTTP transport", async () => {
     const { httpEngagementTransport } =
@@ -104,7 +94,13 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
       </QueryClientProvider>,
     );
     await screen.findByText(UNDATED.content);
-    expectUndatedShowsNoTime();
+    expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
+      /ago/,
+    );
+    expect(
+      rowText(UNDATED.content),
+      "a comment with no creation time shows no time, not an age counted from 1970",
+    ).not.toMatch(/ago|1970/);
   });
 
   it("the missionary workspace's comments dialog shows it with no time", async () => {
@@ -125,6 +121,12 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
       </QueryClientProvider>,
     );
     await screen.findByText(UNDATED.content);
-    expectUndatedShowsNoTime();
+    expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
+      /ago/,
+    );
+    expect(
+      rowText(UNDATED.content),
+      "a comment with no creation time shows no time, not an age counted from 1970",
+    ).not.toMatch(/ago|1970/);
   });
 });

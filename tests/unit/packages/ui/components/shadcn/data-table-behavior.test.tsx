@@ -27,6 +27,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
@@ -103,14 +104,15 @@ function renderPeopleTable(overrides: Partial<PeopleTableProps> = {}) {
 
 /** Names visible in the table body, in row order. */
 function visibleNames(container: HTMLElement): string[] {
-  const rows = Array.from(container.querySelectorAll("tbody tr"));
+  const rows = [...container.querySelectorAll("tbody tr")];
 
-  return rows
-    .map(
-      (row) =>
-        people.find((person) => row.textContent?.includes(person.name))?.name,
-    )
-    .filter((name): name is string => name !== undefined);
+  return rows.flatMap((row) => {
+    const match = people.find((person) =>
+      row.textContent?.includes(person.name),
+    );
+
+    return match ? [match.name] : [];
+  });
 }
 
 function rowByName(container: HTMLElement, name: string): HTMLElement {
@@ -150,7 +152,7 @@ beforeAll(() => {
     Element.prototype.scrollIntoView = () => {};
   }
 
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -168,12 +170,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("DataTable rendering", () => {

@@ -67,6 +67,13 @@ function partner(id: string, name: string): Donor {
   };
 }
 
+function matchesWidth(query: string, width: number) {
+  const min = /min-width:\s*(\d+)px/.exec(query);
+  const max = /max-width:\s*(\d+)px/.exec(query);
+
+  return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]));
+}
+
 beforeEach(() => {
   fixture.rows = [
     partner("focus-a", "Focus Partner A"),
@@ -99,13 +106,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-function matchesWidth(query: string, width: number) {
-  const min = /min-width:\s*(\d+)px/.exec(query);
-  const max = /max-width:\s*(\d+)px/.exec(query);
-
-  return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]));
-}
 
 function rowFor(name: string) {
   const row = screen

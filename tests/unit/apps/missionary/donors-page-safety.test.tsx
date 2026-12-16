@@ -48,14 +48,6 @@ vi.mock("@asym/lib/hooks", () => ({
   useMediaQuery: () => false,
 }));
 
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-
-vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  insertDonorActivity: vi.fn(),
-}));
-
 function donor(index: number, anonymous = false): Donor {
   return {
     id: `donor-${index}`,
@@ -114,6 +106,10 @@ function EditablePage() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected partner write")),
+  );
   mocks.rows = [donor(1)];
   vi.stubGlobal(
     "matchMedia",
@@ -361,6 +357,7 @@ describe("Partner detail header", () => {
     renderDetail();
     expectExplainedDisabled("Call", "Anonymous partners can’t be called");
     expectExplainedDisabled("Email", "Anonymous partners can’t be emailed");
+    expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
   });
 
   it("preserves non-standard recurring pledge statuses and activity types verbatim", () => {

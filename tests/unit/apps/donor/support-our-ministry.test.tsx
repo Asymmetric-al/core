@@ -90,9 +90,19 @@ beforeEach(() => {
   state.hosts = [];
   loadDocument.mockReset();
   window.history.replaceState(null, "", "/");
-  vi.spyOn(performance, "getEntriesByType").mockReturnValue([
-    { name: "http://localhost:3000/", type: "navigate" },
-  ] as unknown as PerformanceEntryList);
+
+  const navigation = {
+    name: "http://localhost:3000/",
+    type: "navigate",
+    entryType: "navigation",
+    duration: 0,
+    startTime: 0,
+    toJSON() {
+      return { ...this };
+    },
+  };
+
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([navigation]);
 });
 
 afterEach(() => {

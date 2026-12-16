@@ -9,6 +9,10 @@ import {
   within,
 } from "@testing-library/react";
 import { assert, afterEach, expect, test, vi } from "vitest";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const navigation = vi.hoisted(() => ({
@@ -20,26 +24,40 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-}));
+function renderHeader() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({ data: undefined }),
-}));
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/auth/session?profile=1") {
+      return Response.json({
+        user: { id: "user-avery", email: "avery@example.test" },
+        profile: {
+          id: "profile-avery",
+          user_id: "user-avery",
+          display_name: "Avery Lopez",
+          first_name: "Avery",
+          last_name: "Lopez",
+          email: "avery@example.test",
+          avatar_url: null,
+        },
+      });
+    }
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    user: null,
-    loading: false,
-    profile: {
-      first_name: "Avery",
-      last_name: "Lopez",
-      email: "avery@example.test",
-      avatar_url: null,
-    },
-  }),
-}));
+    if (path !== "/api/donor/portal") {
+      throw new Error(`Unexpected path ${path}`);
+    }
+
+    return Response.json({ error: "Profile unavailable" }, { status: 503 });
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <DonorPortalHeader />
+    </QueryClientProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -48,7 +66,7 @@ afterEach(() => {
 });
 
 test("marks Settings as the current page in the header itself, not only inside a closed menu", () => {
-  render(<DonorPortalHeader />);
+  renderHeader();
 
   const banner = screen.getByRole("banner");
   const settings = within(banner).getByRole("link", { name: "Settings" });
@@ -72,7 +90,7 @@ test("marks Settings as the current page in the header itself, not only inside a
 
 test("leaves Settings unmarked on other pages", () => {
   navigation.pathname = "/donor-dashboard/history";
-  render(<DonorPortalHeader />);
+  renderHeader();
 
   const settings = within(screen.getByRole("banner")).getByRole("link", {
     name: "Settings",
@@ -84,10 +102,10 @@ test("leaves Settings unmarked on other pages", () => {
 });
 
 test("offers Settings once, so there is no unmarked copy in the account menu", async () => {
-  render(<DonorPortalHeader />);
+  renderHeader();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
@@ -103,9 +121,9 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
       disconnect() {}
     },
   );
-  render(<DonorPortalHeader />);
+  renderHeader();
 
-  const trigger = screen.getByRole("button", {
+  const trigger = await screen.findByRole("button", {
     name: "Account menu for Avery Lopez",
   });
 
@@ -137,7 +155,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
 // the brand name steps aside; labels never wrap.
 test("fits the header on tablets: short tab names and no brand name below xl", () => {
   navigation.pathname = "/donor-dashboard/history";
-  render(<DonorPortalHeader />);
+  renderHeader();
   const [tabs] = screen.getAllByRole("navigation", { name: "Donor workspace" });
 
   assert.isDefined(tabs);

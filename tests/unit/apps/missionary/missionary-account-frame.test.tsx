@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { renderToString } from "react-dom/server";
 import {
   afterEach,
@@ -72,10 +72,6 @@ vi.mock("@asym/auth/tenant-server", () => ({
 
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
-
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
   // The sidebar identity subscribes to client auth state; stay "loading".
@@ -90,7 +86,13 @@ vi.mock("@asym/database/hooks", () => ({
 let layoutShell: (children: ReactNode) => ReactElement;
 
 beforeAll(async () => {
-  layoutShell = await shellFromLayout();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+
+  try {
+    layoutShell = await shellFromLayout();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 /** The shell exactly as `app/layout.tsx` composes it (A24). */
@@ -162,6 +164,15 @@ function compose(children: ReactNode) {
   );
 }
 
+function renderServerMarkup(markup: string) {
+  const view = render(<div />);
+  const host = view.container.firstElementChild;
+  assert.isNotNull(host);
+  host.innerHTML = markup;
+
+  return view;
+}
+
 function expectStandalone(view: ReturnType<typeof render>) {
   expect(view.container.querySelector("header, footer")).toBeNull();
   expect(view.queryByRole("banner")).toBeNull();
@@ -184,7 +195,7 @@ test("server-renders login loading without any dashboard chrome", () => {
     </Shell>,
   );
 
-  const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
+  const view = renderServerMarkup(markup);
   expectStandalone(view);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
   expect(view.getByRole("status", { name: "Loading sign-in" })).toBeTruthy();
@@ -199,7 +210,7 @@ test("server-renders registration loading with one full-page content landmark", 
     </Shell>,
   );
 
-  const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
+  const view = renderServerMarkup(markup);
   expect(view.getAllByRole("main")).toHaveLength(1);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
   expect(
@@ -252,12 +263,7 @@ test.each(accountScreens)(
   (pathname, content) => {
     navigation.pathname = pathname;
 
-    const serverView = render(
-      <div
-        dangerouslySetInnerHTML={{ __html: renderToString(compose(content)) }}
-      />,
-    );
-
+    const serverView = renderServerMarkup(renderToString(compose(content)));
     expectStandalone(serverView);
     serverView.unmount();
     const view = render(compose(content));

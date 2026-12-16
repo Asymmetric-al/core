@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { z } from "zod";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
@@ -11,8 +12,6 @@ import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCar
 vi.mock("@asym/auth/auth-screen", () => ({
   requireAnonymousVisitor: async () => ({ nextPath: null }),
 }));
-
-vi.mock("@asym/env", () => ({ serverEnv: { DEMO_ONLY_LOGIN: false } }));
 
 afterEach(cleanup);
 
@@ -50,8 +49,12 @@ describe("missionary sign-in", () => {
       searchParams: Promise.resolve({}),
     });
 
-    expect(element.props.showRegisterLink).toBe(false);
-    expect(element.props.accountNote).toBe(
+    const props = z
+      .object({ showRegisterLink: z.boolean(), accountNote: z.string() })
+      .parse(element.props);
+
+    expect(props.showRegisterLink).toBe(false);
+    expect(props.accountNote).toBe(
       "Missionary accounts are set up by invitation from your organization.",
     );
   });

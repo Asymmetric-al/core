@@ -3,6 +3,12 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { insertPostedGift, seedTenant } from "./harness";
 import type { GiftLine, Tenant } from "./harness";
 import {
@@ -59,16 +65,20 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const refused = (a: Attempt, code: string, message: string) => {
-      expect(a.ok, `expected ${message} (${code}), got accepted`).toBe(false);
+    const refusalMessage = (a: Attempt, code: string) => {
+      expect(a.ok, `expected refusal (${code}), got accepted`).toBe(false);
       expect(a.code, a.message).toBe(code);
-      expect(a.message).toBe(message);
+
+      return a.message;
     };
 
     const accepted = (
       a: Attempt,
       why: string,
-      expected?: Record<string, unknown>,
+      expected?:
+        | { correction_id: string }
+        | { next_number: string }
+        | { process_attempts: number },
     ) => {
       expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
       expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
@@ -84,26 +94,30 @@ describe.skipIf(!ADMIN_URL)(
     async function legacyDonation(side: Tenant) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
            VALUES ($1, $2, 4000, 'usd', 'processing') RETURNING id`,
-          [side.tenant, side.donor],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.donor],
+          )
+        ).rows[0],
+      );
     }
 
     async function correction(side: Tenant, donation: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.contribution_corrections
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.contribution_corrections
              (tenant_id, donation_id, correction_type, reason, source_surface)
            VALUES ($1, $2, 'refund', 'Database guard refund', 'contribution_hub') RETURNING id`,
-          [side.tenant, donation],
-        )
-      ).rows[0].id as string;
+            [side.tenant, donation],
+          )
+        ).rows[0],
+      );
     }
 
     describe("private.posted_gift_lines_balance_check (posted_gifts_lines_balance and posted_gift_lines_balance)", () => {
@@ -162,11 +176,12 @@ describe.skipIf(!ADMIN_URL)(
         (_label, amount, fee, lines) =>
           inTx(db, async () => {
             const side = await seedTenant(db, "balance");
-            refused(
-              await post(side, amount, fee, [...lines]),
-              "23514",
-              "posted_gift_lines_unbalanced",
-            );
+            expect(
+              refusalMessage(
+                await post(side, amount, fee, [...lines]),
+                "23514",
+              ),
+            ).toBe("posted_gift_lines_unbalanced");
           }),
       );
 
@@ -188,10 +203,13 @@ describe.skipIf(!ADMIN_URL)(
         (_label, amount, fee, lines) =>
           inTx(db, async () => {
             const side = await seedTenant(db, "balance");
-            accepted(
-              await post(side, amount, fee, [...lines]),
-              "control: a balanced posted gift",
-            );
+            const posted = await post(side, amount, fee, [...lines]);
+            const why = "control: a balanced posted gift";
+            expect(posted.ok, `${why}: ${refusal(posted)}`).toBe(true);
+            expect(
+              posted.rows,
+              `${why} must write exactly one row`,
+            ).toHaveLength(1);
           }),
       );
 
@@ -200,17 +218,23 @@ describe.skipIf(!ADMIN_URL)(
           const side = await seedTenant(db, "balance");
           const posted = await post(side, 1000, 0, [{ amount: 1000 }]);
           accepted(posted, "control: the one-line gift balances");
-          refused(
-            await attempt(
-              db,
-              `INSERT INTO public.posted_gift_lines
+          expect(
+            refusalMessage(
+              await attempt(
+                db,
+                `INSERT INTO public.posted_gift_lines
                  (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount)
                VALUES ($1, $2, $3, 'usd', 2, $4, false, 100)`,
-              [side.tenant, posted.rows[0]!.id, side.entity, side.fund],
+                [
+                  side.tenant,
+                  readRowId(posted.rows[0]),
+                  side.entity,
+                  side.fund,
+                ],
+              ),
+              "23514",
             ),
-            "23514",
-            "posted_gift_lines_unbalanced",
-          );
+          ).toBe("posted_gift_lines_unbalanced");
         }));
     });
 
@@ -248,21 +272,24 @@ describe.skipIf(!ADMIN_URL)(
             "control: an attempt with the organization's own correction for that donation",
             { correction_id: correctionA },
           );
-          refused(
-            await insertAttempt(A.tenant, donationB, null),
-            "23503",
-            "contribution refund attempt donation tenant mismatch",
-          );
-          refused(
-            await insertAttempt(A.tenant, donationA, correctionB),
-            "23503",
-            "contribution refund attempt correction tenant mismatch",
-          );
-          refused(
-            await insertAttempt(A.tenant, donationA, correctionOnOtherA),
-            "23503",
-            "contribution refund attempt correction tenant mismatch",
-          );
+          expect(
+            refusalMessage(
+              await insertAttempt(A.tenant, donationB, null),
+              "23503",
+            ),
+          ).toBe("contribution refund attempt donation tenant mismatch");
+          expect(
+            refusalMessage(
+              await insertAttempt(A.tenant, donationA, correctionB),
+              "23503",
+            ),
+          ).toBe("contribution refund attempt correction tenant mismatch");
+          expect(
+            refusalMessage(
+              await insertAttempt(A.tenant, donationA, correctionOnOtherA),
+              "23503",
+            ),
+          ).toBe("contribution refund attempt correction tenant mismatch");
         }));
 
       it("refuses an UPDATE that moves an attempt onto another organization's donation, correction or tenant", () =>
@@ -275,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
           const correctionB = await correction(B, donationB);
           const created = await insertAttempt(A.tenant, donationA, null);
           accepted(created, "fixture attempt");
-          const id = created.rows[0]!.id as string;
+          const id = readRowId(created.rows[0]);
 
           const update = (set: string, value: string) =>
             attempt(
@@ -289,21 +316,15 @@ describe.skipIf(!ADMIN_URL)(
             "control: linking the organization's own correction",
             { correction_id: correctionA },
           );
-          refused(
-            await update("donation_id", donationB),
-            "23503",
-            "contribution refund attempt donation tenant mismatch",
-          );
-          refused(
-            await update("correction_id", correctionB),
-            "23503",
-            "contribution refund attempt correction tenant mismatch",
-          );
-          refused(
-            await update("tenant_id", B.tenant),
-            "23503",
-            "contribution refund attempt donation tenant mismatch",
-          );
+          expect(
+            refusalMessage(await update("donation_id", donationB), "23503"),
+          ).toBe("contribution refund attempt donation tenant mismatch");
+          expect(
+            refusalMessage(await update("correction_id", correctionB), "23503"),
+          ).toBe("contribution refund attempt correction tenant mismatch");
+          expect(
+            refusalMessage(await update("tenant_id", B.tenant), "23503"),
+          ).toBe("contribution refund attempt donation tenant mismatch");
         }));
     });
 
@@ -338,55 +359,62 @@ describe.skipIf(!ADMIN_URL)(
             "control: advancing the receipt number by one",
             { next_number: "6" },
           );
-          refused(
-            await write(
-              `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
+          expect(
+            refusalMessage(
+              await write(
+                `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
+              ),
+              "23514",
             ),
-            "23514",
-            STEP_REFUSAL,
-          );
-          refused(
-            await write(
-              `UPDATE public.legal_entity_receipt_sequences SET next_number = 3 ${where}`,
+          ).toBe(STEP_REFUSAL);
+          expect(
+            refusalMessage(
+              await write(
+                `UPDATE public.legal_entity_receipt_sequences SET next_number = 3 ${where}`,
+              ),
+              "23514",
             ),
-            "23514",
-            STEP_REFUSAL,
-          );
-          refused(
-            await write(
-              `UPDATE public.legal_entity_receipt_sequences SET legal_entity_id = '${secondEntity}', next_number = 7 ${where}`,
+          ).toBe(STEP_REFUSAL);
+          expect(
+            refusalMessage(
+              await write(
+                `UPDATE public.legal_entity_receipt_sequences SET legal_entity_id = '${secondEntity}', next_number = 7 ${where}`,
+              ),
+              "23514",
             ),
-            "23514",
-            STEP_REFUSAL,
-          );
-          refused(
-            await write(
-              `UPDATE public.legal_entity_receipt_sequences SET tenant_id = '${other.tenant}', legal_entity_id = '${other.entity}', next_number = 7 ${where}`,
+          ).toBe(STEP_REFUSAL);
+          expect(
+            refusalMessage(
+              await write(
+                `UPDATE public.legal_entity_receipt_sequences SET tenant_id = '${other.tenant}', legal_entity_id = '${other.entity}', next_number = 7 ${where}`,
+              ),
+              "23514",
             ),
-            "23514",
-            STEP_REFUSAL,
-          );
-          refused(
-            await write(
-              `DELETE FROM public.legal_entity_receipt_sequences ${where}`,
+          ).toBe(STEP_REFUSAL);
+          expect(
+            refusalMessage(
+              await write(
+                `DELETE FROM public.legal_entity_receipt_sequences ${where}`,
+              ),
+              "23514",
             ),
-            "23514",
-            "receipt_sequence_immutable",
-          );
-          refused(
-            await write("TRUNCATE public.legal_entity_receipt_sequences"),
-            "23514",
-            "receipt_sequence_immutable",
-          );
+          ).toBe("receipt_sequence_immutable");
+          expect(
+            refusalMessage(
+              await write("TRUNCATE public.legal_entity_receipt_sequences"),
+              "23514",
+            ),
+          ).toBe("receipt_sequence_immutable");
         }));
 
       it("leaves UPDATE of next_number to the table's owner and tenant_guard alone", () =>
         inTx(db, async () => {
           await role(db, null);
 
-          const holders = (
-            await db.query(
-              `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS holder
+          const holders = readRows(
+            (
+              await db.query(
+                `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS holder
                  FROM pg_catalog.pg_class c
                 WHERE c.oid = 'public.legal_entity_receipt_sequences'::regclass
                UNION
@@ -401,8 +429,9 @@ describe.skipIf(!ADMIN_URL)(
                   AND a.attname = 'next_number'
                   AND acl.privilege_type = 'UPDATE'
                 ORDER BY 1`,
-            )
-          ).rows.map((r) => r.holder as string);
+              )
+            ).rows,
+          ).map((r) => readText(r.holder));
 
           expect(
             holders,
@@ -427,24 +456,33 @@ describe.skipIf(!ADMIN_URL)(
                 key,
               );
 
-            refused(await set("next_number + 2"), "23514", STEP_REFUSAL);
-            refused(await set("next_number + 1000"), "23514", STEP_REFUSAL);
+            expect(refusalMessage(await set("next_number + 2"), "23514")).toBe(
+              STEP_REFUSAL,
+            );
+            expect(
+              refusalMessage(await set("next_number + 1000"), "23514"),
+            ).toBe(STEP_REFUSAL);
             accepted(
               await set("next_number + 1"),
               `control: ${who} advancing the receipt number by one`,
               { next_number: "42" },
             );
-            refused(await set("next_number"), "23514", STEP_REFUSAL);
-            refused(await set("next_number - 1"), "23514", STEP_REFUSAL);
-            refused(
-              await attempt(
-                db,
-                "DELETE FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
-                key,
-              ),
-              deleteCode,
-              deleteMessage,
+            expect(refusalMessage(await set("next_number"), "23514")).toBe(
+              STEP_REFUSAL,
             );
+            expect(refusalMessage(await set("next_number - 1"), "23514")).toBe(
+              STEP_REFUSAL,
+            );
+            expect(
+              refusalMessage(
+                await attempt(
+                  db,
+                  "DELETE FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
+                  key,
+                ),
+                deleteCode,
+              ),
+            ).toBe(deleteMessage);
             await role(db, null);
             expect(
               (
@@ -478,15 +516,20 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await pay(db, intake);
-          const gift = (await giftOf(db, intake.donationId))!;
+          const gift = await giftOf(db, intake.donationId);
+          const giftId = readRowId(gift);
           await role(db, null);
 
-          const revision = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [gift.id],
-            )
-          ).rows[0].updated_at as string;
+          const revision = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                  [giftId],
+                )
+              ).rows[0],
+            ).updated_at,
+          );
 
           const posted = outcomeOf(
             await asCaller(
@@ -495,7 +538,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
               [
                 fx.A.tenant,
-                gift.id,
+                giftId,
                 revision,
                 randomUUID(),
                 "Posting to check the receipt counter",
@@ -583,28 +626,29 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
 
-          refused(
-            await fact(side, eligible, { reason: "correction" }),
-            "23514",
-            "receipt_fact_initial_reason_required",
-          );
-          refused(
-            await fact(side, eligible, {
-              lines: [
-                { line_number: 1, amount_cents: 2500, memo: "In memory of" },
-              ],
-            }),
-            "23514",
-            "receipt_fact_memo_forbidden",
-          );
-          refused(
-            await fact(side, eligible, { lines: ["line 1"] }),
-            "23514",
-            "receipt_fact_memo_forbidden",
-          );
-          refused(
-            await fact(side, ineligible),
-            "23514",
+          expect(
+            refusalMessage(
+              await fact(side, eligible, { reason: "correction" }),
+              "23514",
+            ),
+          ).toBe("receipt_fact_initial_reason_required");
+          expect(
+            refusalMessage(
+              await fact(side, eligible, {
+                lines: [
+                  { line_number: 1, amount_cents: 2500, memo: "In memory of" },
+                ],
+              }),
+              "23514",
+            ),
+          ).toBe("receipt_fact_memo_forbidden");
+          expect(
+            refusalMessage(
+              await fact(side, eligible, { lines: ["line 1"] }),
+              "23514",
+            ),
+          ).toBe("receipt_fact_memo_forbidden");
+          expect(refusalMessage(await fact(side, ineligible), "23514")).toBe(
             "receipt_fact_ineligible_gift",
           );
           accepted(
@@ -632,29 +676,32 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query("SET CONSTRAINTS ALL IMMEDIATE");
           const where = [side.tenant, key];
-          refused(
-            await attempt(
-              db,
-              "UPDATE public.donation_intake_requests SET request_digest = $3 WHERE tenant_id = $1 AND key_digest = $2",
-              [...where, hex64()],
+          expect(
+            refusalMessage(
+              await attempt(
+                db,
+                "UPDATE public.donation_intake_requests SET request_digest = $3 WHERE tenant_id = $1 AND key_digest = $2",
+                [...where, hex64()],
+              ),
+              "23514",
             ),
-            "23514",
-            "donation_intake_request_sealed",
-          );
-          refused(
-            await attempt(
-              db,
-              "DELETE FROM public.donation_intake_requests WHERE tenant_id = $1 AND key_digest = $2",
-              where,
+          ).toBe("donation_intake_request_sealed");
+          expect(
+            refusalMessage(
+              await attempt(
+                db,
+                "DELETE FROM public.donation_intake_requests WHERE tenant_id = $1 AND key_digest = $2",
+                where,
+              ),
+              "23514",
             ),
-            "23514",
-            "donation_intake_request_sealed",
-          );
-          refused(
-            await attempt(db, "TRUNCATE public.donation_intake_requests"),
-            "23514",
-            "donation_intake_request_sealed",
-          );
+          ).toBe("donation_intake_request_sealed");
+          expect(
+            refusalMessage(
+              await attempt(db, "TRUNCATE public.donation_intake_requests"),
+              "23514",
+            ),
+          ).toBe("donation_intake_request_sealed");
         }));
     });
 
@@ -663,16 +710,18 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const id = (
-            await db.query(
-              `INSERT INTO public.stripe_connect_events
+          const id = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.stripe_connect_events
                  (stripe_event_id, event_type, livemode, event_created_at, payload_sha256, raw_payload,
                   processing_status, process_attempts)
                VALUES ($1, 'account.updated', false, now(), $2, '{}'::jsonb, 'ignored', 3)
                RETURNING id`,
-              [`evt_guard_${randomUUID().replaceAll("-", "")}`, hex64()],
-            )
-          ).rows[0].id as string;
+                [`evt_guard_${randomUUID().replaceAll("-", "")}`, hex64()],
+              )
+            ).rows[0],
+          );
 
           const setAttempts = (n: number) =>
             attempt(
@@ -685,9 +734,7 @@ describe.skipIf(!ADMIN_URL)(
           accepted(await setAttempts(4), "control: counting one more attempt", {
             process_attempts: 4,
           });
-          refused(
-            await setAttempts(2),
-            "23514",
+          expect(refusalMessage(await setAttempts(2), "23514")).toBe(
             "stripe_connect_events.process_attempts cannot decrease (old=4, new=2)",
           );
         }));

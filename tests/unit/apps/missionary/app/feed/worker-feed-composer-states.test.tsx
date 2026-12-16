@@ -55,11 +55,6 @@ vi.mock("next/dynamic", async () => {
 });
 
 vi.mock(
-  "../../../../../../apps/missionary/app/feed/feed-follow-requests",
-  () => ({ FollowerRequestsCard: () => null }),
-);
-
-vi.mock(
   "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
   async () => {
     const { useState } = await import("react");

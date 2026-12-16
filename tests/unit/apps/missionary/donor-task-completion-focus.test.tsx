@@ -11,8 +11,6 @@ import {
 import { Activity } from "react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ReactNode } from "react";
-
 type FixtureTask = {
   id: string;
   title: string;
@@ -33,9 +31,10 @@ vi.mock("@asym/lib/hooks", async () => {
   const React = await import("react");
 
   return {
+    useAuth: () => ({ profile: { id: "missionary-fixture" } }),
     useTasks: () => {
       const [list, setList] = React.useState(() =>
-        store.initial.map((task) => ({ ...task })),
+        store.initial.map((item) => ({ ...item })),
       );
 
       const change = (id: string, status: string) =>
@@ -43,17 +42,17 @@ vi.mock("@asym/lib/hooks", async () => {
           store.settle.push((ok) => {
             if (ok) {
               setList((previous) =>
-                previous.map((task) =>
-                  task.id === id
+                previous.map((item) =>
+                  item.id === id
                     ? {
-                        ...task,
+                        ...item,
                         status,
                         completed_at:
                           status === "completed"
                             ? "2026-10-03T00:00:00.000Z"
                             : null,
                       }
-                    : task,
+                    : item,
                 ),
               );
             }
@@ -73,11 +72,6 @@ vi.mock("@asym/lib/hooks", async () => {
     },
   };
 });
-
-// Editing is a separate service-backed flow; retain its actual trigger.
-vi.mock("@asym/missionary/components/task-dialog", () => ({
-  TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
-}));
 
 const { DonorTasks } =
   await import("../../../../apps/missionary/app/donors/donor-tasks");
@@ -176,10 +170,8 @@ test("does not apply a handled completion again when the page is shown again", a
   // it again, by which time focus has fallen back to <body>.
   rerender(<Page mode="hidden" />);
 
-  const otherRoute = document.body.appendChild(
-    document.createElement("button"),
-  );
-
+  const otherRoute = document.createElement("button");
+  document.body.append(otherRoute);
   act(() => otherRoute.focus());
   otherRoute.remove();
   expect(document.activeElement).toBe(document.body);

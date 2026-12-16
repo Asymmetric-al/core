@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { forwardRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { assert, afterEach, describe, expect, it } from "vitest";
 
@@ -66,10 +67,12 @@ describe("MetricGrid", () => {
     );
     const grid = screen.getByRole("region", { name: "Pinned funds" });
     expect(grid.className).toContain("@container/metric-grid");
-    const inner = grid.firstElementChild!;
+    const inner = grid.firstElementChild;
+    assert.isNotNull(inner);
     expect(inner.className).toContain("@md/metric-grid:grid-cols-2");
     expect(inner.className).toContain("@2xl/metric-grid:grid-cols-3");
-    const card = screen.getByText("Row A").closest("[data-slot=metric-card]")!;
+    const card = screen.getByText("Row A").closest("[data-slot=metric-card]");
+    assert.isNotNull(card);
     expect(card.className).toContain("h-full");
     expect(card.querySelector("[data-slot=card-content]")?.className).toContain(
       "flex-1",
@@ -79,13 +82,13 @@ describe("MetricGrid", () => {
 
 describe("MetricCard icon", () => {
   it("keeps the header one column, so a phone value is never squeezed beside the label", () => {
-    const Icon = (props: { className?: string }) => (
-      <svg {...props} data-testid="metric-icon" />
+    const Icon = forwardRef<SVGSVGElement, { className?: string }>(
+      (props, ref) => <svg {...props} ref={ref} data-testid="metric-icon" />,
     );
 
-    render(
-      <MetricCard label="Commitments" value="$6,320.00" icon={Icon as never} />,
-    );
+    Icon.displayName = "MetricIcon";
+
+    render(<MetricCard label="Commitments" value="$6,320.00" icon={Icon} />);
 
     const card = screen
       .getByText("$6,320.00")

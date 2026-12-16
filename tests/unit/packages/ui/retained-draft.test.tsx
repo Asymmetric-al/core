@@ -193,7 +193,7 @@ describe("provider-owned retained drafts", () => {
     ["sign-out", null],
   ] as const)(
     "clears local state and fences pending saves at a known owner change: %s",
-    (_change, next) => {
+    async (_change, next) => {
       const mounted = vi.fn<() => void>();
       const effect = vi.fn<() => void>();
       const editor = <LocalEditor mounted={mounted} effect={effect} />;
@@ -207,12 +207,15 @@ describe("provider-owned retained drafts", () => {
         target: { value: "Private to original owner" },
       });
       const old = draft;
-      let save: RetainedDraftSave<{ text: string }> | null = null;
-      act(() => {
+
+      const save = await act(() => {
         old.update({ text: input.value });
-        save = old.beginSave();
+
+        return old.beginSave();
       });
+
       expect(save).not.toBeNull();
+      assert.isNotNull(save);
       expect(beforeUnload()).toBe(true);
       view.rerender(
         <RetainedDraftProvider owner={next}>{editor}</RetainedDraftProvider>,
@@ -221,7 +224,7 @@ describe("provider-owned retained drafts", () => {
       expect(mounted).toHaveBeenCalledTimes(2);
       expect(effect).toHaveBeenCalledTimes(2);
       expect(old.read()).toBeNull();
-      expect(save!.canDispatch()).toBe(false);
+      expect(save.canDispatch()).toBe(false);
       act(() => {
         old.update({ text: "late" });
         assert.isNotNull(save);
@@ -401,17 +404,21 @@ describe("provider-owned retained drafts", () => {
     expect(beforeUnload()).toBe(false);
   });
 
-  it("clears read-revoked content and refuses late responses", () => {
+  it("clears read-revoked content and refuses late responses", async () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
-    let save: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      save = draft.beginSave();
+
+    const save = await act(() => {
+      const started = draft.beginSave();
       draft.revokeRead();
+
+      return started;
     });
+
+    assert.isNotNull(save);
     expect(draft.canRead).toBe(false);
     expect(draft.value).toBeNull();
-    expect(save!.isCurrent()).toBe(false);
+    expect(save.isCurrent()).toBe(false);
     act(() => {
       assert.isNotNull(save);
       draft.finishSave(save, true);
@@ -521,16 +528,20 @@ describe("provider-owned retained drafts", () => {
     expect(beforeUnload()).toBe(true);
   });
 
-  it("fences explicit discard and replacement from late save completion", () => {
+  it("fences explicit discard and replacement from late save completion", async () => {
     render(<View />);
     act(() => draft.update({ text: "Discarded" }));
-    let save: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      save = draft.beginSave();
+
+    const save = await act(() => {
+      const started = draft.beginSave();
       draft.discard();
       draft.update({ text: "Replacement" });
+
+      return started;
     });
-    expect(save!.isCurrent()).toBe(false);
+
+    assert.isNotNull(save);
+    expect(save.isCurrent()).toBe(false);
     act(() => {
       assert.isNotNull(save);
       draft.finishSave(save, true);
@@ -541,21 +552,19 @@ describe("provider-owned retained drafts", () => {
     );
   });
 
-  it("disables submission on lost rights without submitting on regain", () => {
+  it("disables submission on lost rights without submitting on regain", async () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Readable" }));
-    let pending: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      pending = draft.beginSave();
-    });
-    expect(pending!.canDispatch()).toBe(true);
+    const pending = await act(() => draft.beginSave());
+    assert.isNotNull(pending);
+    expect(pending.canDispatch()).toBe(true);
     view.rerender(<View writable={false} />);
-    expect(pending!.canDispatch()).toBe(false);
+    expect(pending.canDispatch()).toBe(false);
     expect(draft.canWrite).toBe(false);
     expect(draft.beginSave()).toBeNull();
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
     view.rerender(<View />);
-    expect(pending!.canDispatch()).toBe(false);
+    expect(pending.canDispatch()).toBe(false);
     expect(draft.isSaving).toBe(false);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
   });

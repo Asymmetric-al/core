@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import React from "react";
+
 import { toast } from "sonner";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -19,11 +19,6 @@ import type * as NextNavigation from "next/navigation";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
-// The upload dialog needs storage; render only its trigger.
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 // The live preview's give button reads the router.

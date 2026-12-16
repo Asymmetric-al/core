@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React from "react";
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
@@ -50,30 +50,16 @@ vi.mock("@asym/database/hooks", () => ({
   postTitle: () => "",
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+function Overview() {
+  return (
+    <ViewTransitionRouteLayerContext.Provider value={true}>
+      <DonorDashboardMainBody />
+    </ViewTransitionRouteLayerContext.Provider>
+  );
+}
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
@@ -90,7 +76,7 @@ afterEach(() => {
 function failToLoad() {
   portal.error = new Error("Offline fixture");
   portal.data = undefined;
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<Overview />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
 
@@ -116,7 +102,7 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
   // button stays put instead of giving way to the skeleton.
   portal.error = null;
   portal.isLoading = true;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -143,7 +129,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
 
   portal.error = null;
   portal.isLoading = true;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
 
   portal.isLoading = false;
   portal.error = new Error("Still offline");
@@ -181,12 +167,12 @@ test("hydrates without changing the first frame when the browser is in statement
 
   try {
     vi.setSystemTime(new Date(2025, 11, 2));
-    container.innerHTML = renderToString(<DonorDashboardMainBody />);
+    container.innerHTML = renderToString(<Overview />);
     document.body.append(container);
 
     vi.setSystemTime(new Date(2026, 1, 2));
     await act(async () => {
-      root = hydrateRoot(container, <DonorDashboardMainBody />, {
+      root = hydrateRoot(container, <Overview />, {
         onRecoverableError: recoverable,
       });
     });
@@ -200,7 +186,7 @@ test("hydrates without changing the first frame when the browser is in statement
 
 test("replaces the loading cards with the settled Home sections", () => {
   portal.isLoading = true;
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<Overview />);
   const nextGift = screen.getByRole("region", { name: "Next gift" });
   const supported = screen.getByRole("region", { name: "Who you support" });
   const latest = screen.getByRole("region", { name: "Latest update" });
@@ -209,7 +195,7 @@ test("replaces the loading cards with the settled Home sections", () => {
 
   portal.isLoading = false;
   portal.data = snapshot;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
 
   expect(nextGift.isConnected).toBe(false);
   expect(supported.isConnected).toBe(false);
@@ -231,18 +217,18 @@ test("reveals content when the wallet is unavailable and keeps it revealed while
   portal.data = snapshot;
   wallet.isPending = true;
   wallet.isFetched = false;
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<Overview />);
   expect(screen.queryByRole("link", { name: "All updates" })).toBeNull();
 
   wallet.isPending = false;
   wallet.isFetched = true;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
   expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
   const updates = screen.getByRole("link", { name: "All updates" });
   updates.focus();
 
   wallet.isPending = true;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
   expect(screen.getByRole("link", { name: "All updates" })).toBe(updates);
   expect(document.activeElement).toBe(updates);
 });
@@ -250,7 +236,7 @@ test("reveals content when the wallet is unavailable and keeps it revealed while
 test("shows the giving summary loading, not a failure, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   portal.isPaused = true;
-  render(<DonorDashboardMainBody />);
+  render(<Overview />);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(
     screen.queryByText("We couldn’t load your giving summary."),
@@ -282,13 +268,13 @@ test("moves focus to the heading when the summary recovers on its own while Try 
   // nothing cached it loads afresh, removing the button the keyboard is on.
   portal.error = null;
   portal.isLoading = true;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(heading());
 
   portal.isLoading = false;
   portal.data = snapshot;
-  view.rerender(<DonorDashboardMainBody />);
+  view.rerender(<Overview />);
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
   expect(document.activeElement).toBe(heading());
 });

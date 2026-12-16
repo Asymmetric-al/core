@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import React from "react";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DonorsPageHeader } from "../../../../apps/missionary/app/donors/donors-page-header";
 
@@ -15,15 +15,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/donors",
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(mocks.search),
-}));
-
-vi.mock("@asym/missionary/components/add-partner-dialog", () => ({
-  AddPartnerDialog: (props: { open?: boolean; trigger?: React.ReactNode }) => (
-    <div>
-      {props.trigger}
-      {props.open ? <p>Add partner dialog is open</p> : null}
-    </div>
-  ),
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
@@ -51,7 +42,7 @@ describe("Partners page add link", () => {
     mocks.search = "add=1&view=monthly";
     render(<DonorsPageHeader />);
     await expect(
-      screen.findByText("Add partner dialog is open"),
+      screen.findByRole("dialog", { name: "Add partner" }),
     ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(mocks.replace).toHaveBeenCalledWith("/donors?view=monthly", {
@@ -67,12 +58,12 @@ describe("Partners page add link", () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 10);
     });
-    expect(screen.queryByText("Add partner dialog is open")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Add partner" })).toBeNull();
     expect(mocks.replace).not.toHaveBeenCalled();
     mocks.notSetUp = false;
     rerender(<DonorsPageHeader />);
     await expect(
-      screen.findByText("Add partner dialog is open"),
+      screen.findByRole("dialog", { name: "Add partner" }),
     ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(mocks.replace).toHaveBeenCalledWith("/donors", { scroll: false }),
@@ -81,7 +72,7 @@ describe("Partners page add link", () => {
 
   it("keeps the dialog closed on a plain visit", () => {
     render(<DonorsPageHeader />);
-    expect(screen.queryByText("Add partner dialog is open")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Add partner" })).toBeNull();
     expect(screen.getByRole("button", { name: "Add partner" })).toBeTruthy();
     expect(mocks.replace).not.toHaveBeenCalled();
   });
@@ -97,7 +88,7 @@ describe("WP7 1e fix round F6: a cold add link waits for the first read", () => 
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
       });
-      expect(screen.queryByText("Add partner dialog is open")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Add partner" })).toBeNull();
       expect(mocks.replace).not.toHaveBeenCalled();
     } finally {
       mocks.isLoading = false;

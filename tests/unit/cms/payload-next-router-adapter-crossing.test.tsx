@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { useContext } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -23,68 +29,38 @@ import type { RouterAdapterContextValue } from "../../../apps/admin/node_modules
  * jsdom cannot navigate: the shared document load is observed.
  */
 
-const next = vi.hoisted(() => ({
+const next = {
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
   prefetch: vi.fn(),
   forward: vi.fn(),
-}));
+  bfcacheId: "studio",
+};
 
-const documents = vi.hoisted(() => ({
-  loadDocument: vi.fn(),
-  reloadDocument: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => next,
-  usePathname: () => "/web-studio/collections/pages/7",
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    scroll: _scroll,
-    ...props
-  }: {
-    href: string;
-    children: React.ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-    scroll?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/database/document-reload")
-      >();
-
-    return { ...actual, ...documents };
-  },
-);
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
 
 const PAGE = "/web-studio/collections/pages/7";
 
 beforeEach(() => {
   window.history.replaceState(null, "", PAGE);
+  const { href, origin, pathname, search, hash } = window.location;
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: { href, origin, pathname, search, hash, assign, replace },
+      },
+    }),
+  );
 });
 
 afterEach(async () => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   // Each case begins in a task of its own.
   await new Promise<void>((resolve) => {
@@ -102,9 +78,17 @@ function adapter(): RouterAdapterContextValue {
   }
 
   render(
-    <NextRouterAdapter>
-      <Probe />
-    </NextRouterAdapter>,
+    <AppRouterContext value={next}>
+      <PathnameContext value="/web-studio/collections/pages/7">
+        <PathParamsContext value={{}}>
+          <SearchParamsContext value={new URLSearchParams()}>
+            <NextRouterAdapter>
+              <Probe />
+            </NextRouterAdapter>
+          </SearchParamsContext>
+        </PathParamsContext>
+      </PathnameContext>
+    </AppRouterContext>,
   );
 
   if (value === null) {
@@ -125,9 +109,8 @@ test.each([
 
   act(() => screen.getByText("Out").click());
 
-  expect(documents.loadDocument).toHaveBeenCalledExactlyOnceWith(href, {
-    replace: false,
-  });
+  expect(assign).toHaveBeenCalledExactlyOnceWith(href);
+  expect(replace).not.toHaveBeenCalled();
 });
 
 test("keeps Payload's link to a Web Studio page a client navigation", () => {
@@ -136,7 +119,8 @@ test("keeps Payload's link to a Web Studio page a client navigation", () => {
 
   act(() => screen.getByText("Next").click());
 
-  expect(documents.loadDocument).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 test("leaves a link opened in a new tab to the browser", () => {
@@ -153,16 +137,16 @@ test("leaves a link opened in a new tab to the browser", () => {
     );
   });
 
-  expect(documents.loadDocument).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 test("does not refresh in the task in which its router began a document load", async () => {
   const { router } = adapter();
   router.push("/");
   router.refresh();
-  expect(documents.loadDocument).toHaveBeenCalledExactlyOnceWith("/", {
-    replace: false,
-  });
+  expect(assign).toHaveBeenCalledExactlyOnceWith("/");
+  expect(replace).not.toHaveBeenCalled();
   expect(next.refresh).not.toHaveBeenCalled();
 
   // A document still here after that task refreshes again (AR14).

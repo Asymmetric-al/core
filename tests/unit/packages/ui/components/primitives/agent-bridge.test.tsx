@@ -59,7 +59,12 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 type Step = { ref: string; action: string; args?: unknown[] };
 
-type Tool = { name: string; execute: (input: unknown) => Promise<unknown> };
+type Tool = {
+  name: keyof AgentBridgeHandle;
+  execute: (
+    input: unknown,
+  ) => Promise<Awaited<ReturnType<AgentBridgeHandle[keyof AgentBridgeHandle]>>>;
+};
 
 const componentRef: unknown = expect.stringMatching(/^c\d+$/);
 const abortSignal: unknown = expect.any(AbortSignal);

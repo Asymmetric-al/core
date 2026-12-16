@@ -24,10 +24,10 @@ describe("auth card primitives", () => {
       </AuthCard>,
     );
 
-    expect(Array.from(screen.getByText("Header").classList)).toEqual(
+    expect([...screen.getByText("Header").classList]).toEqual(
       expect.arrayContaining(["relative", "z-10"]),
     );
-    expect(Array.from(screen.getByText("Content").classList)).toEqual(
+    expect([...screen.getByText("Content").classList]).toEqual(
       expect.arrayContaining(["relative", "z-10"]),
     );
   });

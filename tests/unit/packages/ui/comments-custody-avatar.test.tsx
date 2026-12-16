@@ -59,15 +59,15 @@ beforeEach(() => {
     onerror: (() => void) | null = null;
     private readonly listeners = new Map<string, (() => void)[]>();
     private _src = "";
-    addEventListener(type: string, cb: () => void) {
+    addEventListener(type: string, listener: () => void) {
       const list = this.listeners.get(type) ?? [];
-      list.push(cb);
+      list.push(listener);
       this.listeners.set(type, list);
     }
-    removeEventListener(type: string, cb: () => void) {
+    removeEventListener(type: string, listener: () => void) {
       this.listeners.set(
         type,
-        (this.listeners.get(type) ?? []).filter((fn) => fn !== cb),
+        (this.listeners.get(type) ?? []).filter((fn) => fn !== listener),
       );
     }
     get src() {
@@ -124,11 +124,9 @@ describe("comment custody avatars under app base paths (R11)", () => {
     );
     await screen.findByText("Worker reply");
     await waitFor(() => {
-      const srcs = Array.from(
-        document.querySelectorAll<HTMLImageElement>(
-          '[data-slot="avatar-image"]',
-        ),
-      ).map((img) => img.getAttribute("src"));
+      const srcs = [
+        ...document.querySelectorAll('[data-slot="avatar-image"]'),
+      ].map((img) => img.getAttribute("src"));
 
       expect(srcs).toEqual([`/admin/api/media/${ASSET_ID}`, DONOR_AVATAR]);
     });
@@ -168,11 +166,9 @@ describe("comment custody avatars under app base paths (R11)", () => {
     );
     await screen.findByText("Worker reply");
     await waitFor(() => {
-      const srcs = Array.from(
-        document.querySelectorAll<HTMLImageElement>(
-          '[data-slot="avatar-image"]',
-        ),
-      ).map((img) => img.getAttribute("src"));
+      const srcs = [
+        ...document.querySelectorAll('[data-slot="avatar-image"]'),
+      ].map((img) => img.getAttribute("src"));
 
       expect(srcs).toEqual([`/missionary/api/media/${ASSET_ID}`, DONOR_AVATAR]);
     });

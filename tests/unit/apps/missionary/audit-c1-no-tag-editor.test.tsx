@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
@@ -101,7 +101,7 @@ async function renderSelectedPartner() {
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
+    const path = nodePath.join(dir, name);
 
     if (statSync(path).isDirectory()) {
       return sourceFiles(path);
@@ -154,7 +154,9 @@ describe("Audit C1 G2: the missionary partners page offers no tag editor until t
   );
 
   it("shows no success message about tags anywhere in the missionary app", () => {
-    const offending = sourceFiles(join(process.cwd(), "apps/missionary/app"))
+    const offending = sourceFiles(
+      nodePath.join(process.cwd(), "apps/missionary/app"),
+    )
       .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf-8")))
       .map((path) => path.slice(process.cwd().length + 1));
 

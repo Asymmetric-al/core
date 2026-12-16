@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DataTableResponsive } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-responsive";
 
@@ -61,9 +69,7 @@ function Table() {
 }
 
 function dataRows() {
-  return Array.from(
-    document.querySelectorAll<HTMLElement>('tbody tr[role="row"]'),
-  );
+  return [...document.querySelectorAll('tbody tr[role="row"]')];
 }
 
 function tabStopNames() {
@@ -106,7 +112,9 @@ describe("DataTableResponsive row keyboard in a virtualized table", () => {
     mounted.to = 29;
     render(<Table />);
 
-    act(() => dataRows()[2]!.focus());
+    const row = dataRows()[2];
+    assert.instanceOf(row, HTMLElement);
+    act(() => row.focus());
 
     expect(tabStopNames()).toEqual(["Gift 22"]);
   });
@@ -115,7 +123,9 @@ describe("DataTableResponsive row keyboard in a virtualized table", () => {
     mounted.from = 0;
     mounted.to = 9;
     const { rerender } = render(<Table />);
-    act(() => dataRows()[3]!.focus());
+    const row = dataRows()[3];
+    assert.instanceOf(row, HTMLElement);
+    act(() => row.focus());
     expect(tabStopNames()).toEqual(["Gift 3"]);
 
     mounted.from = 20;

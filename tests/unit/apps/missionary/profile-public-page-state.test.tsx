@@ -34,11 +34,11 @@ test("offers no copy-link or public-page action while no public page exists", ()
       onSave={vi.fn()}
     />,
   );
-  expect(screen.queryByRole("button", { name: /copy profile link/i })).toBe(
-    null,
-  );
-  expect(screen.queryByRole("link")).toBe(null);
-  expect(document.querySelector('a[href*="/workers/"]')).toBe(null);
+  expect(
+    screen.queryByRole("button", { name: /copy profile link/i }),
+  ).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(document.querySelector('a[href*="/workers/"]')).toBeNull();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
 });
 
@@ -76,10 +76,14 @@ test.each(["mobile", "desktop"] as const)(
     expect(preview?.querySelector("input")).not.toBeNull();
 
     // …and every control outside it (the size toggle) stays usable.
-    for (const button of document.querySelectorAll("button")) {
-      if (!preview?.contains(button)) {
-        expect(button.closest("[inert]")).toBeNull();
-      }
+    const controls = [...document.querySelectorAll("button")].filter(
+      (button) => !preview?.contains(button),
+    );
+
+    expect(controls.length).toBeGreaterThan(0);
+
+    for (const button of controls) {
+      expect(button.closest("[inert]")).toBeNull();
     }
   },
 );

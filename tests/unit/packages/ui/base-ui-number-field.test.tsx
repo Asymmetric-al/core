@@ -45,7 +45,7 @@ describe("shared Base UI Number Field", () => {
     const form = screen.getByRole("form", { name: "Amount form" });
 
     if (!(form instanceof HTMLFormElement)) {
-      throw new Error("Expected form");
+      throw new TypeError("Expected form");
     }
 
     expect(new FormData(form).get("amount")).toBe("1.5");

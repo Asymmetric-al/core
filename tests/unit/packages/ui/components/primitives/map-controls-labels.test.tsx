@@ -9,7 +9,7 @@ import {
 } from "../../../../../../packages/ui/components/primitives/map";
 
 const mapMocks = vi.hoisted(() => {
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     return {
       loaded: () => true,
       on: vi.fn(),
@@ -21,7 +21,9 @@ const mapMocks = vi.hoisted(() => {
       zoomIn: vi.fn(),
       zoomOut: vi.fn(),
     };
-  });
+  }
+
+  const Map = vi.fn(MapConstructor);
 
   return {
     Map,
@@ -40,8 +42,6 @@ vi.mock("maplibre-gl", () => ({
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
-
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 vi.mock("next-themes", () => ({
   useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),

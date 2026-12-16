@@ -1,3 +1,5 @@
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 
 const SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
@@ -15,38 +17,50 @@ function store(
 ) {
   const table = new Map(rows.map((row) => [row.id, { ...row }]));
 
-  const find = vi.fn(
-    async ({ where }: { where: { id: { equals: string } } }) => {
-      const row = table.get(where.id.equals.toLowerCase());
+  const payload = new BasePayload();
 
-      return { docs: row ? [{ ...row }] : [] };
-    },
-  );
+  const find = vi.spyOn(payload, "find").mockImplementation(async (options) => {
+    const where = z
+      .object({ id: z.object({ equals: z.string() }) })
+      .parse(options.where);
 
-  const create = vi.fn(async ({ data }: { data: Row }) => {
-    if (concurrentWriter && !table.has(concurrentWriter.id)) {
-      table.set(concurrentWriter.id, { ...concurrentWriter });
-    }
+    const row = table.get(where.id.equals.toLowerCase());
 
-    if (table.has(data.id)) {
-      throw Object.assign(new Error("duplicate key value"), {
-        code: "23505",
-      });
-    }
+    const docs = row ? [{ ...row }] : [];
 
-    const row = { id: data.id, tenant: data.tenant };
-    table.set(data.id, row);
-
-    return { ...row };
+    return {
+      docs,
+      hasNextPage: false,
+      hasPrevPage: false,
+      limit: 0,
+      pagingCounter: 1,
+      totalDocs: docs.length,
+      totalPages: 1,
+    };
   });
 
-  const payload = {
-    create,
-    find,
-    findByID: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-  };
+  const create = vi
+    .spyOn(payload, "create")
+    .mockImplementation(async (options) => {
+      const data = z
+        .object({ id: z.string(), tenant: z.string() })
+        .parse(options.data);
+
+      if (concurrentWriter && !table.has(concurrentWriter.id)) {
+        table.set(concurrentWriter.id, { ...concurrentWriter });
+      }
+
+      if (table.has(data.id)) {
+        throw Object.assign(new Error("duplicate key value"), {
+          code: "23505",
+        });
+      }
+
+      const row = { id: data.id, tenant: data.tenant };
+      table.set(data.id, row);
+
+      return { ...row };
+    });
 
   return { table, payload, create, find };
 }
@@ -65,7 +79,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     const { payload, table } = store();
     const readSite = core([{ id: SITE, tenantId: TENANT_A.toUpperCase() }]);
 
-    const row = await ensureSitePresentation(payload as never, {
+    const row = await ensureSitePresentation(payload, {
       siteId: SITE.toUpperCase(),
       readSite,
     });
@@ -79,7 +93,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     const { ensureSitePresentation } = await load();
     const { payload, create, table } = store([{ id: SITE, tenant: TENANT_A }]);
 
-    const row = await ensureSitePresentation(payload as never, {
+    const row = await ensureSitePresentation(payload, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
     });
@@ -89,7 +103,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     expect(table.size).toBe(1);
   });
 
-  it.each([
+  it.each<[string, string, Site[]]>([
     ["an ID Core does not hold", SITE, []],
     ["a text that is not a UUID", "not-a-uuid", []],
     [
@@ -100,9 +114,9 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
   ])("refuses %s, writing nothing", async (_label, siteId, sites) => {
     const { ensureSitePresentation } = await load();
     const { payload, create, table } = store();
-    const readSite = vi.fn(async () => (sites as Site[])[0] ?? null);
+    const readSite = vi.fn(async () => sites[0] ?? null);
     await expect(
-      ensureSitePresentation(payload as never, { siteId, readSite }),
+      ensureSitePresentation(payload, { siteId, readSite }),
     ).rejects.toMatchObject({
       name: "SitePresentationRefusal",
       reason: "not-a-site",
@@ -117,7 +131,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     const { ensureSitePresentation } = await load();
     const { payload, create } = store();
     await expect(
-      ensureSitePresentation(payload as never, {
+      ensureSitePresentation(payload, {
         siteId: SITE,
         readSite: core([{ id: SITE, tenantId: TENANT_B }]),
         actingTenantId: TENANT_A,
@@ -125,7 +139,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     ).rejects.toMatchObject({ reason: "other-organization" });
     expect(create).not.toHaveBeenCalled();
 
-    const row = await ensureSitePresentation(payload as never, {
+    const row = await ensureSitePresentation(payload, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
       actingTenantId: TENANT_A.toUpperCase(),
@@ -138,7 +152,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     const { ensureSitePresentation } = await load();
     const { payload, create, table } = store([{ id: SITE, tenant: TENANT_B }]);
     await expect(
-      ensureSitePresentation(payload as never, {
+      ensureSitePresentation(payload, {
         siteId: SITE,
         readSite: core([{ id: SITE, tenantId: TENANT_A }]),
       }),
@@ -154,7 +168,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
       concurrentWriter: { id: SITE, tenant: TENANT_A },
     });
 
-    const row = await ensureSitePresentation(payload as never, {
+    const row = await ensureSitePresentation(payload, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
     });

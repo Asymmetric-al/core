@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   act,
   cleanup,
@@ -11,6 +11,10 @@ import {
   within,
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
@@ -31,10 +35,6 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: navigation.signOut,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
 
 vi.mock("@asym/lib/hooks", () => ({
@@ -66,6 +66,27 @@ beforeEach(() => {
   );
 });
 
+function renderHeader(children?: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path !== "/api/donor/portal") {
+      throw new Error(`Unexpected path ${path}`);
+    }
+
+    return Response.json({ error: "Profile unavailable" }, { status: 503 });
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <DonorPortalHeader />
+      {children}
+    </QueryClientProvider>,
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -85,7 +106,7 @@ afterEach(() => {
 });
 
 test("names every portal section once and marks the current one", () => {
-  render(<DonorPortalHeader />);
+  renderHeader();
 
   // Desktop tabs and the phone tab bar share one name; only one shows per width.
   const [tabs, phone] = screen.getAllByRole("navigation", {
@@ -135,7 +156,7 @@ test("keeps the account menu in the header, with sign-out inside the menu and no
         finish = resolve;
       }),
   );
-  render(<DonorPortalHeader />);
+  renderHeader();
   expect(screen.queryByRole("link", { name: "Give" })).toBeNull();
   // Sign-out is not a top-level control any more.
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
@@ -162,7 +183,7 @@ test("keeps the account menu in the header, with sign-out inside the menu and no
 });
 
 test("searches owned donor routes and navigates through the app router", async () => {
-  render(<DonorPortalHeader />);
+  renderHeader();
   fireEvent.click(screen.getByRole("button", { name: "Search donor pages" }));
 
   const dialog = await screen.findByRole("dialog", {
@@ -205,7 +226,7 @@ test.each([
   "on an %s platform opens donor navigation with %s and restores focus after Escape",
   async (platform, modifier, otherPlatformModifier) => {
     setPlatform(platform);
-    render(<DonorPortalHeader />);
+    renderHeader();
     const trigger = screen.getByRole("button", { name: "Search donor pages" });
     trigger.focus();
     expect(
@@ -228,11 +249,8 @@ test.each([
 );
 
 test("leaves draft-editing and account-menu shortcuts with their current owner", async () => {
-  render(
-    <>
-      <DonorPortalHeader />
-      <input aria-label="Profile draft" defaultValue="Unsaved profile" />
-    </>,
+  renderHeader(
+    <input aria-label="Profile draft" defaultValue="Unsaved profile" />,
   );
   const draft = screen.getByRole("textbox", { name: "Profile draft" });
   draft.focus();

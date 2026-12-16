@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { useContext } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -19,35 +25,39 @@ import type { RouterAdapterContextValue } from "../../../apps/admin/node_modules
  * Studio never keeps the old organization's page (AL-2675, council C1, C12).
  */
 
-const next = vi.hoisted(() => ({
+const next = {
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
   prefetch: vi.fn(),
   forward: vi.fn(),
-}));
+  bfcacheId: "studio",
+};
 
-const loads = vi.hoisted(() => ({ loadDocument: vi.fn() }));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => next,
-  usePathname: () => "/web-studio/collections/pages/7",
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
-}));
-
-vi.mock("../../../apps/admin/src/cms/web-studio-document-load", () => loads);
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
 
 // The document is a Web Studio list, as when Payload's list calls the router.
 const LIST = "/web-studio/collections/pages";
 
 beforeEach(() => {
   window.history.replaceState(null, "", LIST);
+  const { href, origin, pathname, search, hash } = window.location;
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: { href, origin, pathname, search, hash, assign, replace },
+      },
+    }),
+  );
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -61,9 +71,17 @@ function payloadRouter(): RouterAdapterContextValue["router"] {
   }
 
   render(
-    <NextRouterAdapter>
-      <Probe />
-    </NextRouterAdapter>,
+    <AppRouterContext value={next}>
+      <PathnameContext value="/web-studio/collections/pages/7">
+        <PathParamsContext value={{}}>
+          <SearchParamsContext value={new URLSearchParams()}>
+            <NextRouterAdapter>
+              <Probe />
+            </NextRouterAdapter>
+          </SearchParamsContext>
+        </PathParamsContext>
+      </PathnameContext>
+    </AppRouterContext>,
   );
 
   if (router === null) {
@@ -85,7 +103,8 @@ test("keeps a Web Studio page a client navigation", async () => {
     "/web-studio/collections/pages?page=2",
     undefined,
   );
-  expect(loads.loadDocument).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 // Payload's list search, sort and paging, and its bulk actions, replace the
@@ -104,7 +123,8 @@ test.each([
 
   expect(next.replace).toHaveBeenCalledWith(href, { scroll: false });
   expect(next.push).toHaveBeenCalledWith(href, undefined);
-  expect(loads.loadDocument).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 // The join (slice A's helpers under Web Studio's adapter): a navigation that
@@ -121,17 +141,16 @@ test("still refreshes after a navigation that stayed inside Web Studio", async (
   expect(next.push).toHaveBeenCalledOnce();
   expect(next.replace).toHaveBeenCalledOnce();
   expect(next.refresh).toHaveBeenCalledOnce();
-  expect(loads.loadDocument).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 test("loads a relative path that climbs out of Web Studio as a document", () => {
   const router = payloadRouter();
   router.push("../../../people");
 
-  expect(loads.loadDocument).toHaveBeenCalledExactlyOnceWith(
-    "../../../people",
-    { replace: false },
-  );
+  expect(assign).toHaveBeenCalledExactlyOnceWith("../../../people");
+  expect(replace).not.toHaveBeenCalled();
   expect(next.push).not.toHaveBeenCalled();
 });
 
@@ -145,9 +164,8 @@ test.each([
   const router = payloadRouter();
   router.push(href);
 
-  expect(loads.loadDocument).toHaveBeenCalledExactlyOnceWith(href, {
-    replace: false,
-  });
+  expect(assign).toHaveBeenCalledExactlyOnceWith(href);
+  expect(replace).not.toHaveBeenCalled();
   expect(next.push).not.toHaveBeenCalled();
 });
 
@@ -155,9 +173,9 @@ test("replaces the entry when Payload replaces it", async () => {
   const router = payloadRouter();
   await router.replace("/web-studio/organization?next=%2Fweb-studio");
 
-  expect(loads.loadDocument).toHaveBeenCalledExactlyOnceWith(
+  expect(replace).toHaveBeenCalledExactlyOnceWith(
     "/web-studio/organization?next=%2Fweb-studio",
-    { replace: true },
   );
+  expect(assign).not.toHaveBeenCalled();
   expect(next.replace).not.toHaveBeenCalled();
 });

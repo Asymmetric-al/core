@@ -2,7 +2,15 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   InputOTP,
@@ -57,6 +65,7 @@ describe("shared Base UI OTP Field", () => {
     const first = screen.getByRole("textbox", { name: "Verification code" });
     expect(first.getAttribute("autocomplete")).toBe("one-time-code");
     expect(screen.getAllByRole("textbox")).toHaveLength(4);
+    assert.isDefined(first);
     fireEvent.paste(first, { clipboardData: { getData: () => "12 34" } });
     expect(first).toHaveProperty("value", "1");
     expect(
@@ -69,7 +78,7 @@ describe("shared Base UI OTP Field", () => {
     const form = screen.getByRole("form", { name: "Verification" });
 
     if (!(form instanceof HTMLFormElement)) {
-      throw new Error("Expected form");
+      throw new TypeError("Expected form");
     }
 
     expect(new FormData(form).get("code")).toBe("1234");
@@ -99,6 +108,7 @@ describe("shared Base UI OTP Field", () => {
 
     const { container } = render(<ControlledCode />);
     const first = screen.getAllByRole("textbox")[0];
+    assert.isDefined(first);
     fireEvent.paste(first, { clipboardData: { getData: () => "a!b12" } });
     expect(first).toHaveProperty("value", "A");
     expect(invalid).toHaveBeenCalledOnce();

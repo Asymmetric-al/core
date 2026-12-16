@@ -71,7 +71,9 @@ test.each([
     );
 
     expect(skipLinks).toHaveLength(1);
-    const href = skipLinks[0]!.getAttribute("href") ?? "";
+    const [skip] = skipLinks;
+    assert.isDefined(skip);
+    const href = skip.getAttribute("href") ?? "";
     expect(href.startsWith("#")).toBe(true);
     expect(container.querySelectorAll(`[id="${href.slice(1)}"]`)).toHaveLength(
       1,

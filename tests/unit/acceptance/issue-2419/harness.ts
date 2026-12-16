@@ -14,7 +14,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
+
+import { isText } from "../../../../packages/auth/guards";
 
 export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 export const SCRIPT_REL = "scripts/verify-money-units.ts";
@@ -40,13 +43,13 @@ export const TABLES = [
 ];
 
 export type Fixture =
-  | { status: 200; rows: Record<string, unknown>[] }
+  | { status: 200; rows: Record<string, string | number | null>[] }
   | { status: number; body: string };
 
 export type Recorded = {
   table: string;
   search: string;
-  apikey: string | undefined;
+  apikey: IncomingMessage["headers"]["apikey"];
   authorization: string | undefined;
 };
 
@@ -86,7 +89,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     requests.push({
       table,
       search: url.search,
-      apikey: req.headers.apikey as string | undefined,
+      apikey: req.headers.apikey,
       authorization: req.headers.authorization,
     });
     const fx: Fixture = opts.fixtures?.[table] ?? { status: 200, rows: [] };
@@ -103,7 +106,14 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve());
   });
-  const { port } = server.address() as AddressInfo;
+  const address = server.address();
+
+  if (address === null || isText(address)) {
+    server.close();
+    throw new Error("Expected a TCP address for the money fixture");
+  }
+
+  const { port } = address;
 
   const cwd = mkdtempSync(path.join(tmpdir(), "issue-2419-"));
   tempDirs.push(cwd);
@@ -112,40 +122,48 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     writeFileSync(path.join(cwd, name), content);
   }
 
-  const env: Record<string, string> = {
-    PATH: process.env.PATH ?? "",
-    HOME: cwd,
-  };
+  const env = new Map([
+    ["PATH", process.env.PATH ?? ""],
+    ["HOME", cwd],
+  ]);
 
   if (process.env.TMPDIR) {
-    env.TMPDIR = process.env.TMPDIR;
+    env.set("TMPDIR", process.env.TMPDIR);
   }
 
   if (opts.withUrl !== false) {
-    env[URL_VAR] = `http://127.0.0.1:${port}`;
+    env.set(URL_VAR, `http://127.0.0.1:${port}`);
   }
 
   for (const [k, v] of Object.entries(opts.env)) {
     if (v === undefined) {
-      delete env[k];
+      env.delete(k);
     } else {
-      env[k] = v;
+      env.set(k, v);
     }
+  }
+
+  function startScript(): ChildProcessByStdio<null, Readable, Readable> {
+    return spawn("bun", [SCRIPT], {
+      cwd,
+      env: Object.fromEntries(env),
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   }
 
   try {
     return await new Promise<RunResult>((resolve, reject) => {
-      const child = spawn("bun", [SCRIPT], {
-        cwd,
-        env,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const child = startScript();
 
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf-8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf-8")));
+      child.stdout.on("data", (d: Buffer) => {
+        stdout += d.toString("utf-8");
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf-8");
+      });
 
       const timer = setTimeout(() => {
         child.kill("SIGKILL");

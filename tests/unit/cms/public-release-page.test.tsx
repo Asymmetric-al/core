@@ -1,3 +1,4 @@
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { signSiteChromeProof } from "@asym/auth/release-admission";
 import { Suspense, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -80,37 +81,6 @@ vi.mock("next/headers", () => ({
 
     return state.headers;
   },
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a data-policy-aware="" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("@asym/api/cms/public", () => ({
@@ -265,9 +235,10 @@ describe("the public page refuses before any read", () => {
   it("reads nothing, not even the headers, while the switch is off", async () => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(state.headerReads).toBe(0);
     expect(readPublicRelease).not.toHaveBeenCalled();
   });
@@ -286,9 +257,10 @@ describe("the public page refuses before any read", () => {
     "%s, with a forged live release ID, renders nothing and reads nothing",
     async (_label, cmsSlug) => {
       const page = await loadPage();
-      await expect(page.default(propsFor(cmsSlug))).rejects.toThrow(
-        "NEXT_NOT_FOUND",
-      );
+      await expect(page.default(propsFor(cmsSlug))).rejects.toMatchObject({
+        message: "NEXT_HTTP_ERROR_FALLBACK;404",
+        digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
       await expect(page.generateMetadata(propsFor(cmsSlug))).resolves.toEqual({
         title: "Page not found",
       });
@@ -369,9 +341,10 @@ describe("the public page refuses before any read", () => {
   ])("%s: not found, with no read", async (_label, values) => {
     state.headers = new Headers(values);
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(readPublicRelease).not.toHaveBeenCalled();
   });
 });
@@ -408,9 +381,10 @@ describe("the public page reads its release by host, path and release ID", () =>
   it("is not found when admission no longer answers that release", async () => {
     state.page = null;
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
   });
 
   it("names the page from the same read, with the served Site's own name and the page's own address, and no other name (AL-2680 4e part 2b)", async () => {
@@ -516,18 +490,15 @@ describe("the public page reads its release by host, path and release ID", () =>
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
 
-      if (reachesProofCheck) {
-        expect(verifySiteChromeProofSpy).toHaveBeenCalledWith(
-          HOST,
-          "/",
-          values["x-asym-site-chrome"] ?? null,
-        );
+      const proofCalls = verifySiteChromeProofSpy.mock.calls;
+      expect(proofCalls.length > 0).toBe(reachesProofCheck);
 
-        for (const result of verifySiteChromeProofSpy.mock.results) {
-          await expect(result.value).resolves.toBe(false);
-        }
-      } else {
-        expect(verifySiteChromeProofSpy).not.toHaveBeenCalled();
+      for (const args of proofCalls) {
+        expect(args).toEqual([HOST, "/", values["x-asym-site-chrome"] ?? null]);
+      }
+
+      for (const result of verifySiteChromeProofSpy.mock.results) {
+        await expect(result.value).resolves.toBe(false);
       }
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -686,8 +657,24 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain('href="/team"');
     expect(html).not.toContain("https:team");
-    expect(html).toMatch(
-      /<a(?=[^>]*data-policy-aware)(?=[^>]*href="\/checkout\?fund=general")[^>]*>/,
+    expect(html).toMatch(/<a[^>]*href="\/checkout\?fund=general"[^>]*>/);
+    const page = await loadPage();
+
+    const scope = {
+      userId: "00000000-0000-4000-8000-0000000000c1",
+      tenantId: "00000000-0000-4000-8000-0000000000d1",
+      assignmentId: "00000000-0000-4000-8000-0000000000e1",
+      addressPrefix: "/00000000-0000-4000-8000-0000000000d1",
+    };
+
+    const scoped = renderToStaticMarkup(
+      <DocumentScopeProvider scope={scope}>
+        {await page.default(propsFor(["about-us"]))}
+      </DocumentScopeProvider>,
+    );
+
+    expect(scoped).toContain(
+      'href="/00000000-0000-4000-8000-0000000000d1/checkout?fund=general"',
     );
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,

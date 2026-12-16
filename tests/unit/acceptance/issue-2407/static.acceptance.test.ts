@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
@@ -23,6 +24,16 @@ const statements = (sql: string, pattern: RegExp) =>
     .split(";")
     .map(H.squash)
     .filter((s) => pattern.test(s));
+
+function policyName(names: readonly string[], index: number) {
+  const name = names[index];
+
+  if (name === undefined) {
+    throw new Error(`Missing policy name at index ${index}`);
+  }
+
+  return name;
+}
 
 const policy = (sql: string, name: string) =>
   statements(sql, re(`^CREATE POLICY "${name}"`))[0];
@@ -47,21 +58,23 @@ const TENANT_EXPR_2406: string | null = null;
 const revokesBackup = (sql: string) => {
   const revokes = statements(sql, /^REVOKE\b/i);
 
-  if (revokes.length !== 1) {
+  const [s] = revokes;
+
+  if (revokes.length !== 1 || s === undefined) {
     return false;
   }
 
-  const [s] = revokes as [string];
-
-  const roles = (s.split(/\bFROM\b/i)[1] ?? "")
-    .toLowerCase()
-    .split(",")
-    .map((r) => r.trim());
+  const roles = new Set(
+    (s.split(/\bFROM\b/i)[1] ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((r) => r.trim()),
+  );
 
   return (
     re(`^REVOKE\\s+ALL\\b.*\\bON\\s+(?:TABLE\\s+)?${BK}\\s+FROM\\b`).test(s) &&
     ["public", "anon", "authenticated", "service_role"].every((r) =>
-      roles.includes(r),
+      roles.has(r),
     )
   );
 };
@@ -79,11 +92,10 @@ const setsLimits = (sql: string) => {
   }
 
   const size =
-    u.match(/file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i)?.[1] ?? "";
+    /file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i.exec(u)?.[1] ?? "";
 
   const list =
-    u.match(/allowed_mime_types\s*=\s*(ARRAY\s*\[[^\]]*\]|'[^']*')/i)?.[1] ??
-    "";
+    /allowed_mime_types\s*=\s*(ARRAY\s*\[[^\]]*\]|'[^']*')/i.exec(u)?.[1] ?? "";
 
   const types = [...list.matchAll(/image\/[a-z+.-]+/g)].map((t) => t[0]);
 
@@ -115,9 +127,13 @@ const restoresRecorded = (sql: string) =>
 
 /** M7 (Chief a) predicate: P1 and P2 both dropped, N1 and N3 both created, P1 not recreated, in one text. */
 const swapsTogether = (sql: string) =>
-  [H.OLD_POLICIES[0], H.OLD_POLICIES[2]].every((n) => drops(sql, n!)) &&
-  [H.NEW_POLICIES[0], H.NEW_POLICIES[2]].every((n) => policy(sql, n!)) &&
-  !policy(sql, H.OLD_POLICIES[2]!);
+  [policyName(H.OLD_POLICIES, 0), policyName(H.OLD_POLICIES, 2)].every((n) =>
+    drops(sql, n),
+  ) &&
+  [policyName(H.NEW_POLICIES, 0), policyName(H.NEW_POLICIES, 2)].every((n) =>
+    policy(sql, n),
+  ) &&
+  !policy(sql, policyName(H.OLD_POLICIES, 2));
 
 /** #2406's tenant check, from the second-segment accessor through its
  * balanced-paren operand: `(string_to_array(name, '/'))[2] IN (...)` (the
@@ -138,7 +154,12 @@ function tenantExpr(sql: string) {
   let depth = 0;
 
   do {
-    depth += sql[i] === "(" ? 1 : sql[i] === ")" ? -1 : 0;
+    if (sql[i] === "(") {
+      depth++;
+    } else if (sql[i] === ")") {
+      depth--;
+    }
+
     i++;
   } while (depth > 0 && i < sql.length);
 
@@ -231,24 +252,24 @@ describe("#2407a static contract [A]", () => {
     expect(
       swapsTogether(
         sql.replace(
-          re(`DROP POLICY (IF EXISTS )?"${H.OLD_POLICIES[2]}"`),
+          re(`DROP POLICY (IF EXISTS )?"${policyName(H.OLD_POLICIES, 2)}"`),
           "-- kept",
         ),
       ),
     ).toBe(false);
     expect(
       swapsTogether(
-        `${sql}\nCREATE POLICY "${H.OLD_POLICIES[2]}" ON storage.objects FOR SELECT USING (bucket_id = '${H.BUCKET}');`,
+        `${sql}\nCREATE POLICY "${policyName(H.OLD_POLICIES, 2)}" ON storage.objects FOR SELECT USING (bucket_id = '${H.BUCKET}');`,
       ),
     ).toBe(false);
-    expect(drops(sql, H.OLD_POLICIES[1]!)).toBe(true);
+    expect(drops(sql, policyName(H.OLD_POLICIES, 1))).toBe(true);
 
     for (const [name, cmd] of [
-      [H.NEW_POLICIES[0], "INSERT"],
-      [H.NEW_POLICIES[1], "UPDATE"],
-      [H.NEW_POLICIES[2], "SELECT"],
+      [policyName(H.NEW_POLICIES, 0), "INSERT"],
+      [policyName(H.NEW_POLICIES, 1), "UPDATE"],
+      [policyName(H.NEW_POLICIES, 2), "SELECT"],
     ] as const) {
-      const s = policy(sql, name!);
+      const s = policy(sql, name);
       expect(s, name).toMatch(
         re(
           `ON storage\\.objects (AS PERMISSIVE )?FOR ${cmd} TO authenticated\\b`,
@@ -257,7 +278,7 @@ describe("#2407a static contract [A]", () => {
       expect(s).toContain(`'${H.BUCKET}'`);
     }
 
-    expect(policy(sql, H.NEW_POLICIES[2]!)).toMatch(
+    expect(policy(sql, policyName(H.NEW_POLICIES, 2))).toMatch(
       /owner\s*=\s*\(\s*SELECT\s+auth\.uid\(\)\s*\)|\(\s*SELECT\s+auth\.uid\(\)\s*\)\s*=\s*owner/i,
     );
     expect(sql).not.toContain(H.DELETE_POLICY);
@@ -376,7 +397,9 @@ describe("#2407a static contract [A]", () => {
     }
 
     expect(
-      JSON.parse(H.read("packages/api/package.json")).exports[
+      z
+        .object({ exports: z.object({ "./upload/editor-image": z.string() }) })
+        .parse(JSON.parse(H.read("packages/api/package.json"))).exports[
         "./upload/editor-image"
       ],
     ).toBe("./src/upload/editor-image.ts");
@@ -387,9 +410,10 @@ describe("#2407a static contract [A]", () => {
 
   it("#2407a criterion 19: the tenant isolation migrate step runs the #2407a real-stack file", () => {
     // The shared check also fails, naming the step, when the file is missing.
-    expectRealstackStep(STEP, [H.REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
-    });
+    const step = expectRealstackStep(STEP, [H.REALSTACK]);
+    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
+      `\${{ env.DATABASE_URL }}`,
+    );
   });
 
   it("#2407a criterion 20: init_schema.sql stays byte-identical to develop 629cb71d; verify:service-role-clients passes", () => {
@@ -418,11 +442,13 @@ describe("#2407a static contract [A]", () => {
       ctx.skip(
         "#2406 tenant expression not on base; re-point when #2406 merges",
       );
+
+      return;
     }
 
-    const n1 = policy(fwd(), H.NEW_POLICIES[0]!) ?? "";
+    const n1 = policy(fwd(), policyName(H.NEW_POLICIES, 0)) ?? "";
     expect(n1, "N1").not.toBe("");
-    expect(n1).toContain(H.squash(expected!));
+    expect(n1).toContain(H.squash(expected));
   });
 
   describe("#2407a realstack harness: case rows expand to concrete names (PR #2427 review; no database)", () => {
@@ -440,9 +466,9 @@ describe("#2407a static contract [A]", () => {
       cases.find((c) => c[0] === label)?.[3];
 
     it("no expanded name keeps a '{' or '}' placeholder token", () => {
-      const left = [...allow, ...deny]
-        .filter((c) => /[{}]/.test(c[3]))
-        .map((c) => `${c[0]}: ${c[3]}`);
+      const left = [...allow, ...deny].flatMap((c) =>
+        /[{}]/.test(c[3]) ? [`${c[0]}: ${c[3]}`] : [],
+      );
 
       expect(left).toEqual([]);
       expect(allow).toHaveLength(5);
@@ -479,7 +505,10 @@ describe("#2407a static contract [A]", () => {
 
     it("self-check: the pre-fix order (compound before {demo}) is what the brace assertion rejects", () => {
       const old = "{editor:{demo}:S}/{file}"
-        .replaceAll(/\{(\w+):(\w+):(\w+)\}/g, (_, p, t, u) => s.path(p, t, u))
+        .replaceAll(
+          /\{(\w+):(\w+):(\w+)\}/g,
+          (_, p: string, t: string, u: string) => s.path(p, t, u),
+        )
         .replace("{demo}", H.DEMO)
         .replace("{file}", "f.webp");
 

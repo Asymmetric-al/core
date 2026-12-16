@@ -19,6 +19,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable, isObjectValue } from "../../../../packages/ui/lib/guards";
 import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
 import {
   lastSentAt,
@@ -112,27 +113,33 @@ function person(type: string, init: { key?: string; repeat?: boolean } = {}) {
   const remove = vi.mocked(window.removeEventListener);
 
   const order = [
-    ...add.mock.calls.map(
-      (call, i) => [add.mock.invocationCallOrder[i]!, true, call] as const,
-    ),
-    ...remove.mock.calls.map(
-      (call, i) => [remove.mock.invocationCallOrder[i]!, false, call] as const,
-    ),
+    ...add.mock.calls.map((call, i) => {
+      const sequence = add.mock.invocationCallOrder[i];
+      assert.isDefined(sequence);
+
+      return [sequence, true, call] as const;
+    }),
+    ...remove.mock.calls.map((call, i) => {
+      const sequence = remove.mock.invocationCallOrder[i];
+      assert.isDefined(sequence);
+
+      return [sequence, false, call] as const;
+    }),
   ].sort((a, b) => a[0] - b[0]);
 
   const live = new Set<EventListener>();
 
   for (const [, added, [name, listener, options]] of order) {
-    if (name !== type || typeof listener !== "function") {
+    if (name !== type || !isCallable(listener)) {
       continue;
     }
 
     if (!added) {
       live.delete(listener);
     } else if (
-      typeof options === "object" &&
-      options.capture &&
-      options.passive
+      isObjectValue(options) &&
+      options.capture === true &&
+      options.passive === true
     ) {
       live.add(listener);
     }
@@ -1229,9 +1236,25 @@ describe("the time an answer took to arrive", () => {
       value: START,
       configurable: true,
     });
-    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
-      { entryType: "navigation", requestStart: 1000 },
-    ] as unknown as PerformanceEntryList);
+
+    const navigation = {
+      entryType: "navigation",
+      name: document.URL,
+      startTime: 0,
+      duration: 0,
+      requestStart: 1000,
+      toJSON() {
+        return {
+          entryType: this.entryType,
+          name: this.name,
+          startTime: this.startTime,
+          duration: this.duration,
+          requestStart: this.requestStart,
+        };
+      },
+    };
+
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([navigation]);
     const container = document.createElement("div");
     container.innerHTML = renderToString(element);
     document.body.append(container);

@@ -27,13 +27,7 @@ import {
 } from "./donor-policy-navigation-fixture";
 
 import type * as DocumentScope from "@asym/database/document-scope";
-import type * as OwnApi from "@asym/database/own-api";
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof OwnApi>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
+import { runDetached } from "../../../../packages/database/detached";
 
 const documentSession = vi.hoisted(() => ({ retired: false }));
 
@@ -251,7 +245,9 @@ vi.mock("@stripe/react-stripe-js", async () => {
     }) => {
       const [ready, setReady] = useState<unknown>(null);
       useEffect(() => {
-        void promise?.then(setReady);
+        if (promise) {
+          runDetached(promise.then(setReady));
+        }
       }, [promise]);
       stripe.elementsOptions.push(options);
 
@@ -346,12 +342,15 @@ function browserLocks() {
       options: LockOptions | OnGrant,
       grant?: OnGrant,
     ) => {
-      const onGrant = typeof options === "function" ? options : grant;
+      let onGrant: OnGrant | undefined;
+      let ifAvailable = false;
 
-      const ifAvailable =
-        typeof options === "object" &&
-        options !== null &&
-        options.ifAvailable === true;
+      if (typeof options === "function") {
+        onGrant = options;
+      } else {
+        onGrant = grant;
+        ifAvailable = options !== null && options.ifAvailable === true;
+      }
 
       if (!onGrant) {
         throw new TypeError("no callback");
@@ -409,16 +408,28 @@ function storedGiftKeys(): string[] {
   const found: string[] = [];
 
   const collect = (value: unknown, depth: number) => {
-    if (value === null || typeof value !== "object" || depth > 2) {
+    if (depth > 2) {
       return;
     }
 
-    if ("key" in value && typeof value.key === "string") {
-      found.push(value.key);
-    } else {
-      for (const inner of Object.values(value)) {
-        collect(inner, depth + 1);
-      }
+    const container = z
+      .union([z.array(z.unknown()), z.looseObject({})])
+      .safeParse(value);
+
+    if (!container.success) {
+      return;
+    }
+
+    const key = z.object({ key: z.string() }).safeParse(value);
+
+    if (key.success) {
+      found.push(key.data.key);
+
+      return;
+    }
+
+    for (const inner of Object.values(container.data)) {
+      collect(inner, depth + 1);
     }
   };
 
@@ -603,6 +614,12 @@ async function alerted() {
 
     return region;
   });
+}
+
+async function waitForEnabledGive() {
+  await waitFor(() =>
+    expect(giveButton()).not.toHaveProperty("disabled", true),
+  );
 }
 
 beforeEach(() => {
@@ -948,9 +965,7 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
 
       if (status === 401) {
         await screen.findByTestId("payment-element");
-        await waitFor(() =>
-          expect(giveButton()).not.toHaveProperty("disabled", true),
-        );
+        await waitForEnabledGive();
         fireEvent.click(giveButton());
       } else {
         await fillAndGive();
@@ -995,9 +1010,7 @@ describe("AL-2681 B fix round X3: what the element is told never to collect, the
         screen.findByText("Giving as dana@example.test"),
       ).resolves.toBeTruthy();
       await screen.findByTestId("payment-element");
-      await waitFor(() =>
-        expect(giveButton()).not.toHaveProperty("disabled", true),
-      );
+      await waitForEnabledGive();
       fireEvent.click(giveButton());
       await screen.findByText("Your gift was received.");
 
@@ -1966,7 +1979,9 @@ describe("AL-2681 bounded addition R3: a cancelled payment is cancelled everywhe
     await fillAndGive();
     await expect(screen.findByText(PAYMENT_CANCELLED)).resolves.toBeTruthy();
     expect(screen.queryByText(/We lost the connection/)).toBeNull();
-    expect(keysHeld()).not.toContain(donates()[0]!.body.key);
+    const [attempt] = donates();
+    assert.isDefined(attempt);
+    expect(keysHeld()).not.toContain(attempt.body.key);
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
   });
 
@@ -1992,7 +2007,9 @@ describe("AL-2681 bounded addition R3: a cancelled payment is cancelled everywhe
     await fillAndGive();
     await expect(screen.findByText(PAYMENT_CANCELLED)).resolves.toBeTruthy();
     expect(screen.queryByText(ACCOUNT_CHANGED)).toBeNull();
-    expect(keysHeld()).not.toContain(donates()[0]!.body.key);
+    const [attempt] = donates();
+    assert.isDefined(attempt);
+    expect(keysHeld()).not.toContain(attempt.body.key);
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
   });
 
@@ -2525,7 +2542,10 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
         screen.findByText("Your gift was received."),
       ).resolves.toBeTruthy();
       expect(donates()).toHaveLength(2);
-      expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
+      const [firstAttempt, retry] = donates();
+      assert.isDefined(firstAttempt);
+      assert.isDefined(retry);
+      expect(retry.body.key).toBe(firstAttempt.body.key);
       expect(stripe.confirms.map((c) => c.clientSecret)).toEqual([SECRET]);
     } finally {
       local.restore();
@@ -3362,7 +3382,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
         screen.queryByRole("region", { name: /earlier gift/i }),
       ).toBeNull();
       await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
-      await waitFor(() => expect(pageLocks.held.size).toBe(0));
+      const { held } = pageLocks;
+      await waitFor(() => expect(held.size).toBe(0));
       expect(stripe.confirms).toEqual([]);
     }
   });
@@ -3998,9 +4019,7 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     }
 
     if (screen.queryByRole("button", { name: /^Give( \$\S+)?$/ })) {
-      await waitFor(() =>
-        expect(giveButton()).not.toHaveProperty("disabled", true),
-      );
+      await waitForEnabledGive();
       fireEvent.click(giveButton());
     }
 
@@ -5139,7 +5158,9 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
         {...core({ signedInEmail: null, sessionUnavailable: true })}
       />,
     );
-    await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed);
+    await expect(
+      screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).resolves.toBeTruthy();
   });
 
   it("T-7APzm8, PR 3 rule 2: while this tab's earlier payment may exist the ready form offers no 'Give as a guest instead', and a held payment's recheck refused 403 withholds it in the notice too", async () => {

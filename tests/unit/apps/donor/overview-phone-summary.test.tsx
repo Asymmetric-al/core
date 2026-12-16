@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import type {
+  DonorPortalDonation,
+  DonorPortalSnapshot,
+} from "@asym/database/hooks";
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { assert, afterEach, expect, test, vi } from "vitest";
+import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 
-const gift = (id: string, amount: number) => ({
+const gift = (id: string, amount: number): DonorPortalDonation => ({
   id,
   date: new Date().toISOString(),
   amount,
@@ -27,35 +36,47 @@ const gift = (id: string, amount: number) => ({
   fund: null,
 });
 
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected uncached portal read")),
+  );
+});
+
 function RouteLayer({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+
+  const demo = getDemoDonorPortalSnapshot(
+    "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+  );
+
+  const portal: DonorPortalSnapshot = {
+    ...demo,
+    profile: { ...demo.profile, displayName: "Avery Lopez" },
+    summary: { ...demo.summary, statementYears: [] },
+    donations: [gift("d1", 500), gift("d2", 206.67)],
+    recurringGifts: [],
+  };
+
+  client.setQueryData(["donor", "portal"], portal);
+  client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
+  client.setQueryData(["donor-feed-posts", "published", 5], []);
+
   return (
-    <ViewTransitionRouteLayerContext value>
-      {children}
-    </ViewTransitionRouteLayerContext>
+    <QueryClientProvider client={client}>
+      <ViewTransitionRouteLayerContext value>
+        {children}
+      </ViewTransitionRouteLayerContext>
+    </QueryClientProvider>
   );
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: {
-      profile: { displayName: "Avery Lopez" },
-      summary: { statementYears: [] },
-      donations: [gift("d1", 500), gift("d2", 206.67)],
-      recurringGifts: [],
-    },
-  }),
-  useDonorWallet: () => ({ data: { status: "linked", methods: [] } }),
-  useDonorFeedPosts: () => ({ data: [], isLoading: false, error: null }),
-  mapToRecentUpdate: (post: unknown) => post,
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Jordan Hale",
-  postImages: () => [],
-  postTitle: () => "",
-}));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const year = new Date().getFullYear();
 

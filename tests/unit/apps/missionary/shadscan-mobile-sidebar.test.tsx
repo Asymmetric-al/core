@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import path from "node:path";
 import {
   cleanup,
   fireEvent,
@@ -9,42 +10,61 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ClientAuthState } from "@asym/auth/client-session";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
 import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sidebar";
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn().mockResolvedValue(undefined),
-  subscribeToClientAuthState: (onState: (state: ClientAuthState) => void) => {
-    onState({
-      user: { id: "user-jordan", email: "jordan@example.org" },
-      profile: {
-        id: "profile-jordan",
-        user_id: "user-jordan",
-        display_name: "Jordan Hale",
-        first_name: "Jordan",
-        last_name: "Hale",
-        email: "jordan@example.org",
-        avatar_url: null,
-      },
-      loading: false,
-    });
+function MobileWorkspace() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-    return () => {};
-  },
-}));
+  return (
+    <QueryClientProvider client={client}>
+      <SidebarProvider>
+        <AppSidebar role="missionary" />
+        <AppHeader title="Tasks" />
+      </SidebarProvider>
+    </QueryClientProvider>
+  );
+}
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tasks",
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-  usePendingFollowRequestCount: () => ({ data: undefined }),
-}));
-
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (route: string) => {
+    if (route === "/api/follower-requests?status=pending") {
+      return Response.json({ requests: [] });
+    }
+
+    if (route === "/api/missionary/portal") {
+      return Response.json({ error: "Portal unavailable" }, { status: 503 });
+    }
+
+    if (route === "/api/auth/session?profile=1") {
+      return Response.json({
+        user: { id: "user-jordan", email: "jordan@example.org" },
+        profile: {
+          id: "profile-jordan",
+          user_id: "user-jordan",
+          display_name: "Jordan Hale",
+          first_name: "Jordan",
+          last_name: "Hale",
+          email: "jordan@example.org",
+          avatar_url: null,
+        },
+      });
+    }
+
+    throw new Error(`Unexpected path ${route}`);
+  });
+
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -64,12 +84,7 @@ afterEach(() => {
 });
 
 test("opens the actual missionary mobile sidebar with its named routes and restores focus after Escape", async () => {
-  const view = render(
-    <SidebarProvider>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Tasks" />
-    </SidebarProvider>,
-  );
+  const view = render(<MobileWorkspace />);
 
   expect(view.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
   expect(view.queryByRole("link", { name: "Giving page" })).toBeNull();
@@ -109,20 +124,15 @@ test("opens the actual missionary mobile sidebar with its named routes and resto
 });
 
 test("shows the signed-in missionary instead of a placeholder identity", async () => {
-  const view = render(
-    <SidebarProvider>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Tasks" />
-    </SidebarProvider>,
-  );
+  const view = render(<MobileWorkspace />);
 
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
-  expect(
-    within(sidebar).getByRole("button", {
+  await expect(
+    within(sidebar).findByRole("button", {
       name: "Account menu for Jordan Hale",
     }),
-  ).toBeTruthy();
+  ).resolves.toBeTruthy();
   expect(within(sidebar).queryByText("User Name")).toBeNull();
   expect(
     within(sidebar).getByRole("navigation", { name: "Missionary workspace" }),
@@ -130,12 +140,7 @@ test("shows the signed-in missionary instead of a placeholder identity", async (
 });
 
 test("closes the mobile sheet once a destination is chosen", async () => {
-  const view = render(
-    <SidebarProvider>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Tasks" />
-    </SidebarProvider>,
-  );
+  const view = render(<MobileWorkspace />);
 
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
@@ -148,12 +153,7 @@ test("closes the mobile sheet once a destination is chosen", async () => {
 test("names the organization the same way the donor app does", async () => {
   const { siteConfig } = await import("@asym/config/site-client");
 
-  const view = render(
-    <SidebarProvider>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Tasks" />
-    </SidebarProvider>,
-  );
+  const view = render(<MobileWorkspace />);
 
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
@@ -162,11 +162,10 @@ test("names the organization the same way the donor app does", async () => {
 
 test("reads the brand name from the browser-safe site config", async () => {
   const { readFileSync } = await import("node:fs");
-  const path = await import("node:path");
 
   const source = readFileSync(
     path.resolve(
-      __dirname,
+      import.meta.dirname,
       "../../../../apps/missionary/components/app-sidebar.tsx",
     ),
     "utf-8",

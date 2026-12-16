@@ -13,6 +13,7 @@ import {
   Suspense,
   memo,
   startTransition,
+  use,
   useCallback,
   useLayoutEffect,
   useState,
@@ -75,16 +76,10 @@ const PENDING_AUTO_OPTIONS = {
 
 function createPendingWork() {
   const { promise, resolve } = Promise.withResolvers<undefined>();
-  let ready = false;
 
   return {
-    read() {
-      if (!ready) {
-        throw promise;
-      }
-    },
+    promise,
     resolve() {
-      ready = true;
       resolve(undefined);
     },
   };
@@ -158,7 +153,7 @@ function SuspendGrid({
   onSuspend: () => void;
 }) {
   onSuspend();
-  work.read();
+  use(work.promise);
 
   return null;
 }

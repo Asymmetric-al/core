@@ -80,15 +80,19 @@ vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
   };
 });
 
-// Use the real read-only renderer without loading the unrelated editor barrel.
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
-
 const { default: DonorFeedPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/feed/page-client");
+
+function Observer() {
+  return {
+    observe() {},
+    unobserve() {},
+    disconnect() {},
+    takeRecords() {
+      return [];
+    },
+  };
+}
 
 beforeEach(() => {
   // Nothing cached until a test loads something, as when the page opens.
@@ -103,14 +107,7 @@ beforeEach(() => {
   feed.accessDenied = false;
   feed.isNextPageError = false;
   feed.realNames = false;
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("IntersectionObserver", Observer);
 });
 
 afterEach(() => {
@@ -161,11 +158,11 @@ test.each(["error", "empty", "post"])(
     );
     expect(headings[0].textContent).toBe("Updates");
     expect(headings[1].textContent).toBe(
-      state === "error"
-        ? "Couldn’t load updates"
-        : state === "empty"
-          ? "No updates yet"
-          : "Field update",
+      new Map([
+        ["error", "Couldn’t load updates"],
+        ["empty", "No updates yet"],
+        ["post", "Field update"],
+      ]).get(state),
     );
 
     if (state === "post") {
@@ -360,14 +357,7 @@ test("shows every photo in an update, not only the first", () => {
     },
   ];
   // Embla (the carousel) reads media queries and observes its size.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("ResizeObserver", Observer);
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addListener() {},

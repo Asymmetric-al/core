@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, assert, expect, test, vi } from "vitest";
 
 const composer = vi.hoisted(() => ({ setPostType: vi.fn() }));
@@ -21,11 +21,6 @@ vi.mock("next/dynamic", () => ({
       return null;
     },
 }));
-
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/feed-follow-requests",
-  () => ({ FollowerRequestsCard: () => null }),
-);
 
 // The page's state lives in this hook; a small stateful stand-in keeps the
 // real controls wired to state without loading the feed's data layer.

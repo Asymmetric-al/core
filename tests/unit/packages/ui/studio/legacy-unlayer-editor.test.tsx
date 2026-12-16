@@ -78,9 +78,9 @@ vi.mock("next/dynamic", async () => {
         }),
       );
     },
-    addEventListener: (type: string, callback: typeof state.listener) => {
+    addEventListener: (type: string, listener: typeof state.listener) => {
       state.addEventListener(type);
-      state.listener = callback;
+      state.listener = listener;
     },
     removeEventListener: (type: string) => {
       state.removeEventListener(type);
@@ -88,38 +88,42 @@ vi.mock("next/dynamic", async () => {
     },
   };
 
-  const Embed = React.forwardRef(function Embed(
-    props: {
-      editorId: string;
-      options: CapturedOptions;
-      onLoad: () => void;
-      onReady: (editor: typeof api) => void;
+  const Embed = React.forwardRef(
+    (
+      props: {
+        editorId: string;
+        options: CapturedOptions;
+        onLoad: () => void;
+        onReady: (editor: typeof api) => void;
+      },
+      ref,
+    ) => {
+      const onMount = React.useEffectEvent(() => {
+        props.onLoad();
+
+        if (!state.deferReady) {
+          props.onReady(api);
+        }
+      });
+
+      React.useImperativeHandle(ref, () => ({
+        editor: state.deferReady ? undefined : api,
+      }));
+
+      React.useLayoutEffect(() => {
+        state.editorId = props.editorId;
+        state.options(props.options);
+      }, [props.editorId, props.options]);
+
+      React.useEffect(() => {
+        onMount();
+      }, []);
+
+      return <div data-testid="unlayer-embed" />;
     },
-    ref,
-  ) {
-    const onMount = React.useEffectEvent(() => {
-      props.onLoad();
+  );
 
-      if (!state.deferReady) {
-        props.onReady(api);
-      }
-    });
-
-    React.useImperativeHandle(ref, () => ({
-      editor: state.deferReady ? undefined : api,
-    }));
-
-    React.useLayoutEffect(() => {
-      state.editorId = props.editorId;
-      state.options(props.options);
-    }, [props.editorId, props.options]);
-
-    React.useEffect(() => {
-      onMount();
-    }, []);
-
-    return <div data-testid="unlayer-embed" />;
-  });
+  Embed.displayName = "Embed";
 
   return { default: () => Embed };
 });
@@ -417,7 +421,7 @@ describe("legacy Unlayer adapter", () => {
     );
   });
 
-  it("recovers a stalled editor in place and opens the design chosen while waiting", () => {
+  it("recovers a stalled editor in place and opens the design chosen while waiting", async () => {
     vi.useFakeTimers();
 
     try {
@@ -432,7 +436,7 @@ describe("legacy Unlayer adapter", () => {
         />,
       );
       act(() => ref.current?.loadDesign(state.design));
-      act(() => vi.advanceTimersByTime(30_000));
+      await act(() => vi.advanceTimersByTime(30_000));
       expect(screen.getByRole("alert").textContent).toMatch(/document editor/i);
       expect(state.loadDesign).not.toHaveBeenCalled();
       state.deferReady = false;
@@ -440,7 +444,7 @@ describe("legacy Unlayer adapter", () => {
       expect(onReady).toHaveBeenCalledOnce();
       expect(state.loadDesign).toHaveBeenCalledWith(state.design);
       expect(screen.queryByRole("alert")).toBeNull();
-      act(() => vi.advanceTimersByTime(60_000));
+      await act(() => vi.advanceTimersByTime(60_000));
       expect(screen.queryByRole("button", { name: "Retry editor" })).toBeNull();
     } finally {
       vi.useRealTimers();
