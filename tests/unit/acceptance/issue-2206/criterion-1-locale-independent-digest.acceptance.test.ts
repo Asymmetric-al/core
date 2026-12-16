@@ -36,17 +36,17 @@ import {
   probeLocale,
 } from "./oracle";
 
-import type { ChildRun, LocaleProbeReport } from "./oracle";
+import type { ChildRun, ObservedLocaleReport } from "./oracle";
 
 describe.each(LOCALE_CASES)("issue #2206 under $lang", (locale) => {
   let run: ChildRun;
-  let report: LocaleProbeReport | null = null;
+  let report: ObservedLocaleReport | null = null;
 
   beforeAll(async () => {
     ({ run, report } = await probeLocale(locale.lang));
   }, 180_000);
 
-  function probed(): LocaleProbeReport {
+  function probed(): ObservedLocaleReport {
     expect(
       report,
       `the locale probe under ${locale.lang} produced no report (exit ${run.status}):\n${run.output}`,
@@ -106,7 +106,7 @@ describe.each(LOCALE_CASES)("issue #2206 under $lang", (locale) => {
 });
 
 describe("issue #2206 locale matrix is not vacuous", () => {
-  let report: LocaleProbeReport | null = null;
+  let report: ObservedLocaleReport | null = null;
   let run: ChildRun;
 
   beforeAll(async () => {
