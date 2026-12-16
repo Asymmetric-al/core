@@ -127,7 +127,6 @@ export type DonorRecurringRpc = (
 
 type Dependencies = {
   tenantId: string;
-  userId: string;
   rpc: DonorRecurringRpc;
   adapter: RecurringSetupAdapter;
   dispatch?: RecurringDispatchPort;
@@ -143,15 +142,13 @@ async function provider<T>(call: () => Promise<T>) {
 
 export function donorRecurring({
   tenantId,
-  userId,
   rpc,
   adapter,
   dispatch,
 }: Dependencies) {
   async function call(name: string, args: Record<string, unknown>) {
     const { data, error } = await rpc(name, {
-      p_expected_tenant_id: tenantId,
-      p_user_id: userId,
+      p_tenant: tenantId,
       ...args,
     });
 

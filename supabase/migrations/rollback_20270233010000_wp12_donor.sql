@@ -8,24 +8,18 @@ BEGIN
   END IF;
 END;
 $$;
-DROP FUNCTION public.donor_recurring_commitments(uuid, uuid, integer);
-DROP FUNCTION public.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text);
-DROP FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, uuid, integer);
-DROP FUNCTION public.attach_recurring_setup(uuid, uuid, uuid, text);
-DROP FUNCTION public.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text);
-DROP FUNCTION public.cancel_recurring(uuid, uuid, uuid, integer, text);
+DROP FUNCTION public.donor_recurring_commitments(uuid, integer);
+DROP FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text);
+DROP FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer);
+DROP FUNCTION public.attach_recurring_setup(uuid, uuid, text);
+DROP FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text);
+DROP FUNCTION public.cancel_recurring(uuid, uuid, integer, text);
 DROP FUNCTION private.queue_recurring_change(uuid, uuid, uuid, integer, text, text, jsonb);
 DROP FUNCTION private.lock_recurring_cohort(uuid, uuid, uuid);
 DROP FUNCTION private.recurring_next_date(uuid, uuid);
 DROP FUNCTION private.recurring_donor(uuid, uuid);
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.donor_recurring_commitments(uuid, uuid, integer);
-DROP FUNCTION tenant_guard.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text);
-DROP FUNCTION tenant_guard.prepare_recurring_pm_setup(uuid, uuid, uuid, integer);
-DROP FUNCTION tenant_guard.attach_recurring_setup(uuid, uuid, uuid, text);
-DROP FUNCTION tenant_guard.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text);
-DROP FUNCTION tenant_guard.cancel_recurring(uuid, uuid, uuid, integer, text);
 CREATE FUNCTION tenant_guard.donor_recurring_commitments(p_tenant uuid, p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$

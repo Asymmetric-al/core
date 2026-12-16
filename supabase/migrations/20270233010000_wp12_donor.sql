@@ -1,12 +1,13 @@
--- AL-2685 / AL-2671. Linked donors manage monthly gifts through the giving service.
--- EXPAND-EXCEPTION: replace only the six unused raising stubs and their wrappers with login-scoped commands. Revoke temporary schema creation. issue=AL-2685
+-- AL-2685 / AL-2671. Linked donors manage their own monthly gifts on their own sign-in.
+-- EXPAND-EXCEPTION: replace only the six unused raising stubs and their wrappers with caller-scoped donor commands of the same signatures. issue=AL-2685
 -- Locks: catalog objects only during installation. No table rewrite or change to existing gifts.
 -- The previous application reads pledges and calls none of the stubs.
 --
 -- Read-only check:
 -- Check begins
--- SELECT has_function_privilege('service_role','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE')
---    AND NOT has_function_privilege('authenticated','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE');
+-- SELECT has_function_privilege('authenticated','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE')
+--    AND NOT has_function_privilege('service_role','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE')
+--    AND to_regprocedure('tenant_guard.cancel_recurring(uuid,uuid,integer,text)') IS NULL;
 -- Check ends
 -- Expected: true.
 --
@@ -201,25 +202,27 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION private.recurring_donor(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.recurring_donor(uuid, uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_next_date(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.recurring_next_date(uuid, uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.lock_recurring_cohort(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.lock_recurring_cohort(uuid, uuid, uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.queue_recurring_change(uuid, uuid, uuid, integer, text, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.queue_recurring_change(uuid, uuid, uuid, integer, text, text, jsonb) TO tenant_guard;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-CREATE FUNCTION tenant_guard.donor_recurring_commitments(p_tenant uuid, p_user_id uuid, p_limit integer DEFAULT 50)
+CREATE FUNCTION public.donor_recurring_commitments(p_tenant uuid, p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
+  v_scope record;
   v_donor uuid;
   result jsonb;
 BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
-  v_donor := private.recurring_donor(p_tenant,p_user_id);
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RETURN '[]'::jsonb;
+  END IF;
+  v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'group_id',g.id,'status',g.status,'revision',g.revision,
     'ctrl_state',CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
@@ -259,47 +262,64 @@ BEGIN
   RETURN result;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.donor_recurring_commitments(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.donor_recurring_commitments(uuid, uuid, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.donor_recurring_commitments(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.donor_recurring_commitments(uuid, integer) TO authenticated;
 
-CREATE FUNCTION tenant_guard.change_recurring_amount(p_tenant uuid, p_user_id uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
-AS $$
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
-  RETURN private.queue_recurring_change(p_tenant,p_user_id,p_group,p_rev,p_key,
-    'update_item_amount',jsonb_build_object('line_id',p_line,'cents',p_cents,'fee',p_fee));
-END;
-$$;
-REVOKE ALL ON FUNCTION tenant_guard.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text) TO service_role;
-
-CREATE FUNCTION tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_user_id uuid, p_group uuid, p_rev integer)
+CREATE FUNCTION public.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
+  v_scope record;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
+    'update_item_amount',jsonb_build_object('line_id',p_line,'cents',p_cents,'fee',p_fee));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text) TO authenticated;
+
+CREATE FUNCTION public.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
   c public.recurring_cohorts;
   v_setup uuid;
 BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
-  c := private.lock_recurring_cohort(p_tenant,p_user_id,p_group);
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,p_group);
   IF c.customer_id IS NOT NULL AND EXISTS (
       SELECT 1 FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group
         AND revision=p_rev AND status IN ('active','past_due')
   ) THEN
     SELECT id INTO v_setup FROM public.recurring_pm_setups WHERE tenant_id=p_tenant AND cohort_id=c.id
-      AND req_user_id=p_user_id AND customer_id=c.customer_id AND status='created'
+      AND req_user_id=v_scope.user_id AND customer_id=c.customer_id AND status='created'
       AND created_at>now()-interval '1 hour' ORDER BY created_at DESC LIMIT 1;
     IF NOT FOUND THEN
       INSERT INTO public.recurring_pm_setups(tenant_id,cohort_id,binding_id,provider_account_id,livemode,customer_id,req_user_id,status)
-      VALUES(p_tenant,c.id,c.binding_id,c.provider_account_id,c.livemode,c.customer_id,p_user_id,'created')
+      VALUES(p_tenant,c.id,c.binding_id,c.provider_account_id,c.livemode,c.customer_id,v_scope.user_id,'created')
       RETURNING id INTO v_setup;
     END IF;
   ELSE
     SELECT s.id INTO v_setup FROM public.recurring_pm_setups s
       JOIN public.recurring_provider_ops o ON o.tenant_id=s.tenant_id AND o.cohort_id=s.cohort_id
         AND o.request_kind='set_payment_method' AND o.req_params->>'setup_id'=s.id::text
-      WHERE s.tenant_id=p_tenant AND s.cohort_id=c.id AND s.req_user_id=p_user_id
+      WHERE s.tenant_id=p_tenant AND s.cohort_id=c.id AND s.req_user_id=v_scope.user_id
         AND s.customer_id=c.customer_id AND s.status='applied' AND o.req_params->>'revision'=(p_rev+1)::text;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
@@ -309,23 +329,31 @@ BEGIN
     'livemode',c.livemode,'customer_id',c.customer_id,'revision',p_rev);
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.prepare_recurring_pm_setup(uuid, uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.prepare_recurring_pm_setup(uuid, uuid, uuid, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer) TO authenticated;
 
-CREATE FUNCTION tenant_guard.attach_recurring_setup(p_tenant uuid, p_user_id uuid, p_setup uuid, p_setup_intent_id text)
+CREATE FUNCTION public.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
+  v_scope record;
   v_group uuid;
   c public.recurring_cohorts;
 BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown setup' USING ERRCODE='P0002';
+  END IF;
   SELECT co.group_id INTO STRICT v_group FROM public.recurring_pm_setups s
     JOIN public.recurring_cohorts co ON co.tenant_id=s.tenant_id AND co.id=s.cohort_id
-    WHERE s.tenant_id=p_tenant AND s.id=p_setup AND s.req_user_id=p_user_id;
-  c := private.lock_recurring_cohort(p_tenant,p_user_id,v_group);
+    WHERE s.tenant_id=p_tenant AND s.id=p_setup AND s.req_user_id=v_scope.user_id;
+  c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,v_group);
   UPDATE public.recurring_pm_setups SET setup_intent_id=p_setup_intent_id,updated_at=now()
-    WHERE tenant_id=p_tenant AND id=p_setup AND req_user_id=p_user_id AND status='created'
+    WHERE tenant_id=p_tenant AND id=p_setup AND req_user_id=v_scope.user_id AND status='created'
       AND cohort_id=c.id AND binding_id=c.binding_id AND customer_id=c.customer_id AND provider_account_id=c.provider_account_id
       AND (setup_intent_id IS NULL OR setup_intent_id=p_setup_intent_id) AND p_setup_intent_id IS NOT NULL;
   IF NOT FOUND THEN
@@ -334,134 +362,48 @@ BEGIN
   RETURN jsonb_build_object('setup_id',p_setup,'setup_intent_id',p_setup_intent_id);
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.attach_recurring_setup(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.attach_recurring_setup(uuid, uuid, uuid, text) TO service_role;
+REVOKE ALL ON FUNCTION public.attach_recurring_setup(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.attach_recurring_setup(uuid, uuid, text) TO authenticated;
 
-CREATE FUNCTION tenant_guard.set_recurring_pm(p_tenant uuid, p_user_id uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)
+CREATE FUNCTION public.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  v_scope record;
 BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
-  RETURN private.queue_recurring_change(p_tenant,p_user_id,p_group,p_rev,p_key,
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
     'set_payment_method',jsonb_build_object('setup_id',p_setup,'setup_intent_id',p_card->>'setup_intent_id','pm_id',p_pm_id,'card',p_card-'setup_intent_id'));
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text) TO authenticated;
 
-CREATE FUNCTION tenant_guard.cancel_recurring(p_tenant uuid, p_user_id uuid, p_group uuid, p_rev integer, p_key text)
+CREATE FUNCTION public.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  v_scope record;
 BEGIN
-  PERFORM tenant_guard.enter(p_tenant);
-  RETURN private.queue_recurring_change(p_tenant,p_user_id,p_group,p_rev,p_key,
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
     'cancel_subscription','{}'::jsonb);
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.cancel_recurring(uuid, uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.cancel_recurring(uuid, uuid, uuid, integer, text) TO service_role;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-CREATE FUNCTION public.donor_recurring_commitments(p_expected_tenant_id uuid, p_user_id uuid, p_limit integer DEFAULT 50)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RETURN '[]'::jsonb;
-  END IF;
-  RETURN tenant_guard.donor_recurring_commitments(v_tenant, p_user_id, p_limit);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.donor_recurring_commitments(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.donor_recurring_commitments(uuid, uuid, integer) TO service_role;
-
-CREATE FUNCTION public.change_recurring_amount(p_expected_tenant_id uuid, p_user_id uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
-  END IF;
-  RETURN tenant_guard.change_recurring_amount(v_tenant, p_user_id, p_group, p_line, p_cents, p_fee, p_rev, p_key);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, uuid, bigint, bigint, integer, text) TO service_role;
-
-CREATE FUNCTION public.prepare_recurring_pm_setup(p_expected_tenant_id uuid, p_user_id uuid, p_group uuid, p_rev integer)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
-  END IF;
-  RETURN tenant_guard.prepare_recurring_pm_setup(v_tenant, p_user_id, p_group, p_rev);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, uuid, integer) TO service_role;
-
-CREATE FUNCTION public.attach_recurring_setup(p_expected_tenant_id uuid, p_user_id uuid, p_setup uuid, p_setup_intent_id text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
-  END IF;
-  RETURN tenant_guard.attach_recurring_setup(v_tenant, p_user_id, p_setup, p_setup_intent_id);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.attach_recurring_setup(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.attach_recurring_setup(uuid, uuid, uuid, text) TO service_role;
-
-CREATE FUNCTION public.set_recurring_pm(p_expected_tenant_id uuid, p_user_id uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
-  END IF;
-  RETURN tenant_guard.set_recurring_pm(v_tenant, p_user_id, p_group, p_setup, p_pm_id, p_card, p_rev, p_key);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, uuid, text, jsonb, integer, text) TO service_role;
-
-CREATE FUNCTION public.cancel_recurring(p_expected_tenant_id uuid, p_user_id uuid, p_group uuid, p_rev integer, p_key text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT a.tenant_id INTO v_tenant FROM public.account_links AS a
-    WHERE a.tenant_id=p_expected_tenant_id AND a.user_id=p_user_id FOR SHARE;
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
-  END IF;
-  RETURN tenant_guard.cancel_recurring(v_tenant, p_user_id, p_group, p_rev, p_key);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.cancel_recurring(uuid, uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.cancel_recurring(uuid, uuid, uuid, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) TO authenticated;
 COMMIT;

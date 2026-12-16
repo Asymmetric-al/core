@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { createSetupAdapter, donorRecurring } from "./recurring";
 import type { DonorRecurringRpc } from "./recurring";
+import { commandClient } from "../posts/command-client";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
@@ -20,18 +21,15 @@ function stripe() {
 
 function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
   return withOperation(
-    async ({ request, auth }, context) => {
-      const { serviceGivingRpc } = await import("../donate/guest/intake-route");
-      const rpc = serviceGivingRpc();
+    async ({ request, auth, sessionClient }, context) => {
+      const client = commandClient(sessionClient);
 
-      if (!rpc) {
-        throw new ApiHttpError(503, "Monthly gifts are unavailable.");
-      }
+      const rpc: DonorRecurringRpc = (name, args) =>
+        client.rpc(name as never, args as never);
 
       const portal = donorRecurring({
         tenantId: auth.tenantId,
-        userId: auth.userId,
-        rpc: rpc as DonorRecurringRpc,
+        rpc,
         adapter: {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
           retrieveSetupIntent: (input) => stripe().retrieveSetupIntent(input),
