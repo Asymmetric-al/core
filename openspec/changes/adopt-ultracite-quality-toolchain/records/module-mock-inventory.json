@@ -1,18 +1,18 @@
 {
   "summary": {
-    "total": 2601,
-    "moduleMocks": 2601,
+    "total": 2604,
+    "moduleMocks": 2604,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1983,
-      "external-boundary": 617,
+      "core-internal": 1985,
+      "external-boundary": 618,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2575, "packages/api": 26 },
+    "byWorkspace": { "tests": 2578, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
-      "sonner": 76,
+      "sonner": 77,
       "next/headers": 74,
       "@supabase/supabase-js": 58,
       "next/cache": 41,
@@ -10145,13 +10145,33 @@
     },
     {
       "file": "tests/unit/apps/donor/monthly-gifts-fallback.test.tsx",
-      "line": 10,
+      "line": 19,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "@asym/database/hooks",
       "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/apps/donor/monthly-gifts-fallback.test.tsx",
+      "line": 24,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/own-api",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/apps/donor/monthly-gifts-fallback.test.tsx",
+      "line": 26,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "sonner",
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/donor/overview-give-links.test.tsx",
@@ -12226,6 +12246,16 @@
     {
       "file": "tests/unit/apps/missionary/recurring-money.test.tsx",
       "line": 12,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/own-api",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/apps/missionary/recurring-money.test.tsx",
+      "line": 28,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

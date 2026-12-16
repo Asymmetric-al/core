@@ -56,7 +56,7 @@ DECLARE
   c record;
   op public.recurring_provider_ops%ROWTYPE;
 BEGIN
-  SELECT x.ctrl_state, b.status AS binding_status
+  SELECT x.ctrl_state, x.livemode, b.status AS binding_status
     INTO c
     FROM public.recurring_cohorts x
     JOIN public.payment_account_bindings b ON b.tenant_id=x.tenant_id AND b.id=x.binding_id
@@ -66,7 +66,7 @@ BEGIN
    WHERE o.tenant_id=p_tenant AND o.cohort_id=p_cohort AND o.request_kind='cancel_subscription'
    ORDER BY o.cohort_seq DESC LIMIT 1
      FOR NO KEY UPDATE;
-  IF op.id IS NULL OR c.ctrl_state IS DISTINCT FROM 'managed' OR c.binding_status='disconnected' THEN
+  IF op.id IS NULL OR c.ctrl_state IS DISTINCT FROM 'managed' OR c.livemode OR c.binding_status='disconnected' THEN
     RAISE EXCEPTION 'recurring_cancel_unsendable' USING ERRCODE='55000';
   END IF;
   IF op.status IN ('dead_letter','refused','abandoned','parked') THEN

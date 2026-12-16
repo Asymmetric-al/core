@@ -58,9 +58,16 @@ const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
   pending: "Starting",
   active: "Active",
   past_due: "Past due",
-  stop_pending: "Stopping",
+  stop_pending: "Stop pending",
   cancelled: "Cancelled",
   not_started: "Not started",
+};
+
+const AMOUNT_STATUS = {
+  failed: "The amount change failed. The monthly amount is unchanged.",
+  pending: "Amount change pending. The last confirmed amount is shown.",
+  uncertain:
+    "Amount change unconfirmed. The last confirmed amount is shown. Check the subscription with the payment provider.",
 };
 
 const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
@@ -197,6 +204,9 @@ function CommitmentCard({
   const titleId = useId();
   const label = commitment.lines.map((line) => line.label).join(", ");
 
+  const stopFailed =
+    commitment.status === "stop_pending" && commitment.stop_failed;
+
   return (
     <Card role="group" aria-labelledby={titleId}>
       <CardContent className="flex flex-col gap-4">
@@ -207,8 +217,12 @@ function CommitmentCard({
               month · {label}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Badge variant={statusVariant(commitment.status)}>
-                {STATUS_LABELS[commitment.status]}
+              <Badge
+                variant={
+                  stopFailed ? "destructive" : statusVariant(commitment.status)
+                }
+              >
+                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
               </Badge>
               {commitment.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
@@ -221,6 +235,15 @@ function CommitmentCard({
               )}
             </div>
           </div>
+          {commitment.status === "stop_pending" ? (
+            <p role="status">
+              Payments may continue until the payment provider confirms the
+              stop.
+            </p>
+          ) : null}
+          {commitment.amount_change ? (
+            <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
+          ) : null}
           <p className="text-sm text-muted-foreground">
             {commitment.next_date
               ? `Next gift ${formatGiftDate(commitment.next_date)}`
@@ -246,7 +269,7 @@ function CommitmentCard({
           </div>
         ))}
         {canCancel &&
-        CANCELLABLE.has(commitment.status) &&
+        (CANCELLABLE.has(commitment.status) || stopFailed) &&
         commitment.ctrl_state === "managed" ? (
           <CancelCommitmentForm commitment={commitment} />
         ) : null}
@@ -374,9 +397,13 @@ function CancelCommitmentForm({
         void queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
       }
     },
-    async onSuccess() {
+    async onSuccess({ result }) {
       field.setReason("");
-      toast.success("The monthly gift will stop.");
+      toast.success(
+        result.outcome === "already_ended"
+          ? "This monthly gift has already ended."
+          : "Stop requested. Payments may continue until the provider confirms.",
+      );
       await queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
     },
   });
@@ -404,8 +431,12 @@ function CancelCommitmentForm({
       ) : null}
       <SubmitButton
         pending={cancel.isPending}
-        idle="Cancel monthly gift"
-        busy="Cancelling…"
+        idle={
+          commitment.status === "stop_pending"
+            ? "Retry stop"
+            : "Cancel monthly gift"
+        }
+        busy="Requesting stop…"
       />
     </form>
   );

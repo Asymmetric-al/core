@@ -107,6 +107,7 @@ DECLARE
   v_setup uuid;
   v_answer jsonb;
   v_rev integer;
+  v_stop uuid;
 BEGIN
   c := private.lock_recurring_cohort(p_tenant,p_user_id,p_group);
   SELECT * INTO STRICT g FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group;
@@ -129,8 +130,9 @@ BEGIN
       PERFORM private.recurring_require_sendable(p_tenant,c.id,op.id);
     END IF;
   ELSIF p_kind='cancel_subscription' AND g.status='stop_pending' THEN
+    v_stop := private.recurring_resend_cancel(p_tenant,c.id);
     SELECT * INTO STRICT op FROM public.recurring_provider_ops
-      WHERE tenant_id=p_tenant AND id=private.recurring_resend_cancel(p_tenant,c.id);
+      WHERE tenant_id=p_tenant AND id=v_stop;
     v_rev := g.revision;
   ELSE
     IF g.revision<>p_rev OR g.status NOT IN ('active','past_due') THEN
@@ -146,9 +148,13 @@ BEGIN
     END IF;
     IF p_kind='update_item_amount' THEN
       v_line := (p_change->>'line_id')::uuid;
-      IF (SELECT t.amount_cents FROM public.recurring_line_terms t
-           WHERE t.tenant_id=p_tenant AND t.group_id=p_group AND t.line_id=v_line
-           ORDER BY t.version_num DESC LIMIT 1) = (p_change->>'cents')::bigint THEN
+      IF EXISTS (SELECT FROM public.recurring_provider_ops o
+                  WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind=p_kind
+                    AND (o.status IN ('queued','sending','retry_wait') OR o.unknown_out)) THEN
+        RAISE EXCEPTION 'recurring_change_unsendable' USING ERRCODE='55000';
+      END IF;
+      IF (SELECT b.active_cents FROM public.recurring_item_bindings b
+           WHERE b.tenant_id=p_tenant AND b.leg_id=v_leg AND b.line_id=v_line AND b.is_current) = (p_change->>'cents')::bigint THEN
         RAISE EXCEPTION 'Amount unchanged' USING ERRCODE='22023';
       END IF;
       v_fee := (p_change->>'fee')::bigint;
@@ -156,7 +162,8 @@ BEGIN
       SELECT max(term_rev)+1 INTO v_term FROM public.recurring_line_terms WHERE tenant_id=p_tenant AND group_id=p_group;
       WITH latest AS (
         SELECT DISTINCT ON (l.id) l.id,l.is_fee_cover,l.fund_id,l.missionary_id,t.version_num,
-          CASE WHEN l.is_fee_cover THEN v_fee WHEN l.id=v_line THEN (p_change->>'cents')::bigint ELSE t.amount_cents END AS amount,
+          CASE WHEN l.is_fee_cover THEN v_fee WHEN l.id=v_line THEN (p_change->>'cents')::bigint ELSE b.active_cents END AS amount,
+          t.amount_cents <> b.active_cents AS unconfirmed,
           b.item_id
         FROM public.recurring_lines l
         JOIN public.recurring_line_terms t ON t.tenant_id=l.tenant_id AND t.group_id=l.group_id AND t.line_id=l.id
@@ -167,14 +174,17 @@ BEGIN
         INSERT INTO public.recurring_line_terms
           (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind,by_user_id)
         SELECT p_tenant,p_group,id,v_term,version_num+1,fund_id,missionary_id,is_fee_cover,amount,v_effective,'donor',p_user_id
-          FROM latest WHERE (id=v_line AND NOT is_fee_cover OR is_fee_cover AND g.cover_fees)
+          -- A later revision must not inherit an earlier failed proposal on a sibling.
+          -- Carry the confirmed cents forward without sending that item again.
+          FROM latest WHERE ((id=v_line OR unconfirmed) AND NOT is_fee_cover OR is_fee_cover AND g.cover_fees)
             AND item_id IS NOT NULL AND amount BETWEEN 1 AND 99999999
         RETURNING line_id,amount_cents,is_fee_cover
       )
-      SELECT (SELECT sum(amount) FROM latest WHERE NOT is_fee_cover),
+      SELECT (SELECT CASE WHEN bool_and(item_id IS NOT NULL) THEN sum(amount) END FROM latest WHERE NOT is_fee_cover),
         jsonb_agg(jsonb_build_object('item_id',l.item_id,'line_id',x.line_id,'amount_cents',x.amount_cents) ORDER BY x.is_fee_cover)
+          FILTER (WHERE x.line_id=v_line OR x.is_fee_cover)
         INTO v_total,v_item FROM changed x JOIN latest l ON l.id=x.line_id;
-      IF v_effective IS NULL OR v_fee IS DISTINCT FROM (CASE WHEN g.cover_fees THEN round((v_total+30)/0.971)::bigint-v_total ELSE 0 END)
+      IF v_effective IS NULL OR v_total IS NULL OR v_fee IS DISTINCT FROM (CASE WHEN g.cover_fees THEN round((v_total+30)/0.971)::bigint-v_total ELSE 0 END)
          OR v_total+v_fee NOT BETWEEN 50 AND 99999999 OR jsonb_array_length(v_item) IS DISTINCT FROM (CASE WHEN g.cover_fees THEN 2 ELSE 1 END) THEN
         RAISE EXCEPTION 'Invalid monthly amount or line' USING ERRCODE='22023';
       END IF;
@@ -244,6 +254,17 @@ BEGIN
   v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'group_id',g.id,'status',g.status,'revision',g.revision,
+    'stop_failed',g.status='stop_pending' AND EXISTS (
+      SELECT FROM public.recurring_provider_ops o
+       WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='cancel_subscription'
+         AND o.status IN ('dead_letter','refused','abandoned','parked')),
+    'amount_change',(SELECT CASE
+      WHEN o.unknown_out OR o.status='parked' THEN 'uncertain'
+      WHEN o.status IN ('dead_letter','refused','abandoned') THEN 'failed'
+      WHEN o.status<>'linked' THEN 'pending' END
+      FROM public.recurring_provider_ops o
+      WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='update_item_amount'
+      ORDER BY o.cohort_seq DESC LIMIT 1),
     'ctrl_state',CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
     'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
@@ -273,8 +294,12 @@ BEGIN
     FROM public.recurring_lines l
     LEFT JOIN public.funds f ON f.tenant_id=p_tenant AND f.id=l.fund_id
     JOIN LATERAL (
-      SELECT amount_cents FROM public.recurring_line_terms
-      WHERE tenant_id=p_tenant AND group_id=g.id AND line_id=l.id ORDER BY version_num DESC LIMIT 1
+      SELECT coalesce(i.active_cents,v.amount_cents) AS amount_cents
+      FROM public.recurring_line_terms v
+      LEFT JOIN public.recurring_execution_legs x ON x.tenant_id=v.tenant_id AND x.cohort_id=c.id AND x.is_current
+      LEFT JOIN public.recurring_item_bindings i ON i.tenant_id=v.tenant_id AND i.leg_id=x.id AND i.line_id=v.line_id AND i.is_current
+      WHERE v.tenant_id=p_tenant AND v.group_id=g.id AND v.line_id=l.id AND v.by_kind='intake'
+      ORDER BY v.version_num DESC LIMIT 1
     ) t ON true
     WHERE l.tenant_id=p_tenant AND l.group_id=g.id
   ) lines ON lines.total IS NOT NULL;

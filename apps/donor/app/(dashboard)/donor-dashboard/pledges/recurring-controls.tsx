@@ -31,6 +31,13 @@ const statusText = {
   not_started: "Not started",
 };
 
+const amountStatus = {
+  failed: "The amount change failed. Your monthly amount is unchanged.",
+  pending: "Your amount change is pending. The last confirmed amount is shown.",
+  uncertain:
+    "We couldn’t confirm the amount change. The last confirmed amount is shown. Contact the organization before trying again.",
+};
+
 const setupSchema = z.object({
   setupId: z.uuid(),
   setupIntentId: z.string(),
@@ -211,23 +218,41 @@ function Controls({
     );
   }
 
-  if (gift.status === "stop_pending") {
+  if (gift.status === "stop_pending" && edit?.kind !== "cancel") {
+    if (!gift.stop_failed) {
+      return (
+        <p>
+          We’ve requested a stop. Payments may continue until the payment
+          provider confirms.
+        </p>
+      );
+    }
+
     return (
-      <p>
-        We’ve requested a stop. Payments may continue until the payment provider
-        confirms.
-      </p>
+      <Button
+        className="justify-self-start"
+        variant="outline"
+        onClick={() => choose({ kind: "cancel" })}
+      >
+        Retry stop
+      </Button>
     );
   }
 
-  if (gift.status !== "active" && gift.status !== "past_due") {
+  if (
+    gift.status !== "active" &&
+    gift.status !== "past_due" &&
+    gift.status !== "stop_pending"
+  ) {
     return null;
   }
 
   if (!edit) {
     return (
       <div className="flex flex-wrap gap-2">
-        {wallet
+        {wallet ||
+        gift.amount_change === "pending" ||
+        gift.amount_change === "uncertain"
           ? null
           : gift.lines.map((line) =>
               line.is_fee_cover ? null : (
@@ -243,9 +268,11 @@ function Controls({
                 </Button>
               ),
             )}
-        <Button variant="outline" onClick={() => choose({ kind: "card" })}>
-          Change card
-        </Button>
+        {gift.amount_change === "uncertain" ? null : (
+          <Button variant="outline" onClick={() => choose({ kind: "card" })}>
+            Change card
+          </Button>
+        )}
         {wallet ? null : (
           <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
             Stop monthly gift
@@ -305,7 +332,7 @@ function Controls({
     const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
 
     preview = valid
-      ? `From ${gift.next_date}, ${line.label} will receive ${money(gift, cents)}. Your new monthly total is ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      ? `Request ${money(gift, cents)} for ${line.label} from ${gift.next_date}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
       : "Enter a different positive amount with up to two decimal places.";
   }
 
@@ -424,6 +451,8 @@ function MonthlyGift({
   wallet: boolean;
 }) {
   const [notice, setNotice] = useState("");
+  const stopFailed = gift.status === "stop_pending" && gift.stop_failed;
+  const update = gift.amount_change ? amountStatus[gift.amount_change] : notice;
 
   return (
     <Card>
@@ -433,7 +462,9 @@ function MonthlyGift({
             <h2 className="text-lg font-semibold tabular-nums">
               {money(gift, gift.amount_cents)} a month
             </h2>
-            <Badge variant="secondary">{statusText[gift.status]}</Badge>
+            <Badge variant={stopFailed ? "destructive" : "secondary"}>
+              {stopFailed ? "Stop failed" : statusText[gift.status]}
+            </Badge>
           </div>
           <ul className="grid gap-2">
             {gift.lines.map((line) => (
@@ -467,15 +498,22 @@ function MonthlyGift({
             ) : null}
           </div>
           <Controls
-            key={gift.revision}
+            key={`${gift.revision}-${gift.amount_change}-${gift.stop_failed}`}
             gift={gift}
             donorId={donorId}
             wallet={wallet}
             notify={setNotice}
           />
-          <p role="status" className="empty:sr-only">
-            {notice}
-          </p>
+          {stopFailed ? (
+            <p role="status">
+              We couldn’t confirm the stop. Payments may continue.
+            </p>
+          ) : null}
+          {gift.status === "active" || gift.status === "past_due" ? (
+            <p role="status" className="empty:sr-only">
+              {update}
+            </p>
+          ) : null}
         </div>
       </CardContent>
     </Card>

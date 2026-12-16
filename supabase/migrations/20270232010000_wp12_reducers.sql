@@ -895,7 +895,12 @@ BEGIN
         INTO v_rev
         FROM public.recurring_line_terms AS t
        WHERE t.tenant_id = p_tenant_id
-         AND t.group_id = g.id;
+         AND t.group_id = g.id
+         AND NOT EXISTS (
+           SELECT FROM public.recurring_provider_ops AS op
+            WHERE op.tenant_id = p_tenant_id AND op.cohort_id = c.id AND op.group_id = g.id
+              AND op.request_kind = 'update_item_amount' AND op.req_params ->> 'term_rev' = t.term_rev::text
+              AND (op.status <> 'linked' OR op.unknown_out OR op.updated_at > v_raised));
 
       SELECT pg_catalog.sum(x.amount_cents)
         INTO v_expected
