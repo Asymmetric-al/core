@@ -84,6 +84,14 @@ export async function role(db: pg.Client, name: string | null) {
   await db.query(name ? `SET LOCAL ROLE ${name}` : "RESET ROLE");
 }
 
+function queryRows(result: pg.QueryResult | pg.QueryResult[]) {
+  if (Array.isArray(result)) {
+    return result.flatMap((statement) => readRows(statement.rows));
+  }
+
+  return readRows(result.rows);
+}
+
 export async function attempt(
   db: pg.Client,
   sql: string,
@@ -92,7 +100,7 @@ export async function attempt(
   await db.query("SAVEPOINT r1a_attempt");
 
   try {
-    const rows = readRows((await db.query(sql, params)).rows);
+    const rows = queryRows(await db.query(sql, params));
     await db.query("RELEASE SAVEPOINT r1a_attempt");
 
     return { ok: true, rows };
@@ -460,7 +468,7 @@ export async function replica(
   await db.query("SET LOCAL session_replication_role = replica");
 
   try {
-    const rows = readRows((await db.query(sql, params)).rows);
+    const rows = queryRows(await db.query(sql, params));
     await db.query("SET LOCAL session_replication_role = origin");
     await db.query("RELEASE SAVEPOINT r1a_replica");
 
