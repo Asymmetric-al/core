@@ -390,9 +390,11 @@ export function makeFakeClient(key = ""): Record<string, unknown> {
   };
 }
 
-export function mockSupabaseModule(actual: unknown): Record<string, unknown> {
+export function mockSupabaseModule(
+  actual: typeof import("@supabase/supabase-js"),
+) {
   return {
-    ...(actual as Record<string, unknown>),
+    ...actual,
     createClient: (url: string, key: string) => {
       fakeDb.clients.push({ url, key });
 

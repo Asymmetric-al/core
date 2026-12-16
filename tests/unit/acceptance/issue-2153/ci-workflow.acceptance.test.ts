@@ -21,15 +21,15 @@ const gate = () => jobs()["ci-gate"]!;
 const OUTCOMES = ["success", "failure", "skipped", "cancelled"];
 
 /** ci-gate `needs` and CI_RESULTS keys at 4e31ff33. */
-const BASE_KEYS: Record<string, string> = {
-  ...{ plan: "compilation-plan", format: "format", integrity: "integrity" },
-  ...{
-    lint: "lint",
-    typecheck: "typecheck",
-    unit: "test-unit",
-    build: "build",
-  },
-};
+const BASE_KEYS = {
+  plan: "compilation-plan",
+  format: "format",
+  integrity: "integrity",
+  lint: "lint",
+  typecheck: "typecheck",
+  unit: "test-unit",
+  build: "build",
+} satisfies Record<string, string>;
 
 const res = (id: string) => `\${{ needs.${id}.result }}`;
 const forks = W.EVENT_SCENARIOS.filter((s) => s.fork);
@@ -147,7 +147,12 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
     expect(W.needsList(gate()).sort()).toEqual(needs);
     const step = W.findCiGateResultsStep(gate());
     const parsed = JSON.parse(String(step?.env?.CI_RESULTS));
-    const base = Object.entries(BASE_KEYS).map(([k, id]) => [k, res(id)]);
+
+    const base = Object.entries(BASE_KEYS).map(([k, id]): [string, string] => [
+      k,
+      res(id),
+    ]);
+
     const want = { ...Object.fromEntries(base), acceptance: res(ID) };
     expect(parsed).toStrictEqual(want);
   });

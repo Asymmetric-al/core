@@ -58,11 +58,11 @@ describe("#2153 §8 docs/ci.md:16-18: bullet after the ci-gate bullet", () => {
     expect(gate, "no top-level `ci-gate` bullet").toBeGreaterThanOrEqual(0);
     const next = lines.slice(gate + 1).find((l) => l.startsWith("- "));
     expect(next).toBeDefined();
-    expect(next!).toMatch(/^- `acceptance-tests`/);
-    expect(next!).toContain("test:acceptance");
-    expect(next!).toMatch(/GitHub-hosted|ubuntu-latest/i);
-    expect(next!).toMatch(/skip/i);
-    expect(next!).toContain("`ci-gate`");
+    expect(next).toMatch(/^- `acceptance-tests`/);
+    expect(next).toContain("test:acceptance");
+    expect(next).toMatch(/GitHub-hosted|ubuntu-latest/i);
+    expect(next).toMatch(/skip/i);
+    expect(next).toContain("`ci-gate`");
   });
 });
 

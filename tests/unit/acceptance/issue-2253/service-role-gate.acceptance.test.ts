@@ -144,7 +144,7 @@ const SITES: [string, string, string, number[], number[]][] = [
 ];
 
 /** Files that are never sites (exempt paths, tests, build output), plus listed shrinks. */
-const CLEAN: Record<string, string> = {
+const CLEAN = {
   "packages/database/supabase/admin.ts": `export function getAdminClient() { return process.env.${K}; }`,
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
@@ -167,7 +167,7 @@ const CLEAN: Record<string, string> = {
       "packages/fx/node_modules/g.ts",
     ].map((f) => [f, `${call(1)}process.env.${K};`]),
   ),
-};
+} satisfies Record<string, string>;
 
 const e = (
   file: string,

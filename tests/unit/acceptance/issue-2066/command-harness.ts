@@ -95,7 +95,7 @@ export interface CommandResult {
  */
 export const LOCAL_TARGET_URL = "http://127.0.0.1:54321";
 
-export const LOCAL_TARGET_ENV: Record<string, string> = {
+export const LOCAL_TARGET_ENV = {
   SUPABASE_URL: LOCAL_TARGET_URL,
   NEXT_PUBLIC_SUPABASE_URL: LOCAL_TARGET_URL,
   DOCUMENT_CUTOVER_SUPABASE_READ_KEY: "acceptance-2066-fake-read-key",
@@ -109,7 +109,7 @@ export const LOCAL_TARGET_ENV: Record<string, string> = {
     "a",
     "password",
   ].join("-")}@127.0.0.1:9/postgres`,
-};
+} satisfies Record<string, string>;
 
 /** Env keys that could steer the command; cleared before every run. */
 const CONTROLLED_ENV_PREFIXES = [
@@ -195,15 +195,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
   process.exitCode = undefined;
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH];
   const capture = captureConsole();
-  let module: Record<string, unknown>;
+  let module: { runDocumentCutoverCommand?: CommandEntry; main?: CommandEntry };
   let ranOnImport = false;
 
   try {
     module =
-      (await import("../../../../scripts/document-cutover/assess-document-cutover")) as Record<
-        string,
-        unknown
-      >;
+      await import("../../../../scripts/document-cutover/assess-document-cutover");
   } finally {
     ranOnImport =
       process.exitCode !== undefined || capture.consoleCalls.length > 0;
@@ -234,7 +231,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   }
 
   cachedCommand = {
-    run: entry.fn as CommandEntry,
+    run: entry.fn,
     exportName: entry.name,
     ranOnImport,
   };
@@ -242,7 +239,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   return cachedCommand;
 }
 
-function envSnapshot(): Record<string, string | undefined> {
+function envSnapshot() {
   return { ...process.env };
 }
 
@@ -486,10 +483,7 @@ export function destructiveCommandTokens(output: string): string[] {
  * Parse the `groupBlockers` format: `  <surfaceKind>:` headings, each followed
  * by `    - <code> [<surfaceId>]: <explanation>` lines.
  */
-export function parseGroupedBlockers(output: string): {
-  headings: string[];
-  groups: Map<string, string[]>;
-} {
+export function parseGroupedBlockers(output: string) {
   const groups = new Map<string, string[]>();
   const headings: string[] = [];
   let current: string | undefined;

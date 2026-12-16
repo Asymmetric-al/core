@@ -57,9 +57,9 @@ type Catalog = {
 };
 
 type Gate = {
-  loadManifest(root?: string): Manifest;
-  manifestProblems(m: Manifest, options?: { root?: string }): string[];
-  catalogProblems(m: Manifest, c: Catalog): string[];
+  loadManifest: (root?: string) => Manifest;
+  manifestProblems: (m: Manifest, options?: { root?: string }) => string[];
+  catalogProblems: (m: Manifest, c: Catalog) => string[];
 };
 
 const temps: string[] = [];

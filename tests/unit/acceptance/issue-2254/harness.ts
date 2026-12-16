@@ -92,10 +92,10 @@ export const SURFACES = [
   "export",
 ] as const;
 
-const VISIBLE: Record<string, string[]> = {
+const VISIBLE = {
   email_normalized: ["mission_control", "donor", "missionary"],
   email_verified_at: ["mission_control", "donor"],
-};
+} satisfies Record<string, string[]>;
 
 /** In 4: the 10 new `field_policies` rows, exactly. */
 export const NEW_ROWS = Object.entries(VISIBLE).flatMap(([field_key, on]) =>

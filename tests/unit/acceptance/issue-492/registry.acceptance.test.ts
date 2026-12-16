@@ -11,7 +11,7 @@ const FIXTURES = "tests/fixtures/capability-registry/tsconfig.json";
 describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
   it("criterion 1: has exactly the 18 keys, each matching CAPABILITY_KEY_PATTERN", async () => {
     const { CAPABILITY_REGISTRY, CAPABILITY_KEY_PATTERN } =
-      await H.load("registry");
+      await H.loadRegistry();
 
     expect(H.sorted(Object.keys(CAPABILITY_REGISTRY))).toEqual(H.sorted(H.ALL));
     expect(String(CAPABILITY_KEY_PATTERN)).toBe(
@@ -26,7 +26,7 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
   });
 
   it("criterion 1: every entry has non-empty label, description, domain and source 'code'", async () => {
-    const { CAPABILITY_REGISTRY } = await H.load("registry");
+    const { CAPABILITY_REGISTRY } = await H.loadRegistry();
 
     for (const [key, meta] of Object.entries<Record<string, unknown>>(
       CAPABILITY_REGISTRY,
@@ -66,7 +66,12 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
   it("criterion 1: the Builder's committed tsc fixture project fails only with TS2322/TS2345-class errors in its own files", () => {
     expect(existsSync(FIXTURES), `${FIXTURES} (spec §6)`).toBe(true);
     const host = { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} };
-    const cfg = ts.getParsedCommandLineOfConfigFile(FIXTURES, {}, host)!;
+    const cfg = ts.getParsedCommandLineOfConfigFile(FIXTURES, {}, host);
+
+    if (!cfg) {
+      throw new TypeError("Missing capability fixture configuration");
+    }
+
     const program = ts.createProgram(cfg.fileNames, cfg.options);
     const diags = ts.getPreEmitDiagnostics(program);
     expect(diags.some((d) => [2322, 2345].includes(d.code))).toBe(true);
@@ -80,26 +85,24 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
 
 describe("#492 criterion 2: bundles", () => {
   it("criterion 2: every bundle member is a registry key; listed bundles match the incumbent tiers", async () => {
-    const { CAPABILITY_REGISTRY } = await H.load("registry");
-    const { CAPABILITY_BUNDLES } = await H.load("bundles");
+    const { CAPABILITY_REGISTRY } = await H.loadRegistry();
+    const { CAPABILITY_BUNDLES } = await H.loadBundles();
 
-    for (const [name, members] of Object.entries<string[]>(
-      CAPABILITY_BUNDLES,
-    )) {
+    for (const [name, members] of Object.entries(CAPABILITY_BUNDLES)) {
       for (const m of members) {
         expect(Object.keys(CAPABILITY_REGISTRY), name).toContain(m);
       }
     }
 
     for (const [name, members] of Object.entries(H.BUNDLES)) {
-      expect(H.sorted(CAPABILITY_BUNDLES[name]), name).toEqual(
+      expect(H.sorted(H.members(CAPABILITY_BUNDLES, name)), name).toEqual(
         H.sorted(members),
       );
     }
   });
 
   it("criterion 2: both chains are strict subsets", async () => {
-    const { CAPABILITY_BUNDLES: B } = await H.load("bundles");
+    const { CAPABILITY_BUNDLES: B } = await H.loadBundles();
 
     const chains = [
       ["donor_care", "finance_staff", "finance_approver", "contribution_admin"],
@@ -108,7 +111,14 @@ describe("#492 criterion 2: bundles", () => {
 
     for (const chain of chains) {
       for (const [i, name] of chain.slice(1).entries()) {
-        const [lo, hi]: string[][] = [B[chain[i]!], B[name]];
+        const previous = chain[i];
+
+        if (previous === undefined) {
+          throw new TypeError("Missing previous bundle");
+        }
+
+        const lo = H.members(B, previous);
+        const hi = H.members(B, name);
         const strict = lo.every((c) => hi.includes(c)) && hi.length > lo.length;
         expect(strict, `${chain[i]} ⊂ ${name}`).toBe(true);
       }
@@ -127,14 +137,14 @@ describe("#492 criterion 2: bundles", () => {
 
 describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
   it("criterion 3: covers exactly every GrantSubjectKey with the spec's default bundles", async () => {
-    const { ROLE_DEFAULT_BUNDLES } = await H.load("bundles");
+    const { ROLE_DEFAULT_BUNDLES } = await H.loadBundles();
     expect(H.sorted(Object.keys(ROLE_DEFAULT_BUNDLES))).toEqual(
       H.sorted(H.SUBJECTS),
     );
 
     for (const s of H.SUBJECTS) {
-      expect(H.sorted(ROLE_DEFAULT_BUNDLES[s]), s).toEqual(
-        H.sorted(H.DEFAULTS[s]!),
+      expect(H.sorted(H.members(ROLE_DEFAULT_BUNDLES, s)), s).toEqual(
+        H.sorted(H.members(H.DEFAULTS, s)),
       );
     }
   });
@@ -152,8 +162,8 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
 
 describe("#492 criterion 12: capabilityRegistryRows()", () => {
   it("criterion 12: 29 capability rows mirror the registry, sorted by key (18 at #492; AL-2675 adds ten; D-18, AL-2678 WP5 rest adds the missionary's partners.add; AL-2681, the Eve human commands, adds eve.manage; AL-2681 retires contributions.retry_crm_post with Twenty CRM)", async () => {
-    const { CAPABILITY_REGISTRY } = await H.load("registry");
-    const { capabilityRegistryRows } = await H.load("rows");
+    const { CAPABILITY_REGISTRY } = await H.loadRegistry();
+    const { capabilityRegistryRows } = await H.loadRows();
     const { capabilities } = capabilityRegistryRows();
     expect(capabilities).toHaveLength(29);
     expect(capabilities.map((r: { key: string }) => r.key)).not.toContain(
@@ -172,11 +182,11 @@ describe("#492 criterion 12: capabilityRegistryRows()", () => {
   });
 
   it("criterion 12: roleGrants flatten the defaults, FK-shaped, unique, sorted, deterministic", async () => {
-    const { capabilityRegistryRows } = await H.load("rows");
+    const { capabilityRegistryRows } = await H.loadRows();
     const first = capabilityRegistryRows();
     const keys = new Set(first.capabilities.map((r: { key: string }) => r.key));
 
-    const pairs = first.roleGrants.map((g: Record<string, string>) => {
+    const pairs = first.roleGrants.map((g) => {
       expect(H.sorted(Object.keys(g))).toEqual(["capability", "subject"]);
       expect(keys.has(g.capability), g.capability).toBe(true);
 

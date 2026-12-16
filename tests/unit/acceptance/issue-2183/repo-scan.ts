@@ -40,7 +40,7 @@ export const IN_FILES = {
   groundtruth: "docs/ai/repo-groundtruth.md",
 } as const;
 
-export function git(args: string[]): { status: number; stdout: string } {
+export function git(args: string[]) {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
     encoding: "utf-8",

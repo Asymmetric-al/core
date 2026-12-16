@@ -353,7 +353,7 @@ describe("#2256 seams, readers and writers", () => {
       const t = readFileSync(f, "utf-8");
 
       for (const m of t.matchAll(/\.from\(\s*["'`]missionaries["'`]\s*\)/g)) {
-        const rest = t.slice(m.index! + m[0].length);
+        const rest = t.slice(m.index + m[0].length);
 
         const chain = rest.slice(
           0,

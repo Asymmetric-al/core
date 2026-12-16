@@ -38,7 +38,7 @@ import {
 const WORKFLOW_PATH = ".github/workflows/ci.yml";
 
 /** Complete job inventory, with the hosted-CI routing amendment. */
-const EXPECTED_RUNS_ON: Record<string, "ubuntu-latest" | "workflow-call"> = {
+const EXPECTED_RUNS_ON = {
   "compilation-plan": "ubuntu-latest",
   format: "ubuntu-latest",
   integrity: "ubuntu-latest",
@@ -50,7 +50,7 @@ const EXPECTED_RUNS_ON: Record<string, "ubuntu-latest" | "workflow-call"> = {
   "acceptance-tests": "ubuntu-latest",
   "ci-gate": "ubuntu-latest",
   "ci-gate-comment": "ubuntu-latest",
-};
+} satisfies Record<string, "ubuntu-latest" | "workflow-call">;
 
 /** Spec rev 3 line 358 — exact timeout-minutes for moved jobs in ci.yml. */
 const MOVED_JOBS = ["build", "test-unit"] as const;

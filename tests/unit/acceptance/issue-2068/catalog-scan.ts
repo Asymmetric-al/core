@@ -168,11 +168,7 @@ export function readRepoFile(relativePath: string): string {
   return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
-export function git(args: string[]): {
-  status: number;
-  stdout: string;
-  stderr: string;
-} {
+export function git(args: string[]) {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
     encoding: "utf-8",
@@ -239,7 +235,7 @@ export function leafPaths(
 }
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
-export function mutatedLeaf(value: unknown): unknown {
+export function mutatedLeaf(value: unknown) {
   if (typeof value === "boolean") {
     return !value;
   }

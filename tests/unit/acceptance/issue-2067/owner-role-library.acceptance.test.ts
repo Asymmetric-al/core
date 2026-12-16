@@ -52,7 +52,7 @@ async function approve(ownerRole: string) {
     authorization: authorizationFor([owner]),
     store,
     now: () => new Date(COMPLETED_AT.getTime() + 60_000),
-  } as unknown as Parameters<typeof recordDocumentCutoverApproval>[0];
+  } satisfies Parameters<typeof recordDocumentCutoverApproval>[0];
 
   let error: unknown = null;
 

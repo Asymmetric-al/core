@@ -10,6 +10,8 @@
  * `platform_admin`; ROWS_SHA pins the new rows and the truncation case uses
  * `tenant_admin`.
  */
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString, isObject } from "../../helpers/workflow-values";
 import { createHash } from "node:crypto";
 
 import ts from "typescript";
@@ -63,22 +65,40 @@ function unfrozen(
   return Object.isFrozen(value) ? own : [path, ...own];
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- tables are imported lazily while unbuilt; writes are deliberate (AL-2303)
-type Tables = Record<"REG" | "B" | "RDB", any> & {
+function table(value: unknown) {
+  if (!isRecord(value)) {
+    throw new Error("Missing capability table");
+  }
+
+  return value;
+}
+
+function list(value: unknown) {
+  if (!Array.isArray(value) || !value.every(isString)) {
+    throw new Error("Missing capability list");
+  }
+
+  return value;
+}
+
+type Tables = {
+  REG: ReturnType<typeof table>;
+  B: ReturnType<typeof table>;
+  RDB: ReturnType<typeof table>;
   resolve: (...args: unknown[]) => unknown;
 };
 
 /** A fresh module graph, so a write that succeeds cannot leak into another case. */
 async function fresh(): Promise<Tables> {
   vi.resetModules();
-  const registry = await H.load("registry");
-  const bundles = await H.load("bundles");
+  const registry = await H.loadRegistry();
+  const bundles = await H.loadBundles();
   const eff = await H.load("effective-capabilities");
 
   return {
-    REG: registry.CAPABILITY_REGISTRY,
-    B: bundles.CAPABILITY_BUNDLES,
-    RDB: bundles.ROLE_DEFAULT_BUNDLES,
+    REG: table(registry.CAPABILITY_REGISTRY),
+    B: table(bundles.CAPABILITY_BUNDLES),
+    RDB: table(bundles.ROLE_DEFAULT_BUNDLES),
     resolve: eff.resolveEffectiveCapabilities,
   };
 }
@@ -91,7 +111,7 @@ const PROBES: [string, object][] = [
 
 const WANT = Object.fromEntries([
   ...H.SUBJECTS.map((s) => [s, H.expected(s)]),
-  ["staff, no subrole", H.sorted(H.BUNDLES.donor_care!)],
+  ["staff, no subrole", H.sorted(H.members(H.BUNDLES, "donor_care"))],
 ]);
 
 function resolutions(resolve: Tables["resolve"]) {
@@ -100,7 +120,10 @@ function resolutions(resolve: Tables["resolve"]) {
       try {
         return [label, resolve(H.ctx(source))];
       } catch (error) {
-        return [label, (error as { code?: string }).code];
+        return [
+          label,
+          isObject(error) && "code" in error ? error.code : undefined,
+        ];
       }
     }),
   );
@@ -122,7 +145,11 @@ function declaration(module: string, name: string) {
 
   const fromFreeze = sf.statements
     .filter(ts.isImportDeclaration)
-    .filter((d) => (d.moduleSpecifier as ts.StringLiteral).text === "./freeze")
+    .filter(
+      (d) =>
+        ts.isStringLiteral(d.moduleSpecifier) &&
+        d.moduleSpecifier.text === "./freeze",
+    )
     .flatMap((d) => {
       const b = d.importClause?.namedBindings;
 
@@ -136,7 +163,7 @@ function declaration(module: string, name: string) {
 
 describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declaration", () => {
   it("criterion 4: freeze.ts deepFreeze freezes plain objects and arrays at every depth over Reflect.ownKeys and returns the same reference", async () => {
-    const { deepFreeze } = await H.load("freeze");
+    const { deepFreeze } = await H.loadFreeze();
     const key = Symbol("hidden");
     const value = { a: [{ b: [1, { c: { d: "x" } }] }], [key]: { e: [[]] } };
     expect(deepFreeze(value)).toBe(value);
@@ -163,7 +190,12 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
         return;
       }
 
-      const arg = call.arguments[0]!;
+      const arg = call.arguments[0];
+
+      if (arg === undefined) {
+        throw new TypeError("Missing arg");
+      }
+
       expect(ts.isSatisfiesExpression(arg), "as const satisfies kept").toBe(
         true,
       );
@@ -199,7 +231,7 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
 
 describe("#2303 criterion 5: freezing changes no output", () => {
   it("criterion 5: every ROLE_DEFAULT_BUNDLES subject resolves as on develop and capabilityRegistryRows() is byte-identical to develop (D-18, AL-2678 WP5 rest, D-16 ruling on Add Partner item 10: the missionary's partners.add in the bundle missionary_partners makes 29 capabilities and 75 grants; AL-2681, the Eve human commands: eve.manage in tenant_administration makes 30 and 76; D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: eve.manage leaves tenant_administration and no bundle holds it, which makes 30 and 75; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post leaves the registry and finance_staff, which makes 29 and 73)", async () => {
-    const { ROLE_DEFAULT_BUNDLES } = await H.load("bundles");
+    const { ROLE_DEFAULT_BUNDLES } = await H.loadBundles();
     expect(H.sorted(Object.keys(ROLE_DEFAULT_BUNDLES))).toEqual(
       H.sorted(H.SUBJECTS),
     );
@@ -208,7 +240,7 @@ describe("#2303 criterion 5: freezing changes no output", () => {
       await expect(H.resolveFor(s)).resolves.toEqual(H.expected(s));
     }
 
-    const { capabilityRegistryRows } = await H.load("rows");
+    const { capabilityRegistryRows } = await H.loadRows();
     expect(sha256(JSON.stringify(capabilityRegistryRows()))).toBe(ROWS_SHA);
   });
 
@@ -231,29 +263,35 @@ describe("#2303 criterion 9: the exported tables are deep-frozen at module load"
     async (name) => {
       const t = await fresh();
 
-      const table = {
+      const exported = {
         CAPABILITY_REGISTRY: t.REG,
         CAPABILITY_BUNDLES: t.B,
         ROLE_DEFAULT_BUNDLES: t.RDB,
       }[name];
 
-      expect(Object.keys(table ?? {}).length).toBeGreaterThan(0);
-      expect(unfrozen(table, name)).toEqual([]);
+      expect(Object.keys(exported ?? {}).length).toBeGreaterThan(0);
+      expect(unfrozen(exported, name)).toEqual([]);
     },
   );
 
   const MUTATIONS: [string, (t: Tables) => unknown][] = [
     [
       "write a nested registry field",
-      (t) => (t.REG["contributions.view_detail"].label = "x"),
+      (t) => (table(t.REG["contributions.view_detail"]).label = "x"),
     ],
     [
       "add a registry key",
       (t) => (t.REG["admin.root"] = t.REG["permissions.view"]),
     ],
     ["delete a registry key", (t) => delete t.REG["permissions.view"]],
-    ["push a capability into a bundle", (t) => t.B.donor_care.push(H.APPROVE)],
-    ["overwrite a bundle element", (t) => (t.B.staff_base[0] = H.APPROVE)],
+    [
+      "push a capability into a bundle",
+      (t) => list(t.B.donor_care).push(H.APPROVE),
+    ],
+    [
+      "overwrite a bundle element",
+      (t) => (list(t.B.staff_base)[0] = H.APPROVE),
+    ],
     ["add a bundle", (t) => (t.B.root = [H.APPROVE])],
     [
       "reassign a subject's bundles",
@@ -261,16 +299,19 @@ describe("#2303 criterion 9: the exported tables are deep-frozen at module load"
     ],
     [
       "push a bundle into a subject",
-      (t) => t.RDB["member:missionary"].push("contribution_admin"),
+      (t) => list(t.RDB["member:missionary"]).push("contribution_admin"),
     ],
     ["delete a subject", (t) => delete t.RDB.tenant_admin],
-    ["truncate a subject's bundles", (t) => (t.RDB.tenant_admin.length = 0)],
+    [
+      "truncate a subject's bundles",
+      (t) => (list(t.RDB.tenant_admin).length = 0),
+    ],
   ];
 
   it.each(MUTATIONS)(
     "criterion 9: a strict-mode attempt to %s throws TypeError and leaves tables and resolution unchanged",
     async (_label, mutate) => {
-      const strict = (function (this: unknown) {
+      const strict = (function strictMode(this: unknown) {
         return this === undefined;
       })();
 

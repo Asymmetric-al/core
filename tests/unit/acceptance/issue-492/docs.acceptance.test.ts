@@ -1,7 +1,16 @@
 /** #492 done criterion 16: docs/security/capability-spine/registry.md carries each In 6 item (spec r1). Owned by Acceptance. */
 import { describe, expect, it } from "vitest";
 
-import { ALL, BUNDLES, CODES, DEFAULTS, DOC, SUBROLES, read } from "./harness";
+import {
+  ALL,
+  BUNDLES,
+  CODES,
+  DEFAULTS,
+  members,
+  DOC,
+  SUBROLES,
+  read,
+} from "./harness";
 
 const doc = () => {
   const text = read(DOC);
@@ -41,7 +50,7 @@ describe("#492 criterion 16: registry.md", () => {
       "staff:member_care",
       "tenant_admin",
     ]) {
-      const want = DEFAULTS[subject]!;
+      const want = members(DEFAULTS, subject);
 
       const row = rows(text, subject).find((r) =>
         want.every((b) => r.includes(b)),

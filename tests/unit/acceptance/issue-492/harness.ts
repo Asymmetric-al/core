@@ -40,9 +40,9 @@ export const STAFF = words(
   "admin.dashboard.access admin.crm.manage admin.gifts.manage admin.reports.view",
 );
 
-export const [VIEW, PROPOSE, APPROVE] = words(
-  "permissions.view permissions.propose_widening permissions.approve_widening",
-) as [string, string, string];
+export const VIEW = "permissions.view";
+export const PROPOSE = "permissions.propose_widening";
+export const APPROVE = "permissions.approve_widening";
 
 export const PERMS = [VIEW, PROPOSE, APPROVE];
 
@@ -110,8 +110,23 @@ export const DEFAULTS: Record<string, string[]> = {
 
 export const SUBJECTS = Object.keys(DEFAULTS);
 
+export function members(
+  groups: Readonly<Partial<Record<string, readonly string[]>>>,
+  name: string,
+) {
+  const group = groups[name];
+
+  if (!group) {
+    throw new TypeError(`Missing group ${name}`);
+  }
+
+  return group;
+}
+
 export const expected = (subject: string) =>
-  [...new Set(DEFAULTS[subject]!.flatMap((b) => BUNDLES[b]!))].sort();
+  [
+    ...new Set(members(DEFAULTS, subject).flatMap((b) => members(BUNDLES, b))),
+  ].sort();
 
 /** Fixture ids are distinctive so the non-disclosure scan can find them. */
 export const T = "tnt-7f3a91";
@@ -155,11 +170,41 @@ export const ctx = (...sources: object[]) => ({ tenantId: T, sources });
 // oxlint-disable-next-line typescript/no-explicit-any -- lazily imported while modules may be missing (AL-492)
 type Mod = Record<string, any>;
 
-export async function load(name: string): Promise<Mod> {
+function moduleFile(name: string) {
   const file = `${CAP_DIR}/${name}.ts`;
   expect(existsSync(file), `${file} must exist (spec In 1-5)`).toBe(true);
 
+  return file;
+}
+
+export async function load(name: string): Promise<Mod> {
+  const file = moduleFile(name);
+
   return (await import(/* @vite-ignore */ resolve(file))) as Mod;
+}
+
+export function loadRegistry() {
+  moduleFile("registry");
+
+  return import("../../../../packages/auth/capabilities/registry");
+}
+
+export function loadBundles() {
+  moduleFile("bundles");
+
+  return import("../../../../packages/auth/capabilities/bundles");
+}
+
+export function loadRows() {
+  moduleFile("rows");
+
+  return import("../../../../packages/auth/capabilities/rows");
+}
+
+export function loadFreeze() {
+  moduleFile("freeze");
+
+  return import("../../../../packages/auth/capabilities/freeze");
 }
 
 /** Resolves one subject's default source untyped (Reflect.apply, no casts). */
@@ -201,7 +246,9 @@ export function typecheck(
   virtual: Record<string, string>,
   rewrite: Record<string, (src: string) => string> = {},
 ) {
-  const cfg = ts.readConfigFile("packages/auth/tsconfig.json", ts.sys.readFile);
+  const cfg = ts.readConfigFile("packages/auth/tsconfig.json", (file) =>
+    ts.sys.readFile(file),
+  );
 
   const { options: base } = ts.parseJsonConfigFileContent(
     cfg.config,
@@ -223,7 +270,9 @@ export function typecheck(
 
   const get = (f: string) => files.get(resolve(f));
   const host = ts.createCompilerHost(options);
-  const { getSourceFile, fileExists, readFile } = host;
+  const getSourceFile = host.getSourceFile.bind(host);
+  const fileExists = host.fileExists.bind(host);
+  const readFile = host.readFile.bind(host);
   host.fileExists = (f) => get(f) !== undefined || fileExists(f);
   host.readFile = (f) => get(f) ?? readFile(f);
   host.getSourceFile = (f, lang, ...rest) => {

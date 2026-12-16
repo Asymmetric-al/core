@@ -122,15 +122,18 @@ function judge(w: World, p: string, m: string, args: unknown[]) {
 
 function fakes(w: World, steps: Step[]) {
   const proxy = (get: (k: string) => unknown, locator?: Locator) =>
-    new Proxy({} as Dyn, {
-      get(_t, k) {
-        if (k === LOCATOR) {
-          return locator;
-        }
+    new Proxy<Dyn>(
+      {},
+      {
+        get(_t, k) {
+          if (k === LOCATOR) {
+            return locator;
+          }
 
-        return typeof k === "symbol" || k === "then" ? undefined : get(k);
+          return typeof k === "symbol" || k === "then" ? undefined : get(k);
+        },
       },
-    });
+    );
 
   const click = async (p: string, k: string) => {
     steps.push({ kind: k, path: p });

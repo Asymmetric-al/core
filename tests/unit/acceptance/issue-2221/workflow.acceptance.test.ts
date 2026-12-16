@@ -303,8 +303,8 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
     expect(job["runs-on"]).toBe("ubuntu-latest");
     const timeout = job["timeout-minutes"];
     expect(Number.isInteger(timeout)).toBe(true);
-    expect(timeout as number).toBeGreaterThan(0);
-    expect(timeout as number).toBeLessThanOrEqual(10);
+    expect(timeout).toBeGreaterThan(0);
+    expect(timeout).toBeLessThanOrEqual(10);
     expect(Object.hasOwn(job, "name")).toBe(false);
   });
 

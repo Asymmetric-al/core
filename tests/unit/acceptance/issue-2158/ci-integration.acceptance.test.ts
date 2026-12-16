@@ -33,7 +33,7 @@ const WORKFLOW_PATH = ".github/workflows/ci-integration.yml";
 type RunsOnExpectation = "ubuntu-latest" | "ubuntu-slim";
 
 /** Complete job inventory, with the hosted-CI routing amendment. */
-const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
+const EXPECTED_RUNS_ON = {
   ...Object.fromEntries(
     MIGRATION_JOBS.map((id) => [id, "ubuntu-latest" as const]),
   ),
@@ -44,7 +44,7 @@ const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
   "instant-nav": "ubuntu-latest",
   "integration-gate": "ubuntu-slim",
   "e2e-gate": "ubuntu-latest",
-};
+} satisfies Record<string, RunsOnExpectation>;
 
 /** Spec rev 3 line 358 — exact timeout-minutes where rev 3 states the value for that moved job. */
 const MOVED_JOBS = [
@@ -253,9 +253,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
 
     it.each(
       MOVED_JOBS.map((jobId) => {
-        const forkReachable = FORK_REJECT_REQUIRED.includes(
-          jobId as (typeof FORK_REJECT_REQUIRED)[number],
-        );
+        const forkReachable = FORK_REJECT_REQUIRED.includes(jobId);
 
         return [
           jobId,

@@ -123,10 +123,16 @@ export function attempt(
   message?: string,
 ): JSONReportTestResult {
   return {
-    ...{ workerIndex: 0, parallelIndex: 0, status, duration: 5, retry },
+    workerIndex: 0,
+    parallelIndex: 0,
+    status,
+    duration: 5,
+    retry,
     error: message ? { message } : undefined,
     errors: message ? [{ message }] : [],
-    ...{ stdout: [], stderr: [], startTime: "2026-10-23T16:00:00.000Z" },
+    stdout: [],
+    stderr: [],
+    startTime: "2026-10-23T16:00:00.000Z",
     attachments: [],
     annotations: [],
   };
@@ -143,9 +149,11 @@ export function tcase(
   const project = o.project ?? "chromium";
 
   return {
-    ...{ timeout: 90_000, annotations: [] },
+    timeout: 90_000,
+    annotations: [],
     expectedStatus: o.expectedStatus ?? "passed",
-    ...{ projectName: project, projectId: project },
+    projectName: project,
+    projectId: project,
     results,
     status,
   };
@@ -182,7 +190,10 @@ export function suite(
   } = {},
 ): JSONReportSuite {
   return {
-    ...{ title, file, line: o.line ?? 0, column: 0 },
+    title,
+    file,
+    line: o.line ?? 0,
+    column: 0,
     specs: o.specs ?? [],
     ...(o.suites ? { suites: o.suites } : {}),
   };
@@ -204,7 +215,8 @@ export function report(suites: JSONReportSuite[], stats: Counters): JSONReport {
     suites,
     errors: [],
     stats: {
-      ...{ startTime: "2026-10-23T16:00:00.000Z", duration: 10 },
+      startTime: "2026-10-23T16:00:00.000Z",
+      duration: 10,
       ...stats,
     },
   };

@@ -376,7 +376,7 @@ describe("fork-reject step ordering and job-level secrets", () => {
       { container: { credentials: { password: `\${{ secrets.P }}` } } },
     ],
   ])("fails when job-level %s references secrets", (_label, overrides) => {
-    const job = forkJob(overrides as Partial<WorkflowJob>);
+    const job = forkJob(overrides);
     expect(forkRejectProblems(job)).toContain(
       "job-level keys reference secrets in a fork-reachable job",
     );

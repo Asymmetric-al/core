@@ -34,8 +34,8 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
   });
 
   it("criterion 9: propose_widening and approve_widening are distinct registry keys", async () => {
-    const { CAPABILITY_REGISTRY: R } = await H.load("registry");
-    const [propose, approve] = [H.PROPOSE, H.APPROVE].map((k) => R[k]);
+    const { CAPABILITY_REGISTRY: R } = await H.loadRegistry();
+    const [propose, approve] = [R[H.PROPOSE], R[H.APPROVE]];
     expect(propose).toBeDefined();
     expect(approve).toBeDefined();
     expect(propose).not.toBe(approve);

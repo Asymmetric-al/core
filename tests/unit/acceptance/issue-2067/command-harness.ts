@@ -177,7 +177,7 @@ export const LOCAL_TARGET_ENV: Record<string, string> = {
   DOCUMENT_CUTOVER_DATABASE_URL: fakeDatabaseUrl(),
 };
 
-export function hostedTargetEnv(projectRef: string): Record<string, string> {
+export function hostedTargetEnv(projectRef: string) {
   const url = `https://${projectRef}.supabase.co`;
 
   return {
@@ -271,15 +271,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
   process.exitCode = undefined;
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH];
   const capture = captureConsole();
-  let module: Record<string, unknown>;
+  let module: { runDocumentCutoverCommand?: CommandEntry; main?: CommandEntry };
   let ranOnImport = false;
 
   try {
     module =
-      (await import("../../../../scripts/document-cutover/assess-document-cutover")) as Record<
-        string,
-        unknown
-      >;
+      await import("../../../../scripts/document-cutover/assess-document-cutover");
   } finally {
     ranOnImport =
       process.exitCode !== undefined || capture.consoleCalls.length > 0;
@@ -310,7 +307,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   }
 
   cachedCommand = {
-    run: entry.fn as CommandEntry,
+    run: entry.fn,
     exportName: entry.name,
     ranOnImport,
   };
@@ -318,7 +315,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   return cachedCommand;
 }
 
-function envSnapshot(): Record<string, string | undefined> {
+function envSnapshot() {
   return { ...process.env };
 }
 

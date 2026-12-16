@@ -23,15 +23,15 @@ const B = "22222222-2222-4222-8222-222222222222";
 const CLAIM = "55555555-5555-4555-8555-555555555555";
 const ACQ = "acquire_workflow_work_claim";
 const REL = "release_workflow_work_claim";
-const GUARD: string = "../../../../packages/api/src/identity/tenant-guard";
-const CLAIMS: string = "../../../../packages/api/src/workflows/claims";
+const GUARD = "../../../../packages/api/src/identity/tenant-guard";
+const CLAIMS = "../../../../packages/api/src/workflows/claims";
 
-type Guarded = { rpc(name: string, args?: object): Promise<unknown> };
+type Guarded = { rpc: (name: string, args?: object) => Promise<unknown> };
 
 type GuardModule = {
-  withTenant(
+  withTenant: (
     ...a: [unknown, (g: Guarded) => unknown, unknown]
-  ): Promise<unknown>;
+  ) => Promise<unknown>;
   TenantGuardError: new (...args: never[]) => Error;
 };
 
@@ -146,10 +146,7 @@ describe("#2250 claims routed through withTenant (criterion 10)", () => {
     const { releaseWorkClaim } = await claims();
 
     const release = () =>
-      releaseWorkClaim(
-        client as never,
-        { tenantId: A, claimId: CLAIM } as never,
-      );
+      releaseWorkClaim(client as never, { tenantId: A, claimId: CLAIM });
 
     await expect(release()).resolves.toBe(true);
     expect(rpc).toHaveBeenCalledWith(REL, {

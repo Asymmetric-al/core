@@ -42,8 +42,13 @@ const MG: Scenario = {
   label: "merge_group",
   fork: false,
   github: {
-    ...{ event_name: "merge_group", repository: W.REPOSITORY, ref_name: QUEUE },
-    ...{ ref: `refs/heads/${QUEUE}`, base_ref: "", head_ref: "", event: {} },
+    event_name: "merge_group",
+    repository: W.REPOSITORY,
+    ref_name: QUEUE,
+    ref: `refs/heads/${QUEUE}`,
+    base_ref: "",
+    head_ref: "",
+    event: {},
   },
 };
 
@@ -112,7 +117,7 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
       const job = { ...jobs(CI), ...jobs(CII) }[id]!;
       const ctx = ctxFor(MG, job);
       expect(runs(job)).toBe(true);
-      const labels = W.evaluateRunsOn(job["runs-on"] as string, ctx);
+      const labels = W.evaluateRunsOn(job["runs-on"], ctx);
       expect(labels).toEqual(["ubuntu-latest"]);
       expect(evalIf(W.FORK_REJECT_IF, ctx)).toBe(false);
     },

@@ -66,11 +66,15 @@ function isScriptedAllowlist(target: unknown): boolean {
   return value.replaceAll("\\", "/").endsWith(scripted.suffix);
 }
 
-function encodeAs(text: string, options: unknown): string | Buffer {
-  const encoding =
-    typeof options === "string"
-      ? options
-      : (options as { encoding?: string } | undefined)?.encoding;
+function encodeAs(
+  text: string,
+  options:
+    | BufferEncoding
+    | { encoding?: BufferEncoding | null }
+    | null
+    | undefined,
+): string | Buffer {
+  const encoding = typeof options === "string" ? options : options?.encoding;
 
   return encoding ? text : Buffer.from(text, "utf-8");
 }
@@ -78,18 +82,17 @@ function encodeAs(text: string, options: unknown): string | Buffer {
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFs>();
 
-  const wrapped: Record<string, unknown> = {
+  const wrapped = {
     ...actual,
-    existsSync: (target: unknown) =>
-      isScriptedAllowlist(target) ||
-      actual.existsSync(target as Parameters<typeof actual.existsSync>[0]),
-    readFileSync: (target: unknown, options?: unknown) =>
+    existsSync: (target: Parameters<typeof actual.existsSync>[0]) =>
+      isScriptedAllowlist(target) || actual.existsSync(target),
+    readFileSync: (
+      target: Parameters<typeof actual.readFileSync>[0],
+      options: Parameters<typeof actual.readFileSync>[1],
+    ) =>
       isScriptedAllowlist(target)
         ? encodeAs(scripted.text as string, options)
-        : (actual.readFileSync as (...args: unknown[]) => unknown)(
-            target,
-            options,
-          ),
+        : actual.readFileSync(target, options),
   };
 
   return { ...wrapped, default: wrapped };
@@ -98,15 +101,15 @@ vi.mock("node:fs", async (importOriginal) => {
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFsPromises>();
 
-  const wrapped: Record<string, unknown> = {
+  const wrapped = {
     ...actual,
-    readFile: async (target: unknown, options?: unknown) =>
+    readFile: async (
+      target: Parameters<typeof actual.readFile>[0],
+      options: Parameters<typeof actual.readFile>[1],
+    ) =>
       isScriptedAllowlist(target)
         ? encodeAs(scripted.text as string, options)
-        : await (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
-            target,
-            options,
-          ),
+        : await actual.readFile(target, options),
   };
 
   return { ...wrapped, default: wrapped };

@@ -60,15 +60,17 @@ describe("issue #2183 done criterion 2", () => {
   it('criterion 2: "A unit test in `tests/unit/eve-github-trigger-authorization.test.ts` shows ..." (static: the file exercises 301_899_336 and the three kept IDs)', () => {
     const source = readRepoFile(CRITERION_2_TEST_FILE);
 
-    const missing = [
-      ["301_899_336", /301_?899_?336/],
-      ["206_951_365", /206_?951_?365/],
-      ["199_175_422", /199_?175_?422/],
-      ["299_239_962", /299_?239_?962/],
-      ["authorizeEveGithubActor", /authorizeEveGithubActor/],
-      ["APPROVED_PR_AUTOMATION_BOT_IDS", /APPROVED_PR_AUTOMATION_BOT_IDS/],
-    ]
-      .filter(([, pattern]) => !(pattern as RegExp).test(source))
+    const missing = (
+      [
+        ["301_899_336", /301_?899_?336/],
+        ["206_951_365", /206_?951_?365/],
+        ["199_175_422", /199_?175_?422/],
+        ["299_239_962", /299_?239_?962/],
+        ["authorizeEveGithubActor", /authorizeEveGithubActor/],
+        ["APPROVED_PR_AUTOMATION_BOT_IDS", /APPROVED_PR_AUTOMATION_BOT_IDS/],
+      ] satisfies [string, RegExp][]
+    )
+      .filter(([, pattern]) => !pattern.test(source))
       .map(([name]) => name);
 
     expect(

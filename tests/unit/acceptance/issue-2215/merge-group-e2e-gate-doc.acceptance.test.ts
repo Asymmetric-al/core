@@ -26,7 +26,7 @@ const bullet = () => {
     1,
   );
 
-  return items![0]!.replaceAll(/\s+/g, " ");
+  return items![0].replaceAll(/\s+/g, " ");
 };
 
 /** Patterns missing from text (short failure output). */

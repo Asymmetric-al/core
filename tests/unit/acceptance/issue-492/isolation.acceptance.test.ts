@@ -1,11 +1,11 @@
 /** #492 done criteria 13, 14, 15 (static parts): not wired, names never authorize, no tables (spec r1). Owned by Acceptance. */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { posix } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CAP_DIR, MODULES, load, read } from "./harness";
+import { CAP_DIR, MODULES, loadRegistry, read } from "./harness";
 
 const git = (cmd: string) =>
   spawnSync("git", cmd.split(" "), { encoding: "utf-8", maxBuffer: 1 << 28 })
@@ -34,7 +34,7 @@ describe("#492 criterion 13: wired only through the auth context (amended by AL-
     const wired = files.filter((f) =>
       [...read(f).matchAll(SPEC)].some(([, s]) =>
         s!.startsWith(".")
-          ? `${posix.normalize(posix.join(posix.dirname(f), s!))}/`.startsWith(
+          ? `${path.posix.normalize(path.posix.join(path.posix.dirname(f), s!))}/`.startsWith(
               `${CAP_DIR}/`,
             )
           : /^@asym\/auth\/capabilities(\/|$)/.test(s!),
@@ -82,7 +82,7 @@ describe("#492 criterion 14: names never authorize", () => {
 
 describe("#492 criterion 15: no capability tables", () => {
   it("criterion 15: the registry is code; the table names appear only in docs (D-18, AL-2678 WP5 rest: the missionary's partners.add makes 29; AL-2681, the Eve human commands: eve.manage makes 30; AL-2681 retires contributions.retry_crm_post with Twenty CRM: 29)", async () => {
-    const { CAPABILITY_REGISTRY } = await load("registry");
+    const { CAPABILITY_REGISTRY } = await loadRegistry();
     // 18 at #492; AL-2675 adds the ten capabilities of plan 5.4.
     expect(Object.keys(CAPABILITY_REGISTRY)).toHaveLength(29);
     const tables = "permission_capabilities|role_capability_grants";

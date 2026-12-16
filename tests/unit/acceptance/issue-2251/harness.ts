@@ -112,12 +112,12 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
  * (56 + workflow_work_claims, F† after #2250, + donor_feed_preferences after
  * #2260, which gives it own-row policies: S 68 -> 67, F 57 -> 58).
  */
-const S_PATHS: Record<string, string> = {
+const S_PATHS = {
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
-};
+} satisfies Record<string, string>;
 
 export const S = Object.fromEntries(
   Object.entries(S_PATHS).map(([t, f]) => [t, words(f)]),

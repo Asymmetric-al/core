@@ -33,9 +33,7 @@ function contextWith(
 ): PurposeAvailabilityContext {
   return {
     tenant_id: "00000000-0000-4000-8000-000000000001",
-    // The new gate names are not in the base type yet; the cast keeps this
-    // file compiling before and after the implementation.
-    gate_status: gateStatus as PurposeAvailabilityContext["gate_status"],
+    gate_status: gateStatus,
     issuer_proof: {
       verified_us_issuer: false,
       active_ca_registered_charity_issuer: false,

@@ -40,9 +40,6 @@ async function approveAt(ageMs: number): Promise<unknown> {
   const assessment = await cleanAssessment();
   const owner = allowlistedOwner();
 
-  // Loosely typed: the approval input shape changes in #2067 (no approver
-  // flag, provenance instead of attestation); only the freshness rule is
-  // under test here.
   const input = {
     assessment,
     owner: { ownerId: owner.id, ownerRole: owner.role },
@@ -59,7 +56,10 @@ async function approveAt(ageMs: number): Promise<unknown> {
     },
     store: new InMemoryDocumentCutoverProofStore(),
     now: () => new Date(COMPLETED_AT.getTime() + ageMs),
-  } as unknown as Parameters<typeof recordDocumentCutoverApproval>[0];
+  } satisfies Parameters<typeof recordDocumentCutoverApproval>[0] & {
+    approval: { approverId: string };
+    authorization: { allowedApproverIds: string[] };
+  };
 
   try {
     await recordDocumentCutoverApproval(input);

@@ -29,7 +29,18 @@ const h = vi.hoisted(() => ({
   client: vi.fn(),
   from: vi.fn(),
   upload: vi.fn(),
-  uploadToSignedUrl: vi.fn(),
+  uploadToSignedUrl:
+    vi.fn<
+      (
+        path: string,
+        token: string,
+        file: File,
+        options: { contentType: string; upsert?: boolean },
+      ) => Promise<
+        | { data: { path: string }; error: null }
+        | { data: null; error: { message: string } }
+      >
+    >(),
   rpc: vi.fn(),
   publicUrl: vi.fn(),
   remove: vi.fn(),
@@ -45,7 +56,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.client,
   }),
 );
@@ -60,7 +73,13 @@ const handler = fileURLToPath(
 );
 
 const TOKEN = "acceptance-caller-token";
-const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+if (projectUrl === undefined) {
+  throw new TypeError("Missing projectUrl");
+}
+
+const BROWSER_SESSION = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const publicUrl = (key: string) => `https://storage.example/profiles/${key}`;
@@ -72,7 +91,7 @@ const signatures = {
   "image/webp": [...Buffer.from("RIFF\0\0\0\0WEBP")],
 };
 
-function image(type = "image/webp", size = 1024) {
+function image(type: keyof typeof signatures = "image/webp", size = 1024) {
   const bytes = new Uint8Array(size);
   // A 1×1 WebP, padded to the requested cropped-upload size.
   bytes.set(
@@ -81,7 +100,7 @@ function image(type = "image/webp", size = 1024) {
           "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
           "base64",
         )
-      : signatures[type as keyof typeof signatures],
+      : signatures[type],
   );
 
   if (type === "image/webp") {
@@ -136,9 +155,9 @@ async function post(req: Request) {
   expect(existsSync(handler), "C1–C10: shared upload handler is missing").toBe(
     true,
   );
-  const { POST } = await import(/* @vite-ignore */ handler);
+  const { POST } = await import("../../../../packages/api/src/upload/image");
 
-  return await (POST(req) as Promise<Response>);
+  return await POST(req);
 }
 
 async function rejected(req: Request, status: number) {
@@ -153,7 +172,7 @@ async function rejected(req: Request, status: number) {
 async function stored(req: Request, _purpose = "avatars", ext = "webp") {
   const response = await post(req);
   expect(response.status).toBe(201);
-  const body = await response.json();
+  const body: unknown = await response.json();
   expect(body).toEqual({
     assetId: ASSET_ID,
     path: `/api/media/${ASSET_ID}`,
@@ -262,7 +281,13 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     const req = request({ file });
     await stored(req);
     expect(h.auth).toHaveBeenCalledWith(req);
-    const uploaded = h.uploadToSignedUrl.mock.calls[0]![2];
+    const call = h.uploadToSignedUrl.mock.calls[0];
+
+    if (call === undefined) {
+      throw new TypeError("Missing call");
+    }
+
+    const uploaded = call[2];
     await expect(new Response(uploaded).arrayBuffer()).resolves.toEqual(
       await file.arrayBuffer(),
     );
@@ -312,7 +337,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     );
   });
 
-  it.each([
+  it.each<[keyof typeof signatures, string]>([
     ["image/jpeg", "jpg"],
     ["image/png", "png"],
     ["image/webp", "webp"],
@@ -345,16 +370,19 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   });
 
   it("C9: the 4 MB cap applies to the cropped upload: exactly 4 MB succeeds", async () => {
-    const { MAX_PROFILE_IMAGE_BYTES } = await import(
-      /* @vite-ignore */ handler
-    );
+    const { MAX_PROFILE_IMAGE_BYTES } =
+      await import("../../../../packages/api/src/upload/image");
 
     const file = image("image/webp", MAX_PROFILE_IMAGE_BYTES);
     expect(file.size).toBe(4_000_000);
     await stored(request({ file }));
-    expect(h.uploadToSignedUrl.mock.calls[0]![2].size).toBe(
-      MAX_PROFILE_IMAGE_BYTES,
-    );
+    const call = h.uploadToSignedUrl.mock.calls[0];
+
+    if (call === undefined) {
+      throw new TypeError("Missing call");
+    }
+
+    expect(call[2].size).toBe(MAX_PROFILE_IMAGE_BYTES);
   });
 
   it("C9: a cropped upload of 4 MB + 1 byte returns 413", async () => {
@@ -410,7 +438,9 @@ async function observedBody(declaredLength?: string) {
         observed.reads++;
 
         if (observed.bytes === bytes.length) {
-          return controller.close();
+          controller.close();
+
+          return;
         }
 
         const end = Math.min(observed.bytes + CHUNK_BYTES, bytes.length);
@@ -434,19 +464,21 @@ async function observedBody(declaredLength?: string) {
     headers.set("content-length", declaredLength);
   }
 
-  const req = new Request("http://localhost:4000/api/upload/image", {
+  const init = {
     method: "POST",
     headers,
     body,
     duplex: "half",
-  } as RequestInit);
+  } satisfies RequestInit & { duplex: "half" };
+
+  const req = new Request("http://localhost:4000/api/upload/image", init);
 
   return { req, observed };
 }
 
 describe("#2308 body-cap acceptance (A)", () => {
   it("pins the body budget to 4 MB plus 64 KiB of multipart overhead", async () => {
-    const limits = await import(/* @vite-ignore */ handler);
+    const limits = await import("../../../../packages/api/src/upload/image");
     expect(limits.MULTIPART_OVERHEAD_ALLOWANCE_BYTES).toBe(64 * 1024);
     expect(limits.MAX_UPLOAD_BODY_BYTES).toBe(BODY_CAP);
   });

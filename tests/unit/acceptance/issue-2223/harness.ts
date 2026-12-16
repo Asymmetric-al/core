@@ -170,9 +170,16 @@ export function result(
     p ? [{ name, path: p, contentType }] : [];
 
   return {
-    ...{ workerIndex: 0, parallelIndex: 0, status, duration: 5, error, retry },
+    workerIndex: 0,
+    parallelIndex: 0,
+    status,
+    duration: 5,
+    error,
+    retry,
     errors: o.message ? [{ message: o.message }] : [],
-    ...{ stdout: [], stderr: [], startTime: "2026-10-23T16:00:00.000Z" },
+    stdout: [],
+    stderr: [],
+    startTime: "2026-10-23T16:00:00.000Z",
     attachments: [
       ...attach("trace", o.trace, "application/zip"),
       ...attach("video", o.video, "video/webm"),
@@ -226,9 +233,12 @@ export function report(
     all.filter((t) => t.status === s).length;
 
   const stats = {
-    ...{ startTime: "2026-10-23T16:00:00.000Z", duration: 10 },
-    ...{ expected: count("expected"), unexpected: count("unexpected") },
-    ...{ flaky: count("flaky"), skipped: count("skipped") },
+    startTime: "2026-10-23T16:00:00.000Z",
+    duration: 10,
+    expected: count("expected"),
+    unexpected: count("unexpected"),
+    flaky: count("flaky"),
+    skipped: count("skipped"),
     ...o.stats,
   };
 

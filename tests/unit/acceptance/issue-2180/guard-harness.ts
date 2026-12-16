@@ -75,7 +75,7 @@ export function mutate(text: string, from: string, to: string, count = 1) {
 }
 
 /** The real tree with one file replaced or added. */
-export function treeWith(file: string, source: string): Workflows {
+export function treeWith(file: string, source: string) {
   return { ...realTree(), [file]: source };
 }
 

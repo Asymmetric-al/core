@@ -110,7 +110,7 @@ const IDENTITY_BLOCKER =
 const INCOMPLETE_READ_BLOCKER =
   /indeterminate|unknown|empty|no rows?|missing|incomplete|row[- ]level security|rls|stop_the_line/i;
 
-function withDatabaseUrl(url: string): Record<string, string> {
+function withDatabaseUrl(url: string) {
   return { ...LOCAL_TARGET_ENV, DOCUMENT_CUTOVER_DATABASE_URL: url };
 }
 

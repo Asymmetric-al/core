@@ -66,17 +66,15 @@ const targetMigrations = vi.hoisted(() => ({
 }));
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
 
-  const realCreateClient = actual.createClient as (
-    ...args: unknown[]
-  ) => unknown;
+  const realCreateClient = actual.createClient;
 
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
 
   return {
     ...actual,
-    createClient: (...args: unknown[]) =>
+    createClient: (...args: Parameters<typeof realCreateClient>) =>
       targetMigrations.version === null
         ? realCreateClient(...args)
         : readOnlySupabaseClient({

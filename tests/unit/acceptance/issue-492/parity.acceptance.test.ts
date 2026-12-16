@@ -34,6 +34,8 @@ import {
   assignment,
   ctx,
   load,
+  loadBundles,
+  members,
   resolveFor,
   sorted,
 } from "./harness";
@@ -121,7 +123,7 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
     );
 
     const out = r(ctx(assignment("staff", null)));
-    expect(out).toEqual(sorted(BUNDLES.donor_care!));
+    expect(out).toEqual(sorted(members(BUNDLES, "donor_care")));
     expect(out).toEqual(UNSPECIALIZED_STAFF);
     const today = resolveContributionCapabilities(auth("staff", m("staff")));
     expect(sorted(today)).toEqual(UNSPECIALIZED_STAFF);
@@ -130,10 +132,10 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
 
 describe("#492 criterion 5: staff_base parity with the incumbent staff set", () => {
   it.each(SUBROLES)("criterion 5: staff:%s", async (s) => {
-    const { CAPABILITY_BUNDLES: B } = await load("bundles");
+    const { CAPABILITY_BUNDLES: B } = await loadBundles();
 
     const mine = (await resolveFor(`staff:${s}`)).filter((c) =>
-      B.staff_base.includes(c),
+      members(B, "staff_base").includes(c),
     );
 
     expect(new Set(mine)).toEqual(new Set(STAFF));

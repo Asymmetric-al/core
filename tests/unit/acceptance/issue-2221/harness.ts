@@ -162,11 +162,11 @@ export function ifContext(
   runCancelled: boolean,
 ): E.EvalContext {
   const g = github as Record<string, E.ExprValue> & { event: object };
-  const event = { pull_request: null, ...(g.event as object) };
+  const event = { pull_request: null, ...g.event };
 
   return {
     contexts: {
-      github: { ...g, event } as E.ExprValue,
+      github: { ...g, event },
       needs: { "ci-gate": { result, outputs: {} } },
       inputs: {},
       vars: {},
