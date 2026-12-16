@@ -813,6 +813,12 @@ export async function deliverMail(
 
   if (payload && "attachment" in payload && payload.factsId) {
     requestMetadata.receipt_facts_id = payload.factsId;
+  } else if (
+    !consent.allowed &&
+    submission.purpose === "receipt" &&
+    typeof requestMetadata.restriction_reissue === "string"
+  ) {
+    requestMetadata.receipt_facts_id ??= requestMetadata.restriction_reissue;
   }
 
   if (payload && "attachment" in payload && payload.facts) {

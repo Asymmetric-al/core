@@ -59,6 +59,12 @@ RETURNS uuid LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path 
      AND NOT (l.status = 'not_sent' AND l.metadata->>'receipt_target' IS NULL
           AND COALESCE(l.error_code IN ('receipt_delivery_requires_review','receipt_superseded'),false))
      AND (l.metadata->>'receipt_facts_id' = h.id::text
+          OR (l.status = 'suppressed' AND l.resend_of IS NULL
+              AND h.fact_reason = 'worker_restricted'
+              AND l.metadata->>'receipt_facts_id' IS NULL
+              AND l.metadata->>'receipt_target' IS NULL
+              AND l.metadata->>'restriction_reissue' = h.id::text
+              AND l.idempotency_key = 'receipt-reissue/' || h.id::text)
           OR (h.facts_version = 1 AND l.metadata->>'receipt_facts_id' IS NULL))
      AND (l.metadata->>'receipt_facts_version' IS NULL OR l.metadata->>'receipt_facts_version' = h.facts_version::text)
      AND (l.metadata->>'receipt_target' IS NULL OR l.metadata->>'receipt_target' = h.id::text)
@@ -954,6 +960,15 @@ $old$,
         WHERE (p.tenant_id,p.id,p.staged_gift_id,p.recipient_id)=(p_tenant,mail.resend_of,mail.staged_gift_id,mail.recipient_id)
           AND p.status NOT IN ('bounced','complained','pending','submitting')
           AND (p.metadata->>'receipt_facts_id'=target.successor_facts_id::text
+               OR (p.status='suppressed' AND p.resend_of IS NULL
+                   AND target.previous_facts_id IS NOT NULL
+                   AND (p.purpose,p.source_kind,p.source_id,p.recipient_kind)=('receipt','staged_gift',mail.staged_gift_id,'donor')
+                   AND p.metadata->>'receipt_facts_id' IS NULL
+                   AND p.metadata->>'receipt_target' IS NULL
+                   AND p.metadata->>'restriction_reissue'=target.successor_facts_id::text
+                   AND p.idempotency_key='receipt-reissue/' || target.successor_facts_id::text
+                   AND (p.metadata->>'receipt_facts_version' IS NULL
+                        OR p.metadata->>'receipt_facts_version'=admission.facts_version::text))
                OR (admission.facts_version=1 AND p.metadata->>'receipt_facts_id' IS NULL))
      ))$new$
   ];
