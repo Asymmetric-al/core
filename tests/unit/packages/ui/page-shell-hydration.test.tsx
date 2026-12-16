@@ -1,22 +1,29 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterAll, expect, test, vi } from "vitest";
 import { PageShell } from "../../../../packages/ui/components/primitives/page-shell";
 
-const motionPreference = vi.hoisted(() => ({ reduce: false }));
+import { useReducedMotion } from "@asym/lib/motion";
 
-vi.mock("@asym/lib/motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/lib/motion")>();
+const preference = vi.hoisted(() => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("window", { matchMedia: () => media });
 
-  return { ...actual, useReducedMotion: () => motionPreference.reduce };
+  return media;
 });
 
-afterEach(() => {
-  motionPreference.reduce = false;
-});
+afterAll(() => vi.unstubAllGlobals());
+
+function PreferenceProbe() {
+  const reduced = useReducedMotion();
+
+  return String(reduced);
+}
 
 function html(reduce: boolean) {
-  motionPreference.reduce = reduce;
+  preference.matches = reduce;
+  preference.dispatchEvent(new Event("change"));
+  expect(renderToString(<PreferenceProbe />)).toBe(String(reduce));
 
   return renderToString(
     <PageShell

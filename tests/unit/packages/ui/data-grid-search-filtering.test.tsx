@@ -67,7 +67,9 @@ beforeAll(() => {
     },
   );
 
-  if (typeof Element.prototype.scrollIntoView !== "function") {
+  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
+
+  if (!isCallable(elementMethods.scrollIntoView)) {
     Element.prototype.scrollIntoView = () => {};
   }
 

@@ -35,7 +35,7 @@ export function localSupabaseSteps(): WorkflowStep[] {
 }
 
 export function expectedCondition(step: WorkflowStep): string | undefined {
-  const name = String(step.name ?? "");
+  const name = step.name ?? "";
 
   if (RUNS_ONLY_WHEN_NOTHING_FAILED.includes(name)) {
     return undefined;

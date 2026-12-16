@@ -16,16 +16,48 @@ const state = vi.hoisted((): MetadataFixture => ({
   site: null,
 }));
 
-const readPublicSite = vi.hoisted(() =>
-  vi.fn(async (_host: string) => state.site),
+const unexpected: string[] = [];
+
+const siteTransport = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    try {
+      const request = new Request(input, init);
+      const body: unknown = await request.json();
+
+      if (
+        request.url !==
+          "https://metadata.example.test/rest/v1/rpc/read_public_site" ||
+        request.method !== "POST" ||
+        JSON.stringify(body) !== JSON.stringify({ p_host: HOST })
+      ) {
+        throw new Error("Unexpected site metadata request");
+      }
+    } catch (error) {
+      unexpected.push(input instanceof Request ? input.url : String(input));
+      throw error;
+    }
+
+    const site = state.site;
+
+    return Response.json(
+      site
+        ? [
+            {
+              name: site.name,
+              navigation: { items: site.menu },
+              footer_credit: site.footerCredit,
+              site_id: site.siteId,
+              generation: site.generation,
+            },
+          ]
+        : [],
+    );
+  },
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Host metadata needs signed Site headers and Core host variants outside a Next request context.
 vi.mock("next/headers", () => ({
   headers: async () => state.headers,
-}));
-
-vi.mock("@asym/api/cms/public", () => ({
-  readPublicSite,
 }));
 
 const SITE = {
@@ -71,11 +103,20 @@ beforeEach(async () => {
   vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
   state.headers = await liveHeaders();
   state.site = SITE;
-  readPublicSite.mockClear();
+  unexpected.length = 0;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://metadata.example.test");
+  vi.stubGlobal("fetch", siteTransport);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected site metadata request: ${unexpected.join(", ")}`,
+    );
+  }
 });
 
 describe("public layout metadata separates Core's identity from organization hosts", () => {
@@ -119,7 +160,7 @@ describe("public layout metadata separates Core's identity from organization hos
       "x-asym-pathname": "/privacy",
     });
     const metadata = await generateMetadata();
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
     expect(metadata.applicationName).toBe(siteConfig.name);
     expect(metadata.keywords).toEqual([...siteConfig.keywords]);
     expect(metadata.authors).toEqual([
@@ -159,7 +200,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
 
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
 
     for (const forbidden of [
       "keywords",
@@ -199,7 +240,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
 
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
     expect(metadata.applicationName).toBe(siteConfig.name);
     expect(metadata.keywords).toEqual([...siteConfig.keywords]);
     expect(footerHtml).toContain("https://asymmetric.al/");

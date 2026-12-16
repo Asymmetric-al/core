@@ -25,15 +25,8 @@ vi.mock("@asym/api/eve/approval-budget", () => ({
   executeEveRuntimePolicyConsult: mocks.consultPolicy,
 }));
 
-vi.mock("@asym/api/eve/audit", () => ({
-  createEveAuditStore: () => ({ kind: "audit-store" }),
-  createSessionEveAuditStore: () => ({ kind: "audit-store" }),
-}));
-
 vi.mock("@asym/api/eve/shared-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/api/eve/shared-context")>()),
-  createEveSharedContextStore: () => ({ kind: "context-store" }),
-  createSessionEveSharedContextStore: () => ({ kind: "context-store" }),
   resolveEveSharedContextConflict: mocks.resolveConflict,
 }));
 
@@ -121,13 +114,41 @@ describe("Eve specialist shared-context tool", () => {
       selectedClaimIds: ["2f1ef77e-842e-4820-ae2d-36be8d85db84"],
     };
 
-    await tool.execute({ operation: "resolve", resolution }, {
-      session: {
-        auth: { current: { actorId: "verified" } },
-        id: "session-child",
-        parent: { rootSessionId: "session-root" },
+    const current = {
+      actorId: "verified",
+      principalId: "verified",
+      principalType: "user",
+      authenticator: "fixture",
+      attributes: {},
+    };
+
+    function unexpectedCapability(): never {
+      throw new Error("Conflict resolution must stay in the session");
+    }
+
+    await tool.execute(
+      { operation: "resolve", resolution },
+      {
+        session: {
+          auth: { current, initiator: null },
+          id: "session-child",
+          turn: { id: "turn-child", sequence: 1 },
+          parent: {
+            rootSessionId: "session-root",
+            sessionId: "session-parent",
+            callId: "parent-call",
+            turn: { id: "turn-parent", sequence: 1 },
+          },
+        },
+        callId: "resolve-conflict",
+        toolName: "shared_context",
+        abortSignal: new AbortController().signal,
+        getSandbox: unexpectedCapability,
+        getSkill: unexpectedCapability,
+        getToken: unexpectedCapability,
+        requireAuth: unexpectedCapability,
       },
-    } as never);
+    );
 
     expect(mocks.resolveConflict).toHaveBeenCalledWith(
       expect.objectContaining({

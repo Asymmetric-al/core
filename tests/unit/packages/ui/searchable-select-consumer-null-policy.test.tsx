@@ -4,10 +4,20 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderControl,
   screen,
   waitFor,
 } from "@testing-library/react";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  supportHubQueryKeys,
+  getAdminSurfaceQueryKey,
+} from "../../../../packages/database/query-keys";
+import { z } from "zod";
+import { MCProvider } from "@asym/lib/mission-control/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocationEditor } from "../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
@@ -25,7 +35,7 @@ import type {
 import type * as SearchableModule from "@asym/ui/components/shadcn/searchable-select";
 import type { ComponentProps } from "react";
 
-const { emitNull, saves, agentRows } = vi.hoisted(() => ({
+const { emitNull, saves } = vi.hoisted(() => ({
   emitNull: new Map<string, () => void>(),
   saves: {
     notifications: vi.fn(),
@@ -34,7 +44,6 @@ const { emitNull, saves, agentRows } = vi.hoisted(() => ({
     sla: vi.fn(),
     location: vi.fn(),
   },
-  agentRows: { current: [] as { id: string; name: string }[] },
 }));
 
 // Keep real controls and inject only the documented nullable callback. A
@@ -68,8 +77,8 @@ vi.mock(
 );
 
 const agents = [
-  { id: "agent-1", name: "Ada" },
-  { id: "agent-2", name: "Grace" },
+  { id: "agent-1", name: "Ada", email: "ada@example.test" },
+  { id: "agent-2", name: "Grace", email: "grace@example.test" },
 ];
 
 const timestamp = "2026-09-23T00:00:00Z";
@@ -130,88 +139,118 @@ const policy: SupportSlaPolicy = {
 
 const hours = [{ id: "hours-1", name: "Weekdays" }];
 
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: agentRows.current }) }),
-);
+let client: QueryClient;
+const unexpected: string[] = [];
 
-vi.mock(
-  "../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "agent-2" }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
-  () => ({
-    useSupportNotificationPreferences: () => ({
-      data: preferences,
-      for: (id: string) =>
-        preferences.find((row) => row.agentId === id) ?? null,
-      // A support admin, who may pick any agent.
-      access: { agentId: null, canManageAll: true },
-      isLoading: false,
-      isError: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxes: () => ({ data: [{ id: "inbox-1", name: "Inbox" }] }),
-    useSupportInboxSettings: () => ({ data: settings }),
-    useSupportSlaPolicies: () => ({ data: [policy] }),
-    useSupportBusinessHours: () => ({ data: hours }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
-  () => ({ useSupportSignatures: () => ({ data: [signature] }) }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportNotificationPreferences: () => ({
-      mutateAsync: saves.notifications,
-      isPending: false,
-    }),
-    useSaveSupportInboxSettings: () => ({
-      mutateAsync: saves.inbox,
-      isPending: false,
-    }),
-    useSaveSupportSignature: () => ({
-      mutateAsync: saves.signature,
-      isPending: false,
-    }),
-    useSaveSupportSlaPolicy: () => ({
-      mutateAsync: saves.sla,
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/mission-control/locations/hooks/use-locations",
-  () => ({
-    useUpsertLocation: () => ({
-      mutateAsync: saves.location,
-      isPending: false,
-    }),
-    useLinkedEntities: () => ({
-      data: { missionaries: [{ id: "missionary-1", full_name: "Map worker" }] },
-    }),
-  }),
-);
+function render(element: React.ReactElement) {
+  return renderControl(element, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MCProvider
+          initialState={{
+            user: {
+              id: "agent-2",
+              email: "grace@example.test",
+              name: "Grace",
+              role: "admin",
+              tenantId: "tenant-1",
+            },
+            role: "admin",
+            capabilities: [],
+            tenant: null,
+          }}
+        >
+          {children}
+        </MCProvider>
+      </QueryClientProvider>
+    ),
+  });
+}
 
 beforeEach(() => {
+  client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  client.setQueryData(supportHubQueryKeys.agents, agents);
+  client.setQueryData(supportHubQueryKeys.notificationPreferences, {
+    preferences,
+    access: { agentId: null, canManageAll: true },
+  });
+  client.setQueryData(supportHubQueryKeys.inboxes, [
+    { id: "inbox-1", name: "Inbox" },
+  ]);
+  client.setQueryData(supportHubQueryKeys.inboxSettings, [settings]);
+  client.setQueryData(supportHubQueryKeys.slaPolicies, [policy]);
+  client.setQueryData(supportHubQueryKeys.businessHours, hours);
+  client.setQueryData(supportHubQueryKeys.signatures, [signature]);
+  client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
+    missionaries: [{ id: "missionary-1", full_name: "Map worker" }],
+  });
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/auth/session" && init?.method === "GET") {
+        return Response.json({
+          user: { id: "agent-2", email: "grace@example.test" },
+        });
+      }
+
+      const path = input instanceof Request ? input.url : String(input);
+      const request = `${init?.method} ${path}`;
+
+      try {
+        const encoded = z.string().parse(init?.body);
+        const body = z.record(z.string(), z.json()).parse(JSON.parse(encoded));
+
+        switch (request) {
+          case "PATCH /api/admin/support/notification-preferences": {
+            saves.notifications(body);
+
+            return Response.json({
+              preferences: { ...preferences[1], ...body },
+            });
+          }
+
+          case "PATCH /api/admin/support/inbox-settings": {
+            saves.inbox(body);
+
+            return Response.json({ settings: { ...settings, ...body } });
+          }
+
+          case "PATCH /api/admin/support/signatures/signature-1": {
+            saves.signature(body);
+
+            return Response.json({ signature: { ...signature, ...body } });
+          }
+
+          case "PATCH /api/admin/support/sla-policies/policy-1": {
+            saves.sla(body);
+
+            return Response.json({ slaPolicy: { ...policy, ...body } });
+          }
+
+          case "POST /api/admin/locations": {
+            saves.location(body);
+
+            return Response.json({ location: body });
+          }
+
+          default: {
+            throw new Error("Unexpected select consumer request");
+          }
+        }
+      } catch (error) {
+        unexpected.push(request);
+        throw error;
+      }
+    },
+  );
+
   emitNull.clear();
-  agentRows.current = agents;
 
   for (const save of Object.values(saves)) {
     save.mockReset();
-    save.mockResolvedValue(undefined);
   }
 
   vi.stubGlobal(
@@ -231,6 +270,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  client.clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected select consumer requests: ${unexpected.join(", ")}`,
+    );
+  }
 });
 
 function emitImplicitNull(label: string) {
@@ -254,7 +300,7 @@ describe("SearchableSelect consumer null policies", () => {
   it("keeps the selected agent and unsaved preferences on implicit null", async () => {
     const view = render(<NotificationPreferencesForm />);
     fireEvent.click(screen.getByRole("switch", { name: "SLA warnings" }));
-    agentRows.current = [];
+    client.setQueryData(supportHubQueryKeys.agents, []);
     view.rerender(<NotificationPreferencesForm />);
     emitImplicitNull("Agent");
     expect(
@@ -262,7 +308,7 @@ describe("SearchableSelect consumer null policies", () => {
         .getByRole("switch", { name: "SLA warnings" })
         .getAttribute("aria-checked"),
     ).toBe("false");
-    agentRows.current = agents;
+    client.setQueryData(supportHubQueryKeys.agents, agents);
     view.rerender(<NotificationPreferencesForm />);
     expect(
       screen.getByRole("combobox", { name: "Agent", exact: true }).textContent,

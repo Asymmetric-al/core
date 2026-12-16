@@ -1,5 +1,10 @@
 import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  EveNotificationDeferralUnrecorded,
+  EveNotificationDeliveredUnrecorded,
+  EveNotificationReportRefusal,
+} from "@asym/api/eve/notifications";
 import { runEveNotificationSweep } from "../../packages/eve-runtime/src/notifications/sweep";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
@@ -9,46 +14,24 @@ import type {
 } from "@asym/api/eve/notifications";
 
 const mocks = vi.hoisted(() => ({
-  DeferralUnrecorded: class extends Error {},
-  ReportRefusal: class extends Error {},
-  Unrecorded: class extends Error {},
   claimDueRecords: vi.fn(),
   claimSessionOwnership: vi.fn(),
   completeAttempt: vi.fn(),
   deliverRecord: vi.fn(),
-  executePolicyConsult: vi.fn(),
   getAdminClient: vi.fn(),
   loadWorkerContext: vi.fn(),
-  loadGovernance: vi.fn(),
+  loadGovernance:
+    vi.fn<(args: unknown) => Promise<ReturnType<typeof governanceResult>>>(),
   resolveAttemptState: vi.fn(),
 }));
 
-vi.mock("@asym/api/eve/approval-budget", () => ({
-  executeEveRuntimePolicyConsult: mocks.executePolicyConsult,
-}));
-
-vi.mock("@asym/api/eve/audit", () => ({
-  createServiceEveAuditIdentity: vi.fn(<T>(identity: T) => identity),
-}));
-
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: mocks.loadGovernance,
-}));
-
-vi.mock("@asym/api/eve/notifications", () => ({
-  EveNotificationDeferralUnrecorded: mocks.DeferralUnrecorded,
-  EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
-  EveNotificationReportRefusal: mocks.ReportRefusal,
+vi.mock("@asym/api/eve/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/api/eve/notifications")>()),
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
   deliverEveNotificationRecord: mocks.deliverRecord,
   loadEveNotificationWorkerContext: mocks.loadWorkerContext,
   resolveEveNotificationAttemptState: mocks.resolveAttemptState,
-}));
-
-vi.mock("@asym/api/eve/session-ownership", () => ({
-  claimEveSessionOwnership: mocks.claimSessionOwnership,
-  createServiceEveSessionIdentity: vi.fn(<T>(identity: T) => identity),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -57,7 +40,38 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-07-18T09:30:00.000Z");
-const adminClient = {};
+
+const adminClient = {
+  from(table: string) {
+    if (table !== "eve_session_ownership") {
+      throw new Error(`Unexpected table ${table}`);
+    }
+
+    return { insert: mocks.claimSessionOwnership };
+  },
+  rpc(name: string, args: unknown) {
+    if (name !== "read_eve_governance_for_worker") {
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    return mocks.loadGovernance(args);
+  },
+};
+
+function governanceResult(snapshot: EveGovernanceSnapshot) {
+  return {
+    data: {
+      release_enabled: snapshot.releaseEnabled,
+      emergency_off: snapshot.emergencyOff,
+      kill_switch_state: snapshot.killSwitchState,
+      policy_status: snapshot.policyStatus,
+      policy_summary: snapshot.policySummary ?? null,
+      state_version: snapshot.stateVersion,
+      updated_at: snapshot.updatedAt,
+    },
+    error: null,
+  };
+}
 
 const governance: EveGovernanceSnapshot = {
   source: "persisted",
@@ -136,10 +150,10 @@ describe("Eve notification runtime sweep", () => {
   beforeEach(() => {
     process.env.EVE_GITHUB_TENANT_ID = TENANT_ID;
     mocks.getAdminClient.mockReturnValue({ client: adminClient });
-    mocks.claimSessionOwnership.mockResolvedValue(undefined);
+    mocks.claimSessionOwnership.mockResolvedValue({ error: null });
     mocks.completeAttempt.mockResolvedValue(undefined);
     mocks.deliverRecord.mockResolvedValue(undefined);
-    mocks.loadGovernance.mockResolvedValue(governance);
+    mocks.loadGovernance.mockResolvedValue(governanceResult(governance));
     mocks.loadWorkerContext.mockResolvedValue({
       channelConfig: notificationConfig(),
     });
@@ -163,8 +177,8 @@ describe("Eve notification runtime sweep", () => {
       skipped: 0,
     });
     mocks.loadGovernance
-      .mockResolvedValueOnce(governance)
-      .mockResolvedValueOnce(emergencyGovernance);
+      .mockResolvedValueOnce(governanceResult(governance))
+      .mockResolvedValueOnce(governanceResult(emergencyGovernance));
     mocks.loadWorkerContext
       .mockResolvedValueOnce({ channelConfig: notificationConfig() })
       .mockResolvedValueOnce({ channelConfig: pausedConfig });
@@ -211,15 +225,19 @@ describe("Eve notification runtime sweep", () => {
       supabaseAdmin: adminClient,
       notificationId: record.id,
     });
+    const identity: unknown = expect.objectContaining({ tenantId: other });
+
     expect(mocks.claimSessionOwnership).toHaveBeenCalledWith(
       expect.objectContaining({
-        identity: expect.objectContaining({ tenantId: other }),
+        tenant_id: other,
+        initiator_id: record.id,
+        session_id: `notification:${record.id}:1`,
       }),
     );
     expect(mocks.deliverRecord).toHaveBeenCalledWith(
       expect.objectContaining({
         config: otherConfig,
-        identity: expect.objectContaining({ tenantId: other }),
+        identity,
         record,
       }),
     );
@@ -318,7 +336,9 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.deliverRecord.mockRejectedValueOnce(new mocks.Unrecorded());
+    mocks.deliverRecord.mockRejectedValueOnce(
+      new EveNotificationDeliveredUnrecorded(),
+    );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,
       retryable: true,
@@ -419,7 +439,9 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.deliverRecord.mockRejectedValueOnce(new mocks.DeferralUnrecorded());
+    mocks.deliverRecord.mockRejectedValueOnce(
+      new EveNotificationDeferralUnrecorded(),
+    );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,
       retryable: true,
@@ -443,7 +465,7 @@ describe("Eve notification runtime sweep", () => {
       skipped: 0,
     });
     mocks.deliverRecord.mockRejectedValueOnce(
-      new mocks.ReportRefusal("stale_eve_notification_lease"),
+      new EveNotificationReportRefusal("stale_eve_notification_lease"),
     );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,

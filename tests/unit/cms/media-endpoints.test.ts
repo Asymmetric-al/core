@@ -56,6 +56,7 @@ const store = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Web Studio needs a caller session and recorded custody filters without opening an Auth session or sending media reads to Supabase.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (

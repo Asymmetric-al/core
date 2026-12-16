@@ -9,7 +9,19 @@ import { buildMissionaryDashboardView } from "../../../packages/missionary/compo
  * never fake numbers.
  */
 
-function snapshot(overrides: Record<string, unknown> = {}) {
+type PortalSnapshot = NonNullable<
+  Parameters<typeof buildMissionaryDashboardView>[0]
+>;
+
+interface SnapshotOverrides {
+  support?: Omit<
+    PortalSnapshot["support"],
+    "monthlyPartnerCount" | "goalCurrency" | "recurringCurrency"
+  >;
+  tasks?: PortalSnapshot["tasks"];
+}
+
+function snapshot(overrides: SnapshotOverrides = {}) {
   return {
     support: {
       goalCents: 500_000,

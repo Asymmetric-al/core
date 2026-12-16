@@ -24,6 +24,7 @@ import {
   clearAdminSnapshotClientForTest,
   clearBoundAdminSessionClientsForTest,
 } from "../../packages/eve-runtime/src/session-client-registry";
+import { createBearerSessionClient } from "../../packages/api/src/shared/request-session-client";
 import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
 import { isObjectValue } from "../../packages/eve-runtime/src/value-guards";
 import type { Database } from "../../packages/database/types/supabase.generated";
@@ -72,7 +73,7 @@ interface OwnershipRow {
   initiator_id: string;
 }
 
-const USERS_BY_TOKEN: Record<
+const USERS_BY_TOKEN = new Map<
   string,
   {
     userId: string;
@@ -80,68 +81,77 @@ const USERS_BY_TOKEN: Record<
     profileId: string;
     rows: StaffAssignmentRow[];
   }
-> = {
-  [TOKEN_P]: {
-    userId: USER_P,
-    email: "p@example.test",
-    profileId: PROFILE_P,
-    rows: [
-      {
-        id: ROW_P_ADMIN_A,
-        user_id: USER_P,
-        tenant_id: TENANT_A,
-        role: "staff",
-        staff_role: "development",
-        is_tenant_admin: true,
-        updated_at: "2026-11-25T00:00:00.000000+00:00",
-      },
-      {
-        id: ROW_P_MEMBER_CARE_A,
-        user_id: USER_P,
-        tenant_id: TENANT_A,
-        role: "staff",
-        staff_role: "member_care",
-        is_tenant_admin: false,
-        updated_at: "2026-11-25T00:00:00.000000+00:00",
-      },
-    ],
-  },
-  [TOKEN_Q]: {
-    userId: USER_Q,
-    email: "q@example.test",
-    profileId: PROFILE_Q,
-    rows: [
-      {
-        id: ROW_Q_ADMIN_A,
-        user_id: USER_Q,
-        tenant_id: TENANT_A,
-        role: "staff",
-        staff_role: "development",
-        is_tenant_admin: true,
-        updated_at: "2026-11-25T00:00:00.000000+00:00",
-      },
-    ],
-  },
-  [TOKEN_R]: {
-    userId: USER_R,
-    email: "r@example.test",
-    profileId: PROFILE_R,
-    rows: [
-      {
-        id: ROW_R_ADMIN_B,
-        user_id: USER_R,
-        tenant_id: TENANT_B,
-        role: "staff",
-        staff_role: "development",
-        is_tenant_admin: true,
-        updated_at: "2026-11-25T00:00:00.000000+00:00",
-      },
-    ],
-  },
-};
+>([
+  [
+    TOKEN_P,
+    {
+      userId: USER_P,
+      email: "p@example.test",
+      profileId: PROFILE_P,
+      rows: [
+        {
+          id: ROW_P_ADMIN_A,
+          user_id: USER_P,
+          tenant_id: TENANT_A,
+          role: "staff",
+          staff_role: "development",
+          is_tenant_admin: true,
+          updated_at: "2026-11-25T00:00:00.000000+00:00",
+        },
+        {
+          id: ROW_P_MEMBER_CARE_A,
+          user_id: USER_P,
+          tenant_id: TENANT_A,
+          role: "staff",
+          staff_role: "member_care",
+          is_tenant_admin: false,
+          updated_at: "2026-11-25T00:00:00.000000+00:00",
+        },
+      ],
+    },
+  ],
+  [
+    TOKEN_Q,
+    {
+      userId: USER_Q,
+      email: "q@example.test",
+      profileId: PROFILE_Q,
+      rows: [
+        {
+          id: ROW_Q_ADMIN_A,
+          user_id: USER_Q,
+          tenant_id: TENANT_A,
+          role: "staff",
+          staff_role: "development",
+          is_tenant_admin: true,
+          updated_at: "2026-11-25T00:00:00.000000+00:00",
+        },
+      ],
+    },
+  ],
+  [
+    TOKEN_R,
+    {
+      userId: USER_R,
+      email: "r@example.test",
+      profileId: PROFILE_R,
+      rows: [
+        {
+          id: ROW_R_ADMIN_B,
+          user_id: USER_R,
+          tenant_id: TENANT_B,
+          role: "staff",
+          staff_role: "development",
+          is_tenant_admin: true,
+          updated_at: "2026-11-25T00:00:00.000000+00:00",
+        },
+      ],
+    },
+  ],
+]);
 
 const USERS_BY_ID = new Map(
-  Object.values(USERS_BY_TOKEN).map((entry) => [entry.userId, entry]),
+  [...USERS_BY_TOKEN.values()].map((entry) => [entry.userId, entry]),
 );
 
 const storeState = vi.hoisted(() => ({
@@ -215,6 +225,7 @@ function createFakeSupabaseClient(
   _key: string,
   options?: {
     global?: { headers?: Record<string, string> };
+    accessToken?: () => Promise<string>;
   },
 ) {
   if (
@@ -231,7 +242,7 @@ function createFakeSupabaseClient(
     : "";
 
   let resolvedUserId: string | null =
-    USERS_BY_TOKEN[clientToken]?.userId ?? null;
+    USERS_BY_TOKEN.get(clientToken)?.userId ?? null;
 
   return {
     auth: {
@@ -240,7 +251,7 @@ function createFakeSupabaseClient(
       },
       async getUser(token?: string) {
         const effectiveToken = token ?? clientToken;
-        const entry = USERS_BY_TOKEN[effectiveToken];
+        const entry = USERS_BY_TOKEN.get(effectiveToken);
 
         if (!entry) {
           resolvedUserId = null;
@@ -284,6 +295,20 @@ function createFakeSupabaseClient(
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
+
+      if (fn === "check_staff_session" && options?.accessToken) {
+        const token = await options.accessToken();
+
+        return {
+          data: {
+            state: "active",
+            user_id: USERS_BY_TOKEN.get(token)?.userId,
+            session_id: "session",
+            proof: null,
+          },
+          error: null,
+        };
+      }
 
       if (fn === "platform_operator_session") {
         storeState.operatorChecks.push(entry?.userId ?? null);
@@ -397,22 +422,6 @@ function createFakeSupabaseClient(
   };
 }
 
-vi.mock("@asym/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: async (token: string) => ({
-    state: "active",
-    userId: USERS_BY_TOKEN[token]?.userId,
-    sessionId: "session",
-    proof: null,
-  }),
-}));
-
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ getAll: () => [], set: vi.fn() }),
-  headers: async () => ({ get: () => null }),
-}));
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     storeState.getAdminClientCalls += 1;
@@ -423,11 +432,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the caller bearer and tenant headers on the in-memory ownership client so the same-session and cross-tenant cases need no Supabase Auth or PostgREST server.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(createFakeSupabaseClient),
   parseCookieHeader: () => [],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Run the real staff-session and assignment readers against the same token-specific rows and refusal cases without sending fixture tokens to a Supabase project.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(createFakeSupabaseClient),
 }));
@@ -435,9 +446,16 @@ vi.mock("@supabase/supabase-js", () => ({
 function sessionClientFor(user: "P" | "Q" | "R"): RequestSessionClient {
   const token = { P: TOKEN_P, Q: TOKEN_Q, R: TOKEN_R }[user];
 
-  return createFakeSupabaseClient("https://example.supabase.co", "key", {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  }) as unknown as RequestSessionClient;
+  const client = createBearerSessionClient(
+    new Request("https://admin.example.test/eve/v1/session", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    null,
+  );
+
+  assert.isNotNull(client);
+
+  return client;
 }
 
 type ChannelRoute = (typeof eveChannelDefault.routes)[number];
@@ -682,17 +700,29 @@ async function invokeTurnStarted(
     throw new Error("missing turn.started handler");
   }
 
-  type TurnStartedArgs = Parameters<typeof turnStarted>;
+  const turn = { id: "turn-one", sequence: 1 };
 
   await turnStarted(
-    {} as TurnStartedArgs[0],
-    {} as TurnStartedArgs[1],
+    { turnId: turn.id, sequence: turn.sequence },
+    {
+      continuationToken: `eve:${sessionId}`,
+      setContinuationToken() {
+        throw new Error("Ownership must not replace the continuation token");
+      },
+    },
     {
       session: {
         id: sessionId,
-        auth: { current },
+        auth: { current, initiator: null },
+        turn,
       },
-    } as unknown as TurnStartedArgs[2],
+      getSandbox() {
+        throw new Error("Ownership must not open a sandbox");
+      },
+      getSkill() {
+        throw new Error("Ownership must not load a skill");
+      },
+    },
   );
 }
 
@@ -1688,6 +1718,9 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
 
   const UNAVAILABLE = "Eve session authorization is unavailable.";
 
+  const continuationToken: unknown = expect.any(String);
+  const eventStream: unknown = expect.any(ReadableStream);
+
   const probes = [
     {
       method: "GET",
@@ -1710,7 +1743,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
         body: {
           ok: true,
           sessionId: "session-1",
-          continuationToken: expect.any(String),
+          continuationToken,
         },
       },
     },
@@ -1871,9 +1904,12 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expect(response.status).toBe(probe.admitted.status);
 
-      if (probe.admitted.body) {
-        await expect(response.json()).resolves.toEqual(probe.admitted.body);
-      }
+      const body: unknown =
+        probe.admitted.body === null ? response.body : await response.json();
+
+      const expected: unknown = probe.admitted.body ?? eventStream;
+
+      expect(body).toEqual(expected);
 
       expect(reached()).toBeGreaterThan(0);
     },

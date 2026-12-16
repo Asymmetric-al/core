@@ -8,40 +8,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 import { flushSync } from "react-dom";
 
 import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
 import { bubbleMenuShouldShowResults } from "../../../../../../../tests/mocks/tiptap-react-menus";
 import { LinkBubbleMenu } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/link-bubble-menu";
 
-const { toastError } = vi.hoisted(() => ({
-  toastError: vi.fn<(...args: unknown[]) => void>(),
-}));
+import { Editor, Extension } from "@tiptap/react";
+import { toast } from "sonner";
+import { createDefaultExtensions } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/extensions";
 
-vi.mock("@tiptap/react", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("@tiptap/react")>();
-
-  return {
-    ...mod,
-    useEditorState: <Editor, Result>({
-      editor,
-      selector,
-    }: {
-      editor: Editor;
-      selector: (arg: { editor: Editor }) => Result;
-    }): Result => selector({ editor }),
-  };
-});
-
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("sonner")>();
-  Object.assign(actual.toast, {
-    error: (...args: unknown[]) => toastError(...args),
-  });
-
-  return actual;
-});
+const editors = new Set<Editor>();
+let initialToasts = 0;
 
 function createEditor(overrides?: {
   href?: string;
@@ -50,37 +29,49 @@ function createEditor(overrides?: {
 }) {
   const calls: string[] = [];
 
-  function recordCommand(command: string) {
-    calls.push(command);
-
-    return chain;
-  }
-
-  const chain = {
-    focus: () => chain,
-    extendMarkRange: () => recordCommand("extendMarkRange"),
-    setLink: ({ href }: { href: string }) => recordCommand(`setLink:${href}`),
-    unsetLink: () => recordCommand("unsetLink"),
-    run: () => {
-      calls.push("run");
+  function record(command: string) {
+    return () => {
+      calls.push(command);
 
       return true;
-    },
-  };
+    };
+  }
 
-  const editor = {
-    isEditable: overrides?.isEditable ?? true,
-    isActive: (name: string) =>
-      name === "link" ? (overrides?.isLink ?? true) : false,
-    getAttributes: (name: string) =>
-      name === "link" ? { href: overrides?.href ?? "https://example.com" } : {},
-    chain: () => chain,
-    isDestroyed: false,
-    on: (_event: string, _fn: () => void) => () => {},
-    off: () => {},
-    registerPlugin: () => {},
-    unregisterPlugin: () => {},
-  };
+  const commands = Extension.create({
+    name: "commandRecorder",
+    priority: 1,
+    addCommands() {
+      return {
+        focus: () => () => true,
+        extendMarkRange: () => record("extendMarkRange"),
+        setLink: ({ href }) => record(`setLink:${href}`),
+        unsetLink: () => record("unsetLink"),
+      };
+    },
+  });
+
+  const href = overrides?.href ?? "https://example.com";
+
+  const marks =
+    overrides?.isLink === false ? [] : [{ type: "link", attrs: { href } }];
+
+  const editor = new Editor({
+    extensions: [...createDefaultExtensions(), commands],
+    editable: overrides?.isEditable ?? true,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Sample", marks }],
+        },
+      ],
+    },
+  });
+
+  editors.add(editor);
+  editor.commands.setTextSelection(3);
+  initialToasts = toast.getHistory().length;
 
   return { editor, calls };
 }
@@ -89,10 +80,10 @@ function InEditor({
   editor,
   children,
 }: {
-  editor: unknown;
+  editor: Editor;
   children: React.ReactNode;
 }) {
-  const value = React.useMemo(() => ({ editor: editor as never }), [editor]);
+  const value = React.useMemo(() => ({ editor }), [editor]);
 
   return (
     <EditorContext.Provider value={value}>{children}</EditorContext.Provider>
@@ -101,7 +92,12 @@ function InEditor({
 
 afterEach(() => {
   cleanup();
-  toastError.mockReset();
+
+  for (const editor of editors) {
+    editor.destroy();
+  }
+
+  editors.clear();
   bubbleMenuShouldShowResults.length = 0;
 });
 
@@ -173,8 +169,11 @@ describe("rich-text-editor/link-bubble-menu", () => {
     fireEvent.click(screen.getByLabelText("Save link"));
 
     await waitFor(() => {
-      expect(toastError).toHaveBeenCalledWith(
-        "Enter a web address, like https://example.org",
+      expect(toast.getHistory().slice(initialToasts)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Enter a web address, like https://example.org",
+        }),
       );
     });
     expect(document.activeElement).toBe(input);

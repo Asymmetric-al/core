@@ -33,39 +33,6 @@ import type {
   PaginationState,
 } from "../../../../packages/ui/components/shadcn/data-table/tanstack";
 
-vi.mock("../../../../packages/ui/components/shadcn/drawer", () => ({
-  Drawer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  DrawerFooter: ({ children, className }: React.ComponentProps<"div">) => (
-    <div className={className}>{children}</div>
-  ),
-  DrawerHeader: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerTitle: ({ children }: { children: React.ReactNode }) => (
-    <h2>{children}</h2>
-  ),
-  DrawerTrigger: ({
-    render: trigger,
-    children,
-  }: {
-    render?: React.ReactElement;
-    children?: React.ReactNode;
-  }) => trigger ?? children,
-  DrawerVirtualKeyboardProvider: ({
-    children,
-  }: {
-    children: React.ReactNode;
-  }) => children,
-}));
-
 const rows = Array.from({ length: 8 }, (_, i) => ({
   id: String(i),
   name: `Ada ${i}`,
@@ -540,8 +507,15 @@ describe("table chrome pending focus ownership", () => {
     vi.useFakeTimers();
     render(<Harness kind="responsive" delayPending />);
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-    click("Unrelated URL transition");
-    click("Finish");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Unrelated URL transition",
+        hidden: true,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish", hidden: true }),
+    );
     const clear = screen.getByRole("button", { name: "Clear All" });
     clear.focus();
     fireEvent.click(clear);

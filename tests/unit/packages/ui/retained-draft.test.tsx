@@ -36,15 +36,47 @@ import {
 
 import type { RetainedDraftSave } from "../../../../packages/ui/hooks/retained-draft";
 
-vi.mock("@asym/auth/use-auth", () => ({
-  useAuth: () => ({
-    user: { id: "user-one" },
-    // The profile's own tenant column is no authority since AL-2675 and
-    // must not scope drafts: the page's tenant does.
-    profile: { id: "profile-one", tenant_id: "profile-column", role: "admin" },
-    loading: false,
-  }),
-}));
+const sessionRead = () => {
+  const pending = Promise.withResolvers<Response>();
+
+  const transport = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/session?profile=1" || init?.method !== "GET") {
+        throw new Error("Unexpected retained draft request");
+      }
+
+      return await pending.promise;
+    },
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  return async () => {
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
+    await act(async () => {
+      pending.resolve(
+        Response.json({
+          user: { id: "user-one", email: null },
+          profile: {
+            id: "profile-one",
+            user_id: "user-one",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+            tenant_id: "profile-column",
+            role: "admin",
+          },
+        }),
+      );
+    });
+    expect(transport).toHaveBeenCalledOnce();
+  };
+};
 
 const owner = {
   userId: "user-one",
@@ -134,18 +166,23 @@ function beforeUnload() {
   return event.defaultPrevented;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("provider-owned retained drafts", () => {
   // The page's tenant for drafts is the document scope (AL-2675); the
   // portal's published copy, RetainedDraftPageTenant, is gone (JB10). With a
   // fixed scope, ownership is retained-draft-document-scope.test.tsx's case.
-  it("leaves session drafts unowned without a document scope", () => {
+  it("leaves session drafts unowned without a document scope", async () => {
+    const settleSession = sessionRead();
     render(
       <SessionRetainedDraftProvider>
         <Editor />
       </SessionRetainedDraftProvider>,
     );
+    await settleSession();
     act(() => draft.update({ text: "Unscoped" }));
     expect(beforeUnload()).toBe(false);
   });

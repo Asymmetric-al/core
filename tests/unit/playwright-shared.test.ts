@@ -409,7 +409,7 @@ describe("the running dev-server check", () => {
   ])("reports %s", async (_label, alive, listening, reported) => {
     const root = rootWithLock("donor", JSON.stringify(server));
 
-    const found = await runningDevServer({
+    const found: unknown = await runningDevServer({
       app: "donor",
       root,
       isAlive: () => alive,

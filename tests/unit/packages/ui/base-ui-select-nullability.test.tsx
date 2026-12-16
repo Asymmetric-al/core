@@ -4,9 +4,17 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderControl,
   screen,
 } from "@testing-library/react";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  supportHubQueryKeys,
+  getAdminSurfaceQueryKey,
+} from "../../../../packages/database/query-keys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocationEditor } from "../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
@@ -58,30 +66,6 @@ vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [] }),
-    useSupportTeams: () => ({ data: [] }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxes: () => ({
-      data: [{ id: "inbox-1", name: "General Inbox" }],
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-
 vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
   useSupportReportRouteState: () => ({
     state: {
@@ -97,40 +81,46 @@ vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-macros",
-  () => ({ useSupportMacros: () => ({ data: [] }) }),
-);
+let client: QueryClient;
+const unexpected: string[] = [];
 
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({ useSupportConversations: () => ({ data: [] }) }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportAutomationRule: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/mission-control/locations/hooks/use-locations",
-  () => ({
-    useUpsertLocation: () => ({ mutateAsync: vi.fn(), isPending: false }),
-    useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  }),
-);
+function render(element: React.ReactElement) {
+  return renderControl(element, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 beforeEach(() => {
+  client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  client.setQueryData(supportHubQueryKeys.agents, []);
+  client.setQueryData(supportHubQueryKeys.teams, []);
+  client.setQueryData(supportHubQueryKeys.inboxes, [
+    { id: "inbox-1", name: "General Inbox" },
+  ]);
+  client.setQueryData(supportHubQueryKeys.labels, []);
+  client.setQueryData(supportHubQueryKeys.macros, []);
+  client.setQueryData(supportHubQueryKeys.cannedResponses, []);
+  client.setQueryData(supportHubQueryKeys.conversations, []);
+  client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
+    missionaries: [],
+  });
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
+        return Response.json({ user: null, profile: null });
+      }
+
+      unexpected.push(input instanceof Request ? input.url : String(input));
+      throw new Error("Unexpected select consumer request");
+    },
+  );
+
   emitChanges.clear();
   setReportState.mockReset();
   vi.stubGlobal(
@@ -150,6 +140,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  client.clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected select consumer requests: ${unexpected.join(", ")}`,
+    );
+  }
 });
 
 function emitChange(currentValue: string, nextValue: string | null) {

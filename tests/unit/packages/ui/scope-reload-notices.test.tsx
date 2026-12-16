@@ -9,23 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * that takes focus.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-reload")
-      >();
-
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument: vi.fn(),
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 const { ScopeReloadNotices } =
   await import("../../../../packages/ui/components/scope-reload-notices");
@@ -35,12 +19,17 @@ const { ScopeReloadNotice, STUCK_AFTER_MS } =
 
 beforeEach(() => {
   reloadDocument.mockReset();
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), { reload: reloadDocument }),
+  );
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("the app's view of the scope reload notice", () => {

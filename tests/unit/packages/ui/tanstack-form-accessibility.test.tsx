@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { runDetached } from "../../../../packages/ui/lib/detached";
 import { useAsymForm } from "@asym/ui/components/shadcn/tanstack-form";
 import {
   cleanup,
@@ -74,7 +75,7 @@ function PendingFormExample({ onSubmit }: { onSubmit: () => Promise<void> }) {
         aria-label="Pending contract"
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          runDetached(form.handleSubmit());
         }}
       >
         <form.AppField name="name">

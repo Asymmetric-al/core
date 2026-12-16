@@ -13,34 +13,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PDFStudioSetupStatus } from "../../../../../packages/ui/components/studio/PDFStudioSetupStatus";
 
-vi.mock("@asym/config/pdf-studio", () => ({
-  getPDFStudioSetupStatus: () => ({
-    status: "not_configured",
-    message: "Configure the PDF editor",
-    features: [],
-    missingFeatures: [],
-    setupUrl: "https://example.com/setup",
-  }),
-  getUnlayerAccountConfig: () => ({
-    environment: "development",
-    projectId: null,
-    allowedDomains: [],
-    isConfigured: false,
-    isWhiteLabel: false,
-  }),
-  PDF_STUDIO_SETUP_INSTRUCTIONS: {
-    steps: [
-      {
-        step: 1,
-        title: "Set project ID",
-        description: "Add the project setting",
-        code: "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
-      },
-    ],
-    whiteLabelSteps: [],
-  },
-}));
-
 const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
 afterEach(() => {
@@ -80,7 +52,9 @@ describe("PDF Studio clipboard feedback", () => {
     });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     expect(writeText).toHaveBeenCalledWith(
       "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
@@ -100,7 +74,9 @@ describe("PDF Studio clipboard feedback", () => {
     });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(

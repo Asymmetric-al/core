@@ -14,6 +14,7 @@ vi.mock("@asym/api/cms/public", () => ({
   readPublicRelease: fetchPage,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reserved slug check needs a forged release header before either page read, outside the Next request lifecycle.
 vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({

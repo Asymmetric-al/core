@@ -3,7 +3,7 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderScreen,
   screen,
   waitFor,
   within,
@@ -22,14 +22,35 @@ import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/Fo
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const router = {
+  bfcacheId: "auth-screen",
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function render(screenElement: React.ReactElement) {
+  return renderScreen(screenElement, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  unexpected.length = 0;
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
@@ -38,20 +59,15 @@ beforeEach(() => {
         input: string | URL,
         init?: { method?: string; body?: string | null },
       ) => {
-        if (
-          String(input).endsWith("/api/auth/password") &&
-          init?.method === "POST"
-        ) {
+        if (input === "/api/auth/password" && init?.method === "POST") {
           return await passwordRoute(JSON.parse(String(init.body)));
         }
 
-        if (
-          String(input).endsWith("/api/auth/recovery") &&
-          init?.method === "POST"
-        ) {
+        if (input === "/api/auth/recovery" && init?.method === "POST") {
           return await recoveryRoute(JSON.parse(String(init.body)));
         }
 
+        unexpected.push(String(input));
         throw new Error(`Unexpected request from the screen: ${String(input)}`);
       },
     ),
@@ -62,6 +78,10 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected auth requests: ${unexpected.join(", ")}`);
+  }
 });
 
 const type = (label: string, value: string) =>
@@ -324,7 +344,7 @@ describe("choosing a new password", () => {
     const original = window.location;
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...original, reload },
+      value: Object.assign(new URL(original.href), { reload }),
     });
 
     try {

@@ -118,8 +118,10 @@ function createFakeGpu() {
 
   const context = {
     configure: vi.fn<GPUCanvasContext["configure"]>(),
-    unconfigure: vi.fn(),
-    getCurrentTexture: vi.fn(() => ({ createView: () => ({}) })),
+    unconfigure: vi.fn<GPUCanvasContext["unconfigure"]>(),
+    getCurrentTexture: vi.fn(() => ({ createView: () => ({ label: "" }) })),
+  } satisfies Pick<GPUCanvasContext, "configure" | "unconfigure"> & {
+    getCurrentTexture: () => Pick<GPUTexture, "createView">;
   };
 
   return {
@@ -208,7 +210,9 @@ async function flush() {
 function setReducedMotion(next: boolean) {
   prefersReducedMotion = next;
   act(() => {
-    for (const listener of [...motionListeners]) {
+    const pending = [...motionListeners];
+
+    for (const listener of pending) {
       listener();
     }
   });
@@ -217,7 +221,9 @@ function setReducedMotion(next: boolean) {
 function setUltrawide(next: boolean) {
   ultrawide = next;
   act(() => {
-    for (const listener of [...ultrawideListeners]) {
+    const pending = [...ultrawideListeners];
+
+    for (const listener of pending) {
       listener();
     }
   });
@@ -306,13 +312,12 @@ beforeEach(() => {
       disconnect = resizeDisconnect;
     },
   );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
+
+  function IntersectionObserver() {
+    return { observe() {}, disconnect() {} };
+  }
+
+  vi.stubGlobal("IntersectionObserver", IntersectionObserver);
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => {
@@ -339,30 +344,36 @@ beforeEach(() => {
         })
       : computedStyle(element),
   );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((
-    type: string,
-  ) => {
-    if (type === "2d") {
-      let fill = "transparent";
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
 
-      return {
-        get fillStyle() {
-          return fill;
-        },
-        set fillStyle(value: string) {
-          if (PAINTABLE.has(value)) {
-            fill = value;
-          }
-        },
-        fillRect: vi.fn(),
-        getImageData: () => ({
-          data: new Uint8ClampedArray(PAINTABLE.get(fill) ?? [0, 0, 0, 0]),
-        }),
-      };
-    }
+  vi.mocked(getContext, { partial: true, deep: true }).mockImplementation(
+    (type) => {
+      if (type === "2d") {
+        let fill = "transparent";
 
-    return type === "webgpu" ? fake.context : null;
-  }) as unknown as HTMLCanvasElement["getContext"]);
+        return {
+          get fillStyle() {
+            return fill;
+          },
+          set fillStyle(value: string) {
+            if (PAINTABLE.has(value)) {
+              fill = value;
+            }
+          },
+          fillRect: vi.fn<CanvasRenderingContext2D["fillRect"]>(),
+          getImageData: () => ({
+            data: new Uint8ClampedArray(PAINTABLE.get(fill) ?? [0, 0, 0, 0]),
+          }),
+        } satisfies Pick<CanvasRenderingContext2D, "fillRect" | "fillStyle"> & {
+          getImageData: (
+            ...args: Parameters<CanvasRenderingContext2D["getImageData"]>
+          ) => Pick<ImageData, "data">;
+        };
+      }
+
+      return type === "webgpu" ? fake.context : null;
+    },
+  );
 });
 
 afterEach(() => {

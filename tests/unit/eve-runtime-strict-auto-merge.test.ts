@@ -1,8 +1,17 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   escalateEveStrictAutoMerge,
   inspectEveStrictAutoMerge,
@@ -14,9 +23,64 @@ import type { EveStrictAutoMergeEvidence } from "@asym/api/eve/strict-auto-merge
 
 const textHeaders = { "content-type": "text/plain;charset=UTF-8" };
 
-vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
-  resolveEveGithubInstallationToken: vi.fn(async () => "test-token"),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("EVE_GITHUB_CONNECT_UID", undefined);
+});
+
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { format: "pem", type: "pkcs8" },
+  publicKeyEncoding: { format: "pem", type: "spki" },
+});
+
+const unexpected: string[] = [];
+const repository = "/repos/Asymmetric-al/core";
+
+function serveGithub(
+  routes: readonly string[],
+  respond: (url: string, init: RequestInit) => Promise<Response | undefined>,
+) {
+  const pending = new Set(routes);
+
+  let issued = false;
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = init.method ?? "GET";
+      const request = `${method} ${url}`;
+
+      if (
+        !issued &&
+        request ===
+          "POST https://api.github.com/app/installations/42/access_tokens"
+      ) {
+        issued = true;
+
+        return Response.json({ token: "test-token" }, { status: 201 });
+      }
+
+      if (
+        new Headers(init.headers).get("authorization") ===
+          "Bearer test-token" &&
+        url.startsWith("https://api.github.com/") &&
+        pending.delete(
+          `${method} ${url.slice("https://api.github.com".length)}`,
+        )
+      ) {
+        const response = await respond(url, init);
+
+        if (response) {
+          return response;
+        }
+      }
+
+      unexpected.push(request);
+      throw new Error(`Unexpected GitHub request: ${request}`);
+    },
+  );
+}
 
 const toolPath = path.resolve(
   import.meta.dirname,
@@ -24,6 +88,19 @@ const toolPath = path.resolve(
 );
 
 const HEAD_SHA = "a".repeat(40);
+
+const inspection = [
+  `GET ${repository}/pulls/900`,
+  `GET ${repository}/pulls/900/files?per_page=100&page=1`,
+  `GET ${repository}/issues/432`,
+  `GET ${repository}/branches/develop/protection`,
+  `GET ${repository}/rules/branches/develop`,
+  `GET ${repository}/commits/${HEAD_SHA}/check-runs?per_page=100&page=1`,
+  `GET ${repository}/commits/${HEAD_SHA}/status?per_page=100`,
+  `GET ${repository}/pulls/900/reviews?per_page=100&page=1`,
+];
+
+const merge = [`PUT ${repository}/pulls/900/merge`];
 
 const githubIdentity = createGithubBotEveAuditIdentity({
   botId: "eve[bot]",
@@ -54,7 +131,25 @@ const evidence: EveStrictAutoMergeEvidence = {
 };
 
 describe("Eve runtime strict auto-merge", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey);
+    vi.stubGlobal("fetch", async () => {
+      unexpected.push("unconfigured fetch");
+      throw new Error("Unexpected network request");
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
+  });
 
   it("is dynamically scoped and uses a separate no-bypass merge tool", async () => {
     const source = await readFile(toolPath, "utf-8");
@@ -164,7 +259,7 @@ describe("Eve runtime strict auto-merge", () => {
       throw new Error(`Unexpected GitHub request: ${url}`);
     });
 
-    vi.stubGlobal("fetch", fetchMock);
+    serveGithub(inspection, fetchMock);
 
     const inspected = await inspectEveStrictAutoMerge({
       accountableLogin: "maintainer",
@@ -258,7 +353,7 @@ describe("Eve runtime strict auto-merge", () => {
       throw new Error(`Unexpected GitHub request: ${url}`);
     });
 
-    vi.stubGlobal("fetch", fetchMock);
+    serveGithub(inspection, fetchMock);
 
     const inspected = await inspectEveStrictAutoMerge({
       accountableLogin: "maintainer",
@@ -322,7 +417,7 @@ describe("Eve runtime strict auto-merge", () => {
       ),
     );
 
-    vi.stubGlobal("fetch", fetchMock);
+    serveGithub(merge, fetchMock);
     await expect(
       mergeEveStrictAutoMerge({
         evidence,
@@ -369,8 +464,8 @@ describe("Eve runtime strict auto-merge", () => {
       runId: "33333333-3333-4333-8333-333333333333",
     };
 
-    vi.stubGlobal(
-      "fetch",
+    serveGithub(
+      merge,
       vi.fn(async () =>
         Response.json({ message: "Conflict" }, { status: 409 }),
       ),
@@ -382,8 +477,8 @@ describe("Eve runtime strict auto-merge", () => {
       message: "GitHub rejected the protected-branch merge.",
     });
 
-    vi.stubGlobal(
-      "fetch",
+    serveGithub(
+      merge,
       vi.fn(async () =>
         Response.json({ message: "Server Error" }, { status: 500 }),
       ),
@@ -410,7 +505,10 @@ describe("Eve runtime strict auto-merge", () => {
       ),
     );
 
-    vi.stubGlobal("fetch", fetchMock);
+    serveGithub(
+      [`GET ${repository}/issues/900/comments?per_page=100&page=1`],
+      fetchMock,
+    );
     await escalateEveStrictAutoMerge({
       accountableLogin: "maintainer",
       evidence,

@@ -3,7 +3,7 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderScreen,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -25,11 +25,57 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+import { z } from "zod";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => router,
-}));
+function clearClipboardReset() {
+  const {
+    jsdom: { cookieJar },
+  } = z
+    .object({
+      jsdom: z.object({ cookieJar: z.unknown() }),
+    })
+    .parse(globalThis);
+
+  const { setCookieSync } = z
+    .object({
+      setCookieSync: z.function({
+        input: [
+          z.string(),
+          z.string(),
+          z.strictObject({ http: z.literal(false) }),
+        ],
+      }),
+    })
+    .parse(cookieJar);
+
+  setCookieSync.call(
+    cookieJar,
+    "asym_clipboard_reset=; Path=/; Max-Age=0",
+    document.URL,
+    { http: false },
+  );
+}
+
+const router = {
+  bfcacheId: "auth-screen",
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function render(screenElement: React.ReactElement) {
+  return renderScreen(screenElement, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
 
 function deferred<T>() {
   return Promise.withResolvers<T>();
@@ -53,26 +99,41 @@ function renderRegistration() {
   return view;
 }
 
+const unexpected: string[] = [];
+
+function refuseRequest(input: RequestInfo | URL): never {
+  const path = input instanceof Request ? input.url : String(input);
+  unexpected.push(path);
+
+  throw new Error(`Unexpected auth request: ${path}`);
+}
+
 function answerRegistration(answer: () => Promise<Response>) {
-  vi.mocked(fetch).mockImplementation(async (input) =>
-    !(input instanceof Request) &&
-    input.toString().endsWith("/api/auth/registration")
-      ? await answer()
-      : Response.json({ roles: {} }),
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/registration" || init?.method !== "POST") {
+        return refuseRequest(input);
+      }
+
+      return await answer();
+    }),
   );
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ roles: {} })),
-  );
+  unexpected.length = 0;
+  answerRegistration(async () => Response.json({ roles: {} }));
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected auth requests: ${unexpected.join(", ")}`);
+  }
 });
 
 describe("auth form pending submissions", () => {
@@ -126,7 +187,7 @@ describe("auth form pending submissions", () => {
         );
         expect(document.cookie).not.toContain("asym_clipboard_reset=1");
       } finally {
-        document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
+        clearClipboardReset();
         vi.unstubAllEnvs();
       }
     },
@@ -147,13 +208,19 @@ describe("auth form pending submissions", () => {
           input: string | URL,
           init?: { method?: string; body?: string | null },
         ) => {
-          if (String(input).endsWith("/api/auth/sign-in")) {
+          if (input === "/api/auth/sign-in" && init?.method === "POST") {
             return await signIn(JSON.parse(String(init?.body)));
           }
 
-          return String(input).endsWith("/api/auth/session")
-            ? Response.json({ user: null })
-            : Response.json({ roles: {} });
+          if (input === "/api/auth/session" && init?.method === "GET") {
+            return Response.json({ user: null });
+          }
+
+          if (input === "/api/auth/demo-account" && init?.method === "GET") {
+            return Response.json({ roles: {} });
+          }
+
+          return refuseRequest(input);
         },
       ),
     );

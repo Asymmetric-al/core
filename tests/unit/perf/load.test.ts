@@ -28,17 +28,17 @@ test.each([
 ] as const)(
   "judges %s without averaging it with other phases",
   async (key, label) => {
+    const withdraw = async () => {
+      local.fixture.withdrawn = true;
+    };
+
     for (const reads of [0, 1, 2]) {
       local.fixture[key] = reads;
       local.fixture.withdrawn = false;
       local.fixture.pages = 0;
 
       const report = await local.run(
-        key === "refusedReads"
-          ? async () => {
-              local.fixture.withdrawn = true;
-            }
-          : undefined,
+        key === "refusedReads" ? withdraw : undefined,
       );
 
       expect(report.breaches).toEqual(
@@ -53,12 +53,11 @@ test.each([
       );
       expect(report.passed).toBe(reads === 1);
 
-      const metric =
-        key === "prefetchReads"
-          ? report.prefetch
-          : key === "refusedReads"
-            ? report.page.refused
-            : report.page.admitted;
+      const metric = {
+        prefetchReads: report.prefetch,
+        refusedReads: report.page.refused,
+        pageReads: report.page.admitted,
+      }[key];
 
       expect(metric.readsPerRequest).toBe(reads);
     }

@@ -14,13 +14,10 @@ import {
   revealEmptyPlaceholders,
 } from "../../../../../packages/ui/components/studio/react-email-placeholder";
 // Tiptap is not hoisted to the repo root; use the copy packages/ui ships.
-import {
-  Editor,
-  Node,
-} from "../../../../../packages/ui/node_modules/@tiptap/core";
-import { Placeholder } from "../../../../../packages/ui/node_modules/@tiptap/extension-placeholder";
-import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm/state";
-import { StarterKit } from "../../../../../packages/ui/node_modules/@tiptap/starter-kit";
+import { Editor, Node } from "@tiptap/react";
+import { Placeholder } from "../../../../../packages/ui/node_modules/@tiptap/extension-placeholder/dist/index.js";
+import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm/dist/state/index.js";
+import { StarterKit } from "../../../../../packages/ui/node_modules/@tiptap/starter-kit/dist/index.js";
 
 // React Email wraps the body in a container node, so the empty paragraph is
 // a child of a top-level block, as in Email Studio.

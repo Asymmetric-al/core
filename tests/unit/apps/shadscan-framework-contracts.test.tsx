@@ -16,7 +16,10 @@ import MissionaryNotFound from "../../../apps/missionary/app/global-not-found";
 import { Toaster } from "../../../packages/ui/components/shadcn/sonner";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "test-font-variables" }));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next compiles local fonts at build time. Preserve the configured variables while rendering each real error and not-found page in jsdom.
+vi.mock("next/font/local", () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
+}));
 
 afterEach(() => {
   cleanup();

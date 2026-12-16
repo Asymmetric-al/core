@@ -12,15 +12,12 @@ import type * as Fs from "node:fs";
 
 const mutations = vi.hoisted(() => ({
   remove: vi.fn(),
-  mkdir: vi.fn(),
-  write: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe every recursive removal request, including nonexistent targets. Real symlinks and the workspace sentinel alone cannot prove removal was never requested.
 vi.mock("node:fs", async (importOriginal) => ({
   ...(await importOriginal<typeof Fs>()),
   rmSync: mutations.remove,
-  mkdirSync: mutations.mkdir,
-  writeFileSync: mutations.write,
 }));
 
 const realFs = await vi.importActual<typeof Fs>("node:fs");
@@ -56,13 +53,82 @@ function fixture() {
   };
 }
 
-function runReporter(report: string, output: string) {
+function beginReporter(report: string, output: string) {
   const reporter = new SafeReporter({ outputFolder: report });
-  reporter.onBegin(
-    { projects: [{ outputDir: output }] } as FullConfig,
-    { allTests: () => [] } as unknown as Suite,
-  );
-  reporter.onEnd({ status: "failed" } as FullResult);
+  const rootDir = process.cwd();
+
+  const projects: FullConfig["projects"] = [
+    {
+      name: "smoke",
+      outputDir: output,
+      testDir: rootDir,
+      snapshotDir: rootDir,
+      testMatch: [],
+      testIgnore: [],
+      dependencies: [],
+      grep: /.*/,
+      grepInvert: null,
+      ignoreSnapshots: false,
+      metadata: {},
+      repeatEach: 1,
+      retries: 0,
+      timeout: 0,
+      use: {},
+    },
+  ];
+
+  const config: FullConfig = {
+    rootDir,
+    argv: [],
+    failOnFlakyTests: false,
+    forbidOnly: false,
+    fullyParallel: false,
+    globalSetup: null,
+    globalTeardown: null,
+    globalTimeout: 0,
+    grep: /.*/,
+    grepInvert: null,
+    maxFailures: 0,
+    metadata: {},
+    preserveOutput: "always",
+    quiet: false,
+    reporter: [],
+    reportSlowTests: null,
+    shard: null,
+    tags: [],
+    updateSnapshots: "none",
+    updateSourceMethod: "patch",
+    version: "fixture",
+    webServer: null,
+    workers: 1,
+    projects,
+    filteredProjects: projects,
+  };
+
+  const suite: Suite = {
+    type: "root",
+    title: "",
+    suites: [],
+    tests: [],
+    titlePath: () => [],
+    allTests: () => [],
+    entries: () => [],
+    project: () => undefined,
+  };
+
+  reporter.onBegin(config, suite);
+
+  return reporter;
+}
+
+const failed: FullResult = {
+  status: "failed",
+  duration: 0,
+  startTime: new Date(0),
+};
+
+function runReporter(report: string, output: string) {
+  beginReporter(report, output).onEnd(failed);
 }
 
 describe("smoke artifact canonical path safety", () => {
@@ -148,7 +214,7 @@ describe("smoke artifact canonical path safety", () => {
           path.join(setup.workspace, "report"),
           path.join(dangling, "output"),
         ),
-      ).toThrow();
+      ).toThrow(/ENOENT/);
       expect(mutations.remove).not.toHaveBeenCalled();
     } finally {
       setup.close();
@@ -161,17 +227,14 @@ describe("smoke artifact canonical path safety", () => {
     try {
       const output = path.join(setup.workspace, "new-output");
 
-      const reporter = new SafeReporter({
-        outputFolder: path.join(setup.workspace, "report"),
-      });
-
-      reporter.onBegin(
-        { projects: [{ outputDir: output }] } as FullConfig,
-        { allTests: () => [] } as unknown as Suite,
+      const reporter = beginReporter(
+        path.join(setup.workspace, "report"),
+        output,
       );
+
       mutations.remove.mockClear();
       realFs.symlinkSync(setup.workspace, output, "junction");
-      expect(() => reporter.onEnd({ status: "failed" } as FullResult)).toThrow(
+      expect(() => reporter.onEnd(failed)).toThrow(
         "Smoke report and test-output directories must be separate run directories.",
       );
       expect(mutations.remove).not.toHaveBeenCalled();

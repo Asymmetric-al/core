@@ -19,6 +19,7 @@ import {
   requestOrigin,
   trustedMutationSource,
 } from "../../packages/auth/request-headers";
+import { EveRouteAuthError } from "@asym/api/eve/session-ownership";
 import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
 
 const network = vi.hoisted(() => {
@@ -35,16 +36,6 @@ const network = vi.hoisted(() => {
 });
 
 const sessionOwnership = vi.hoisted(() => {
-  class EveRouteAuthError extends Error {
-    readonly reason: string;
-    readonly status: 401 | 403 | 503;
-    constructor(reason: string, status: 401 | 403 | 503) {
-      super(reason);
-      this.reason = reason;
-      this.status = status;
-    }
-  }
-
   const authorizeEveAdminRouteRequest =
     vi.fn<(request: Request) => Promise<object>>();
 
@@ -55,14 +46,16 @@ const sessionOwnership = vi.hoisted(() => {
       sessionClient: undefined,
     }),
     claimEveSessionFromAuthSnapshot: vi.fn(),
-    EveRouteAuthError,
     getEveSessionIdFromRoute: vi.fn(() => null),
     identityFromEveSessionAuthSnapshot: vi.fn(() => null),
     toEveSessionAuthSnapshot: vi.fn(),
   };
 });
 
-vi.mock("@asym/api/eve/session-ownership", () => sessionOwnership);
+vi.mock("@asym/api/eve/session-ownership", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/api/eve/session-ownership")>()),
+  ...sessionOwnership,
+}));
 
 const FRONT = "https://front.test";
 const STAFF_SESSION_URL = "https://staff.example.test/eve/v1/session";
@@ -218,7 +211,7 @@ describe("Eve runtime admin session auth", () => {
   it("does not trust a spoofed loopback Host outside the local eval process", async () => {
     process.argv = ["node", "eve", "dev"];
     sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
+      new EveRouteAuthError("unauthenticated", 401),
     );
 
     const request = new Request("https://localhost/eve/v1/session", {
@@ -227,7 +220,7 @@ describe("Eve runtime admin session auth", () => {
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
-      response: expect.objectContaining({ status: 403 }),
+      response: { status: 403 },
     });
     expect(
       sessionOwnership.authorizeEveAdminRouteRequest,
@@ -276,7 +269,7 @@ describe("Eve runtime admin session auth", () => {
   it("still requires app auth for non-loopback requests during an eval", async () => {
     process.argv = ["node", "eve", "eval"];
     sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
+      new EveRouteAuthError("unauthenticated", 401),
     );
 
     await expect(

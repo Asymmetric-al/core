@@ -1,3 +1,4 @@
+import type { SpawnSyncReturns } from "node:child_process";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -23,6 +24,7 @@ let statusFile: string;
 let marker: string;
 let sentinel: string;
 let args: string[];
+let prior: SpawnSyncReturns<string>;
 let child: ReturnType<typeof spawn> | undefined;
 
 const environment: NodeJS.ProcessEnv = {
@@ -77,19 +79,12 @@ export default async function setup(){
     configFile,
   ];
 
-  const prior = spawnSync(process.execPath, args, {
+  prior = spawnSync(process.execPath, args, {
     cwd: directory,
     env: environment,
     encoding: "utf-8",
     timeout: 15_000,
   });
-
-  expect(prior.status, prior.stderr).toBe(0);
-  expect(existsSync(sentinel)).toBe(true);
-  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-  expect(
-    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
-  ).toBe("passed");
 });
 
 afterEach(() => {
@@ -113,6 +108,13 @@ afterEach(() => {
 });
 
 test("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
+  expect(prior.status, prior.stderr).toBe(0);
+  expect(existsSync(sentinel)).toBe(true);
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  expect(
+    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
+  ).toBe("passed");
+
   child = spawn(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "hang" },
@@ -159,6 +161,13 @@ test("invalidates the previous PASS before a global setup hang can be hard-kille
 }, 15_000);
 
 test("finalizes an early global setup error as failed with unknown inventory", () => {
+  expect(prior.status, prior.stderr).toBe(0);
+  expect(existsSync(sentinel)).toBe(true);
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  expect(
+    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
+  ).toBe("passed");
+
   const failed = spawnSync(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "fail" },

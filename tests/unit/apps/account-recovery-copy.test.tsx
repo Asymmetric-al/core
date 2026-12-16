@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStore } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { z } from "zod";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,11 +13,60 @@ import MissionaryLoginPage from "../../../apps/missionary/app/(auth)/login/page"
 import MissionaryForgotPasswordPage from "../../../apps/missionary/app/forgot-password/page";
 import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCard";
 
-vi.mock("@asym/auth/auth-screen", () => ({
-  requireAnonymousVisitor: async () => ({ nextPath: null }),
-}));
+await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  vi.stubGlobal("AsyncLocalStorage", AsyncLocalStorage);
+});
 
-afterEach(cleanup);
+async function anonymousLoginPage() {
+  const work = createWorkStore({
+    page: "/login/page",
+    buildId: "unit",
+    deploymentId: "unit",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheComponents: true,
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 60, expire: 300 } },
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        isRoutePPREnabled: true,
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
+    },
+  });
+
+  const request = createRequestStore({
+    phase: "render",
+    headers: new Headers(),
+    url: { pathname: "/login" },
+    rootParams: {},
+    implicitTags: { tags: [], expirationsByCacheKind: new Map() },
+    onUpdateCookies: undefined,
+    previewProps: undefined,
+    isHmrRefresh: undefined,
+    serverComponentsHmrCache: undefined,
+    resumeDataCache: null,
+    hmrRefreshHash: undefined,
+    stagedFallbackParams: null,
+  });
+
+  return await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(request, () =>
+      MissionaryLoginPage({ searchParams: Promise.resolve({}) }),
+    ),
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 // Every app resets a password by email through Supabase Auth (WP0b, A09).
 // None has a support inbox or phone line, so no recovery page points at one.
@@ -45,9 +98,15 @@ describe("missionary sign-in", () => {
   // /register only says registration is unavailable, so the login page
   // explains invitations instead of linking there.
   it("explains invitations instead of linking to an unavailable register page", async () => {
-    const element = await MissionaryLoginPage({
-      searchParams: Promise.resolve({}),
+    const unexpected = vi.fn(async () => {
+      throw new Error("Anonymous sign-in must not make a network request");
     });
+
+    vi.stubGlobal("fetch", unexpected);
+
+    const element = await anonymousLoginPage();
+
+    expect(unexpected).not.toHaveBeenCalled();
 
     const props = z
       .object({ showRegisterLink: z.boolean(), accountNote: z.string() })

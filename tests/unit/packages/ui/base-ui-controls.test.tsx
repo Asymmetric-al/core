@@ -10,6 +10,7 @@ import {
 import { createRef } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
+import { runDetached } from "../../../../packages/ui/lib/detached";
 import { useAsymForm } from "../../../../packages/ui/components/primitives/tanstack-form";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 import { Checkbox } from "../../../../packages/ui/components/shadcn/checkbox";
@@ -47,6 +48,14 @@ const planColumns: ColumnDef<PlanRow>[] = [
 
 const planData: PlanRow[] = [{ plan: "p" }];
 
+function isPlanCell(
+  cell: Cell<PlanRow> | Cell<PlanRow, string | null>,
+): cell is Cell<PlanRow, string | null> {
+  return (
+    cell.column.id === "plan" && cell.getValue() === cell.row.original.plan
+  );
+}
+
 function SelectCellFixture({
   onValueChange,
 }: {
@@ -60,7 +69,12 @@ function SelectCellFixture({
 
   const row = table.getRowModel().rows[0];
   assert.isDefined(row);
-  const cell = row.getAllCells()[0] as Cell<PlanRow, string | null>;
+  const cell = row.getAllCells()[0];
+  assert.isDefined(cell);
+
+  if (!isPlanCell(cell)) {
+    throw new Error("Unexpected table column or cell value");
+  }
 
   return (
     <SelectCell
@@ -388,7 +402,7 @@ function SubmissionForm({ onSubmit }: { onSubmit: () => Promise<void> }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          runDetached(form.handleSubmit());
         }}
       >
         <form.SubmitButton pendingChildren="Saving">Save</form.SubmitButton>

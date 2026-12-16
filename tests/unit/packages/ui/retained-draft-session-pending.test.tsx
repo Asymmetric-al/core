@@ -1,20 +1,48 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ loading: true }));
+const sessionRead = () => {
+  const pending = Promise.withResolvers<Response>();
 
-vi.mock("@asym/auth/use-auth", () => ({
-  useAuth: () =>
-    auth.loading
-      ? { user: null, profile: null, loading: true }
-      : {
-          user: { id: "user-one" },
-          profile: { id: "profile-one", role: "missionary" },
-          loading: false,
-        },
-}));
+  const transport = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/session?profile=1" || init?.method !== "GET") {
+        throw new Error("Unexpected retained draft request");
+      }
+
+      return await pending.promise;
+    },
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  return async () => {
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
+    await act(async () => {
+      pending.resolve(
+        Response.json({
+          user: { id: "user-one", email: null },
+          profile: {
+            id: "profile-one",
+            user_id: "user-one",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+            role: "missionary",
+          },
+        }),
+      );
+    });
+    expect(transport).toHaveBeenCalledOnce();
+  };
+};
 
 async function load() {
   vi.resetModules();
@@ -24,7 +52,7 @@ async function load() {
 
 afterEach(() => {
   cleanup();
-  auth.loading = true;
+  vi.unstubAllGlobals();
 });
 
 describe("the retained-draft session's pending state", () => {
@@ -36,6 +64,8 @@ describe("the retained-draft session's pending state", () => {
       return <p>{useRetainedDraftSessionPending() ? "pending" : "settled"}</p>;
     }
 
+    const settleSession = sessionRead();
+
     const tree = (
       <SessionRetainedDraftProvider>
         <Probe />
@@ -46,7 +76,7 @@ describe("the retained-draft session's pending state", () => {
 
     expect(screen.getByText("pending")).toBeTruthy();
 
-    auth.loading = false;
+    await settleSession();
     rerender(
       <SessionRetainedDraftProvider>
         <Probe />

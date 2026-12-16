@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { isCallable } from "../../packages/ui/lib/guards";
 import { getQueryClient } from "../../packages/database/providers/query-client";
 
 type RetryFunction = (failureCount: number, error: unknown) => boolean;
@@ -7,8 +8,8 @@ type RetryFunction = (failureCount: number, error: unknown) => boolean;
 function getRetryFunction(): RetryFunction {
   const retry = getQueryClient().getDefaultOptions().queries?.retry;
 
-  if (typeof retry !== "function") {
-    throw new Error("Expected queries.retry to be a function.");
+  if (!isCallable(retry)) {
+    throw new TypeError("Expected queries.retry to be a function.");
   }
 
   return retry as RetryFunction;

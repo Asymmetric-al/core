@@ -17,7 +17,7 @@ const runtimeRoots = [
   ".claude/skills",
 ] as const;
 
-const ecosystemExtraFiles = [] as const;
+const ecosystemExtraFiles: readonly string[] = [];
 
 const sharedSkillFiles = [
   "LICENSE",

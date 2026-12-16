@@ -75,6 +75,7 @@ vi.mock("@asym/auth/release-admission", async (importOriginal) => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release rendering counts request header reads and varies the admission stamp without a running Next server.
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.headerReads += 1;

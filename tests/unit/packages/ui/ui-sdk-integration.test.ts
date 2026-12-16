@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import tailwindPostcss from "@tailwindcss/postcss";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -260,7 +261,11 @@ describe("UI SDK cascade layer", () => {
       "utf-8",
     );
 
-    expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
+    const firstLine = z
+      .function({ input: [z.string()], output: z.string() })
+      .parse(firstNonCommentLine);
+
+    expect(firstLine(globals)).toBe("@layer ui-sdk;");
 
     const statements = globals
       .replaceAll(/\/\*[\s\S]*?\*\//g, "")
@@ -294,17 +299,34 @@ describe("UI SDK cascade layer", () => {
 
   it("compiles to the lowest styled layer of the shared stylesheet", async () => {
     const rootRequire = createRequire(path.join(repoRoot, "package.json"));
-    const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-    const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-      "postcss",
+    const loadPostcss = createRequire(
+      rootRequire.resolve("@tailwindcss/postcss"),
     );
+
+    const postcss = z
+      .function({ input: [z.array(z.unknown())] })
+      .parse(loadPostcss("postcss"));
 
     const stylesheet = path.join(repoRoot, "packages/ui/styles/globals.css");
 
-    const result: unknown = await postcss([
+    const processor = postcss([
       tailwindPostcss({ base: repoRoot, optimize: false }),
-    ]).process(readFileSync(stylesheet, "utf-8"), { from: stylesheet });
+    ]);
+
+    const { process: processCss } = z
+      .object({
+        process: z.function({
+          input: [z.string(), z.strictObject({ from: z.string() })],
+        }),
+      })
+      .parse(processor);
+
+    const result: unknown = await processCss.call(
+      processor,
+      readFileSync(stylesheet, "utf-8"),
+      { from: stylesheet },
+    );
 
     const { css } = z.object({ css: z.string() }).parse(result);
     const declaredOrder: string[] = [];

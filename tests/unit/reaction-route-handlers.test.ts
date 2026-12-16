@@ -46,6 +46,7 @@ vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
   getAdminClient: getAdminClientMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record exact post tag and profile invalidations, including zero calls on denial and no-op writes, without a live Next incremental cache.
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
 }));
@@ -233,11 +234,16 @@ describe("donor reaction route handlers", () => {
       });
       expect(response.status).toBe(200);
       expect(getAuthContextMock).toHaveBeenCalledOnce();
+
+      const cookieName: unknown = expect.stringMatching(
+        /^(?:__Host-)?sb-[^.]+-auth-token$/,
+      );
+
       expect(createClientMock).toHaveBeenCalledWith(
         { tenantId: TENANT_ID, assignmentId: DONOR_ASSIGNMENT_ID },
         {},
         expect.objectContaining({
-          name: expect.stringMatching(/^(?:__Host-)?sb-[^.]+-auth-token$/),
+          name: cookieName,
         }),
       );
       expect(requestClient.from).not.toHaveBeenCalled();
