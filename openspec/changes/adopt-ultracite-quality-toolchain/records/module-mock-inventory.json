@@ -17535,7 +17535,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 32,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17545,7 +17545,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 64,
+      "line": 74,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17555,7 +17555,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 77,
+      "line": 87,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17565,7 +17565,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 85,
+      "line": 95,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17575,7 +17575,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 87,
+      "line": 97,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
