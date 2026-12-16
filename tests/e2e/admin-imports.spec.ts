@@ -452,7 +452,11 @@ test("An imported batch reverses with a reason inside its window", async ({
   ).toEqual([
     {
       method: "reverse_import",
-      args: { p_batch_id: BATCH_ID, p_reason: "Wrong file" },
+      args: {
+        p_batch_id: BATCH_ID,
+        p_action: "reverse",
+        p_reason: "Wrong file",
+      },
     },
   ]);
 });
@@ -587,7 +591,11 @@ test("A batch stuck while importing stops with a reason", async ({ page }) => {
   ).toEqual([
     {
       method: "reverse_import",
-      args: { p_batch_id: BATCH_ID, p_reason: "The fund was closed" },
+      args: {
+        p_batch_id: BATCH_ID,
+        p_action: "stop",
+        p_reason: "The fund was closed",
+      },
     },
   ]);
 });

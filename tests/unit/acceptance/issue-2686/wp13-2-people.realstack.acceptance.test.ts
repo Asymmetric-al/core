@@ -13,8 +13,11 @@ import {
   applyImportChunkRpc,
   callAsActor,
   deactivateTestBatches,
+  readImportBatchRpc,
   resetRole,
+  resumeImportRpc,
   reverseImportChunkRpc,
+  reverseImportRpc,
   seedImportWorld,
   sha256Hex,
 } from "./wp13-0-harness";
@@ -632,6 +635,94 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(await snapshot()).toEqual(before);
+    });
+
+    async function pausedDonorImport() {
+      const { A } = await world();
+      const giver = donor("d-paused", null);
+      const batchId = await seedCommittingBatch(A, "legacy-crm", [giver]);
+      await db.query(
+        `UPDATE private.import_batches SET state = 'paused', problem = 'lease_losses_exceeded'
+          WHERE tenant_id = $1 AND id = $2`,
+        [A.tenant, batchId],
+      );
+
+      return { A, batchId, giver };
+    }
+
+    it("refuses a stale Stop after another administrator resumes apply and the donor is committed", async () => {
+      const { A, batchId, giver } = await pausedDonorImport();
+      expect(
+        await readImportBatchRpc(db, A.admin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        }),
+      ).toMatchObject({
+        ok: true,
+        value: { state: "paused", phase: "apply", cursor: 0 },
+      });
+
+      expect(
+        await resumeImportRpc(db, A.secondAdmin, {
+          p_batch_id: batchId,
+          p_phase: "apply",
+          p_reason: "Continue the import",
+        }),
+      ).toMatchObject({ ok: true, value: { state: "committing" } });
+      expect(await applyAll(batchId)).toMatchObject({ state: "committed" });
+
+      expect(
+        await reverseImportRpc(db, A.admin, {
+          p_batch_id: batchId,
+          p_action: "stop",
+          p_reason: "Stop before applying",
+        }),
+      ).toMatchObject({ ok: false, code: "55000" });
+      expect(
+        await one(
+          `SELECT b.state, b.reverse_started_at, d.status, p.import_archived_at
+             FROM private.import_batches b
+             JOIN public.donors d ON d.tenant_id = b.tenant_id AND d.import_batch_id = b.id
+             JOIN public.parties p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+            WHERE b.tenant_id = $1 AND b.id = $2 AND d.id = $3`,
+          [A.tenant, batchId, giver.id],
+        ),
+      ).toEqual({
+        state: "committed",
+        reverse_started_at: null,
+        status: "active",
+        import_archived_at: null,
+      });
+    });
+
+    it("refuses Reverse on paused apply and only treats another Stop as a retry while stopping", async () => {
+      const { A, batchId } = await pausedDonorImport();
+      const args = { p_batch_id: batchId, p_reason: "Wrong file" };
+
+      const reverse = () =>
+        reverseImportRpc(db, A.admin, { ...args, p_action: "reverse" });
+
+      const stop = () =>
+        reverseImportRpc(db, A.admin, { ...args, p_action: "stop" });
+
+      expect(await reverse()).toMatchObject({ ok: false, code: "55000" });
+      const started = await stop();
+      expect(started).toMatchObject({
+        ok: true,
+        value: { state: "reversing" },
+      });
+      expect(await stop()).toEqual(started);
+      expect(await reverse()).toMatchObject({ ok: false, code: "55000" });
+      expect(
+        (
+          await db.query(
+            `SELECT action FROM public.audit_logs
+            WHERE tenant_id = $1 AND resource_id = $2
+              AND action IN ('import.stop_confirmed', 'import.reversal_confirmed')`,
+            [A.tenant, batchId],
+          )
+        ).rows,
+      ).toEqual([{ action: "import.stop_confirmed" }]);
     });
 
     it("proves 'Reversing a batch': only people nothing else touched are archived, never erased, and archived people are refused as claim, assignment or gift targets", async () => {

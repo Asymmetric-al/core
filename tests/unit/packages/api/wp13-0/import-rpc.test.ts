@@ -149,10 +149,12 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     expect(
       importArgs.reverse_import({
         p_batch_id: BATCH_ID,
+        p_action: "reverse",
         p_reason: "Undo import",
       }),
     ).toEqual({
       p_batch_id: BATCH_ID,
+      p_action: "reverse",
       p_reason: "Undo import",
     });
 
@@ -243,6 +245,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     expect(
       await api.reverse_import({
         p_batch_id: BATCH_ID,
+        p_action: "reverse",
         p_reason: "Mistake",
       }),
     ).toEqual(SAMPLE_STATUS);
