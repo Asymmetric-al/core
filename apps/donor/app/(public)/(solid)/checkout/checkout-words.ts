@@ -73,6 +73,10 @@ export const CHECKOUT_WORDS = {
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
   monthly: "Give monthly",
+  scheduleChanged:
+    "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
+  earlierSchedule:
+    "Your earlier checkout used different dates. Review the original dates, then choose Give to continue.",
   monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
@@ -509,6 +513,7 @@ export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
 export function monthlyTerms(
   amount: string,
   dates: { todayDate: string; nextDate: string; thenDates: [string, string] },
+  resuming = false,
 ) {
   const show = (date: string) =>
     new Intl.DateTimeFormat("en-US", {
@@ -516,5 +521,9 @@ export function monthlyTerms(
       timeZone: "UTC",
     }).format(new Date(`${date}T00:00:00Z`));
 
-  return `By giving monthly, you authorize one charge of ${amount} today (${show(dates.todayDate)}) and ${amount} each month until you cancel. Your next three gift dates are ${show(dates.nextDate)}, ${show(dates.thenDates[0])} and ${show(dates.thenDates[1])} (UTC). Changes made on a gift date apply next month.`;
+  const first = resuming
+    ? `now for the gift scheduled on ${show(dates.todayDate)}`
+    : `today (${show(dates.todayDate)})`;
+
+  return `By giving monthly, you authorize one charge of ${amount} ${first} and ${amount} each month until you cancel. Your next three gift dates are ${show(dates.nextDate)}, ${show(dates.thenDates[0])} and ${show(dates.thenDates[1])} (UTC). Changes made on a gift date apply next month.`;
 }

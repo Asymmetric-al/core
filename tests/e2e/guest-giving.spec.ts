@@ -349,9 +349,11 @@ function configReads(page: Page) {
 function donatePosts(page: Page) {
   const posts: DonatePost[] = [];
   page.on("request", (request: Request) => {
+    const { pathname } = new URL(request.url());
+
     if (
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/donate"
+      (pathname === "/api/donate" || pathname === "/api/donate/recurring")
     ) {
       posts.push(
         donatePostSchema.parse(JSON.parse(request.postData() ?? "{}")),
@@ -1348,6 +1350,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           surface: "donor_account",
           lines: [{ missionaryId: world.workers.named, amountCents: 2950 }],
           coverFees: true,
+          isAnonymous: true,
           contact: { email },
           sourceSiteId: world.sites.siteA,
         });

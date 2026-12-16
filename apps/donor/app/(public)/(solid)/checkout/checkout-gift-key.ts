@@ -14,6 +14,7 @@ export type GiftKeyInputs = {
 
 type StoredKey = {
   key: string;
+  anchorDate?: string;
   at: number;
   handedOut: boolean;
   known: boolean;
@@ -59,13 +60,20 @@ export type GiftLocks = {
 };
 
 export type GiftClaim =
-  | { state: "held"; key: string; reused: boolean; digest: string }
+  | {
+      state: "held";
+      key: string;
+      reused: boolean;
+      digest: string;
+      anchorDate?: string;
+    }
   | { state: "busy" }
   | { state: "unsupported" }
   | { state: "unstorable"; mayHavePayment: boolean };
 
 export type StoredPayment = {
   key: string;
+  anchorDate?: string;
   digest?: string;
   clientSecret: string;
   account: string;
@@ -214,6 +222,18 @@ export function forgetPayment(tab: StorageLike | null) {
   removeStorageItem(tab, GIFT_PAYMENT_STORAGE);
 }
 
+export function isMonthlyDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
 export function rememberedPayment(
   tab: StorageLike | null,
 ): StoredPayment | null {
@@ -239,6 +259,10 @@ export function rememberedPayment(
 
   if (isStoredString(held.digest)) {
     payment.digest = held.digest;
+  }
+
+  if (isMonthlyDate(held.anchorDate)) {
+    payment.anchorDate = held.anchorDate;
   }
 
   if (isStoredString(held.checkoutOwner)) {
@@ -343,6 +367,10 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
 
   if (isStoredBoolean(value.sending)) {
     entry.sending = value.sending;
+  }
+
+  if (isMonthlyDate(value.anchorDate)) {
+    entry.anchorDate = value.anchorDate;
   }
 
   if (value.mode === "guest" || value.mode === "signed_in") {
@@ -812,7 +840,12 @@ export function createGiftBook(
     shared: StorageLike | null,
     digest: string,
     target: string | null,
-    given: { tab?: StorageLike | null; now?: number; newKey?: () => string },
+    given: {
+      tab?: StorageLike | null;
+      now?: number;
+      newKey?: () => string;
+      anchorDate?: string;
+    },
     mode: "guest" | "signed_in",
     owner?: string,
   ): GiftClaim {
@@ -898,7 +931,13 @@ export function createGiftBook(
         claimed.mode = found.entry.mode ?? mode;
         claimed.owner = found.entry.owner ?? owner;
 
-        return { state: "held", key: found.entry.key, reused: true, digest };
+        return {
+          state: "held",
+          key: found.entry.key,
+          reused: true,
+          digest,
+          anchorDate: found.entry.anchorDate ?? tabPayment?.anchorDate,
+        };
       }
 
       if (unsettled(found.entry)) {
@@ -942,6 +981,7 @@ export function createGiftBook(
       key,
       at: given.now ?? Date.now(),
       handedOut: Boolean(kept),
+      anchorDate: tabPayment?.anchorDate ?? given.anchorDate,
       known: false,
       sending: false,
       target,
@@ -969,7 +1009,13 @@ export function createGiftBook(
     claimed.mode = mode;
     claimed.owner = owner;
 
-    return { state: "held", key, reused: Boolean(kept), digest };
+    return {
+      state: "held",
+      key,
+      reused: Boolean(kept),
+      digest,
+      anchorDate: entry.anchorDate,
+    };
   }
 
   async function claim(
@@ -979,6 +1025,7 @@ export function createGiftBook(
       tab?: StorageLike | null;
       target?: string | null;
       owner?: string | null;
+      anchorDate?: string;
       now?: number;
       newKey?: () => string;
       signal?: AbortSignal;

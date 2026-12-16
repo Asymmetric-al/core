@@ -59,7 +59,6 @@ BEGIN
   v_epoch := gen_random_uuid();
   v_op := gen_random_uuid();
   v_total := p_fee;
-  v_anchor := (statement_timestamp() AT TIME ZONE 'UTC')::date;
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE='25001';
   END IF;
@@ -183,6 +182,11 @@ BEGIN
     v_code := NULL;
   END IF;
 
+  v_anchor := (clock_timestamp() AT TIME ZONE 'UTC')::date;
+  IF p_contact->>'anchor_date' IS DISTINCT FROM to_char(v_anchor,'YYYY-MM-DD') THEN
+    RAISE EXCEPTION 'schedule_changed' USING ERRCODE='22023', DETAIL=to_char(v_anchor,'YYYY-MM-DD');
+  END IF;
+
   INSERT INTO public.recurring_groups
     (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,
      cover_fees,pm_class,is_anonymous,site_id,surface,source_code_id,unlisted_code,
@@ -235,7 +239,7 @@ BEGIN
   VALUES (p_tenant_id,v_cohort,v_leg,v_epoch,1,1,v_anchor,v_total,'scheduled');
 
   v_params := jsonb_build_object('group_id',v_group,'currency','usd',
-    'customer_id',v_customer,'items',v_items);
+    'customer_id',v_customer,'items',v_items,'anchor_date',v_anchor);
   INSERT INTO public.recurring_provider_ops
     (tenant_id,id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,
      idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)

@@ -114,6 +114,7 @@ DECLARE
   leg public.recurring_execution_legs%ROWTYPE;
   request jsonb;
   items jsonb;
+  agreed_date date;
   rev integer;
   ts timestamptz;
   expiry timestamptz;
@@ -211,12 +212,17 @@ BEGIN
        WHERE tenant_id=p_tenant_id AND id=p_op;
       RETURN jsonb_build_object('outcome','blocked','op_id',p_op);
     END IF;
+    SELECT e.anchor_date INTO STRICT agreed_date
+      FROM public.recurring_schedule_epochs e
+     WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id AND e.epoch_num=1
+       AND e.cadence='monthly' AND e.giving_tz='UTC';
     SELECT jsonb_agg(jsonb_build_object('line_id',l.id,'amount_cents',v.amount_cents) ORDER BY l.line_num)
       INTO items FROM public.recurring_lines l
       JOIN public.recurring_line_terms v ON v.tenant_id=l.tenant_id AND v.group_id=l.group_id AND v.line_id=l.id
      WHERE l.tenant_id=p_tenant_id AND l.group_id=op.group_id AND v.version_num=1;
     request := jsonb_build_object('group_id',op.group_id,'customer_id',ctx.customer_id,
-                                 'currency',lower(ctx.currency),'items',items);
+                                 'currency',lower(ctx.currency),'items',items,
+                                 'anchor_date',agreed_date,'recovering',unknown_result);
   ELSIF op.request_kind='disable_invoice_auto_advance' THEN
     IF NOT EXISTS (SELECT FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant_id
          AND i.group_id=op.group_id AND i.leg_id=leg.id AND i.provider_account_id=op.provider_account_id

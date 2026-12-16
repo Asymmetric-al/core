@@ -54,6 +54,7 @@ const schema = z
     mode: z.enum(["guest", "signed_in"]),
     surface: z.enum(["website", "donor_account"]),
     cadence: z.literal("monthly"),
+    anchorDate: z.iso.date(),
     lines: z
       .array(
         z
@@ -144,6 +145,7 @@ export function recurringCommand(
   const fee = body.coverFees ? quote.coverAmountCents : 0;
 
   const contact = {
+    anchor_date: body.anchorDate,
     email: actor ? actor.email : body.contact.email,
     first_name: body.contact.firstName || null,
     last_name: body.contact.lastName || null,
@@ -326,6 +328,17 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         }
 
         if (answer.error.code === "22023") {
+          if (answer.error.message === "schedule_changed") {
+            const date = z.iso.date().safeParse(answer.error.details);
+
+            return date.success
+              ? Response.json(
+                  { error: "schedule_changed", anchorDate: date.data },
+                  { status: 409 },
+                )
+              : unavailable();
+          }
+
           return failure(
             400,
             [
@@ -344,7 +357,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
       const first = intake.parse(answer.data);
 
-      if (first.amount_cents !== gift.amount) {
+      if (
+        first.amount_cents !== gift.amount ||
+        first.anchor_date !== body.anchorDate
+      ) {
         return unknown();
       }
 
@@ -377,6 +393,7 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         linked.group_id !== first.group_id ||
         linked.op_id !== first.op_id ||
         linked.provider_account_id !== first.provider_account_id ||
+        linked.anchor_date !== first.anchor_date ||
         linked.amount_cents !== gift.amount
       ) {
         return unknown();

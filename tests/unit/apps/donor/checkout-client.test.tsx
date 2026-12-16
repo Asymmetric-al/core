@@ -829,6 +829,8 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
   });
 
   it("discloses refreshed dates after midnight and waits for a second Give before confirming", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
     donateAnswers = [
       {
@@ -874,6 +876,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(screen.getByText(/^By giving monthly/).textContent).toMatch(
       /May 1, 2027.*Jun 1, 2027.*Jul 1, 2027.*Aug 1, 2027/,
     );
+
+    const deliverChallenge = await refresh.promise;
+    await act(async () => deliverChallenge());
     expect(stripe.confirms).toHaveLength(0);
     fireEvent.click(monthlyGive());
     await screen.findByText("Your gift was received.");
@@ -930,6 +935,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       anchorDate: "2027-04-30",
     });
     expect(stripe.confirms).toHaveLength(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Give again" }));
+    expect(screen.getByText(/^By giving monthly/).textContent).toContain(
+      "today (May 1, 2027)",
+    );
+    expect(submissions()).toHaveLength(2);
   });
 
   it("keeps a monthly link selected until the donor switches to one payment", async () => {

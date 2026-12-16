@@ -41,6 +41,7 @@ import {
 import {
   forgetGiftKey,
   forgetPayment,
+  isMonthlyDate,
   pageGifts,
   rememberedPayment,
   canRestoreHeldPayment,
@@ -447,6 +448,7 @@ type CheckoutConfigRequestPayload = {
 
 type DonateRequestPayload = {
   cadence?: "monthly";
+  anchorDate?: string;
   key: string;
   mode: "guest" | "signed_in";
   surface: CheckoutSurface;
@@ -517,7 +519,7 @@ function readyConfigOf(
 
   return {
     state: "ready",
-    monthlyStart,
+    monthlyStart: isMonthlyDate(monthlyStart) ? monthlyStart : null,
     verifiedHeldKey:
       requestedKey && body.verifiedHeldKey === requestedKey
         ? requestedKey
@@ -765,8 +767,29 @@ function FinalView(props: {
 
 type ClaimedKeyHolder = { key: string | null };
 
+function useDonorDetails() {
+  const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [anonymous, setAnonymous] = useState(false);
+
+  return {
+    email,
+    setEmail,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    anonymous,
+    setAnonymous,
+  };
+}
+
 function GiveForm(props: {
   monthly: boolean;
+  donorDetails: ReturnType<typeof useDonorDetails>;
+  monthlyStart: string | null;
+  onScheduleChanged: (date: string) => void;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -796,11 +819,24 @@ function GiveForm(props: {
   );
 
   const cardReady = cardState === "ready";
-  const [email, setEmail] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+
+  const {
+    email,
+    setEmail,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    anonymous,
+    setAnonymous,
+  } = props.donorDetails;
+
+  const [earlierSchedule, setEarlierSchedule] = useState<{
+    terms: string;
+    date: string;
+  } | null>(null);
+
   const [nameChecked, setNameChecked] = useState(false);
-  const [anonymous, setAnonymous] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -818,17 +854,6 @@ function GiveForm(props: {
 
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
-
-  const previewTime = props.config.monthlyStart;
-
-  const schedule =
-    props.monthly && props.amountInBounds && previewTime
-      ? previewMonthlySchedule(
-          "UTC",
-          new Date(`${previewTime}T00:00:00Z`),
-          total,
-        )
-      : null;
 
   const signedIn = props.mode === "signed_in";
   const needsLegalName = signedIn && props.config.needsLegalName;
@@ -918,6 +943,7 @@ function GiveForm(props: {
     }
 
     if (payment.status === "canceled") {
+      setEarlierSchedule(null);
       Promise.resolve(forgetGiftKey(safeStorage("local"), key)).catch(
         () => undefined,
       );
@@ -1080,6 +1106,20 @@ function GiveForm(props: {
     giftInputs(),
   ]);
 
+  const earlierDate =
+    earlierSchedule?.terms === termsKey ? earlierSchedule.date : null;
+
+  const previewTime = earlierDate ?? props.monthlyStart;
+
+  const schedule =
+    props.monthly && props.amountInBounds && previewTime
+      ? previewMonthlySchedule(
+          "UTC",
+          new Date(`${previewTime}T00:00:00Z`),
+          total,
+        )
+      : null;
+
   const termsNow = useRef(termsKey);
   useEffect(() => {
     termsNow.current = termsKey;
@@ -1138,6 +1178,10 @@ function GiveForm(props: {
     if (!props.amountInBounds) {
       props.onAmountRefused();
 
+      return;
+    }
+
+    if (props.monthly && !schedule) {
       return;
     }
 
@@ -1235,6 +1279,7 @@ function GiveForm(props: {
 
       const claimed = await pageGifts
         .claim(giftInputs(), shared, {
+          anchorDate: schedule?.todayDate,
           tab,
           target: props.scope,
           owner: sessionOwner,
@@ -1260,6 +1305,18 @@ function GiveForm(props: {
 
       const { key, reused, digest } = claimed;
       const held = rememberedPayment(tab);
+
+      if (
+        schedule &&
+        claimed.anchorDate &&
+        claimed.anchorDate !== schedule.todayDate
+      ) {
+        pageGifts.release(key);
+        setEarlierSchedule({ terms: termsKey, date: claimed.anchorDate });
+        setOutcome(say(CHECKOUT_WORDS.earlierSchedule));
+
+        return;
+      }
 
       if (held?.key === key) {
         if (!ownsPayment(held, props.mode, owner)) {
@@ -1455,8 +1512,9 @@ function GiveForm(props: {
 
       let endpoint = "/api/donate";
 
-      if (props.monthly) {
+      if (schedule) {
         donatePayload.cadence = "monthly";
+        donatePayload.anchorDate = schedule.todayDate;
         endpoint = signedIn
           ? "/api/donate/recurring"
           : "/api/donate?cadence=monthly";
@@ -1492,7 +1550,27 @@ function GiveForm(props: {
 
       if (!response.ok) {
         if (
+          schedule &&
+          response.status === 409 &&
+          answer.error === "schedule_changed" &&
+          isMonthlyDate(answer.anchorDate)
+        ) {
+          await forgetGiftKey(shared, key, tab);
+
+          if (gone()) {
+            return;
+          }
+
+          setEarlierSchedule(null);
+          props.onScheduleChanged(answer.anchorDate);
+          setOutcome(say(CHECKOUT_WORDS.scheduleChanged));
+
+          return;
+        }
+
+        if (
           !previouslyUnresolved &&
+          !(schedule && answer.error === "payment_unconfirmed") &&
           response.status < 500 &&
           isCheckoutString(answer.error)
         ) {
@@ -1506,6 +1584,13 @@ function GiveForm(props: {
         const refusal = readRefusal(response.status, answer);
 
         if (refusal.error === "idempotency_key_reused") {
+          if (schedule && previouslyUnresolved) {
+            pageGifts.release(key);
+            setOutcome(say(CHECKOUT_WORDS.earlierUnconfirmed));
+
+            return;
+          }
+
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1529,6 +1614,7 @@ function GiveForm(props: {
             () => undefined,
           );
         } else if (refusal.error === "gift_closed") {
+          setEarlierSchedule(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1626,6 +1712,7 @@ function GiveForm(props: {
 
       const paymentToRemember: StoredPayment = {
         key,
+        anchorDate: schedule?.todayDate,
         digest,
         clientSecret,
         account,
@@ -1695,6 +1782,7 @@ function GiveForm(props: {
         anotherPayment={props.paymentUnknown}
         wayBack={props.wayBack}
         onAgain={() => {
+          setEarlierSchedule(null);
           forgetPayment(safeStorage("session"));
 
           if (shown.key) {
@@ -1912,7 +2000,11 @@ function GiveForm(props: {
       />
       {schedule ? (
         <p aria-live="polite" className="text-sm">
-          {monthlyTerms(formatCurrency(total / 100), schedule)}
+          {monthlyTerms(
+            formatCurrency(total / 100),
+            schedule,
+            earlierDate !== null,
+          )}
         </p>
       ) : null}
       <Button
@@ -2001,6 +2093,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
   const [monthly, setMonthly] = useState(link.monthly);
+  const donorDetails = useDonorDetails();
+  const [updatedStart, setUpdatedStart] = useState<string | null>(null);
 
   const [amountText, setAmountText] = useState(
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
@@ -2713,6 +2807,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           >
             <GiveForm
               monthly={monthly}
+              donorDetails={donorDetails}
+              monthlyStart={updatedStart ?? readyConfig.monthlyStart}
+              onScheduleChanged={setUpdatedStart}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}
