@@ -234,7 +234,7 @@ function Controls({
                 <Button
                   key={line.line_id}
                   variant="outline"
-                  className="h-auto whitespace-normal"
+                  className="max-w-full"
                   onClick={() =>
                     choose({ kind: "amount", lineId: line.line_id })
                   }
@@ -427,54 +427,56 @@ function MonthlyGift({
 
   return (
     <Card>
-      <CardContent className="grid gap-4 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold tabular-nums">
-            {money(gift, gift.amount_cents)} a month
-          </h2>
-          <Badge variant="secondary">{statusText[gift.status]}</Badge>
-        </div>
-        <ul className="grid gap-2">
-          {gift.lines.map((line) => (
-            <li key={line.line_id} className="flex justify-between gap-3">
-              <span className="wrap-anywhere">{line.label}</span>
-              <span className="tabular-nums">
-                {money(gift, line.amount_cents)}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {gift.invoice_status === "payment_failed" ? (
-          <p className="text-destructive">
-            A monthly payment failed. That gift remains unpaid.
+      <CardContent>
+        <div className="grid gap-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold tabular-nums">
+              {money(gift, gift.amount_cents)} a month
+            </h2>
+            <Badge variant="secondary">{statusText[gift.status]}</Badge>
+          </div>
+          <ul className="grid gap-2">
+            {gift.lines.map((line) => (
+              <li key={line.line_id} className="flex justify-between gap-3">
+                <span className="wrap-anywhere">{line.label}</span>
+                <span className="tabular-nums">
+                  {money(gift, line.amount_cents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {gift.invoice_status === "payment_failed" ? (
+            <p className="text-destructive">
+              A monthly payment failed. That gift remains unpaid.
+            </p>
+          ) : null}
+          <div className="grid gap-1 text-muted-foreground">
+            <p>Started {gift.anchor_date}</p>
+            {gift.next_date ? (
+              <p>
+                Next gifts ({gift.giving_tz}) · {renewals(gift)}
+              </p>
+            ) : null}
+            {gift.pm_last4 ? (
+              <p>
+                {gift.pm_brand || "Card"} ending in {gift.pm_last4}
+                {gift.pm_exp_month !== null && gift.pm_exp_year !== null
+                  ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
+                  : ""}
+              </p>
+            ) : null}
+          </div>
+          <Controls
+            key={gift.revision}
+            gift={gift}
+            donorId={donorId}
+            wallet={wallet}
+            notify={setNotice}
+          />
+          <p role="status" className="empty:sr-only">
+            {notice}
           </p>
-        ) : null}
-        <div className="grid gap-1 text-muted-foreground">
-          <p>Started {gift.anchor_date}</p>
-          {gift.next_date ? (
-            <p>
-              Next gifts ({gift.giving_tz}) · {renewals(gift)}
-            </p>
-          ) : null}
-          {gift.pm_last4 ? (
-            <p>
-              {gift.pm_brand || "Card"} ending in {gift.pm_last4}
-              {gift.pm_exp_month !== null && gift.pm_exp_year !== null
-                ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
-                : ""}
-            </p>
-          ) : null}
         </div>
-        <Controls
-          key={gift.revision}
-          gift={gift}
-          donorId={donorId}
-          wallet={wallet}
-          notify={setNotice}
-        />
-        <p role="status" className="empty:sr-only">
-          {notice}
-        </p>
       </CardContent>
     </Card>
   );
