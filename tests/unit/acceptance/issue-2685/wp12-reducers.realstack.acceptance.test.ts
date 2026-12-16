@@ -15,6 +15,8 @@ import {
   attempt,
   claimEvent,
   existingDonor,
+  giftOf,
+  holdsOf,
   inTx,
   outcomeOf,
   person,
@@ -71,6 +73,7 @@ type Contact = {
   email?: string;
   first?: string | null;
   last?: string | null;
+  address?: Record<string, string>;
   actor?: string | null;
   actorEmail?: string | null;
   confirmed?: boolean;
@@ -157,8 +160,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       await rows(
         `INSERT INTO public.recurring_intake_contacts
-           (group_id, tenant_id, email, first_name, last_name, actor_user_id, actor_email, email_confirmed)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           (group_id, tenant_id, email, first_name, last_name, actor_user_id, actor_email, email_confirmed, address)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           group,
           side.tenant,
@@ -168,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           contact.actor ?? null,
           contact.actorEmail ?? null,
           contact.confirmed ?? false,
+          contact.address ?? null,
         ],
       );
 
@@ -504,6 +508,32 @@ describe.skipIf(!ADMIN_URL)(
     const allocations = (c: Commitment, amounts: number[]) =>
       amounts.map((amount, i) => ({ fund: c.lines[i]!.fund, amount }));
 
+    async function enableAutoPosting(side: Side) {
+      await rows("UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1", [
+        side.entity,
+        "99-0011223",
+      ]);
+      const admin = await staff(db, side, "admin");
+      outcomeOf(
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.set_auto_posting_enabled($1, true, 'Enable auto-posting for WP12') AS r",
+          [side.tenant],
+        ),
+      );
+    }
+
+    async function identityHolds(invoice: Outcome, donor: unknown) {
+      expect(await giftOf(db, invoice.donation_id as string)).toMatchObject({
+        donor_id: donor,
+        donor_match_status: "needs_review",
+        review_reason: "held",
+      });
+
+      return holdsOf(db, invoice.staged_gift_id as string);
+    }
+
     it("one invoice delivered twice, and two delivered out of order, yield exactly one gift each", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
@@ -765,6 +795,111 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("a paginated renewal with an unchanged total but a different split opens one case and no gift", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { amounts: [1000, 1000] });
+
+        const invoice = invoiceObject(c, {
+          cycle: 1,
+          paid: 2000,
+          lines: [
+            { si: c.lines[0]!.si, amount: 600 },
+            { si: c.lines[1]!.si, amount: 1400 },
+          ],
+        });
+
+        invoice.lines.has_more = true;
+        invoice.lines.data.pop();
+        const pi = sid("pi");
+
+        const apply = () =>
+          invoiceEvent(A, "invoice.paid", invoice, paymentsOf(invoice.id, pi));
+
+        const held = await apply();
+        expect(held.outcome).toBe("reconciliation");
+        expect((await apply()).outcome).toBe("already_recorded");
+        expect(await invoiceRow(A, invoice.id)).toMatchObject({
+          status: "reconciliation_needed",
+          paid_cents: "2000",
+          donation_id: null,
+          pi_id: pi,
+        });
+        expect(await casesOf(A)).toMatchObject([
+          {
+            id: held.case_id,
+            kind: "amount_mismatch",
+            expected_cents: "2000",
+            paid_cents: "2000",
+          },
+        ]);
+        expect(await tasksOf(A)).toMatchObject([
+          { issue_type: "recurring_reconciliation", record_id: held.case_id },
+        ]);
+        expect(await giftsOf(A)).toEqual([]);
+      }));
+
+    it.each([
+      "missing",
+      "empty",
+      "paginated",
+      "unknownPagination",
+      "missingItem",
+      "malformedAmount",
+      "wrongCurrency",
+    ] as const)(
+      "an invoice with %s line evidence needs reconciliation",
+      (problem) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { amounts: [1234, 4567] });
+          const invoice = invoiceObject(c, { cycle: 1, paid: 5801 });
+          const { data } = invoice.lines;
+
+          const lines = {
+            missing: undefined,
+            empty: { has_more: false, data: [] },
+            paginated: { has_more: true, data },
+            unknownPagination: { data },
+            missingItem: { has_more: false, data: data.slice(0, 1) },
+            malformedAmount: {
+              has_more: false,
+              data: [...data, { ...data[0], amount: null }],
+            },
+            wrongCurrency: {
+              has_more: false,
+              data: [{ ...data[0], currency: "eur" }, data[1]],
+            },
+          }[problem];
+
+          const result = await invoiceEvent(
+            A,
+            "invoice.paid",
+            { ...invoice, lines },
+            paymentsOf(invoice.id, sid("pi")),
+          );
+
+          expect(result.outcome).toBe("reconciliation");
+          expect(await giftsOf(A)).toEqual([]);
+        }),
+    );
+
+    it("a complete split uses item bindings even when the invoice lines are reversed", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { amounts: [1234, 4567] });
+
+        const verified = await paid(c, {
+          cycle: 1,
+          lines: [...c.lines].reverse(),
+        });
+
+        expect(verified.outcome).toBe("applied");
+        expect(await giftsOf(A)).toMatchObject([
+          { allocations: allocations(c, [1234, 4567]) },
+        ]);
+      }));
+
     it("an invoice whose amount or line split differs from its revision's goes to reconciliation once, and once adopted becomes one gift at the amount paid", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
@@ -974,10 +1109,20 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
+        const email = `linked-${randomUUID()}@example.test`;
+
         const giver = await person(db, A, {
           link: true,
           donor: true,
           donorName: "Grace Hopper",
+          donorEmail: email,
+        });
+
+        const unverified = await commitment(A, { contact: { email } });
+        await paid(unverified);
+        expect(await groupOf(unverified)).toMatchObject({
+          donor_id: giver.donor,
+          needs_proof: true,
         });
 
         const c = await commitment(A, {
@@ -989,20 +1134,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        await rows(
-          "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
-          [A.entity, "99-0011223"],
-        );
-        const admin = await staff(db, A, "admin");
-        outcomeOf(
-          await asCaller(
-            db,
-            admin,
-            "SELECT public.set_auto_posting_enabled($1, true, 'Enable auto-posting for WP12') AS r",
-            [A.tenant],
-          ),
-        );
+        await enableAutoPosting(A);
 
+        expect((await paid(c)).outcome).toBe("applied");
         const renewal = await paid(c, { cycle: 1 });
         expect(renewal.outcome).toBe("applied");
 
@@ -1244,6 +1378,177 @@ describe.skipIf(!ADMIN_URL)(
         expect(await casesOf(A)).toEqual([]);
         expect(await tasksOf(A)).toEqual([]);
         expect((await groupOf(c)).status).toBe("active");
+      }));
+
+    it("matching names and email do not prove the giver for the first payment or its renewals", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        await enableAutoPosting(A);
+        const email = `unverified-${randomUUID()}@example.test`;
+
+        const donor = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email,
+        });
+
+        const c = await commitment(A, {
+          contact: { first: " GRACE ", last: "hopper", email },
+        });
+
+        const first = await paid(c);
+        const renewal = await paid(c, { cycle: 1 });
+        expect(await groupOf(c)).toMatchObject({
+          donor_id: donor,
+          needs_proof: true,
+        });
+        expect(
+          outcomeOf(
+            await asService(
+              "SELECT public.auto_post_staged_gift($1::uuid) AS r",
+              [renewal.staged_gift_id],
+            ),
+          ).outcome,
+        ).toBe("held");
+
+        for (const invoice of [first, renewal]) {
+          expect(await identityHolds(invoice, donor)).toMatchObject([
+            {
+              reason: "possible_duplicate",
+              details: { donor_id: donor, needs_proof: true },
+              resolved_at: null,
+            },
+          ]);
+        }
+      }));
+
+    it("adopting a split cannot verify a matching name and email, even on the first invoice", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const email = `adopt-${randomUUID()}@example.test`;
+
+        const donor = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email,
+        });
+
+        const c = await commitment(A, { contact: { email }, amounts: [2000] });
+
+        const held = await paid(c, {
+          lines: [{ si: c.lines[0]!.si, amount: 2045 }],
+        });
+
+        expect(held.outcome).toBe("reconciliation");
+        const admin = await staff(db, A, "admin");
+
+        const adopted = outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.adopt_recurring_invoice_case($1, $2, $3, $4) AS r",
+            [
+              A.tenant,
+              held.case_id,
+              JSON.stringify([{ line_id: c.lines[0]!.id, amount_cents: 2045 }]),
+              "Confirmed the allocation only",
+            ],
+          ),
+        );
+
+        expect(await identityHolds(adopted, donor)).toMatchObject([
+          {
+            reason: "possible_duplicate",
+            details: { donor_id: donor, needs_proof: true },
+          },
+          { reason: "provider_adoption_review" },
+        ]);
+      }));
+
+    it("a new giver's possible duplicate follows only that commitment until all its identity holds are resolved", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const address = { street: "10 Main St", city: "Springfield" };
+
+        const candidate = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          address,
+        });
+
+        const c = await commitment(A, { contact: { address } });
+        const finance = await staff(db, A, "finance");
+        const first = await paid(c);
+        const group = await groupOf(c);
+        expect(group.needs_proof).toBe(false);
+        expect(group.donor_id).not.toBe(candidate);
+        const renewal = await paid(c, { cycle: 1 });
+        const open = [];
+
+        for (const invoice of [first, renewal]) {
+          const holds = await identityHolds(invoice, group.donor_id);
+          expect(holds).toMatchObject([
+            {
+              reason: "possible_duplicate",
+              details: { donor_id: group.donor_id, candidates: [candidate] },
+              resolved_at: null,
+            },
+          ]);
+          open.push(holds[0]!.id);
+        }
+
+        const separate = await paid(await commitment(A, { amounts: [1045] }));
+        expect(separate.outcome).toBe("applied");
+        expect(await holdsOf(db, separate.staged_gift_id as string)).toEqual(
+          [],
+        );
+
+        for (const hold of open) {
+          outcomeOf(
+            await asCaller(
+              db,
+              finance,
+              "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+              [A.tenant, hold, "Confirmed two different donors"],
+            ),
+          );
+        }
+
+        const cleared = await paid(c, { cycle: 2 });
+        expect(await holdsOf(db, cleared.staged_gift_id as string)).toEqual([]);
+        expect(await giftOf(db, cleared.donation_id as string)).toMatchObject({
+          donor_id: group.donor_id,
+          donor_match_status: "matched",
+        });
+      }));
+
+    it("a possible duplicate on a first invoice still awaiting adoption holds the next payment", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const address = { street: "10 Main St", city: "Springfield" };
+
+        const candidate = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          address,
+        });
+
+        const c = await commitment(A, {
+          contact: { address },
+          amounts: [1575],
+        });
+
+        const held = await paid(c, {
+          lines: [{ si: c.lines[0]!.si, amount: 1600 }],
+        });
+
+        expect(held.outcome).toBe("reconciliation");
+        expect(await giftsOf(A)).toEqual([]);
+        const renewal = await paid(c, { cycle: 1 });
+        expect(
+          await holdsOf(db, renewal.staged_gift_id as string),
+        ).toMatchObject([
+          {
+            reason: "possible_duplicate",
+            details: { candidates: [candidate] },
+          },
+        ]);
       }));
 
     it("every renewal of an email match whose name differs is held like the first gift, and an adopted invoice keeps that hold", () =>
