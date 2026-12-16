@@ -37,6 +37,7 @@ vi.mock(
 );
 
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
+import { buildStaffFilteredContributionsArgs } from "../../../../../packages/api/src/admin/contributions/service";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   decodeContributionCursor,
@@ -46,6 +47,25 @@ import {
 import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
 
 describe("api/admin/contributions/query", () => {
+  it("omits unused optional filters from the staff contributions request", () => {
+    const fund = "5cfb1247-3bc4-42e3-8a65-a32f36d6daf2";
+
+    expect(
+      buildStaffFilteredContributionsArgs({
+        fundIds: [fund],
+        missionaryIds: [],
+        receiptStatuses: [],
+      }),
+    ).toStrictEqual({ p_fund_ids: [fund] });
+    expect(
+      buildStaffFilteredContributionsArgs({
+        fundIds: [],
+        missionaryIds: [],
+        receiptStatuses: ["sent"],
+      }),
+    ).toStrictEqual({ p_receipt_statuses: ["sent"] });
+  });
+
   it("uses stable defaults for the initial admin grid request", () => {
     const params = parseAdminContributionsParams(new URLSearchParams());
 
