@@ -15,10 +15,32 @@ import {
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type * as AuthContext from "@asym/auth/context";
 
+type ReceiptAuth = {
+  userId: string;
+  email: string;
+  tenantId: string;
+  role: "staff";
+  profileId: string;
+  isAuthenticated: true;
+  memberships: {
+    tenantId: string;
+    role: "staff";
+    staffRole: "finance" | "communications" | "development";
+    isActive: boolean;
+  }[];
+  assignment?: { tenantId: string; assignmentId: string };
+};
+
+type ReceiptInput = Parameters<
+  typeof import("../../../../../packages/api/src/giving/receipts").sendStagedGiftReceipt
+>[0];
+
 const command = vi.hoisted(() => ({
   session: vi.fn(),
   authorize: vi.fn(),
-  send: vi.fn(),
+  send: vi.fn<
+    (input: ReceiptInput) => Promise<{ status: string; sendLogId?: string }>
+  >(),
   mail: vi.fn(),
 }));
 
@@ -39,14 +61,19 @@ vi.mock(
   }),
 );
 
-const replayFixture = vi.hoisted(() => ({
-  key: "",
-  gift: "80000000-0000-4000-8000-000000000003",
-  parent: "80000000-0000-4000-8000-000000000004",
-  audit: vi.fn(),
-  auditFilters: [] as Record<string, unknown>[],
-  adminFroms: [] as string[],
-}));
+const replayFixture = vi.hoisted(() => {
+  const auditFilters: Record<string, string>[] = [];
+  const adminFroms: string[] = [];
+
+  return {
+    key: "",
+    gift: "80000000-0000-4000-8000-000000000003",
+    parent: "80000000-0000-4000-8000-000000000004",
+    audit: vi.fn(),
+    auditFilters,
+    adminFroms,
+  };
+});
 
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
@@ -61,23 +88,10 @@ const {
   loadContributionDetailMock,
   loadCorrectionApprovalPolicyMock,
 } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
+  getAuthContextMock: vi.fn<() => Promise<ReceiptAuth>>(),
   requireRoleMock: vi.fn(),
   loadContributionDetailMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: (table: string) => {
-        replayFixture.adminFroms.push(table);
-
-        return fixtureTable(table);
-      },
-    },
-    error: null,
-  }),
 }));
 
 function fixtureTable(table: string) {
@@ -122,9 +136,9 @@ function fixtureTable(table: string) {
   }
 
   if (table === "contribution_operation_audit_events") {
-    const filters: Record<string, unknown> = {};
+    const filters: Record<string, string> = {};
 
-    const seededRows = replayFixture.key
+    const seededRows: Record<string, string>[] = replayFixture.key
       ? [
           {
             id: "foreign-audit",
@@ -159,7 +173,7 @@ function fixtureTable(table: string) {
 
     const query = {
       select: () => query,
-      eq: (column: string, value: unknown) => {
+      eq: (column: string, value: string) => {
         filters[column] = value;
 
         return query;
@@ -171,8 +185,7 @@ function fixtureTable(table: string) {
 
         const match = seededRows.find((row) =>
           Object.entries(filters).every(
-            ([column, value]) =>
-              (row as Record<string, unknown>)[column] === value,
+            ([column, value]) => row[column] === value,
           ),
         );
 
@@ -254,10 +267,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireRoleClass: requireRoleMock,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 vi.mock(
@@ -271,10 +280,25 @@ vi.mock(
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
+    >()),
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
 );
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({
+    client: {
+      from: (table: string) => {
+        replayFixture.adminFroms.push(table);
+
+        return fixtureTable(table);
+      },
+    },
+    error: null,
+  }),
+}));
 
 const CONTRIBUTION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -453,7 +477,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     const auth = await getAuthContextMock();
     getAuthContextMock.mockResolvedValue({
       ...auth,
-      memberships: auth.memberships.map((m: object) => ({
+      memberships: auth.memberships.map((m) => ({
         ...m,
         staffRole: "communications",
       })),
@@ -495,7 +519,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       source_id: "a0000000-0000-4000-8000-000000000003",
     });
 
-    const adjustment = {
+    const adjustment: NonNullable<
+      ContributionDetailInput["adjustments"]
+    >[number] = {
       id: CURRENT_ADJUSTMENT_ID,
       adjustmentType: "amount_correction",
       status: "applied",
@@ -509,7 +535,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     const input = {
       receiptStatus: "sent",
       adjustments: [adjustment],
-    } as Parameters<typeof detail>[0];
+    };
 
     const current = await contributionOf(input);
 
@@ -552,7 +578,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ["22023", 400, "The provider evidence"],
   ])(
     "returns a safe staff refusal for %s without calling mail",
-    async (code, status, message, hint) => {
+    async (code, status, message, hint?) => {
       const auth = await getAuthContextMock();
       getAuthContextMock.mockResolvedValue({
         ...auth,
@@ -573,6 +599,8 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         error: { code, hint, message: "case-private-123" },
       });
       command.send.mockImplementation(async (input) => {
+        assert.isDefined(input.authorization);
+        assert.isDefined(input.resendOf);
         await input.authorization.authorize(input.tenantId, input.resendOf);
         command.mail();
 
@@ -605,9 +633,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(response.status, body).toBe(status);
       expect(body).toContain(message);
 
-      if (hint) {
-        expect(JSON.parse(body).code).toBe(hint);
-      }
+      expect(
+        z.object({ code: z.string().optional() }).parse(JSON.parse(body)).code,
+      ).toBe(hint);
 
       expect(body).not.toContain("case-private-123");
       expect(command.authorize).toHaveBeenCalledWith(
@@ -632,7 +660,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       getAuthContextMock.mockResolvedValue({
         ...auth,
         tenantId: tenant,
-        memberships: auth.memberships.map((m: object) => ({
+        memberships: auth.memberships.map((m) => ({
           ...m,
           tenantId: tenant,
           staffRole: which === "other_role" ? "communications" : "finance",
@@ -691,6 +719,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     command.session.mockResolvedValue({ rpc: command.authorize });
     command.send.mockImplementation(async (input) => {
+      assert.isDefined(input.authorization);
       input.authorization.onReplay();
 
       return { status: "sent", sendLogId: "child" };
@@ -773,6 +802,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     command.session.mockResolvedValue({ rpc: command.authorize });
     command.send.mockImplementation(async (input) => {
+      assert.isDefined(input.authorization);
       input.authorization.onReplay();
 
       return { status: "sent", sendLogId: "child" };
@@ -870,7 +900,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     const auth = await getAuthContextMock();
     getAuthContextMock.mockResolvedValue({
       ...auth,
-      memberships: auth.memberships.map((m: object) => ({
+      memberships: auth.memberships.map((m) => ({
         ...m,
         staffRole: "communications",
       })),
@@ -949,7 +979,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       const donor = {
         email: "donor@example.test",
         doNotEmail: false,
-        ...(doNotContact === undefined ? {} : { doNotContact }),
+        ...(doNotContact === undefined ? undefined : { doNotContact }),
       };
 
       const body = contributionDetailAnswerSchema.parse({

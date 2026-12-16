@@ -34,10 +34,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.getAdminClient,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({

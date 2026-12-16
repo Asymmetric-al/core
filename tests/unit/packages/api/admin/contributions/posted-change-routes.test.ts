@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -83,9 +84,7 @@ test.each([
     expect(reply.status).toBe(status);
     await expect(reply.json()).resolves.toEqual(body);
 
-    if (status === 401) {
-      expect(reply.headers.get("cache-control")).toContain("no-store");
-    }
+    expect(reply.headers.get("cache-control")).toContain("no-store");
   },
 );
 
@@ -162,13 +161,13 @@ test.each([
 
     expect(res.status).toBe(status);
 
-    if (status === 403) {
-      expect(rpc).not.toHaveBeenCalled();
-    } else {
-      expect(rpc.mock.calls[0]?.[0]).toBe(
-        execute ? "apply_posted_gift_item" : "request_contribution_change",
-      );
-    }
+    const command = execute
+      ? "apply_posted_gift_item"
+      : "request_contribution_change";
+
+    expect(rpc.mock.calls.map(([name]) => z.string().parse(name))).toEqual(
+      status === 403 ? [] : [command],
+    );
   },
 );
 

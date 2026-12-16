@@ -62,10 +62,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.getAdminClient,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -138,7 +134,7 @@ function orgReport(client: ReturnType<typeof createCallerClient>) {
     params: parseAdminCrmReportParams(
       new URLSearchParams("slice=funds&fundKind=organization"),
     ),
-    sessionClient: client as never,
+    sessionClient: client,
     tenantId: TENANT,
   });
 }
@@ -209,7 +205,7 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
   it("shows the restriction class on organization funds only, and lists each row's currencies", async () => {
     const all = await buildAdminCrmReport({
       params: parseAdminCrmReportParams(new URLSearchParams("slice=funds")),
-      sessionClient: createCallerClient(givingTables()) as never,
+      sessionClient: createCallerClient(givingTables()),
       tenantId: TENANT,
     });
 

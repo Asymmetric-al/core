@@ -1,3 +1,8 @@
+import { z } from "zod";
+import {
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,7 +12,7 @@ import {
   reviewPOST,
 } from "../../../../../packages/api/src/admin/contributions/posting-commands";
 import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -21,19 +26,8 @@ const IDEM = "00000000-0000-4000-8000-00000000a999";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-  auditLog: vi.fn(),
-}));
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
+  serviceKeyUsed: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -55,22 +49,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     error: null,
   }),
 }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 function makeAuth(
   staffRole: "finance" | "development",
@@ -118,17 +96,59 @@ function makeReq(method: "POST" | "PATCH", path: string, body: unknown) {
 }
 
 describe("WP8b PR 2a caller-token posting command routes", () => {
-  const rpc = vi.fn();
+  const rpc =
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >();
 
   beforeEach(() => {
-    vi.stubGlobal("fetch", () => {
-      throw new Error("Unexpected external fetch in route unit test");
-    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = postgrestRequestUrl(input);
+        const token = new Headers(init?.headers).get("authorization");
+
+        if (
+          !url.pathname.startsWith("/rest/v1/rpc/") ||
+          token !== "Bearer caller-token"
+        ) {
+          throw new Error("Unexpected external fetch in route unit test");
+        }
+
+        const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+        const args = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        if (name === "check_staff_session") {
+          if (args.p_tenant_id !== TENANT) {
+            throw new Error("Unexpected session tenant");
+          }
+
+          return Response.json({
+            state: "active",
+            user_id: "00000000-0000-4000-9000-000000000001",
+            session_id: "session",
+            proof: "password",
+          });
+        }
+
+        const result = await rpc(name, args);
+
+        return result.error === null
+          ? Response.json(result.data)
+          : Response.json(result.error, { status: 400 });
+      },
+    );
     rpc.mockReset();
     h.auth.mockReset();
-    h.session.mockReset();
+
     h.serviceKeyUsed.mockReset();
-    h.session.mockReturnValue({ rpc });
   });
 
   afterEach(() => {

@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assert, describe, expect, it } from "vitest";
 
 import { memberRow } from "../../../../fixtures/fake-service-client";
@@ -8,7 +14,6 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 import type { ContributionCorrectionRecordInput } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type QueryResult = {
   data: unknown;
@@ -30,78 +35,40 @@ type QueryResolver = QueryResult | ((query: SupabaseQueryState) => QueryResult);
 const emptyRows = { data: [], error: null } satisfies QueryResult;
 const nullRow = { data: null, error: null } satisfies QueryResult;
 
-class SupabaseQueryStub {
-  private readonly state: SupabaseQueryState;
+function queryState(
+  table: string,
+  params: URLSearchParams,
+): SupabaseQueryState {
+  const limit = params.get("limit");
 
-  constructor(
-    table: string,
-    private readonly resolver: QueryResolver,
-  ) {
-    this.state = {
-      table,
-      select: null,
-      eqFilters: new Map(),
-      inFilters: new Map(),
-      orderBy: [],
-      limitCount: null,
-    };
+  const state: SupabaseQueryState = {
+    table,
+    select: params.get("select"),
+    eqFilters: new Map(),
+    inFilters: new Map(),
+    orderBy: [],
+    limitCount: limit === null ? null : Number(limit),
+  };
+
+  for (const [column, filter] of params) {
+    if (filter.startsWith("eq.")) {
+      state.eqFilters.set(column, filter.slice(3));
+    }
+
+    if (filter.startsWith("in.(")) {
+      state.inFilters.set(column, filter.slice(4, -1).split(","));
+    }
+
+    if (column === "order") {
+      for (const field of filter.split(",")) {
+        const [key, direction] = field.split(".");
+        assert.isDefined(key);
+        state.orderBy.push({ column: key, ascending: direction === "asc" });
+      }
+    }
   }
 
-  select(columns: string): this {
-    this.state.select = columns;
-
-    return this;
-  }
-
-  eq(column: string, value: unknown): this {
-    this.state.eqFilters.set(column, value);
-
-    return this;
-  }
-
-  in(column: string, values: unknown[]): this {
-    this.state.inFilters.set(column, values);
-
-    return this;
-  }
-
-  order(column: string, options?: { ascending?: boolean }): this {
-    this.state.orderBy.push({ column, ascending: options?.ascending });
-
-    return this;
-  }
-
-  limit(count: number): Promise<QueryResult> {
-    this.state.limitCount = count;
-
-    return this.resolve();
-  }
-
-  maybeSingle(): Promise<QueryResult> {
-    return this.resolve();
-  }
-
-  single(): Promise<QueryResult> {
-    return this.resolve();
-  }
-
-  then<TResult1 = QueryResult, TResult2 = never>(
-    onfulfilled?:
-      | ((value: QueryResult) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): Promise<TResult1 | TResult2> {
-    return this.resolve().then(onfulfilled, onrejected);
-  }
-
-  private resolve(): Promise<QueryResult> {
-    const result =
-      typeof this.resolver === "function"
-        ? this.resolver(this.state)
-        : this.resolver;
-
-    return Promise.resolve(result);
-  }
+  return state;
 }
 
 /**
@@ -111,43 +78,56 @@ class SupabaseQueryStub {
 function createSupabaseStub(
   resultsByTable: Record<string, QueryResolver>,
   members: string[] = [],
-): AdminSupabaseClient {
-  return {
-    async rpc(
-      fn: string,
-      args: {
-        p_profile_ids: string[] | null;
-        p_after_membership_id?: string | null;
-      },
-    ) {
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = pathname.slice("/rest/v1/rpc/".length);
+
       if (fn !== "tenant_member_profiles") {
         throw new Error(`Unexpected Supabase rpc: ${fn}`);
       }
 
-      // The reader goes on until a page comes back empty (round 2, R2).
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.object({
+          p_profile_ids: z.array(z.string()).nullish(),
+          p_after_membership_id: z.string().nullish(),
+        }),
+      );
+
       if (args.p_after_membership_id) {
-        return { data: [], error: null };
+        return Response.json([]);
       }
 
-      return {
-        data: members
-          .filter(
-            (id) => !args.p_profile_ids || args.p_profile_ids.includes(id),
-          )
-          .map((id) => memberRow({ profileId: id })),
-        error: null,
-      };
-    },
-    from(table: string) {
-      const resolver = resultsByTable[table];
+      return Response.json(
+        members.flatMap((id) =>
+          !args.p_profile_ids || args.p_profile_ids.includes(id)
+            ? [memberRow({ profileId: id })]
+            : [],
+        ),
+      );
+    }
 
-      if (!resolver) {
-        throw new Error(`Unexpected Supabase table query: ${table}`);
-      }
+    const table = pathname.slice("/rest/v1/".length);
+    const resolver = resultsByTable[table];
 
-      return new SupabaseQueryStub(table, resolver);
-    },
-  } as unknown as AdminSupabaseClient;
+    if (!resolver) {
+      throw new Error(`Unexpected Supabase table query: ${table}`);
+    }
+
+    const result =
+      "data" in resolver ? resolver : resolver(queryState(table, searchParams));
+
+    const headers = new Headers();
+
+    if (result.count !== undefined && result.count !== null) {
+      headers.set("content-range", `0-0/${result.count}`);
+    }
+
+    return Response.json(result.data, { headers });
+  });
 }
 
 function expectTenantScoped(query: SupabaseQueryState, tenantId: string): void {
@@ -372,14 +352,16 @@ describe("contribution operations store", () => {
     const linkedAllocationId = "00000000-0000-4000-8000-000000000019";
     const pledgeMissionaryId = "00000000-0000-4000-8000-000000000020";
 
+    const historyReads: SupabaseQueryState[] = [];
+    const designationReads: SupabaseQueryState[] = [];
+    const parentReads: SupabaseQueryState[] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: (query) => {
         // Second donations query: the tenant-scoped gift-history aggregate
         // for the linked recurring agreement.
         if (query.eqFilters.has("pledge_id")) {
-          expectTenantScoped(query, tenantId);
-          expect(query.eqFilters.get("pledge_id")).toBe(pledgeId);
-          expect(query.limitCount).toBe(1);
+          historyReads.push(query);
 
           return {
             data: [{ gift_date: "2026-05-05T00:00:00.000Z" }],
@@ -483,10 +465,7 @@ describe("contribution operations store", () => {
         const allocationIds = query.inFilters.get("allocation_id");
 
         if (allocationIds) {
-          expect(new Set(allocationIds)).toEqual(
-            new Set([allocationId, linkedAllocationId]),
-          );
-          expect(query.eqFilters.get("scope")).toBe("designation");
+          designationReads.push(query);
 
           return {
             data: [
@@ -516,7 +495,7 @@ describe("contribution operations store", () => {
         }
 
         if (query.eqFilters.get("staged_gift_id") === stagedGiftId) {
-          expect(query.eqFilters.get("scope")).toBe("parent");
+          parentReads.push(query);
 
           return {
             data: [
@@ -649,6 +628,29 @@ describe("contribution operations store", () => {
       tenantId,
       contributionId: donationId,
     });
+
+    expect(historyReads.length).toBeGreaterThan(0);
+
+    for (const query of historyReads) {
+      expectTenantScoped(query, tenantId);
+      expect(query.eqFilters.get("pledge_id")).toBe(pledgeId);
+      expect(query.limitCount).toBe(1);
+    }
+
+    expect(designationReads.length).toBeGreaterThan(0);
+
+    for (const query of designationReads) {
+      expect(new Set(query.inFilters.get("allocation_id"))).toEqual(
+        new Set([allocationId, linkedAllocationId]),
+      );
+      expect(query.eqFilters.get("scope")).toBe("designation");
+    }
+
+    expect(parentReads.length).toBeGreaterThan(0);
+
+    for (const query of parentReads) {
+      expect(query.eqFilters.get("scope")).toBe("parent");
+    }
 
     expect(detail.donor).toMatchObject({
       id: donorId,
@@ -819,37 +821,28 @@ describe("contribution operations store", () => {
   });
 });
 
-function createCorrectionInsertStub(): {
-  client: AdminSupabaseClient;
-  inserts: Record<string, unknown>[];
-} {
-  const inserts: Record<string, unknown>[] = [];
+function createCorrectionInsertStub() {
+  const payload = z.object({
+    status: z.string(),
+    applied_at: z.string().nullable(),
+  });
 
-  const client = {
-    from(table: string) {
-      if (table !== "contribution_corrections") {
-        throw new Error(`Unexpected Supabase table query: ${table}`);
-      }
+  const inserts: z.infer<typeof payload>[] = [];
 
-      return {
-        insert(payload: Record<string, unknown>) {
-          inserts.push(payload);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-          return {
-            select() {
-              return {
-                single: () =>
-                  Promise.resolve({
-                    data: { id: "correction-1" },
-                    error: null,
-                  }),
-              };
-            },
-          };
-        },
-      };
-    },
-  } as unknown as AdminSupabaseClient;
+    if (
+      pathname !== "/rest/v1/contribution_corrections" ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected correction request: ${pathname}`);
+    }
+
+    inserts.push(await parsePostgrestJsonBody(init, payload));
+
+    return Response.json({ id: "correction-1" });
+  });
 
   return { client, inserts };
 }

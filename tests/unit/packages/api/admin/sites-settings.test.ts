@@ -39,16 +39,6 @@ const h = vi.hoisted(() => ({
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
   captureError: vi.fn(),
-  auditLog: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -69,10 +59,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     ),
     error: null,
   }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({
@@ -141,6 +127,8 @@ function postRequest(
   body: unknown,
   contentType = "application/json",
 ) {
+  const text = z.string().safeParse(body);
+
   return new NextRequest(`${URL_BASE}${path}`, {
     method: "POST",
     headers: {
@@ -148,7 +136,7 @@ function postRequest(
       authorization: "Bearer sites-fixture",
       "x-asym-tenant": OTHER_TENANT,
     },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: text.success ? text.data : JSON.stringify(body),
   });
 }
 
@@ -224,7 +212,20 @@ type RpcAnswer = {
 
 function sessionAnswering(answer: (fn: string, args: unknown) => RpcAnswer) {
   const rpc = vi.fn(async (fn: string, args: unknown) => answer(fn, args));
-  h.session.mockResolvedValue({ rpc });
+  h.session.mockResolvedValue({
+    rpc: (name: string, args: unknown) =>
+      name === "check_staff_session"
+        ? Promise.resolve({
+            data: {
+              state: "active",
+              user_id: "00000000-0000-4000-9000-000000000001",
+              session_id: "session",
+              proof: "password",
+            },
+            error: null,
+          })
+        : rpc(name, args),
+  });
 
   return rpc;
 }
@@ -253,7 +254,7 @@ function serializedForLogs(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item instanceof Error
       ? {
-          ...item,
+          ...Object.fromEntries(Object.entries(item)),
           name: item.name,
           message: item.message,
           stack: item.stack,
@@ -270,7 +271,6 @@ beforeEach(() => {
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
   h.captureError.mockReset();
-  h.auditLog.mockReset();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -662,13 +662,11 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         h.captureError.mock.calls.map((call: unknown[]) => call[1]),
       ).toMatchObject(status === 500 ? [{ code: sqlstate, status: 500 }] : []);
 
-      if (status === 500) {
-        expect(
-          consoleError.mock.calls.filter((call: unknown[]) =>
-            String(call[0]).startsWith(`[${route.operation}]`),
-          ),
-        ).toHaveLength(1);
-      }
+      expect(
+        consoleError.mock.calls.filter((call: unknown[]) =>
+          String(call[0]).startsWith(`[${route.operation}]`),
+        ),
+      ).toHaveLength(status === 500 ? 1 : 0);
     },
   );
 
@@ -808,7 +806,9 @@ describe("AL-2676 WP3b part 3, last round: the privacy assertions read an Error'
     const entry = stack.split("\n")[1];
     assert.isDefined(entry);
     expect(seen).toContain(entry.trim());
-    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow();
+    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow(
+      /tenant_guard:/,
+    );
     expect(serializedForLogs({ plain: "value", count: 1 })).toBe(
       JSON.stringify({ plain: "value", count: 1 }),
     );
@@ -958,7 +958,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     })(postRequest("/api/admin/sites", { name: "Spanish site" }));
 
     expect(response.status).toBe(201);
-    await expect(read).rejects.toThrow();
+    await expect(read).rejects.toThrow("Core could not read the Sites.");
   });
 });
 

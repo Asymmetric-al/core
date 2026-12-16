@@ -1,4 +1,118 @@
-type Row = Record<string, unknown>;
+import { z } from "zod";
+import type {
+  JsonObject,
+  MembershipRole,
+  StaffSubrole,
+} from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+type Row = JsonObject;
+
+const scalar = z.union([z.string(), z.number(), z.boolean()]);
+const numeric = z.number();
+
+export interface Caller {
+  tenantId: string;
+  userId: string;
+  profileId: string;
+  email: string | null;
+  assignmentId: string;
+  role: MembershipRole;
+  staffRole: StaffSubrole | null;
+  isTenantAdmin: boolean;
+  revision: string;
+}
+
+export const administrator: Caller = {
+  tenantId: "11111111-1111-4111-8111-111111111111",
+  assignmentId: "20000000-0000-4000-8000-000000000001",
+  userId: "30000000-0000-4000-8000-000000000001",
+  profileId: "40000000-0000-4000-8000-000000000001",
+  email: "admin@example.test",
+  role: "staff",
+  staffRole: "finance",
+  isTenantAdmin: true,
+  revision: "1",
+};
+
+export function callerHeaders(caller: Caller, token = "fixture") {
+  return { authorization: `Bearer ${token}`, "x-asym-role-class": caller.role };
+}
+
+export function callerFetch(
+  caller: Caller,
+  handle: (url: URL, request: Request) => Promise<Response>,
+  token = "fixture",
+): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (request.headers.get("authorization") !== `Bearer ${token}`) {
+      throw new Error("Expected the caller token");
+    }
+
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: caller.userId, email: caller.email });
+    }
+
+    if (
+      url.pathname === "/rest/v1/profiles" &&
+      url.searchParams.get("select") === "id" &&
+      url.searchParams.get("user_id") === `eq.${caller.userId}`
+    ) {
+      return Response.json({ id: caller.profileId });
+    }
+
+    if (url.pathname === "/rest/v1/rpc/current_user_assignments") {
+      return Response.json([
+        {
+          id: caller.assignmentId,
+          user_id: caller.userId,
+          tenant_id: caller.tenantId,
+          role: caller.role,
+          staff_role: caller.staffRole,
+          is_tenant_admin: caller.isTenantAdmin,
+          updated_at: caller.revision,
+        },
+      ]);
+    }
+
+    if (
+      request.headers.get("x-asym-tenant") !== caller.tenantId ||
+      request.headers.get("x-asym-assignment") !== caller.assignmentId
+    ) {
+      throw new Error("Missing caller scope");
+    }
+
+    return await handle(url, request);
+  };
+}
+
+export function rpcFetch(
+  caller: Caller,
+  rpc: (name: string, args: Row) => Promise<{ data: unknown; error: unknown }>,
+): typeof fetch {
+  return callerFetch(caller, async (url, request) => {
+    if (!url.pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error(`Unexpected query ${url.pathname}`);
+    }
+
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+
+    const { data, error } = await rpc(
+      url.pathname.slice("/rest/v1/rpc/".length),
+      args,
+    );
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
+}
 
 export const TENANT = "11111111-1111-4111-8111-111111111111";
 export const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
@@ -50,7 +164,7 @@ function matchesTerm(row: Row, term: string): boolean {
 
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
-  const cell = row[column!];
+  const cell = row[z.string().parse(column)];
 
   if (op === "is") {
     return value === "null" && (cell === null || cell === undefined);
@@ -60,7 +174,7 @@ function matchesTerm(row: Row, term: string): boolean {
     return false;
   }
 
-  const text = String(cell);
+  const text = String(scalar.parse(cell));
 
   if (op === "eq") {
     return text === value;
@@ -81,7 +195,7 @@ function matchesTerm(row: Row, term: string): boolean {
   throw new Error(`Unsupported filter term: ${term}`);
 }
 
-export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
+export class QueryBuilder extends SupabaseQuery<{ data: Row[]; error: null }> {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly orders: {
     column: string;
@@ -94,6 +208,7 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   private readonly rows: Row[];
 
   constructor(rows: Row[]) {
+    super();
     this.rows = rows;
   }
 
@@ -161,19 +276,8 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
-  then<TResult1 = { data: Row[]; error: null }, TResult2 = never>(
-    onfulfilled?:
-      | ((value: {
-          data: Row[];
-          error: null;
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.resolveRows(), error: null }).then(
-      onfulfilled,
-      onrejected,
-    );
+  protected result() {
+    return Promise.resolve({ data: this.resolveRows(), error: null });
   }
 
   private resolveRows() {
@@ -198,10 +302,13 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
             return missingA === nullsFirst ? -1 : 1;
           }
 
+          const leftNumber = numeric.safeParse(a);
+          const rightNumber = numeric.safeParse(b);
+
           const compared =
-            typeof a === "number" && typeof b === "number"
-              ? a - b
-              : String(a).localeCompare(String(b));
+            leftNumber.success && rightNumber.success
+              ? leftNumber.data - rightNumber.data
+              : String(scalar.parse(a)).localeCompare(String(scalar.parse(b)));
 
           if (compared !== 0) {
             return ascending ? compared : -compared;
@@ -224,6 +331,56 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 }
 
+function applyReadFilters(
+  query: QueryBuilder | StrictTableQuery<Row>,
+  params: URLSearchParams,
+) {
+  const limit = params.get("limit");
+  const offset = params.get("offset");
+
+  if (limit !== null) {
+    if (offset === null) {
+      query.limit(Number(limit));
+    } else {
+      query.range(Number(offset), Number(offset) + Number(limit) - 1);
+    }
+  }
+
+  for (const [key, value] of params) {
+    if (["select", "limit", "offset"].includes(key)) {
+      continue;
+    }
+
+    if (key === "order") {
+      for (const term of value.split(",")) {
+        const [column, direction, nulls] = term.split(".");
+        query.order(z.string().parse(column), {
+          ascending: direction !== "desc",
+          nullsFirst: nulls === "nullsfirst",
+        });
+      }
+    } else if (key === "or" && query instanceof QueryBuilder) {
+      query.or(value.slice(1, -1));
+    } else if (value.startsWith("eq.")) {
+      const filter = value.slice(3);
+
+      if (filter === "true" || filter === "false") {
+        query.eq(key, filter === "true");
+      } else {
+        query.eq(key, filter);
+      }
+    } else if (value.startsWith("neq.")) {
+      query.neq(key, value.slice(4));
+    } else if (value.startsWith("in.(")) {
+      query.in(key, value.slice(4, -1).split(","));
+    } else if (value === "is.null") {
+      query.is(key, null);
+    } else {
+      throw new Error(`Unexpected filter ${key}=${value}`);
+    }
+  }
+}
+
 export function createCallerClient(
   tables: Record<string, Row[]>,
   callerTenant: string = TENANT,
@@ -234,25 +391,66 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  return {
-    rpcCalls,
-    fromCalls,
-    rpc(name: string) {
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = z.string().parse(pathname.split("/").at(-1));
+    let table = name;
+
+    if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
 
-      if (name === "posted_gift_effective_lines_for_staff") {
-        return new QueryBuilder(
-          ownTenant(tables.posted_gift_effective_lines ?? []),
-        );
+      if (name !== "posted_gift_effective_lines_for_staff") {
+        throw new Error(`Unexpected rpc ${name}`);
       }
 
-      throw new Error(`Unexpected rpc ${name}`);
-    },
-    from(table: string) {
-      fromCalls.push(table);
+      table = "posted_gift_effective_lines";
+    } else {
+      fromCalls.push(name);
+    }
 
-      return new QueryBuilder(ownTenant(tables[table] ?? []));
-    },
+    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    applyReadFilters(query, searchParams);
+
+    return Response.json((await query).data);
+  });
+
+  return Object.assign(client, { rpcCalls, fromCalls });
+}
+
+export function strictReadFetch(
+  tables: Record<string, Row[]>,
+  onSelect?: (name: string, columns: string) => void,
+  rpc?: (name: string, params: Row) => Promise<Response>,
+): typeof fetch {
+  return async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = z.string().parse(pathname.split("/").at(-1));
+
+    if (pathname.includes("/rpc/") && rpc) {
+      return await rpc(
+        table,
+        z
+          .record(z.string(), z.json())
+          .parse(await new Request(input, init).json()),
+      );
+    }
+
+    if (init?.method !== "GET" || !tables[table]) {
+      throw new Error(`Unexpected read ${table}`);
+    }
+
+    const columns = z.string().parse(searchParams.get("select"));
+    onSelect?.(table, columns);
+    const query = new StrictTableQuery(table, tables[table]).select(columns);
+    applyReadFilters(query, searchParams);
+
+    const single =
+      new Headers(init.headers).get("accept") ===
+      "application/vnd.pgrst.object+json";
+
+    const { error, data } = single ? await query.single() : await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
   };
 }
 

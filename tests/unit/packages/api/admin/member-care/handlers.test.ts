@@ -1,23 +1,21 @@
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
-  auth: {} as Record<string, unknown>,
   hasSession: true,
-  rpcMock: vi.fn(),
-  fromMock: vi.fn(),
-  revalidateTag: vi.fn(),
-  adminCalls: 0,
-}));
+  rpcMock: vi.fn<() => Promise<{ data: unknown; error: unknown }>>(),
 
-vi.mock("next/cache", () => ({
-  revalidateTag: state.revalidateTag,
+  adminCalls: 0,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -31,25 +29,32 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
+let actor: AuthContext.AuthContext;
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => state.auth,
+  getAuthContext: async () => actor,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: vi.fn() }),
-}));
+const memberFetch: typeof fetch = async (input) => {
+  const { pathname } = postgrestRequestUrl(input);
 
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    requestCarriesSupabaseSession: () => state.hasSession,
-    createRequestSessionClient: async () => ({
-      rpc: state.rpcMock,
-      from: state.fromMock,
-    }),
-  }),
-);
+  if (pathname.includes("/rpc/")) {
+    const { data, error } = await state.rpcMock();
+
+    return Response.json(error ?? data, {
+      status: error === null ? 200 : 400,
+    });
+  }
+
+  if (!pathname.startsWith("/rest/v1/member_care_")) {
+    throw new Error(`Unexpected read ${pathname}`);
+  }
+
+  return Response.json([]);
+};
+
+const requestId: unknown = expect.any(String);
 
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -66,7 +71,7 @@ function setStaffActor(staffRole: "member_care" | "development" | "finance") {
     isActive: true,
   };
 
-  state.auth = {
+  actor = {
     isAuthenticated: true,
     userId: USER_ID,
     email: "care@example.test",
@@ -94,6 +99,10 @@ function makeReq(
 ) {
   const headers: Record<string, string> = {};
 
+  if (state.hasSession) {
+    headers.authorization = "Bearer care-fixture";
+  }
+
   if (contentType) {
     headers["content-type"] = contentType;
   }
@@ -108,6 +117,7 @@ function makeReq(
 describe("Member Care handlers contract, Zod validation, and static 500 error isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", memberFetch);
     state.adminCalls = 0;
     state.hasSession = true;
     setStaffActor("member_care");
@@ -115,15 +125,10 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       data: [{ id: RETURNED_ID }],
       error: null,
     });
-    state.fromMock.mockReturnValue({
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockReturnThis(),
-      or: vi.fn().mockResolvedValue({ data: [], error: null }),
-      then: <T>(resolve: (v: { data: never[]; error: null }) => T) =>
-        Promise.resolve({ data: [], error: null }).then(resolve),
-    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("contains zero use cache directives in reads/member-care.ts", () => {
@@ -239,7 +244,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       expect(res.status).toBe(401);
       await expect(res.json()).resolves.toMatchObject({
         code: "SESSION_REQUIRED",
-        requestId: expect.any(String),
+        requestId,
       });
     }
 
@@ -367,7 +372,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         expect(res.status, `${c.name} P0002`).toBe(404);
         await expect(res.json()).resolves.toEqual({
           error: "Not found",
-          requestId: expect.any(String),
+          requestId,
         });
       }
 
@@ -384,7 +389,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         const body: unknown = await res.json();
         expect(body, `${c.name} 22023 body`).toEqual({
           error: "Invalid request payload.",
-          requestId: expect.any(String),
+          requestId,
         });
         expect(JSON.stringify(body)).not.toContain("SENSITIVE");
       }
@@ -417,11 +422,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       error: null,
     });
 
-    const fakeSession = {
-      rpc: state.rpcMock,
-      from: state.fromMock,
-    } as never;
-
+    const fakeSession = createFakeSupabaseClient(memberFetch);
     await expect(
       readMemberCareDirectorySnapshot(fakeSession, TENANT_ID),
     ).rejects.toMatchObject({ name: "ZodError" });
@@ -440,7 +441,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
   it("rejects donor caller with 403", async () => {
     const memberships = membershipsForRole("donor", TENANT_ID);
-    state.auth = {
+    actor = {
       isAuthenticated: true,
       userId: USER_ID,
       email: "donor@example.test",

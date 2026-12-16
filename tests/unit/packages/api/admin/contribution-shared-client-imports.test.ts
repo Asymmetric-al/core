@@ -1,3 +1,4 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,12 +60,24 @@ function resolveWorkspaceSpecifier(
     throw new Error(`Unknown workspace package: ${specifier}`);
   }
 
-  const manifest = JSON.parse(
-    readFileSync(path.join(packageDir, "package.json"), "utf-8"),
-  ) as { exports?: Record<string, string | { default?: string }> };
+  const manifest = z
+    .looseObject({ exports: z.record(z.string(), z.unknown()).optional() })
+    .parse(
+      JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf-8")),
+    );
 
   const target = manifest.exports?.[[".", ...rest].join("/")];
-  const relative = typeof target === "string" ? target : target?.default;
+
+  const relative = z
+    .union([
+      z.string(),
+      z
+        .looseObject({ default: z.string().optional() })
+        .transform((entry) => entry.default),
+    ])
+    .optional()
+    .parse(target);
+
   const resolved = relative && resolveFile(path.join(packageDir, relative));
 
   if (!resolved) {
@@ -88,7 +101,7 @@ function runtimeSpecifiers(filePath: string): string[] {
   for (const statement of source.statements) {
     if (
       ts.isImportDeclaration(statement) &&
-      !statement.importClause?.isTypeOnly
+      statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
     ) {
       const bindings = statement.importClause?.namedBindings;
 
@@ -196,28 +209,9 @@ describe("@asym/api/admin/contribution-shared client import graph", () => {
   it("keeps one ApiHttpError class for server instanceof checks", async () => {
     expect(BrowserSafeApiHttpError).toBe(ApiHttpError);
 
-    interface FailingQuery {
-      select: () => FailingQuery;
-      eq: () => FailingQuery;
-      in: () => FailingQuery;
-      order: () => FailingQuery;
-      then: (
-        resolve: (value: { data: null; error: { message: string } }) => void,
-      ) => void;
-    }
-
-    const failingQuery: FailingQuery = {
-      select: () => failingQuery,
-      eq: () => failingQuery,
-      in: () => failingQuery,
-      order: () => failingQuery,
-      then: (resolve) =>
-        resolve({ data: null, error: { message: "corrections offline" } }),
-    };
-
-    const supabaseStub = {
-      from: () => failingQuery,
-    } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0];
+    const supabaseStub = createFakeSupabaseClient(async () =>
+      Response.json({ message: "corrections offline" }, { status: 400 }),
+    );
 
     const failure = await loadSharedContributionRowInputs(supabaseStub, {
       tenantId: "tenant-1",

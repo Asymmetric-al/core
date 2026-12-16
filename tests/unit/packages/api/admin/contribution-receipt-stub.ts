@@ -1,10 +1,28 @@
+import { z } from "zod";
+import type { Json } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { mailRpc } from "../email/mail-gateway-emulation";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { assert } from "vitest";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-export type Row = Record<string, unknown>;
+export type Row = Record<string, Json | undefined>;
+
+const rowSchema = z.record(z.string(), z.json());
+const text = z.string();
+
+const scalar = z.union([
+  text,
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.undefined(),
+]);
 
 export const TENANT_ID = "tenant-1";
 export const DONATION_ID = "donation-1";
@@ -29,7 +47,7 @@ export const profile = (first: string, last: string) => ({
   email: `${last.toLowerCase()}@example.test`,
 });
 
-export const WORKER_ROWS: Record<string, Row> = {
+export const WORKER_ROWS = {
   [W]: {
     id: W,
     party_id: "party-w",
@@ -56,6 +74,8 @@ export const WORKER_ROWS: Record<string, Row> = {
     worker_public_name: "Other Worker",
   },
 };
+
+const workersById = new Map<string, Row>(Object.entries(WORKER_ROWS));
 
 export const PARTY_ROWS: Row[] = [
   {
@@ -116,27 +136,27 @@ export const PROFILE_ROWS: Row[] = [
 
 export const EMBEDDED = new Set(["profile"]);
 
-export function topLevel(text: string) {
+export function topLevel(columns: string) {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
 
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "(") {
+  for (let i = 0; i < columns.length; i++) {
+    if (columns[i] === "(") {
       depth++;
     }
 
-    if (text[i] === ")") {
+    if (columns[i] === ")") {
       depth--;
     }
 
-    if (text[i] === "," && depth === 0) {
-      parts.push(text.slice(start, i));
+    if (columns[i] === "," && depth === 0) {
+      parts.push(columns.slice(start, i));
       start = i + 1;
     }
   }
 
-  parts.push(text.slice(start));
+  parts.push(columns.slice(start));
 
   return parts.flatMap((p) => {
     const trimmed = p.trim();
@@ -145,7 +165,7 @@ export function topLevel(text: string) {
   });
 }
 
-export function project(row: Row, select: string): Row {
+export function project(row: Row, select: string) {
   const out: Row = {};
 
   for (const part of topLevel(select)) {
@@ -160,7 +180,7 @@ export function project(row: Row, select: string): Row {
       if (value === null || value === undefined) {
         out[key] = null;
       } else if (isRecord(value)) {
-        out[key] = project(value, inner);
+        out[key] = project(rowSchema.parse(value), inner);
       } else {
         throw new Error(`the stub's embedded "${key}" is not a row`);
       }
@@ -208,95 +228,106 @@ export const STAGED_GIFT = {
   metadata: {},
 };
 
-export const TABLE_RULES: Record<
-  string,
-  { required: string[]; notNull: string[]; unique: string[][] }
-> = {
-  contribution_adjustments: {
-    required: [
-      "tenant_id",
-      "donation_id",
-      "adjustment_type",
-      "reason",
-      "source_surface",
-    ],
-    notNull: [
-      "id",
-      "tenant_id",
-      "donation_id",
-      "adjustment_type",
-      "status",
-      "effective_values",
-      "reason",
-      "source_surface",
-      "created_at",
-    ],
-    unique: [["tenant_id", "idempotency_key"]],
-  },
-  contribution_receipt_snapshots: {
-    required: ["tenant_id", "donation_id", "kind"],
-    notNull: [
-      "id",
-      "tenant_id",
-      "donation_id",
-      "kind",
-      "content",
-      "created_at",
-    ],
-    unique: [["adjustment_id", "kind"]],
-  },
-  email_send_logs: {
-    required: ["tenant_id", "idempotency_key", "correlation_id"],
-    notNull: [
-      "id",
-      "tenant_id",
-      "idempotency_key",
-      "correlation_id",
-      "status",
-      "recipient_count",
-      "message_type",
-      "requested_at",
-      "retry_count",
-      "metadata",
-    ],
-    unique: [
-      ["tenant_id", "idempotency_key"],
-      ["resend_message_id"],
-      ["tenant_id", "id"],
-    ],
-  },
-  staged_gifts: {
-    required: ["tenant_id", "donation_id", "amount", "intake_format"],
-    notNull: [
-      "id",
-      "tenant_id",
-      "donation_id",
-      "amount",
-      "currency",
-      "status",
-      "donor_match_status",
-      "allocation_status",
-      "receipt_status",
-      "crm_post_status",
-      "metadata",
-      "created_at",
-      "updated_at",
-      "intake_format",
-    ],
-    unique: [
-      ["donation_id"],
-      ["tenant_id", "id", "legal_entity_id"],
-      ["tenant_id", "id"],
-    ],
-  },
-};
+const rulesByTable = new Map([
+  [
+    "contribution_adjustments",
+    {
+      required: [
+        "tenant_id",
+        "donation_id",
+        "adjustment_type",
+        "reason",
+        "source_surface",
+      ],
+      notNull: [
+        "id",
+        "tenant_id",
+        "donation_id",
+        "adjustment_type",
+        "status",
+        "effective_values",
+        "reason",
+        "source_surface",
+        "created_at",
+      ],
+      unique: [["tenant_id", "idempotency_key"]],
+    },
+  ],
+  [
+    "contribution_receipt_snapshots",
+    {
+      required: ["tenant_id", "donation_id", "kind"],
+      notNull: [
+        "id",
+        "tenant_id",
+        "donation_id",
+        "kind",
+        "content",
+        "created_at",
+      ],
+      unique: [["adjustment_id", "kind"]],
+    },
+  ],
+  [
+    "email_send_logs",
+    {
+      required: ["tenant_id", "idempotency_key", "correlation_id"],
+      notNull: [
+        "id",
+        "tenant_id",
+        "idempotency_key",
+        "correlation_id",
+        "status",
+        "recipient_count",
+        "message_type",
+        "requested_at",
+        "retry_count",
+        "metadata",
+      ],
+      unique: [
+        ["tenant_id", "idempotency_key"],
+        ["resend_message_id"],
+        ["tenant_id", "id"],
+      ],
+    },
+  ],
+  [
+    "staged_gifts",
+    {
+      required: ["tenant_id", "donation_id", "amount", "intake_format"],
+      notNull: [
+        "id",
+        "tenant_id",
+        "donation_id",
+        "amount",
+        "currency",
+        "status",
+        "donor_match_status",
+        "allocation_status",
+        "receipt_status",
+        "crm_post_status",
+        "metadata",
+        "created_at",
+        "updated_at",
+        "intake_format",
+      ],
+      unique: [
+        ["donation_id"],
+        ["tenant_id", "id", "legal_entity_id"],
+        ["tenant_id", "id"],
+      ],
+    },
+  ],
+]);
+
+export const TABLE_RULES = Object.fromEntries(rulesByTable);
 
 function notNullRefusal(
   table: string,
   operation: "insert" | "update",
   payload: Row,
 ): { code: string; message: string } | null {
-  const rules = TABLE_RULES[table];
+  const rules = rulesByTable.get(table);
 
   if (!rules) {
     return null;
@@ -323,13 +354,15 @@ function notNullRefusal(
     : null;
 }
 
-const STORES: Record<string, (state: State) => Row[]> = {
-  email_send_logs: (state) => state.emailSendLogs,
-  contribution_receipt_snapshots: (state) => state.snapshots,
-  contribution_adjustments: (state) => state.adjustments,
-};
+const STORES = new Map(
+  Object.entries({
+    email_send_logs: (state: State) => state.emailSendLogs,
+    contribution_receipt_snapshots: (state: State) => state.snapshots,
+    contribution_adjustments: (state: State) => state.adjustments,
+  }),
+);
 
-const DEFAULTS: Record<string, Row> = {
+const DEFAULTS = {
   email_send_logs: { status: "pending" },
 };
 
@@ -339,7 +372,7 @@ function uniqueRefusal(
   rows: Row[],
   skip: ReadonlySet<Row>,
 ): { code: string; message: string } | null {
-  for (const key of TABLE_RULES[table]?.unique ?? []) {
+  for (const key of rulesByTable.get(table)?.unique ?? []) {
     if (
       key.some(
         (column) =>
@@ -512,11 +545,11 @@ export class QueryBuilder {
           }
 
           if (op === "eq") {
-            return !missing && String(actual) === value;
+            return !missing && String(scalar.parse(actual)) === value;
           }
 
           if (op === "neq") {
-            return !missing && String(actual) !== value;
+            return !missing && String(scalar.parse(actual)) !== value;
           }
 
           throw new Error(`the stub cannot filter ${column}.${op}.${value}`);
@@ -525,10 +558,7 @@ export class QueryBuilder {
     );
   }
 
-  private resolve(): {
-    data: unknown;
-    error: { code?: string; message: string } | null;
-  } {
+  private resolve() {
     const { state } = this;
 
     if (this.operation !== "select" && this.payload) {
@@ -539,12 +569,17 @@ export class QueryBuilder {
       }
     }
 
-    const store = STORES[this.table]?.(state);
+    const store = STORES.get(this.table)?.(state);
 
     if (store && this.operation === "insert" && this.payload) {
       const refused = uniqueRefusal(
         this.table,
-        { ...DEFAULTS[this.table], ...this.payload },
+        {
+          ...(this.table === "email_send_logs"
+            ? DEFAULTS.email_send_logs
+            : undefined),
+          ...this.payload,
+        },
         store,
         new Set(),
       );
@@ -622,7 +657,10 @@ export class QueryBuilder {
 
       case "donors": {
         const id = this.eqs.find(([column]) => column === "id")?.[1];
-        const own = typeof id === "string" ? state.donorRows?.[id] : undefined;
+
+        const donor = text.safeParse(id);
+
+        const own = donor.success ? state.donorRows?.[donor.data] : undefined;
 
         if (own) {
           return { data: structuredClone(own), error: null };
@@ -659,7 +697,7 @@ export class QueryBuilder {
 
         return {
           data: this.inValues.flatMap((id) => {
-            const row = WORKER_ROWS[id as string];
+            const row = workersById.get(text.parse(id));
 
             if (
               !row ||
@@ -679,7 +717,8 @@ export class QueryBuilder {
 
       case "funds": {
         if (
-          this.columns === "id, name, system_purpose, missionary_id" &&
+          this.columns.replaceAll(" ", "") ===
+            "id,name,system_purpose,missionary_id" &&
           state.failFundWorkers !== undefined &&
           state.failFundWorkers > 0
         ) {
@@ -802,8 +841,8 @@ export class QueryBuilder {
           state.emailSendLogs
             .filter((row) => this.matches(row))
             .sort((a, b) =>
-              String(b.requested_at ?? "").localeCompare(
-                String(a.requested_at ?? ""),
+              String(scalar.parse(b.requested_at) ?? "").localeCompare(
+                String(scalar.parse(a.requested_at) ?? ""),
               ),
             );
 
@@ -920,12 +959,7 @@ export class QueryBuilder {
     }
   }
 
-  then<T>(
-    onfulfilled: (value: {
-      data: unknown;
-      error: { code?: string; message: string } | null;
-    }) => T,
-  ): Promise<T> {
+  async result() {
     const gate =
       this.operation === "select"
         ? undefined
@@ -935,20 +969,22 @@ export class QueryBuilder {
             this.payload ?? {},
           );
 
-    return Promise.resolve(gate)
-      .then(() => this.resolve())
-      .then(onfulfilled);
+    await gate;
+
+    return this.resolve();
   }
 }
 
 function parseStubTimestampNs(value: unknown): bigint {
-  if (typeof value !== "string") {
+  const parsed = text.safeParse(value);
+
+  if (!parsed.success) {
     return 0n;
   }
 
   const match =
     /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(
-      value.trim(),
+      parsed.data.trim(),
     );
 
   if (!match) {
@@ -981,18 +1017,14 @@ function parseStubTimestampNs(value: unknown): bigint {
   return utcMs * 1_000_000n + BigInt(frac.slice(0, 9).padEnd(9, "0"));
 }
 
-async function runClaimCorrectionReceiptSnapshotStub(
-  state: State,
-  args: Record<string, unknown>,
-) {
-  const tenantId = String(args.p_tenant_id ?? "");
-  const donationId = String(args.p_donation_id ?? "");
+async function runClaimCorrectionReceiptSnapshotStub(state: State, args: Row) {
+  const tenantId = String(scalar.parse(args.p_tenant_id) ?? "");
+  const donationId = String(scalar.parse(args.p_donation_id) ?? "");
 
-  const adjustmentId =
-    typeof args.p_adjustment_id === "string" ? args.p_adjustment_id : null;
+  const adjustmentId = text.safeParse(args.p_adjustment_id).data ?? null;
 
-  const kind = String(args.p_kind ?? "");
-  const content = (args.p_content ?? {}) as Record<string, unknown>;
+  const kind = String(scalar.parse(args.p_kind) ?? "");
+  const content = args.p_content ?? {};
   const allowResend = args.p_allow_resend === true;
   const inFlightMs = Number(args.p_in_flight_ms ?? 300_000);
 
@@ -1025,7 +1057,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
           return otherNs > ownNs;
         }
 
-        return String(other.id) > adjustmentId;
+        return String(scalar.parse(other.id)) > adjustmentId;
       });
     } else {
       hasNewer = true;
@@ -1078,8 +1110,9 @@ async function runClaimCorrectionReceiptSnapshotStub(
       .filter(
         (log) =>
           log.tenant_id === tenantId &&
-          (log.metadata as Record<string, unknown> | undefined)
-            ?.receiptSnapshotId === snap.id &&
+          (isRecord(log.metadata)
+            ? log.metadata.receiptSnapshotId
+            : undefined) === snap.id &&
           !state.emailSendLogs.some(
             (other) =>
               other.tenant_id === log.tenant_id && other.resend_of === log.id,
@@ -1087,20 +1120,21 @@ async function runClaimCorrectionReceiptSnapshotStub(
       )
       .sort(
         (a, b) =>
-          String(b.requested_at ?? "").localeCompare(
-            String(a.requested_at ?? ""),
-          ) || String(b.id).localeCompare(String(a.id)),
+          String(scalar.parse(b.requested_at) ?? "").localeCompare(
+            String(scalar.parse(a.requested_at) ?? ""),
+          ) ||
+          String(scalar.parse(b.id)).localeCompare(String(scalar.parse(a.id))),
       );
 
     const latestLog = matchingLogs[0];
 
-    const lastStatus =
-      typeof latestLog?.status === "string" ? latestLog.status : null;
+    const lastStatus = text.safeParse(latestLog?.status).data ?? null;
 
-    const lastRequestedMs =
-      typeof latestLog?.requested_at === "string"
-        ? Date.parse(latestLog.requested_at)
-        : Number.NaN;
+    const requestedAt = text.safeParse(latestLog?.requested_at);
+
+    const lastRequestedMs = requestedAt.success
+      ? Date.parse(requestedAt.data)
+      : Number.NaN;
 
     if (
       lastStatus === "sent" ||
@@ -1159,10 +1193,11 @@ async function runClaimCorrectionReceiptSnapshotStub(
       };
     }
 
-    const snapCreatedMs =
-      typeof snap.created_at === "string"
-        ? Date.parse(snap.created_at)
-        : Number.NaN;
+    const createdAt = text.safeParse(snap.created_at);
+
+    const snapCreatedMs = createdAt.success
+      ? Date.parse(createdAt.data)
+      : Number.NaN;
 
     const inFlight =
       lastStatus === null || lastStatus === "pending"
@@ -1304,118 +1339,49 @@ async function runClaimCorrectionReceiptSnapshotStub(
   };
 }
 
+export function receiptMailRpc(state: State, name: string, args: Row) {
+  return mailRpc(
+    {
+      logs: state.emailSendLogs,
+      gift: (tenantId, giftId) =>
+        state.stagedGift.tenant_id === tenantId &&
+        state.stagedGift.id === giftId
+          ? state.stagedGift
+          : undefined,
+      gate: (table, operation, payload) =>
+        state.writeGate?.(table, operation, rowSchema.parse(payload)),
+      ops: state.ops,
+    },
+    name,
+    args,
+  );
+}
+
 export function stub(state: State): AdminSupabaseClient {
-  return {
-    from: (table: string) => new QueryBuilder(table, state),
-    rpc: async (name: string, args: Record<string, unknown> = {}) => {
-      const mail = await mailRpc(
-        {
-          logs: state.emailSendLogs,
-          gift: (tenantId, giftId) =>
-            state.stagedGift.tenant_id === tenantId &&
-            state.stagedGift.id === giftId
-              ? state.stagedGift
-              : undefined,
-          gate: state.writeGate,
-          ops: state.ops,
-        },
-        name,
-        args,
-      );
+  async function rpc(name: string, args: Row) {
+    const mail = await receiptMailRpc(state, name, args);
 
-      if (mail) {
-        return mail;
-      }
+    if (mail) {
+      return mail;
+    }
 
-      if (name === "apply_contribution_adjustment_locked") {
-        const key = args.p_idempotency_key;
+    if (name === "apply_contribution_adjustment_locked") {
+      const key = args.p_idempotency_key;
 
-        if (state.winnerRow && state.winnerRow.idempotency_key === key) {
-          const winner = state.winnerRow;
-          state.adjustments.push(winner);
-          state.winnerRow = undefined;
-
-          return {
-            data: [
-              {
-                adjustment_id: winner.id,
-                reused: true,
-                existing_donation_id: winner.donation_id,
-                existing_adjustment_type: winner.adjustment_type,
-                existing_effective_values: winner.effective_values,
-                stored_receipt_decision: winner.receipt_decision,
-                decision_recorded: Boolean(args.p_correction_request_id),
-              },
-            ],
-            error: null,
-          };
-        }
-
-        const existing =
-          typeof key === "string"
-            ? state.adjustments.find(
-                (row) =>
-                  row.tenant_id === args.p_tenant_id &&
-                  row.idempotency_key === key,
-              )
-            : undefined;
-
-        if (existing) {
-          return {
-            data: [
-              {
-                adjustment_id: existing.id,
-                reused: true,
-                existing_donation_id: existing.donation_id,
-                existing_adjustment_type: existing.adjustment_type,
-                existing_effective_values: existing.effective_values,
-                stored_receipt_decision: existing.receipt_decision,
-                decision_recorded: Boolean(args.p_correction_request_id),
-              },
-            ],
-            error: null,
-          };
-        }
-
-        await state.writeGate?.("contribution_adjustments", "insert", {
-          tenant_id: args.p_tenant_id,
-          donation_id: args.p_donation_id,
-          adjustment_type: args.p_adjustment_type,
-          effective_values: args.p_effective_values,
-          reason: args.p_reason,
-          idempotency_key: args.p_idempotency_key,
-        });
-        state.ops?.push("insert contribution_adjustments");
-
-        const row = {
-          id: `adj-${state.adjustments.length + 1}`,
-          tenant_id: args.p_tenant_id,
-          donation_id: args.p_donation_id,
-          adjustment_type: args.p_adjustment_type,
-          status: "applied",
-          effective_values: args.p_effective_values ?? {},
-          receipt_decision: args.p_expected_receipt_decision,
-          reason: args.p_reason,
-          actor_profile_id: args.p_actor_profile_id ?? null,
-          source_surface: args.p_source_surface,
-          base_revision: args.p_base_revision,
-          idempotency_key: args.p_idempotency_key ?? null,
-          created_at: new Date(
-            Date.UTC(2026, 5, 1, 0, 0, state.adjustments.length),
-          ).toISOString(),
-        };
-
-        state.adjustments.push(row);
+      if (state.winnerRow && state.winnerRow.idempotency_key === key) {
+        const winner = state.winnerRow;
+        state.adjustments.push(winner);
+        state.winnerRow = undefined;
 
         return {
           data: [
             {
-              adjustment_id: row.id,
-              reused: false,
-              existing_donation_id: row.donation_id,
-              existing_adjustment_type: row.adjustment_type,
-              existing_effective_values: row.effective_values,
-              stored_receipt_decision: row.receipt_decision,
+              adjustment_id: winner.id,
+              reused: true,
+              existing_donation_id: winner.donation_id,
+              existing_adjustment_type: winner.adjustment_type,
+              existing_effective_values: winner.effective_values,
+              stored_receipt_decision: winner.receipt_decision,
               decision_recorded: Boolean(args.p_correction_request_id),
             },
           ],
@@ -1423,84 +1389,203 @@ export function stub(state: State): AdminSupabaseClient {
         };
       }
 
-      if (name === "claim_correction_receipt_snapshot") {
-        return await runClaimCorrectionReceiptSnapshotStub(state, args);
+      const existing = text.safeParse(key).success
+        ? state.adjustments.find(
+            (row) =>
+              row.tenant_id === args.p_tenant_id && row.idempotency_key === key,
+          )
+        : undefined;
+
+      if (existing) {
+        return {
+          data: [
+            {
+              adjustment_id: existing.id,
+              reused: true,
+              existing_donation_id: existing.donation_id,
+              existing_adjustment_type: existing.adjustment_type,
+              existing_effective_values: existing.effective_values,
+              stored_receipt_decision: existing.receipt_decision,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
       }
 
-      if (name === "check_correction_receipt_claim_current") {
-        const tenantId = String(args.p_tenant_id ?? "");
-        const donationId = String(args.p_donation_id ?? "");
+      await state.writeGate?.("contribution_adjustments", "insert", {
+        tenant_id: args.p_tenant_id,
+        donation_id: args.p_donation_id,
+        adjustment_type: args.p_adjustment_type,
+        effective_values: args.p_effective_values,
+        reason: args.p_reason,
+        idempotency_key: args.p_idempotency_key,
+      });
+      state.ops?.push("insert contribution_adjustments");
 
-        const adjustmentId =
-          typeof args.p_adjustment_id === "string"
-            ? args.p_adjustment_id
-            : null;
+      const row = {
+        id: `adj-${state.adjustments.length + 1}`,
+        tenant_id: args.p_tenant_id,
+        donation_id: args.p_donation_id,
+        adjustment_type: args.p_adjustment_type,
+        status: "applied",
+        effective_values: args.p_effective_values ?? {},
+        receipt_decision: args.p_expected_receipt_decision,
+        reason: args.p_reason,
+        actor_profile_id: args.p_actor_profile_id ?? null,
+        source_surface: args.p_source_surface,
+        base_revision: args.p_base_revision,
+        idempotency_key: args.p_idempotency_key ?? null,
+        created_at: new Date(
+          Date.UTC(2026, 5, 1, 0, 0, state.adjustments.length),
+        ).toISOString(),
+      };
 
-        const snapshotId = String(args.p_snapshot_id ?? "");
+      state.adjustments.push(row);
 
-        const snapExists = state.snapshots.some(
+      return {
+        data: [
+          {
+            adjustment_id: row.id,
+            reused: false,
+            existing_donation_id: row.donation_id,
+            existing_adjustment_type: row.adjustment_type,
+            existing_effective_values: row.effective_values,
+            stored_receipt_decision: row.receipt_decision,
+            decision_recorded: Boolean(args.p_correction_request_id),
+          },
+        ],
+        error: null,
+      };
+    }
+
+    if (name === "claim_correction_receipt_snapshot") {
+      return await runClaimCorrectionReceiptSnapshotStub(state, args);
+    }
+
+    if (name === "check_correction_receipt_claim_current") {
+      const tenantId = String(scalar.parse(args.p_tenant_id) ?? "");
+      const donationId = String(scalar.parse(args.p_donation_id) ?? "");
+
+      const adjustmentId = text.safeParse(args.p_adjustment_id).data ?? null;
+
+      const snapshotId = String(scalar.parse(args.p_snapshot_id) ?? "");
+
+      const snapExists = state.snapshots.some(
+        (row) =>
+          row.tenant_id === tenantId &&
+          row.donation_id === donationId &&
+          row.id === snapshotId &&
+          row.kind === "email" &&
+          (adjustmentId === null || row.adjustment_id === adjustmentId),
+      );
+
+      if (!snapExists) {
+        return { data: false, error: null };
+      }
+
+      if (adjustmentId === null) {
+        const anyApplied = state.adjustments.some(
           (row) =>
             row.tenant_id === tenantId &&
             row.donation_id === donationId &&
-            row.id === snapshotId &&
-            row.kind === "email" &&
-            (adjustmentId === null || row.adjustment_id === adjustmentId),
-        );
-
-        if (!snapExists) {
-          return { data: false, error: null };
-        }
-
-        if (adjustmentId === null) {
-          const anyApplied = state.adjustments.some(
-            (row) =>
-              row.tenant_id === tenantId &&
-              row.donation_id === donationId &&
-              row.status === "applied",
-          );
-
-          return { data: !anyApplied, error: null };
-        }
-
-        const own = state.adjustments.find(
-          (row) =>
-            row.tenant_id === tenantId &&
-            row.donation_id === donationId &&
-            row.id === adjustmentId &&
             row.status === "applied",
         );
 
-        if (!own) {
-          return { data: false, error: null };
-        }
-
-        const ownNs = parseStubTimestampNs(own.created_at);
-
-        const hasNewer = state.adjustments.some((other) => {
-          if (
-            other.tenant_id !== tenantId ||
-            other.donation_id !== donationId ||
-            other.status !== "applied" ||
-            other.id === adjustmentId
-          ) {
-            return false;
-          }
-
-          const otherNs = parseStubTimestampNs(other.created_at);
-
-          if (otherNs !== ownNs) {
-            return otherNs > ownNs;
-          }
-
-          return String(other.id) > adjustmentId;
-        });
-
-        return { data: !hasNewer, error: null };
+        return { data: !anyApplied, error: null };
       }
 
-      return { data: null, error: null };
-    },
-  } as unknown as AdminSupabaseClient;
+      const own = state.adjustments.find(
+        (row) =>
+          row.tenant_id === tenantId &&
+          row.donation_id === donationId &&
+          row.id === adjustmentId &&
+          row.status === "applied",
+      );
+
+      if (!own) {
+        return { data: false, error: null };
+      }
+
+      const ownNs = parseStubTimestampNs(own.created_at);
+
+      const hasNewer = state.adjustments.some((other) => {
+        if (
+          other.tenant_id !== tenantId ||
+          other.donation_id !== donationId ||
+          other.status !== "applied" ||
+          other.id === adjustmentId
+        ) {
+          return false;
+        }
+
+        const otherNs = parseStubTimestampNs(other.created_at);
+
+        if (otherNs !== ownNs) {
+          return otherNs > ownNs;
+        }
+
+        return String(scalar.parse(other.id)) > adjustmentId;
+      });
+
+      return { data: !hasNewer, error: null };
+    }
+
+    return { data: null, error: null };
+  }
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table.startsWith("rpc/")) {
+      const result = await rpc(
+        table.slice(4),
+        await parsePostgrestJsonBody(init, rowSchema),
+      );
+
+      return result.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result.data);
+    }
+
+    const query = new QueryBuilder(table, state);
+
+    if (init?.method === "POST") {
+      query.insert(await parsePostgrestJsonBody(init, rowSchema));
+    }
+
+    if (init?.method === "PATCH") {
+      query.update(await parsePostgrestJsonBody(init, rowSchema));
+    }
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "or") {
+        query.or(filter.slice(1, -1));
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("neq.")) {
+        query.neq(column, filter.slice(4));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
+      }
+    }
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      query.single();
+    }
+
+    const result = await query.result();
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
+  });
 }
 
 export const allocation = (
@@ -1540,12 +1625,16 @@ export const workerNameLookups = (state: State) =>
       table === "missionaries" && /\bworker_public_name\b/.test(columns),
   ).length;
 
+const designationContent = z.object({
+  designationLines: z.array(
+    z.object({
+      missionaryId: text.nullable(),
+      missionaryName: text.nullable(),
+    }),
+  ),
+});
+
 export const namesOf = (content: unknown) =>
-  (
-    content as {
-      designationLines: {
-        missionaryId: string | null;
-        missionaryName: string | null;
-      }[];
-    }
-  ).designationLines.map((line) => [line.missionaryId, line.missionaryName]);
+  designationContent
+    .parse(content)
+    .designationLines.map((line) => [line.missionaryId, line.missionaryName]);

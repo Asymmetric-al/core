@@ -1,5 +1,11 @@
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
+import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -21,9 +27,6 @@ const {
   getAdminClientMock,
   loadContributionDetailMock,
   loadCorrectionApprovalPolicyMock,
-  getAuthContextMock,
-  requireRoleMock,
-  projectResultMock,
   revalidateTagMock,
   rpcMock,
 } = vi.hoisted(() => ({
@@ -31,35 +34,18 @@ const {
   getAdminClientMock: vi.fn(),
   loadContributionDetailMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-  requireRoleMock: vi.fn(),
-  projectResultMock: vi.fn(),
   revalidateTagMock: vi.fn(),
-  rpcMock: vi.fn(),
+  rpcMock:
+    vi.fn<
+      (
+        name: string,
+        parameters: import("@asym/database/types").JsonObject,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >(),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: getAuthContextMock,
-  requestScopeOf: (auth: { tenantId: string }) => ({
-    tenantId: auth.tenantId,
-    assignmentId: "assignment-1",
-  }),
-  requireAuth: vi.fn(),
-  requireRole: requireRoleMock,
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
 }));
 
 vi.mock("next/cache", () => ({ revalidateTag: revalidateTagMock }));
@@ -70,45 +56,14 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/dependencies",
-  () => ({ createContributionActionDependencies: () => ({}) }),
-);
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: async () => ({ rpc: rpcMock }),
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
-
-vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
+    >()),
     loadContributionDetailFromSupabase: loadContributionDetailMock,
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
-);
-
-vi.mock(
-  import("../../../../../packages/api/src/admin/contribution-operations/viewer-projection"),
-  async (original) => {
-    const actual = await original();
-
-    return {
-      ...actual,
-      projectContributionActionResultForViewer: (
-        ...args: Parameters<
-          typeof actual.projectContributionActionResultForViewer
-        >
-      ) => {
-        projectResultMock();
-
-        return actual.projectContributionActionResultForViewer(...args);
-      },
-    };
-  },
 );
 
 const DONATION_ID = "11111111-1111-4111-8111-111111111111";
@@ -116,23 +71,48 @@ const STAGED_GIFT_ID = "33333333-3333-4333-8333-333333333333";
 const DONOR_ID = "55555555-5555-4555-8555-555555555555";
 const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 
-function auth(tenantId = "tenant-1") {
-  return {
-    userId: "user-1",
-    email: "finance@example.test",
-    tenantId,
-    role: "admin",
-    memberships: [],
-    profileId: "profile-1",
-    isAuthenticated: true,
-    capabilities: [
-      "admin.gifts.manage",
-      "contributions.view_detail",
-      "contributions.apply_corrections",
-      "contributions.manage_receipts",
-    ],
-  };
+const tenants = new Map([
+  ["tenant-1", "10000000-0000-4000-8000-000000000001"],
+  ["tenant-2", "10000000-0000-4000-8000-000000000002"],
+]);
+
+const primaryTenant = z.string().parse(tenants.get("tenant-1"));
+let actor: Caller;
+
+function useActor(tenantId: string, denied = false) {
+  actor = { ...administrator, tenantId, email: "finance@example.test" };
+
+  if (denied) {
+    actor = { ...actor, role: "donor", staffRole: null, isTenantAdmin: false };
+  }
+
+  vi.stubGlobal(
+    "fetch",
+    callerFetch(
+      actor,
+      async (url, request) => {
+        const { pathname } = url;
+
+        if (!pathname.includes("/rpc/")) {
+          throw new Error("Expected session RPC");
+        }
+
+        const name = z.string().parse(pathname.split("/").at(-1));
+        const args = z.record(z.string(), z.json()).parse(await request.json());
+        const { data, error } = await rpcMock(name, args);
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 400,
+        });
+      },
+      "caller-jwt",
+    ),
+  );
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function giftDetail(tenantId: string) {
   const source: ContributionDetailInput = {
@@ -190,14 +170,16 @@ function giftDetail(tenantId: string) {
   return buildContributionDetail(source);
 }
 
-function actionRequest(body: Record<string, unknown>): NextRequest {
+function actionRequest(
+  body: import("@asym/database/types").JsonObject,
+): NextRequest {
   return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/actions",
     {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer caller-jwt",
+        ...callerHeaders(actor, "caller-jwt"),
       },
       body: JSON.stringify(body),
     },
@@ -249,10 +231,21 @@ function expectContributionInvalidation(tenantId: string) {
   ]);
 }
 
+function unreadableDetail() {
+  const detail = giftDetail(primaryTenant);
+
+  return {
+    ...detail,
+    get actionAvailability(): never {
+      throw new Error("Projection unavailable");
+    },
+  };
+}
+
 describe("contribution route cache invalidation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    getAuthContextMock.mockResolvedValue(auth());
+    useActor(primaryTenant);
     getAdminClientMock.mockImplementation(() => {
       throw new Error("approve and relink take no service-role client");
     });
@@ -268,8 +261,9 @@ describe("contribution route cache invalidation", () => {
 
   it.each(["tenant-1", "tenant-2"])(
     "invalidates Contributions after an applied direct action for %s (D-18, AL-2681: the applied action is a donor relink run on the caller's session, not a mocked shared executor)",
-    async (tenantId) => {
-      getAuthContextMock.mockResolvedValue(auth(tenantId));
+    async (label) => {
+      const tenantId = z.string().parse(tenants.get(label));
+      useActor(tenantId);
 
       const response = await POST(relinkRequest());
 
@@ -352,9 +346,7 @@ describe("contribution route cache invalidation", () => {
   );
 
   it("does not invalidate for a role-denied direct request", async () => {
-    requireRoleMock.mockImplementation(() => {
-      throw new ApiHttpError(403, "Forbidden");
-    });
+    useActor(primaryTenant, true);
 
     const response = await POST(relinkRequest());
 
@@ -364,21 +356,21 @@ describe("contribution route cache invalidation", () => {
   });
 
   it("invalidates an applied direct write before a later projection failure", async () => {
-    projectResultMock.mockImplementationOnce(() => {
-      throw new Error("Projection unavailable");
-    });
+    loadContributionDetailMock
+      .mockResolvedValueOnce(giftDetail(primaryTenant))
+      .mockResolvedValueOnce(unreadableDetail());
 
     const response = await POST(relinkRequest());
 
     expect(response.status).toBe(500);
-    expectContributionInvalidation("tenant-1");
+    expectContributionInvalidation(primaryTenant);
   });
 });
 
 describe("the single receipt resend's cache invalidation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    getAuthContextMock.mockResolvedValue(auth());
+    useActor(primaryTenant);
     getAdminClientMock.mockReturnValue({
       client: { from: vi.fn() },
       error: null,
@@ -389,8 +381,9 @@ describe("the single receipt resend's cache invalidation", () => {
 
   it.each(["tenant-1", "tenant-2"])(
     "invalidates Contributions after an applied direct action for %s",
-    async (tenantId) => {
-      getAuthContextMock.mockResolvedValue(auth(tenantId));
+    async (label) => {
+      const tenantId = z.string().parse(tenants.get(label));
+      useActor(tenantId);
 
       const response = await POST(resendRequest());
 
@@ -456,9 +449,7 @@ describe("the single receipt resend's cache invalidation", () => {
   );
 
   it("does not invalidate for a role-denied direct request", async () => {
-    requireRoleMock.mockImplementation(() => {
-      throw new ApiHttpError(403, "Forbidden");
-    });
+    useActor(primaryTenant, true);
 
     const response = await POST(resendRequest());
 
@@ -468,13 +459,13 @@ describe("the single receipt resend's cache invalidation", () => {
   });
 
   it("invalidates an applied direct write before a later projection failure", async () => {
-    projectResultMock.mockImplementationOnce(() => {
-      throw new Error("Projection unavailable");
-    });
+    executeContributionActionMock.mockResolvedValueOnce(
+      appliedResult({ canonicalContribution: unreadableDetail() }),
+    );
 
     const response = await POST(resendRequest());
 
     expect(response.status).toBe(500);
-    expectContributionInvalidation("tenant-1");
+    expectContributionInvalidation(primaryTenant);
   });
 });

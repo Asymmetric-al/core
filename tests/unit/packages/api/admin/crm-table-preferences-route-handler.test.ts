@@ -130,10 +130,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
 function putRequest(
   body: Record<string, Json>,
   headers: Record<string, string> = {},

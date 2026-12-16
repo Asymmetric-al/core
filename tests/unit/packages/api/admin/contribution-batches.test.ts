@@ -1,3 +1,11 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { createHash } from "node:crypto";
 
 import { assert, describe, expect, it, vi } from "vitest";
@@ -19,10 +27,8 @@ import {
   processPersistedContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
-import {
-  StrictTableQuery,
-  strictTableClient,
-} from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { strictReadFetch } from "./organization-funds-fixture";
+import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 const spies = vi.hoisted(() => ({
   proof: vi.fn(),
@@ -54,7 +60,100 @@ vi.mock(
   }),
 );
 
-type MemoryRow = Record<string, unknown>;
+type MemoryRow = JsonObject;
+
+const batchTable = "contribution_operation_batches";
+const itemTable = "contribution_operation_batch_items";
+const change = z.record(z.string(), z.json());
+
+function persistedClient(options: {
+  batch?: MemoryRow;
+  candidates?: (limit: number) => MemoryRow[];
+  summary?: () => MemoryRow[];
+  onBatch?: (patch: MemoryRow) => void;
+  onItem?: (patch: MemoryRow, params: URLSearchParams) => string | null;
+  onClaim?: (ids: string[]) => void;
+  failure?: string;
+}) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.split("/").at(-1);
+
+    if (table !== batchTable && table !== itemTable) {
+      throw new Error(`Unexpected batch table ${table}`);
+    }
+
+    if (options.failure) {
+      return Response.json({ message: options.failure }, { status: 400 });
+    }
+
+    if (searchParams.get("tenant_id") !== "eq.tenant_1") {
+      throw new Error("Missing batch tenant filter");
+    }
+
+    if (init?.method === "PATCH") {
+      const patch = await parsePostgrestJsonBody(init, change);
+
+      if (table === batchTable) {
+        options.onBatch?.(patch);
+      } else {
+        const failure = options.onItem?.(patch, searchParams);
+
+        if (failure) {
+          return Response.json({ message: failure }, { status: 400 });
+        }
+
+        if (patch.status === "running" && searchParams.get("select") === "id") {
+          const ids = z
+            .string()
+            .regex(/^in\.\(.+\)$/)
+            .parse(searchParams.get("id"))
+            .slice(4, -1)
+            .split(",");
+
+          options.onClaim?.(ids);
+
+          return Response.json(ids.map((id) => ({ id })));
+        }
+      }
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (table === batchTable && options.batch) {
+      return Response.json(options.batch);
+    }
+
+    if (
+      table === itemTable &&
+      searchParams.has("limit") &&
+      options.candidates
+    ) {
+      const limit = z.coerce
+        .number()
+        .int()
+        .positive()
+        .parse(searchParams.get("limit"));
+
+      return Response.json(options.candidates(limit));
+    }
+
+    if (table === itemTable && !searchParams.has("limit") && options.summary) {
+      return Response.json(options.summary());
+    }
+
+    throw new Error(`Unexpected batch read: ${pathname}?${searchParams}`);
+  });
+}
+
+function summaryItem(
+  id: string,
+  status: string,
+  taskId: string | null = null,
+  updatedAt = new Date().toISOString(),
+) {
+  return { id, status, task_id: taskId, updated_at: updatedAt };
+}
 
 function memoryClient(tables: Record<string, MemoryRow[]>) {
   const calls: string[] = [];
@@ -122,26 +221,26 @@ function memoryClient(tables: Record<string, MemoryRow[]>) {
             };
           };
 
-          const chain = {
+          class Update extends SupabaseQuery<ReturnType<typeof apply>> {
             eq(column: string, value: unknown) {
               filters.push((row) => row[column] === value);
 
-              return chain;
-            },
+              return this;
+            }
             in(column: string, values: unknown[]) {
               filters.push((row) => values.includes(row[column]));
 
-              return chain;
-            },
+              return this;
+            }
             select() {
-              return chain;
-            },
-            then<A>(resolve: (value: ReturnType<typeof apply>) => A) {
-              return Promise.resolve(apply()).then(resolve);
-            },
-          };
+              return this;
+            }
+            protected result() {
+              return Promise.resolve(apply());
+            }
+          }
 
-          return chain;
+          return new Update();
         },
       });
     },
@@ -213,7 +312,7 @@ const RETIRED_CORRECTION_TEXT =
   "Legacy contribution corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
 
 function unwrittenBatchFixture(operation: string, ageMinutes: number) {
-  const batchUpdates: Record<string, unknown>[] = [];
+  const batchUpdates: MemoryRow[] = [];
 
   const batch = {
     id: "batch_1",
@@ -228,7 +327,7 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
     created_at: new Date(Date.now() - ageMinutes * 60_000).toISOString(),
   };
 
-  const reads = strictTableClient({
+  const read = strictReadFetch({
     contribution_operation_batches: [
       batch,
       { ...batch, tenant_id: "tenant_2", total_count: 9 },
@@ -243,24 +342,23 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
     ],
   });
 
-  const supabaseAdmin = {
-    from(table: string) {
-      return Object.assign(reads.from(table), {
-        update(payload: Record<string, unknown>) {
-          if (table === "contribution_operation_batches") {
-            batchUpdates.push(payload);
-          }
+  const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-          const done = Object.assign(Promise.resolve({ error: null }), {
-            eq: () => done,
-            in: () => done,
-          });
+    const table = z
+      .enum([batchTable, itemTable])
+      .parse(pathname.split("/").at(-1));
 
-          return done;
-        },
-      });
-    },
-  };
+    if (init?.method === "PATCH") {
+      if (table === batchTable) {
+        batchUpdates.push(await parsePostgrestJsonBody(init, change));
+      }
+
+      return new Response(null, { status: 204 });
+    }
+
+    return await read(input, init);
+  });
 
   return { batchUpdates, supabaseAdmin };
 }
@@ -630,111 +728,36 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("executes persisted batches with stored reason and confirmation", async () => {
-    const itemUpdates: Record<string, unknown>[] = [];
-    const batchUpdates: Record<string, unknown>[] = [];
+    const itemUpdates: MemoryRow[] = [];
+    const batchUpdates: MemoryRow[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
-        let activeItemUpdate: Record<string, unknown> | null = null;
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns === "id" &&
-              activeItemUpdate?.status === "running"
-            ) {
-              itemSelectMode = "claim-update";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              itemUpdates.push(payload);
-              activeItemUpdate = payload;
-            } else {
-              batchUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({
-              data: [
-                {
-                  id: "item_1",
-                  donation_id: "donation_1",
-                  staged_gift_id: "staged_1",
-                  payload: { amount: 2500 },
-                },
-              ],
-              error: null,
-            }) as never;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "summary"
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "succeeded",
-                        task_id: "task_1",
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  }
-                : table === "contribution_operation_batch_items" &&
-                    itemSelectMode === "claim-update"
-                  ? {
-                      data: [{ id: "item_1" }],
-                      error: null,
-                    }
-                  : { error: null };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      onItem: (patch) => {
+        itemUpdates.push(patch);
+
+        return null;
+      },
+      candidates: () => [
+        {
+          id: "item_1",
+          donation_id: "donation_1",
+          staged_gift_id: "staged_1",
+          payload: { amount: 2500 },
+        },
+      ],
+      summary: () => [summaryItem("item_1", "succeeded", "task_1")],
+    });
 
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
@@ -742,7 +765,7 @@ describe("bulk contribution preview and execution", () => {
     });
 
     await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -778,83 +801,44 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("retires persisted crm_repost batches without claiming items into the executor", async () => {
-    const itemUpdates: Record<string, unknown>[] = [];
-    const batchUpdates: Record<string, unknown>[] = [];
+    const itemUpdates: MemoryRow[] = [];
+    const batchUpdates: MemoryRow[] = [];
     let openItemsFailed = false;
 
-    const supabaseAdmin = {
-      from(table: string) {
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "crm_repost",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk repost",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-              created_at: new Date().toISOString(),
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              itemUpdates.push(payload);
-
-              if (payload.status === "failed") {
-                openItemsFailed = true;
-              }
-            } else {
-              batchUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          limit(): never {
-            throw new Error("Retired batches must not claim pending items.");
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value = {
-              data: [
-                {
-                  id: "item_1",
-                  status: openItemsFailed ? "failed" : "pending",
-                  task_id: null,
-                  updated_at: new Date().toISOString(),
-                },
-              ],
-              error: null,
-            };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "crm_repost",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk repost",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
+        created_at: new Date().toISOString(),
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      onItem: (patch) => {
+        itemUpdates.push(patch);
+
+        if (patch.status === "failed") {
+          openItemsFailed = true;
+        }
+
+        return null;
+      },
+      candidates: () => {
+        throw new Error("Retired batches must not claim pending items.");
+      },
+      summary: () => [
+        summaryItem("item_1", openItemsFailed ? "failed" : "pending"),
+      ],
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -866,12 +850,15 @@ describe("bulk contribution preview and execution", () => {
     // Legacy rows retire cleanly: no executor call means no per-item
     // missing-dependency failures and no provider-failed follow-up tasks.
     expect(executeContributionAction).not.toHaveBeenCalled();
+
+    const retiredMessage: unknown = expect.stringMatching(
+      /no longer an active product workflow/i,
+    );
+
     expect(itemUpdates).toContainEqual(
       expect.objectContaining({
         status: "failed",
-        error_message: expect.stringMatching(
-          /no longer an active product workflow/i,
-        ),
+        error_message: retiredMessage,
       }),
     );
     expect(batchUpdates[0]).toEqual(
@@ -913,119 +900,29 @@ describe("bulk contribution preview and execution", () => {
     let requestedLimit: number | null = null;
     let claimedIds: string[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
-        let activeItemUpdate: Record<string, unknown> | null = null;
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns === "id" &&
-              activeItemUpdate?.status === "running"
-            ) {
-              itemSelectMode = "claim-update";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in(column: string, values: string[]) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              column === "id"
-            ) {
-              claimedIds = [...values];
-            }
-
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              activeItemUpdate = payload;
-            }
-
-            return builder;
-          },
-          limit(limit: number) {
-            requestedLimit = limit;
-
-            return Promise.resolve({
-              data: pendingRows.slice(0, limit),
-              error: null,
-            }) as never;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "claim-update"
-                ? {
-                    data: claimedIds.map((id) => ({ id })),
-                    error: null,
-                  }
-                : table === "contribution_operation_batch_items" &&
-                    itemSelectMode === "summary"
-                  ? {
-                      data: [
-                        {
-                          id: "item_1",
-                          status: "succeeded",
-                          task_id: null,
-                          updated_at: new Date().toISOString(),
-                        },
-                        {
-                          id: "item_2",
-                          status: "succeeded",
-                          task_id: null,
-                          updated_at: new Date().toISOString(),
-                        },
-                        {
-                          id: "item_3",
-                          status: "pending",
-                          task_id: null,
-                          updated_at: new Date().toISOString(),
-                        },
-                      ],
-                      error: null,
-                    }
-                  : { error: null };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      candidates: (limit) => {
+        requestedLimit = limit;
+
+        return pendingRows.slice(0, limit);
+      },
+      onClaim: (ids) => {
+        claimedIds = ids;
+      },
+      summary: () => [
+        summaryItem("item_1", "succeeded"),
+        summaryItem("item_2", "succeeded"),
+        summaryItem("item_3", "pending"),
+      ],
+    });
 
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
@@ -1033,7 +930,7 @@ describe("bulk contribution preview and execution", () => {
     });
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1057,132 +954,46 @@ describe("bulk contribution preview and execution", () => {
   it("updates persisted duplicate contribution rows by batch item id", async () => {
     const itemUpdates: {
       id: string;
-      payload: Record<string, unknown>;
+      payload: MemoryRow;
     }[] = [];
 
-    let activeItemUpdate: Record<string, unknown> | null = null;
-
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns === "id" &&
-              activeItemUpdate?.status === "running"
-            ) {
-              itemSelectMode = "claim-update";
-            }
-
-            return builder;
-          },
-          eq(column: string, value: unknown) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              column === "id" &&
-              activeItemUpdate
-            ) {
-              itemUpdates.push({
-                id: String(value),
-                payload: activeItemUpdate,
-              });
-            }
-
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              activeItemUpdate = payload;
-            }
-
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({
-              data: [
-                {
-                  id: "item_1",
-                  donation_id: "donation_1",
-                  staged_gift_id: "staged_1",
-                  payload: { amount: 2500 },
-                },
-                {
-                  id: "item_2",
-                  donation_id: "donation_1",
-                  staged_gift_id: "staged_2",
-                  payload: { amount: 5000 },
-                },
-              ],
-              error: null,
-            }) as never;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "summary"
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "succeeded",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                      {
-                        id: "item_2",
-                        status: "failed",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  }
-                : table === "contribution_operation_batch_items" &&
-                    itemSelectMode === "claim-update"
-                  ? {
-                      data: [{ id: "item_1" }, { id: "item_2" }],
-                      error: null,
-                    }
-                  : { error: null };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      candidates: () => [
+        {
+          id: "item_1",
+          donation_id: "donation_1",
+          staged_gift_id: "staged_1",
+          payload: { amount: 2500 },
+        },
+        {
+          id: "item_2",
+          donation_id: "donation_1",
+          staged_gift_id: "staged_2",
+          payload: { amount: 5000 },
+        },
+      ],
+      onItem: (payload, params) => {
+        const id = params.get("id");
+
+        if (id?.startsWith("eq.")) {
+          itemUpdates.push({ id: id.slice(3), payload });
+        }
+
+        return null;
+      },
+      summary: () => [
+        summaryItem("item_1", "succeeded"),
+        summaryItem("item_2", "failed"),
+      ],
+    });
 
     const executeContributionAction = vi
       .fn()
@@ -1190,7 +1001,7 @@ describe("bulk contribution preview and execution", () => {
       .mockRejectedValueOnce(new Error("second item failed"));
 
     await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1198,109 +1009,50 @@ describe("bulk contribution preview and execution", () => {
       executeContributionAction,
     });
 
+    const succeeded: unknown = expect.objectContaining({
+      status: "succeeded",
+      operation_audit_event_id: "audit_1",
+    });
+
+    const failed: unknown = expect.objectContaining({
+      status: "failed",
+      error_message: "second item failed",
+    });
+
     expect(itemUpdates).toEqual([
-      {
-        id: "item_1",
-        payload: expect.objectContaining({
-          status: "succeeded",
-          operation_audit_event_id: "audit_1",
-        }),
-      },
-      {
-        id: "item_2",
-        payload: expect.objectContaining({
-          status: "failed",
-          error_message: "second item failed",
-        }),
-      },
+      { id: "item_1", payload: succeeded },
+      { id: "item_2", payload: failed },
     ]);
   });
 
   it("does not mark successful actions failed when result persistence fails", async () => {
-    const itemUpdates: Record<string, unknown>[] = [];
-    let activeItemUpdate: Record<string, unknown> | null = null;
+    const itemUpdates: MemoryRow[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim-update" | "summary" = "summary";
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns === "id" &&
-              activeItemUpdate?.status === "running"
-            ) {
-              itemSelectMode = "claim-update";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              activeItemUpdate = payload;
-              itemUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({
-              data: [
-                {
-                  id: "item_1",
-                  donation_id: "donation_1",
-                  staged_gift_id: "staged_1",
-                  payload: { amount: 2500 },
-                },
-              ],
-              error: null,
-            }) as never;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              error: { message: string } | null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const error =
-              table === "contribution_operation_batch_items" &&
-              activeItemUpdate?.status === "succeeded"
-                ? { message: "result persistence failed" }
-                : null;
-
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "claim-update"
-                ? { data: [{ id: "item_1" }], error: null }
-                : { error };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      candidates: () => [
+        {
+          id: "item_1",
+          donation_id: "donation_1",
+          staged_gift_id: "staged_1",
+          payload: { amount: 2500 },
+        },
+      ],
+      onItem: (patch) => {
+        itemUpdates.push(patch);
+
+        return patch.status === "succeeded"
+          ? "result persistence failed"
+          : null;
+      },
+    });
 
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
@@ -1309,7 +1061,7 @@ describe("bulk contribution preview and execution", () => {
 
     await expect(
       processPersistedContributionBatch({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
         actorProfileId: "actor_1",
@@ -1326,39 +1078,24 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("does not rerun already finished persisted batches", async () => {
-    const supabaseAdmin = {
-      from() {
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "refund",
-              source_surface: "contribution_hub",
-              status: "complete",
-              processed_count: 3,
-              succeeded_count: 2,
-              skipped_count: 0,
-              failed_count: 1,
-              follow_up_task_count: 1,
-            },
-            error: null,
-          }),
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "refund",
+        source_surface: "contribution_hub",
+        status: "complete",
+        processed_count: 3,
+        succeeded_count: 2,
+        skipped_count: 0,
+        failed_count: 1,
+        follow_up_task_count: 1,
       },
-    };
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1377,43 +1114,27 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("refuses to process an immediate batch its creating request is still sending", async () => {
-    const supabaseAdmin = {
-      from() {
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          update: vi.fn(() => builder),
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              execution_mode: "immediate",
-              created_by_profile_id: "actor_1",
-              processed_count: 0,
-              succeeded_count: 0,
-              skipped_count: 0,
-              failed_count: 0,
-              follow_up_task_count: 0,
-            },
-            error: null,
-          }),
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        execution_mode: "immediate",
+        created_by_profile_id: "actor_1",
+        processed_count: 0,
+        succeeded_count: 0,
+        skipped_count: 0,
+        failed_count: 0,
+        follow_up_task_count: 0,
       },
-    };
+    });
 
     const executeContributionAction = vi.fn();
 
     await expect(
       processPersistedContributionBatch({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
         actorProfileId: "actor_1",
@@ -1427,36 +1148,21 @@ describe("bulk contribution preview and execution", () => {
   it("requires the batch creator to process a persisted background batch", async () => {
     const executeContributionAction = vi.fn();
 
-    const supabaseAdmin = {
-      from() {
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "refund",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-              created_by_profile_id: "actor_2",
-            },
-            error: null,
-          }),
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "refund",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
+        created_by_profile_id: "actor_2",
       },
-    };
+    });
 
     await expect(
       processPersistedContributionBatch({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
         actorProfileId: "actor_1",
@@ -1469,89 +1175,33 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("finalizes the batch when no pending rows are claimed", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "summary" = "summary";
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "contribution_hub",
-              status: "running",
-              processed_count: 1,
-              succeeded_count: 1,
-              skipped_count: 0,
-              failed_count: 0,
-              follow_up_task_count: 0,
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({ data: [], error: null }) as never;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "summary"
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "succeeded",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  }
-                : { error: null };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "contribution_hub",
+        status: "running",
+        processed_count: 1,
+        succeeded_count: 1,
+        skipped_count: 0,
+        failed_count: 0,
+        follow_up_task_count: 0,
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      candidates: () => [],
+      summary: () => [summaryItem("item_1", "succeeded")],
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1572,75 +1222,27 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("uses immediate-mode terminal status semantics for persisted finalization", async () => {
-    async function finalizeWithSummaryRows(
-      summaryRows: Record<string, unknown>[],
-    ) {
-      const batchUpdates: Record<string, unknown>[] = [];
+    async function finalizeWithSummaryRows(summaryRows: MemoryRow[]) {
+      const batchUpdates: MemoryRow[] = [];
 
-      const supabaseAdmin = {
-        from(table: string) {
-          let itemSelectMode: "claim" | "summary" = "summary";
-
-          const builder = {
-            select(columns?: string) {
-              if (
-                table === "contribution_operation_batch_items" &&
-                columns?.includes("donation_id")
-              ) {
-                itemSelectMode = "claim";
-              }
-
-              return builder;
-            },
-            eq() {
-              return builder;
-            },
-            order() {
-              return builder;
-            },
-            single: async () => ({
-              data: {
-                id: "batch_1",
-                operation: "resend_receipt",
-                source_surface: "contribution_hub",
-                status: "running",
-                reason: "bulk refund",
-                confirmation_snapshot: { confirmationToken: "confirm_1" },
-              },
-              error: null,
-            }),
-            update(payload: Record<string, unknown>) {
-              if (table === "contribution_operation_batches") {
-                batchUpdates.push(payload);
-              }
-
-              return builder;
-            },
-            limit() {
-              return Promise.resolve({ data: [], error: null }) as never;
-            },
-            then<TResult>(
-              onfulfilled: (value: {
-                data?: Record<string, unknown>[];
-                error: null;
-              }) => TResult,
-            ): Promise<TResult> {
-              const value =
-                table === "contribution_operation_batch_items" &&
-                itemSelectMode === "summary"
-                  ? { data: summaryRows, error: null }
-                  : { error: null };
-
-              return Promise.resolve(value).then(onfulfilled);
-            },
-          };
-
-          return builder;
+      const supabaseAdmin = persistedClient({
+        batch: {
+          id: "batch_1",
+          operation: "resend_receipt",
+          source_surface: "contribution_hub",
+          status: "running",
+          reason: "bulk refund",
+          confirmation_snapshot: { confirmationToken: "confirm_1" },
         },
-      };
+        onBatch: (patch) => {
+          batchUpdates.push(patch);
+        },
+        candidates: () => [],
+        summary: () => summaryRows,
+      });
 
       const result = await processPersistedContributionBatch({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
         actorProfileId: "actor_1",
@@ -1686,84 +1288,28 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("does not complete the batch while claimed rows are still running", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "summary" = "summary";
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({ data: [], error: null }) as never;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            const value =
-              table === "contribution_operation_batch_items" &&
-              itemSelectMode === "summary"
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "running",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  }
-                : { error: null };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      candidates: () => [],
+      summary: () => [summaryItem("item_1", "running")],
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1790,7 +1336,7 @@ describe("bulk contribution preview and execution", () => {
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1822,7 +1368,7 @@ describe("bulk contribution preview and execution", () => {
       const executeContributionAction = vi.fn();
 
       const result = await processPersistedContributionBatch({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
         actorProfileId: "actor_1",
@@ -1847,117 +1393,44 @@ describe("bulk contribution preview and execution", () => {
   );
 
   it("fails stale running rows before finalizing an otherwise empty claim", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
-    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
+    const itemUpdates: MemoryRow[] = [];
     let summaryReads = 0;
     const staleUpdatedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let itemSelectMode: "claim" | "summary" = "summary";
-        let updatePayload: Record<string, unknown> | null = null;
-
-        const builder = {
-          select(columns?: string) {
-            if (
-              table === "contribution_operation_batch_items" &&
-              columns?.includes("donation_id")
-            ) {
-              itemSelectMode = "claim";
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          limit() {
-            return Promise.resolve({ data: [], error: null }) as never;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            updatePayload = payload;
-
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            }
-
-            if (
-              table === "contribution_operation_batch_items" &&
-              payload.status === "failed"
-            ) {
-              itemUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            if (
-              table !== "contribution_operation_batch_items" ||
-              itemSelectMode !== "summary" ||
-              updatePayload
-            ) {
-              return Promise.resolve({ error: null }).then(onfulfilled);
-            }
-
-            summaryReads += 1;
-
-            const value =
-              summaryReads === 1
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "running",
-                        task_id: null,
-                        updated_at: staleUpdatedAt,
-                      },
-                    ],
-                    error: null,
-                  }
-                : {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "failed",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      candidates: () => [],
+      onItem: (patch) => {
+        if (patch.status === "failed") {
+          itemUpdates.push(patch);
+        }
+
+        return null;
+      },
+      summary: () => {
+        summaryReads += 1;
+
+        return [
+          summaryReads === 1
+            ? summaryItem("item_1", "running", null, staleUpdatedAt)
+            : summaryItem("item_1", "failed"),
+        ];
+      },
+    });
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -1983,102 +1456,42 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("fails stale open items before processing an abandoned persisted batch", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
-    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
+    const itemUpdates: MemoryRow[] = [];
     let summaryReads = 0;
     const staleCreatedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
-    const supabaseAdmin = {
-      from(table: string) {
-        let updatePayload: Record<string, unknown> | null = null;
-
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "resend_receipt",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk refund",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-              created_at: staleCreatedAt,
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            updatePayload = payload;
-
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            }
-
-            if (table === "contribution_operation_batch_items") {
-              itemUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            if (
-              table !== "contribution_operation_batch_items" ||
-              updatePayload
-            ) {
-              return Promise.resolve({ error: null }).then(onfulfilled);
-            }
-
-            summaryReads += 1;
-
-            const value =
-              summaryReads === 1
-                ? {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "pending",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  }
-                : {
-                    data: [
-                      {
-                        id: "item_1",
-                        status: "failed",
-                        task_id: null,
-                        updated_at: new Date().toISOString(),
-                      },
-                    ],
-                    error: null,
-                  };
-
-            return Promise.resolve(value).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      batch: {
+        id: "batch_1",
+        operation: "resend_receipt",
+        source_surface: "bulk_action",
+        status: "running",
+        reason: "bulk refund",
+        confirmation_snapshot: { confirmationToken: "confirm_1" },
+        created_at: staleCreatedAt,
       },
-    };
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
+      },
+      onItem: (patch) => {
+        itemUpdates.push(patch);
+
+        return null;
+      },
+      summary: () => {
+        summaryReads += 1;
+
+        return [
+          summaryItem("item_1", summaryReads === 1 ? "pending" : "failed"),
+        ];
+      },
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",
@@ -2105,40 +1518,22 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("marks a batch failed so persistence/processing errors never strand it as running", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
-    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
+    const itemUpdates: MemoryRow[] = [];
 
-    const supabaseAdmin = {
-      from(table: string) {
-        const builder = {
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            } else {
-              itemUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: { error: null }) => TResult,
-          ): Promise<TResult> {
-            return Promise.resolve({ error: null }).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
       },
-    };
+      onItem: (patch) => {
+        itemUpdates.push(patch);
+
+        return null;
+      },
+    });
 
     await markContributionBatchFailed({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
     });
@@ -2160,47 +1555,20 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("still marks the batch failed when open item cleanup fails", async () => {
-    const batchUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: MemoryRow[] = [];
 
     const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    const supabaseAdmin = {
-      from(table: string) {
-        const builder = {
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batches") {
-              batchUpdates.push(payload);
-            }
-
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              error: { message: string } | null;
-            }) => TResult,
-          ): Promise<TResult> {
-            return Promise.resolve({
-              error:
-                table === "contribution_operation_batch_items"
-                  ? { message: "item cleanup failed" }
-                  : null,
-            }).then(onfulfilled);
-          },
-        };
-
-        return builder;
+    const supabaseAdmin = persistedClient({
+      onBatch: (patch) => {
+        batchUpdates.push(patch);
       },
-    };
+      onItem: () => "item cleanup failed",
+    });
 
     try {
       await markContributionBatchFailed({
-        supabaseAdmin: supabaseAdmin as never,
+        supabaseAdmin,
         tenantId: "tenant_1",
         batchId: "batch_1",
       });
@@ -2220,35 +1588,12 @@ describe("bulk contribution preview and execution", () => {
   it("never throws while marking a batch failed (best-effort cleanup)", async () => {
     const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    const supabaseAdmin = {
-      from() {
-        const builder = {
-          update() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          then<TResult>(
-            onfulfilled: (value: { error: { message: string } }) => TResult,
-          ): Promise<TResult> {
-            return Promise.resolve({
-              error: { message: "connection lost" },
-            }).then(onfulfilled);
-          },
-        };
-
-        return builder;
-      },
-    };
+    const supabaseAdmin = persistedClient({ failure: "connection lost" });
 
     try {
       await expect(
         markContributionBatchFailed({
-          supabaseAdmin: supabaseAdmin as never,
+          supabaseAdmin,
           tenantId: "tenant_1",
           batchId: "batch_1",
         }),
@@ -2379,6 +1724,7 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
     });
 
     expect(response.status).toBe(200);
+    const timestamp: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual({
       batch: {
         results: [1, 2, 3].map((n) => ({
@@ -2388,7 +1734,7 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
           status: "succeeded",
           auditEventId: "audit",
           taskId: null,
-          timestamp: expect.any(String),
+          timestamp,
         })),
         summary: {
           processed: 3,

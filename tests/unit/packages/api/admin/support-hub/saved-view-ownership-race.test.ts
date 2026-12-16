@@ -1,3 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import {
@@ -7,7 +13,7 @@ import {
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 import type { SupportHubContext } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 
-type Row = Record<string, unknown>;
+type Row = import("@asym/database/types").JsonObject;
 
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
@@ -16,10 +22,21 @@ const db = vi.hoisted(() => ({
 }));
 
 /** Applies eq filters like PostgREST, for select, update and delete. */
-function table(name: string) {
-  const filters: [string, unknown][] = [];
-  let mode: "select" | "update" | "delete" = "select";
-  let patch: Row = {};
+const sessionClient = createFakeSupabaseClient(async (input, init) => {
+  const { pathname, searchParams } = postgrestRequestUrl(input);
+  const name = z.string().parse(pathname.split("/").at(-1));
+  const filters: [string, string][] = [];
+
+  for (const [key, value] of searchParams) {
+    if (value.startsWith("eq.")) {
+      filters.push([key, value.slice(3)]);
+    }
+  }
+
+  const patch = await parsePostgrestJsonBody(
+    init,
+    z.record(z.string(), z.json()),
+  );
 
   const matches = (row: Row) =>
     filters.every(([column, value]) => row[column] === value);
@@ -27,7 +44,7 @@ function table(name: string) {
   const run = () => {
     const rows = db.tables[name] ?? [];
 
-    if (mode === "update") {
+    if (init?.method === "PATCH") {
       const hit = rows.filter(matches);
 
       for (const row of hit) {
@@ -37,7 +54,7 @@ function table(name: string) {
       return hit.map((row) => ({ ...row }));
     }
 
-    if (mode === "delete") {
+    if (init?.method === "DELETE") {
       const hit = rows.filter(matches);
       db.tables[name] = rows.filter((row) => !matches(row));
 
@@ -55,53 +72,25 @@ function table(name: string) {
     return read;
   };
 
-  const query = {
-    select: () => query,
-    eq(column: string, value: unknown) {
-      filters.push([column, value]);
+  if (init?.method === "POST") {
+    const rows = db.tables[name] ?? [];
+    db.tables[name] = rows;
 
-      return query;
-    },
-    order: () => query,
-    update(values: Row) {
-      mode = "update";
-      patch = values;
+    const existing = rows.find(
+      (row) => row.id === patch.id && row.tenant_id === patch.tenant_id,
+    );
 
-      return query;
-    },
-    delete() {
-      mode = "delete";
+    if (existing) {
+      Object.assign(existing, patch);
+    } else {
+      rows.push({ ...patch });
+    }
 
-      return query;
-    },
-    upsert(values: Row) {
-      const rows = (db.tables[name] ??= []);
+    return Response.json(patch);
+  }
 
-      const existing = rows.find(
-        (row) => row.id === values.id && row.tenant_id === values.tenant_id,
-      );
-
-      if (existing) {
-        Object.assign(existing, values);
-      } else {
-        rows.push({ ...values });
-      }
-
-      return {
-        select: () => ({
-          single: async () => ({ data: { ...values }, error: null }),
-        }),
-      };
-    },
-    then(resolve: (value: { data: Row[]; error: null }) => unknown) {
-      return Promise.resolve({ data: run(), error: null }).then(resolve);
-    },
-  };
-
-  return query;
-}
-
-const sessionClient = { from: (name: string) => table(name) } as never;
+  return Response.json(run());
+});
 
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
   runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);

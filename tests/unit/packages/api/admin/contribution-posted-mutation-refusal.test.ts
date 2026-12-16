@@ -1,28 +1,36 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
+  getAdminClient: vi.fn(),
   requireAuth: vi.fn(),
   requireCapability: vi.fn(),
   requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(),
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
   loadTenantStripeSecretKey: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: async () => null,
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: mocks.getAdminClient,
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -34,26 +42,6 @@ vi.mock("@asym/auth/context", () => ({
   requireRoleClass: vi.fn(),
   requireTenantAdministrator: vi.fn(),
   requestScopeOf: mocks.requestScopeOf,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: mocks.createAuditLogger,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: mocks.requestCarriesSupabaseSession,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
 }));
 
 vi.mock(
@@ -85,41 +73,20 @@ const ALL_CAPABILITIES = [
   "contributions.manage_receipts",
 ];
 
-function makeTableChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {};
-  const returnChain = () => chain;
+const payloadSchema = z.record(z.string(), z.json());
 
-  Object.assign(chain, {
-    select: vi.fn(returnChain),
-    eq: vi.fn(returnChain),
-    in: vi.fn(returnChain),
-    neq: vi.fn(returnChain),
-    is: vi.fn(returnChain),
-    order: vi.fn(returnChain),
-    range: vi.fn(returnChain),
-    limit: vi.fn(returnChain),
-    insert: vi.fn(returnChain),
-    update: vi.fn(returnChain),
-    upsert: vi.fn(returnChain),
-    maybeSingle: vi.fn().mockResolvedValue(result),
-    single: vi.fn().mockResolvedValue(result),
-    then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve(result).then(resolve),
-  });
+type Payload = z.infer<typeof payloadSchema>;
 
-  return chain;
-}
-
-function makeAdminStub(options: {
+function stubContributionSession(options: {
   intakeFormat: "line_based" | "legacy";
   stagedStatus: string | null;
   hasPostedGiftRow?: boolean;
   approvalMode?: "no_approval_required" | "separation_of_duties";
   receiptStatus?: string;
 }) {
-  const adjustmentInserts: Record<string, unknown>[] = [];
-  const requestInserts: Record<string, unknown>[] = [];
-  const refundAttemptInserts: Record<string, unknown>[] = [];
+  const adjustmentInserts: Payload[] = [];
+  const requestInserts: Payload[] = [];
+  const refundAttemptInserts: Payload[] = [];
 
   const donationRow = {
     id: DONATION_ID,
@@ -169,277 +136,309 @@ function makeAdminStub(options: {
       }
     : null;
 
-  const client = {
-    rpc: vi.fn((name: string, args: Record<string, unknown> = {}) => {
-      if (name === "line_based_gift_lines") {
-        expect(args).toEqual({
-          p_tenant_id: TENANT_ID,
-          p_donation_ids: [DONATION_ID],
-        });
+  function expectLineQuery(args: Payload) {
+    expect(args).toEqual({
+      p_tenant_id: TENANT_ID,
+      p_donation_ids: [DONATION_ID],
+    });
+  }
 
-        return makeTableChain({
-          data: [
-            {
-              donation_id: DONATION_ID,
-              line_number: 1,
-              amount: 10_000,
-              fund_id: FUND_ID,
-              fund_name: "General",
-              missionary_id: null,
-              worker_public_name: null,
-              is_fee_cover: false,
-            },
-          ],
-          error: null,
-        });
-      }
+  function rpc(name: string, args: Payload) {
+    if (name === "line_based_gift_lines") {
+      expectLineQuery(args);
 
-      if (name === "apply_contribution_adjustment_locked") {
-        if (options.intakeFormat === "line_based") {
-          const posted =
-            options.stagedStatus === "posted" ||
-            options.hasPostedGiftRow === true;
+      return {
+        data: [
+          {
+            donation_id: DONATION_ID,
+            line_number: 1,
+            amount: 10_000,
+            fund_id: FUND_ID,
+            fund_name: "General",
+            missionary_id: null,
+            worker_public_name: null,
+            is_fee_cover: false,
+          },
+        ],
+        error: null,
+      };
+    }
 
-          return {
-            data: null,
-            error: {
-              code: "23514",
-              message: posted
-                ? "posted_gift_mutation_refused"
-                : "line_based_unposted_correction_refused",
-            },
-          };
-        }
-
-        adjustmentInserts.push(args);
-
-        return {
-          data: [
-            {
-              adjustment_id: "adj-r1-1",
-              reused: false,
-              existing_donation_id: args.p_donation_id,
-              existing_adjustment_type: args.p_adjustment_type,
-              existing_effective_values: args.p_effective_values,
-              decision_recorded: Boolean(args.p_correction_request_id),
-            },
-          ],
-          error: null,
-        };
-      }
-
-      if (name === "claim_contribution_refund_attempt_locked") {
+    if (name === "apply_contribution_adjustment_locked") {
+      if (options.intakeFormat === "line_based") {
         const posted =
-          options.intakeFormat === "line_based" &&
-          (options.stagedStatus === "posted" ||
-            options.hasPostedGiftRow === true);
+          options.stagedStatus === "posted" ||
+          options.hasPostedGiftRow === true;
 
-        if (posted) {
-          return {
-            data: null,
-            error: {
-              code: "23514",
-              message: "posted_gift_mutation_refused",
+        return {
+          data: null,
+          error: {
+            code: "23514",
+            message: posted
+              ? "posted_gift_mutation_refused"
+              : "line_based_unposted_correction_refused",
+          },
+        };
+      }
+
+      adjustmentInserts.push(args);
+
+      return {
+        data: [
+          {
+            adjustment_id: "adj-r1-1",
+            reused: false,
+            existing_donation_id: args.p_donation_id,
+            existing_adjustment_type: args.p_adjustment_type,
+            existing_effective_values: args.p_effective_values,
+            decision_recorded: Boolean(args.p_correction_request_id),
+          },
+        ],
+        error: null,
+      };
+    }
+
+    if (name === "claim_contribution_refund_attempt_locked") {
+      const posted =
+        options.intakeFormat === "line_based" &&
+        (options.stagedStatus === "posted" ||
+          options.hasPostedGiftRow === true);
+
+      if (posted) {
+        return {
+          data: null,
+          error: {
+            code: "23514",
+            message: "posted_gift_mutation_refused",
+          },
+        };
+      }
+
+      refundAttemptInserts.push(args);
+
+      return {
+        data: [
+          {
+            id: "attempt-r1-1",
+            tenant_id: args.p_tenant_id,
+            donation_id: args.p_donation_id,
+            idempotency_key: args.p_idempotency_key,
+            requested_amount: args.p_requested_amount,
+            state: "claimed",
+            provider_outcome: null,
+            provider_reference_id: null,
+            correction_id: null,
+            claimed_at: "2026-12-01T00:10:00.000Z",
+            finalized_at: null,
+            created_at: "2026-12-01T00:10:00.000Z",
+            updated_at: "2026-12-01T00:10:00.000Z",
+            reused: false,
+            decision_recorded: Boolean(args.p_correction_request_id),
+          },
+        ],
+        error: null,
+      };
+    }
+
+    if (name === "advance_contribution_refund_attempt") {
+      const now = new Date().toISOString();
+
+      return {
+        data: [
+          {
+            id: args.p_attempt_id,
+            tenant_id: args.p_tenant_id,
+            donation_id: DONATION_ID,
+            idempotency_key: "refund-unposted-r1",
+            requested_amount: 4000,
+            state: "claimed",
+            claimed_at: now,
+            created_at: now,
+            updated_at: now,
+            recovery_context: {
+              approvalId: null,
+              parameters: args.p_parameters,
             },
-          };
+          },
+        ],
+        error: null,
+      };
+    }
+
+    if (name === "finalize_contribution_refund_attempt_locked") {
+      return {
+        data: [
+          {
+            id: "attempt-r1-1",
+            tenant_id: args.p_tenant_id,
+            donation_id: DONATION_ID,
+            idempotency_key: args.p_idempotency_key,
+            requested_amount: 5000,
+            state: "finalized",
+            provider_outcome: args.p_provider_outcome,
+            provider_reference_id: args.p_provider_reference_id ?? null,
+            correction_id: null,
+            claimed_at: "2026-12-01T00:10:00.000Z",
+            finalized_at: "2026-12-01T00:10:01.000Z",
+            created_at: "2026-12-01T00:10:00.000Z",
+            updated_at: "2026-12-01T00:10:01.000Z",
+            applied: true,
+            reason: "finalized",
+          },
+        ],
+        error: null,
+      };
+    }
+
+    if (name === "release_contribution_refund_claim_locked") {
+      return { data: true, error: null };
+    }
+
+    return { data: null, error: null };
+  }
+
+  function tableRead(table: string) {
+    if (table === "donations") {
+      return { data: donationRow, error: null };
+    }
+
+    if (table === "staged_gifts") {
+      return { data: stagedRow, error: null };
+    }
+
+    if (table === "posted_gifts") {
+      return {
+        data: options.hasPostedGiftRow ? { id: POSTED_GIFT_ID } : null,
+        error: null,
+      };
+    }
+
+    if (table === "donors") {
+      return {
+        data: {
+          id: DONOR_ID,
+          profile_id: null,
+          name: "Jordan Donor",
+          email: "jordan@example.test",
+          phone: null,
+          mobile: null,
+          location: null,
+          organization: null,
+        },
+        error: null,
+      };
+    }
+
+    if (table === "funds") {
+      return {
+        data: [{ id: FUND_ID, name: "General Fund", system_purpose: null }],
+        error: null,
+      };
+    }
+
+    if (table === "contribution_approval_policies") {
+      return {
+        data: {
+          mode: options.approvalMode ?? "no_approval_required",
+          amount_threshold_cents: null,
+          approval_required_actions: [],
+        },
+        error: null,
+      };
+    }
+
+    if (table === "contribution_refund_attempts") {
+      return { data: null, error: null };
+    }
+
+    return { data: [], error: null };
+  }
+
+  const transport: typeof fetch = async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table === "rpc/check_staff_session") {
+      const args = await parsePostgrestJsonBody(init, payloadSchema);
+
+      if (args.p_tenant_id !== TENANT_ID) {
+        throw new Error("Unexpected session tenant");
+      }
+
+      return Response.json({
+        state: "active",
+        user_id: USER_ID,
+        session_id: "session",
+        proof: "password",
+      });
+    }
+
+    if (table.startsWith("rpc/")) {
+      const { data, error } = rpc(
+        table.slice(4),
+        await parsePostgrestJsonBody(init, payloadSchema),
+      );
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    }
+
+    if (init?.method === "POST") {
+      const row = await parsePostgrestJsonBody(init, payloadSchema);
+
+      switch (table) {
+        case "contribution_adjustments": {
+          adjustmentInserts.push(row);
+
+          return Response.json({ id: "adj-r1-1" });
         }
 
-        refundAttemptInserts.push(args);
+        case "contribution_correction_requests": {
+          requestInserts.push(row);
 
-        return {
-          data: [
-            {
-              id: "attempt-r1-1",
-              tenant_id: args.p_tenant_id,
-              donation_id: args.p_donation_id,
-              idempotency_key: args.p_idempotency_key,
-              requested_amount: args.p_requested_amount,
-              state: "claimed",
-              provider_outcome: null,
-              provider_reference_id: null,
-              correction_id: null,
-              claimed_at: "2026-12-01T00:10:00.000Z",
-              finalized_at: null,
-              created_at: "2026-12-01T00:10:00.000Z",
-              updated_at: "2026-12-01T00:10:00.000Z",
-              reused: false,
-              decision_recorded: Boolean(args.p_correction_request_id),
-            },
-          ],
-          error: null,
-        };
+          return Response.json({ id: "req-r1-1" });
+        }
+
+        case "contribution_refund_attempts": {
+          refundAttemptInserts.push(row);
+
+          return Response.json(null);
+        }
+
+        case "contribution_operation_audit_events":
+        case "contribution_corrections": {
+          return Response.json({ id: `${table}-1` });
+        }
+
+        default: {
+          throw new Error(`Unexpected insert into ${table}`);
+        }
       }
+    }
 
-      if (name === "advance_contribution_refund_attempt") {
-        const now = new Date().toISOString();
+    return Response.json(tableRead(table).data);
+  };
 
-        return {
-          data: [
-            {
-              id: args.p_attempt_id,
-              tenant_id: args.p_tenant_id,
-              donation_id: DONATION_ID,
-              idempotency_key: "refund-unposted-r1",
-              requested_amount: 4000,
-              state: "claimed",
-              claimed_at: now,
-              created_at: now,
-              updated_at: now,
-              recovery_context: {
-                approvalId: null,
-                parameters: args.p_parameters,
-              },
-            },
-          ],
-          error: null,
-        };
-      }
-
-      if (name === "finalize_contribution_refund_attempt_locked") {
-        return {
-          data: [
-            {
-              id: "attempt-r1-1",
-              tenant_id: args.p_tenant_id,
-              donation_id: DONATION_ID,
-              idempotency_key: args.p_idempotency_key,
-              requested_amount: 5000,
-              state: "finalized",
-              provider_outcome: args.p_provider_outcome,
-              provider_reference_id: args.p_provider_reference_id ?? null,
-              correction_id: null,
-              claimed_at: "2026-12-01T00:10:00.000Z",
-              finalized_at: "2026-12-01T00:10:01.000Z",
-              created_at: "2026-12-01T00:10:00.000Z",
-              updated_at: "2026-12-01T00:10:01.000Z",
-              applied: true,
-              reason: "finalized",
-            },
-          ],
-          error: null,
-        };
-      }
-
-      if (name === "release_contribution_refund_claim_locked") {
-        return { data: true, error: null };
-      }
-
-      return { data: null, error: null };
-    }),
-    from: vi.fn((table: string) => {
-      if (table === "donations") {
-        return makeTableChain({ data: donationRow, error: null });
-      }
-
-      if (table === "staged_gifts") {
-        return makeTableChain({ data: stagedRow, error: null });
-      }
-
-      if (table === "posted_gifts") {
-        return makeTableChain({
-          data: options.hasPostedGiftRow ? { id: POSTED_GIFT_ID } : null,
-          error: null,
-        });
-      }
-
-      if (table === "donors") {
-        return makeTableChain({
-          data: {
-            id: DONOR_ID,
-            profile_id: null,
-            name: "Jordan Donor",
-            email: "jordan@example.test",
-            phone: null,
-            mobile: null,
-            location: null,
-            organization: null,
-          },
-          error: null,
-        });
-      }
-
-      if (table === "funds") {
-        return makeTableChain({
-          data: [{ id: FUND_ID, name: "General Fund", system_purpose: null }],
-          error: null,
-        });
-      }
-
-      if (table === "contribution_approval_policies") {
-        return makeTableChain({
-          data: {
-            mode: options.approvalMode ?? "no_approval_required",
-            amount_threshold_cents: null,
-            approval_required_actions: [],
-          },
-          error: null,
-        });
-      }
-
-      if (table === "contribution_adjustments") {
-        const chain = makeTableChain({ data: [], error: null });
-        Object.assign(chain, {
-          insert: vi.fn((row: Record<string, unknown>) => {
-            adjustmentInserts.push(row);
-
-            return makeTableChain({
-              data: { id: "adj-r1-1" },
-              error: null,
-            });
-          }),
-        });
-
-        return chain;
-      }
-
-      if (table === "contribution_correction_requests") {
-        const chain = makeTableChain({ data: [], error: null });
-        Object.assign(chain, {
-          insert: vi.fn((row: Record<string, unknown>) => {
-            requestInserts.push(row);
-
-            return makeTableChain({
-              data: { id: "req-r1-1" },
-              error: null,
-            });
-          }),
-        });
-
-        return chain;
-      }
-
-      if (table === "contribution_refund_attempts") {
-        const chain = makeTableChain({ data: null, error: null });
-        Object.assign(chain, {
-          upsert: vi.fn((row: Record<string, unknown>) => {
-            refundAttemptInserts.push(row);
-
-            return makeTableChain({ data: null, error: null });
-          }),
-        });
-
-        return chain;
-      }
-
+  mocks.getAdminClient.mockReturnValue({
+    client: createFakeSupabaseClient(transport),
+    error: null,
+  });
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
       if (
-        table === "contribution_operation_audit_events" ||
-        table === "contribution_corrections"
+        new Headers(init?.headers).get("authorization") !==
+        "Bearer contribution-fixture"
       ) {
-        const chain = makeTableChain({ data: [], error: null });
-        Object.assign(chain, {
-          insert: vi.fn(() =>
-            makeTableChain({ data: { id: `${table}-1` }, error: null }),
-          ),
-        });
-
-        return chain;
+        throw new Error("Missing contribution session");
       }
 
-      return makeTableChain({ data: [], error: null });
-    }),
-  } as unknown as AdminSupabaseClient;
+      return await transport(input, init);
+    },
+  );
 
-  return { client, adjustmentInserts, requestInserts, refundAttemptInserts };
+  return { adjustmentInserts, requestInserts, refundAttemptInserts };
 }
 
 function buildTestDetail(options: {
@@ -508,8 +507,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     mocks.requireAuth.mockReturnValue(auth);
     mocks.requireCapability.mockReturnValue(auth);
     mocks.requestScopeOf.mockReturnValue({ tenantId: TENANT_ID });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
+
     mocks.loadTenantStripeSecretKey.mockResolvedValue("sk_test_never_called");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("blocks refund and correction availability on a posted line-based gift with plain words", () => {
@@ -642,21 +645,22 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
   });
 
   it("refuses direct POST refund and correction requests on a posted line-based gift with 410 before touching Stripe or writing adjustments", async () => {
-    const admin = makeAdminStub({
+    const postedSession = stubContributionSession({
       intakeFormat: "line_based",
       stagedStatus: "posted",
       hasPostedGiftRow: true,
       approvalMode: "separation_of_duties",
     });
 
-    mocks.getAdminClient.mockReturnValue({ client: admin.client, error: null });
-
     const refundResponse = await POST(
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/actions",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer contribution-fixture",
+          },
           body: JSON.stringify({
             actionType: "refund",
             contributionId: DONATION_ID,
@@ -679,7 +683,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         "http://localhost/api/admin/contribution-operations/actions",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer contribution-fixture",
+          },
           body: JSON.stringify({
             actionType: "amount_correction",
             contributionId: DONATION_ID,
@@ -700,9 +707,9 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(correctionBody.error).toMatch(/corrections/i);
     expect(correctionBody.error).toMatch(/retired/i);
     expect(mocks.loadTenantStripeSecretKey).not.toHaveBeenCalled();
-    expect(admin.adjustmentInserts).toHaveLength(0);
-    expect(admin.requestInserts).toHaveLength(0);
-    expect(admin.refundAttemptInserts).toHaveLength(0);
+    expect(postedSession.adjustmentInserts).toHaveLength(0);
+    expect(postedSession.requestInserts).toHaveLength(0);
+    expect(postedSession.refundAttemptInserts).toHaveLength(0);
   });
 
   it("A1: refuses amount and fund corrections on unposted line-based gifts in availability, detail, inline, and POST with plain words pointing to allocation review", async () => {
@@ -751,16 +758,11 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       );
     }
 
-    const unpostedAdmin = makeAdminStub({
+    const unpostedSession = stubContributionSession({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
       approvalMode: "separation_of_duties",
-    });
-
-    mocks.getAdminClient.mockReturnValue({
-      client: unpostedAdmin.client,
-      error: null,
     });
 
     const postResp = await POST(
@@ -768,7 +770,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         "http://localhost/api/admin/contribution-operations/actions",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer contribution-fixture",
+          },
           body: JSON.stringify({
             actionType: "amount_correction",
             contributionId: DONATION_ID,
@@ -784,8 +789,8 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     const postBody = errorBody.parse(await postResp.json());
     expect(postResp.status, JSON.stringify(postBody)).toBe(410);
     expect(postBody.error).toMatch(/allocation review/i);
-    expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
-    expect(unpostedAdmin.requestInserts).toHaveLength(0);
+    expect(unpostedSession.adjustmentInserts).toHaveLength(0);
+    expect(unpostedSession.requestInserts).toHaveLength(0);
   });
 
   it("A1: marks approve_staged_gift unavailable on an unposted line-based gift when a refund attempt is reserved, pending, or done", () => {
@@ -856,15 +861,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     expect(postedReceipt?.available).toBe(true);
 
-    const unpostedAdmin = makeAdminStub({
+    stubContributionSession({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
-    });
-
-    mocks.getAdminClient.mockReturnValue({
-      client: unpostedAdmin.client,
-      error: null,
     });
 
     const resp = await POST(
@@ -872,7 +872,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         "http://localhost/api/admin/contribution-operations/actions",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer contribution-fixture",
+          },
           body: JSON.stringify({
             actionType: "resend_receipt",
             contributionId: DONATION_ID,

@@ -4,11 +4,16 @@ import { GET as contributionsGET } from "../../../../../packages/api/src/admin/c
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { z } from "zod";
 import {
+  SUPPORTED_SORT_FIELDS,
   decodeContributionCursor,
   encodeContributionCursor,
   parseAdminContributionsParams,
 } from "../../../../../packages/api/src/admin/contributions/query";
 import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
+
+function rawCursor(value: unknown) {
+  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
+}
 
 const listAnswer = z.looseObject({
   rows: z.array(z.looseObject({ id: z.string() })),
@@ -18,8 +23,6 @@ const routeMocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
   createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  isE2EAuthBypassEnabled: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -27,17 +30,8 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: routeMocks.getAuthContext,
 }));
 
-vi.mock("@asym/auth/e2e-auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/e2e-auth")>()),
-  isE2EAuthBypassEnabled: routeMocks.isE2EAuthBypassEnabled,
-}));
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
 }));
 
 vi.mock(
@@ -45,7 +39,6 @@ vi.mock(
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
     createRequestSessionClient: routeMocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
   }),
 );
 
@@ -206,7 +199,7 @@ describe("api/admin/contributions/query", () => {
 
       expect(
         decodeContributionCursor(rawCursor({ id: GIFT_ID, ...overrides }), {
-          field: params.get("sort") as ContributionSortField,
+          field: z.enum(SUPPORTED_SORT_FIELDS).parse(params.get("sort")),
           direction: params.get("dir") === "asc" ? "asc" : "desc",
         }),
       ).toBeNull();
@@ -300,11 +293,7 @@ const VALID_CURSORS: [
   ["paymentMethod", "desc", "x".repeat(255)],
 ];
 
-function rawCursor(value: unknown) {
-  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
-}
-
-const giftDateCursor = (overrides: Record<string, unknown>) =>
+const giftDateCursor = (overrides: import("@asym/database/types").JsonObject) =>
   rawCursor({
     id: GIFT_ID,
     field: "giftDate",
@@ -313,7 +302,7 @@ const giftDateCursor = (overrides: Record<string, unknown>) =>
     ...overrides,
   });
 
-const REFUSED_AFTER: Record<string, string> = {
+const REFUSED_AFTER = {
   "a non-UUID id": giftDateCursor({ id: "donation-123" }),
   "an id carrying a closing parenthesis": giftDateCursor({
     id: `${GIFT_ID})`,
@@ -349,7 +338,11 @@ const REFUSED_AFTER: Record<string, string> = {
   "a text carrying base64 padding": `${giftDateCursor({})}=`,
 };
 
-const REFUSED_FOR_SORT: [string, Record<string, unknown>, string][] = [
+const REFUSED_FOR_SORT: [
+  string,
+  import("@asym/database/types").JsonObject,
+  string,
+][] = [
   [
     "an amount value that is a string",
     { field: "amount", direction: "desc", value: "2500" },
@@ -525,7 +518,7 @@ function giftOf(tenantId: string, id: string, donorId: string, day: string) {
   };
 }
 
-const ROWS: Record<string, Record<string, unknown>[]> = {
+const ROWS = {
   donations: [
     giftOf(TENANT_A, "gift-a1", "donor-a1", "2026-10-02"),
     giftOf(TENANT_A, "gift-a2", "donor-a2", "2026-10-01"),
@@ -597,10 +590,12 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   ],
 };
 
-const DIRECTORY: Record<
+type Directory = Record<
   string,
   { profile_id: string; display_name: string; email: string }[]
-> = {
+>;
+
+const DIRECTORY = {
   [TENANT_A]: [
     {
       profile_id: "login-a1",
@@ -619,55 +614,58 @@ const DIRECTORY: Record<
 
 function sessionOf(
   tenantId: string,
-  directory: typeof DIRECTORY = DIRECTORY,
+  directory: Directory = DIRECTORY,
   donorMatches: string[] = [],
 ) {
-  const tables = Object.fromEntries(
-    Object.entries(ROWS).map(([table, rows]) => [
-      table,
-      rows.filter((row) => row.tenant_id === tenantId),
-    ]),
-  );
+  const tables: Record<string, import("@asym/database/types").JsonObject[]> =
+    Object.fromEntries(
+      Object.entries(ROWS).map(([table, rows]) => [
+        table,
+        rows.filter((row) => row.tenant_id === tenantId),
+      ]),
+    );
 
   const strict = strictTableClient(tables);
   const read: string[] = [];
   const donationSearches: string[] = [];
   const donorSearches: string[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-    if (args.p_tenant_id !== tenantId) {
-      return { data: null, error: { code: "42501", message: "refused" } };
-    }
+  const rpc = vi.fn(
+    async (fn: string, args: import("@asym/database/types").JsonObject) => {
+      if (args.p_tenant_id !== tenantId) {
+        return { data: null, error: { code: "42501", message: "refused" } };
+      }
 
-    if (fn === "tenant_member_directory") {
-      const ids = z.array(z.string()).parse(args.p_profile_ids);
+      if (fn === "tenant_member_directory") {
+        const ids = z.array(z.string()).parse(args.p_profile_ids);
 
-      return {
-        data: (directory[tenantId] ?? []).filter((row) =>
-          ids.includes(row.profile_id),
-        ),
-        error: null,
-      };
-    }
+        return {
+          data: (directory[tenantId] ?? []).filter((row) =>
+            ids.includes(row.profile_id),
+          ),
+          error: null,
+        };
+      }
 
-    if (fn === "crm_missionary_labels") {
-      return {
-        data: z
-          .array(z.string())
-          .parse(args.p_ids)
-          .map((id) => ({
-            id,
-            profile_id: `${id}-login`,
-            member_profile_id: `${id}-login`,
-            display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
-            email: null,
-          })),
-        error: null,
-      };
-    }
+      if (fn === "crm_missionary_labels") {
+        return {
+          data: z
+            .array(z.string())
+            .parse(args.p_ids)
+            .map((id) => ({
+              id,
+              profile_id: `${id}-login`,
+              member_profile_id: `${id}-login`,
+              display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
+              email: null,
+            })),
+          error: null,
+        };
+      }
 
-    return { data: null, error: { message: `unexpected rpc ${fn}` } };
-  });
+      return { data: null, error: { message: `unexpected rpc ${fn}` } };
+    },
+  );
 
   return {
     read,
@@ -683,7 +681,7 @@ function sessionOf(
           gt(column: string, after: string) {
             return strictTableClient({
               account_links: (tables.account_links ?? []).filter(
-                (row) => String(row[column]) > after,
+                (row) => z.string().parse(row[column]) > after,
               ),
             })
               .from("account_links")
@@ -699,7 +697,7 @@ function sessionOf(
 
             return strictTableClient({
               donors: (tables.donors ?? []).filter((row) =>
-                donorMatches.includes(String(row.id)),
+                donorMatches.includes(z.string().parse(row.id)),
               ),
             }).from("donors");
           },
@@ -723,18 +721,22 @@ function sessionOf(
   };
 }
 
+const sessionHeaders = { authorization: "Bearer contributions-fixture" };
+
 const listRequest = () =>
-  new NextRequest("http://localhost:3030/api/admin/contributions");
+  new NextRequest("http://localhost:3030/api/admin/contributions", {
+    headers: sessionHeaders,
+  });
 
 describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
   it("reads every table and reader through the session client and never builds a service-role client", async () => {
     const session = sessionOf(TENANT_A);
     routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
     routeMocks.createRequestSessionClient.mockResolvedValue(session);
 
     const response = await contributionsGET(listRequest());
@@ -772,7 +774,6 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
   it("answers a second organization's staff their own gifts only, and nothing of the first", async () => {
     const session = sessionOf(TENANT_B);
     routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
     routeMocks.createRequestSessionClient.mockResolvedValue(session);
 
     const response = await contributionsGET(listRequest());
@@ -789,10 +790,11 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
   it("refuses a sessionless end-to-end bypass request with 401 SESSION_REQUIRED: the service-role fallback is gone (Q5)", async () => {
     routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
-    routeMocks.isE2EAuthBypassEnabled.mockReturnValue(true);
+    vi.stubEnv("E2E_AUTH_BYPASS", "1");
 
-    const response = await contributionsGET(listRequest());
+    const response = await contributionsGET(
+      new NextRequest("http://localhost:3030/api/admin/contributions"),
+    );
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
@@ -802,9 +804,16 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
-  it.each(["(", ")", ",", "%"])(
+  it.each(
+    Object.entries({
+      "(": "ann (fin",
+      ")": "finance)",
+      ",": "finance), 1",
+      "%": "100% giv",
+    }),
+  )(
     "finds a donor by a linked login whose directory name holds %s, matched literally by a search that holds that character",
-    async (character) => {
+    async (_character, term) => {
       const session = sessionOf(TENANT_A, {
         ...DIRECTORY,
         [TENANT_A]: [
@@ -817,19 +826,12 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
       });
 
       routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-      routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
       routeMocks.createRequestSessionClient.mockResolvedValue(session);
-
-      const term = {
-        "(": "ann (fin",
-        ")": "finance)",
-        ",": "finance), 1",
-        "%": "100% giv",
-      }[character]!;
 
       const response = await contributionsGET(
         new NextRequest(
           `http://localhost:3030/api/admin/contributions?q=${encodeURIComponent(term)}`,
+          { headers: sessionHeaders },
         ),
       );
 
@@ -847,7 +849,6 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
   it("refuses a donor assignment, which holds no admin.gifts.manage, before any read", async () => {
     routeMocks.getAuthContext.mockResolvedValue(donorOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
 
     const response = await contributionsGET(listRequest());
 
@@ -872,11 +873,12 @@ const SEARCH_PATTERN_BY_CHARACTER: [string, string][] = [
 
 async function listAs(session: ReturnType<typeof sessionOf>, query: string) {
   routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-  routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
   routeMocks.createRequestSessionClient.mockResolvedValue(session);
 
   return await contributionsGET(
-    new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`),
+    new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`, {
+      headers: sessionHeaders,
+    }),
   );
 }
 
@@ -973,7 +975,7 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
 
       const after = encodeContributionCursor({
         id: GIFT_ID,
-        field: params.get("sort") as ContributionSortField,
+        field: z.enum(SUPPORTED_SORT_FIELDS).parse(params.get("sort")),
         direction: params.get("dir") === "asc" ? "asc" : "desc",
         value,
       });

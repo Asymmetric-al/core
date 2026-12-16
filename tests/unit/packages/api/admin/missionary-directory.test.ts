@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import {
+  administrator,
+  callerHeaders,
+  rpcFetch,
+} from "./organization-funds-fixture";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { GET } from "../../../../../packages/api/src/admin/missionary-directory";
 
@@ -12,16 +18,15 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: () => {
-    throw new Error(
-      "missionary-directory must use withOperation, not withPlatformOperation",
-    );
-  },
-}));
+const staff = {
+  ...administrator,
+  staffRole: "development",
+  isTenantAdmin: false,
+} satisfies typeof administrator;
 
-const handler = GET as unknown as (context: unknown) => Promise<Response>;
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("admin missionary directory", () => {
   beforeEach(() => {
@@ -29,55 +34,63 @@ describe("admin missionary directory", () => {
   });
 
   it("reads public.admin_missionary_directory_rows via sessionClient, distinguishes linked/null-label/unlinked/restricted workers, and omits has_profile and care/funding/birth fields", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: [
-        {
-          id: "m-labeled",
-          tenant_id: "tenant-a",
-          location: "Nairobi",
-          mission_field: "East Africa",
-          full_name: "Grace Labeled Full",
-          display_name: "Grace Labeled",
-          has_profile: true,
-        },
-        {
-          id: "m-null-labels",
-          tenant_id: "tenant-a",
-          location: "Lima",
-          mission_field: "Andes",
-          full_name: null,
-          display_name: null,
-          has_profile: true,
-        },
-        {
-          id: "m-unlinked",
-          tenant_id: "tenant-a",
-          location: "Bangkok",
-          mission_field: "Southeast Asia",
-          full_name: null,
-          display_name: null,
-          has_profile: false,
-        },
-        {
-          id: "m-restricted",
-          tenant_id: "tenant-a",
-          location: "Undisclosed",
-          mission_field: "Central Asia",
-          full_name: null,
-          display_name: "Alias Cedar",
-          has_profile: true,
-        },
-      ],
-      error: null,
-    });
+    const rpc = vi
+      .fn<
+        (
+          name: string,
+          args: import("@asym/database/types").JsonObject,
+        ) => Promise<{ data: unknown; error: null }>
+      >()
+      .mockResolvedValue({
+        data: [
+          {
+            id: "m-labeled",
+            tenant_id: "tenant-a",
+            location: "Nairobi",
+            mission_field: "East Africa",
+            full_name: "Grace Labeled Full",
+            display_name: "Grace Labeled",
+            has_profile: true,
+          },
+          {
+            id: "m-null-labels",
+            tenant_id: "tenant-a",
+            location: "Lima",
+            mission_field: "Andes",
+            full_name: null,
+            display_name: null,
+            has_profile: true,
+          },
+          {
+            id: "m-unlinked",
+            tenant_id: "tenant-a",
+            location: "Bangkok",
+            mission_field: "Southeast Asia",
+            full_name: null,
+            display_name: null,
+            has_profile: false,
+          },
+          {
+            id: "m-restricted",
+            tenant_id: "tenant-a",
+            location: "Undisclosed",
+            mission_field: "Central Asia",
+            full_name: null,
+            display_name: "Alias Cedar",
+            has_profile: true,
+          },
+        ],
+        error: null,
+      });
 
-    const response = await handler({
-      sessionClient: { rpc },
-      auth: { role: "staff", tenantId: "tenant-a" },
-      request: new Request(
+    vi.stubGlobal("fetch", rpcFetch(staff, rpc));
+
+    const response = await GET(
+      new NextRequest(
         "http://admin.test/api/admin/missionaries?limit=25&offset=10",
+        { headers: callerHeaders(staff) },
       ),
-    });
+    );
 
     expect(response.status).toBe(200);
     expect(getAdminClientMock).not.toHaveBeenCalled();
@@ -138,18 +151,26 @@ describe("admin missionary directory", () => {
   });
 
   it("clamps limit and offset bounds and rejects malformed RPC rows with 500", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: [{ id: 123, bad: true }],
-      error: null,
-    });
+    const rpc = vi
+      .fn<
+        (
+          name: string,
+          args: import("@asym/database/types").JsonObject,
+        ) => Promise<{ data: unknown; error: null }>
+      >()
+      .mockResolvedValue({
+        data: [{ id: 123, bad: true }],
+        error: null,
+      });
 
-    const response = await handler({
-      sessionClient: { rpc },
-      auth: { role: "staff", tenantId: "tenant-a" },
-      request: new Request(
+    vi.stubGlobal("fetch", rpcFetch(staff, rpc));
+
+    const response = await GET(
+      new NextRequest(
         "http://admin.test/api/admin/missionaries?limit=999&offset=-5",
+        { headers: callerHeaders(staff) },
       ),
-    });
+    );
 
     expect(rpc).toHaveBeenCalledWith("admin_missionary_directory_rows", {
       p_limit: 200,

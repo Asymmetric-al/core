@@ -26,15 +26,11 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }));
 
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "session" }],
   }),
-);
+}));
 
 vi.mock(
   "../../../../../../packages/api/src/admin/support-hub/adapter",
@@ -116,11 +112,17 @@ const view = (name: string, scope: "personal" | "workspace") => ({
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
-beforeEach(() => __resetInMemorySupportHubStore());
+beforeEach(() => {
+  vi.stubGlobal("fetch", () => {
+    throw new Error("Unexpected external request in ownership test");
+  });
+  __resetInMemorySupportHubStore();
+});
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
   getAuthContextMock.mockReset();
+  vi.unstubAllGlobals();
 });
 
 describe("notification preferences routes", () => {

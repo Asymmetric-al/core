@@ -4,7 +4,8 @@ import {
   readGiftReceiptAttempt,
   readStaffGiftReceiptAttempt,
 } from "../../../../../packages/api/src/giving/receipt-attempt";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "./organization-funds-fixture";
 
 import type { Tables } from "@asym/database/types";
 
@@ -30,24 +31,15 @@ const delivery = (
 });
 
 function sessionOver(rows: ReturnType<typeof delivery>[]) {
-  const strict = strictTableClient({ email_send_logs: rows });
   const selects: string[] = [];
 
-  return {
-    selects,
-    from(table: string) {
-      const query = strict.from(table);
-      const select = query.select.bind(query);
+  const client = createFakeSupabaseClient(
+    strictReadFetch({ email_send_logs: rows }, (_table, columns) => {
+      selects.push(columns);
+    }),
+  );
 
-      query.select = (columns: string) => {
-        selects.push(columns);
-
-        return select(columns);
-      };
-
-      return query;
-    },
-  };
+  return Object.assign(client, { selects });
 }
 
 const CHAIN = [
@@ -100,7 +92,7 @@ describe("readStaffGiftReceiptAttempt", () => {
     );
 
     const admin = await readGiftReceiptAttempt(
-      strictTableClient({ email_send_logs: CHAIN }) as never,
+      sessionOver(CHAIN),
       "tenant-1",
       STAGED,
     );
@@ -143,7 +135,7 @@ describe("readStaffGiftReceiptAttempt", () => {
     );
 
     const admin = await readGiftReceiptAttempt(
-      strictTableClient({ email_send_logs: twoRoots }) as never,
+      sessionOver(twoRoots),
       "tenant-1",
       STAGED,
     );

@@ -1,45 +1,31 @@
-import type { Database } from "@asym/database/types";
+import { z } from "zod";
+import {
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../../packages/api/src/admin/crm/notes";
 
-const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
-  vi.hoisted(() => ({
-    getAuthContextMock: vi.fn(),
-    createRequestSessionClientMock: vi.fn(),
-    rpcMock:
-      vi.fn<
-        (
-          name: "create_crm_note",
-          args: Database["public"]["Functions"]["create_crm_note"]["Args"],
-        ) => Promise<{ data: unknown; error: null }>
-      >(),
-  }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/auth/context")>();
-
-  return {
-    ...actual,
-    getAuthContext: getAuthContextMock,
-  };
+const noteArgs = z.object({
+  p_body: z.string(),
+  p_idempotency_key: z.string(),
+  p_linked_record_id: z.string().nullable(),
+  p_linked_record_label: z.string().nullable(),
+  p_linked_record_type: z.string().nullable(),
+  p_request_id: z.string().nullable(),
+  p_tenant_id: z.string(),
+  p_title: z.string(),
+  p_visibility: z.string(),
 });
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../../packages/api/src/shared/request-session-client")
-      >();
-
-    return {
-      ...actual,
-      createRequestSessionClient: createRequestSessionClientMock,
-      requestCarriesSupabaseSession: () => true,
-    };
-  },
-);
+const rpcMock =
+  vi.fn<
+    (
+      name: string,
+      args: z.infer<typeof noteArgs>,
+    ) => Promise<{ data: unknown; error: null }>
+  >();
 
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
@@ -56,6 +42,8 @@ function makePostRequest(headers: Record<string, string> = {}) {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      authorization: "Bearer crm-fixture",
+      "x-asym-role-class": "staff",
       ...headers,
     },
     body: JSON.stringify({
@@ -68,31 +56,57 @@ function makePostRequest(headers: Record<string, string> = {}) {
 describe("POST /api/admin/crm/notes idempotency key validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAuthContextMock.mockResolvedValue({
-      userId: USER_ID,
-      profileId: USER_ID,
-      email: "staff@example.test",
-      tenantId: TENANT_ID,
-      role: "staff",
-      memberships: [
-        {
-          tenantId: TENANT_ID,
-          role: "staff",
-          staffRole: "development",
-          isActive: true,
-          isTenantAdmin: false,
-        },
-      ],
-      assignment: {
-        assignmentId: ASSIGNMENT_ID,
-        tenantId: TENANT_ID,
-        membershipRole: "staff",
-        staffRole: "development",
-        isTenantAdmin: false,
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+
+        if (
+          new Headers(init?.headers).get("authorization") !==
+          "Bearer crm-fixture"
+        ) {
+          throw new Error("Missing CRM session");
+        }
+
+        if (pathname === "/auth/v1/user") {
+          return Response.json({ id: USER_ID, email: "staff@example.test" });
+        }
+
+        if (
+          pathname === "/rest/v1/profiles" &&
+          searchParams.get("user_id") === `eq.${USER_ID}`
+        ) {
+          return Response.json({ id: USER_ID });
+        }
+
+        if (pathname === "/rest/v1/rpc/current_user_assignments") {
+          return Response.json([
+            {
+              id: ASSIGNMENT_ID,
+              user_id: USER_ID,
+              tenant_id: TENANT_ID,
+              role: "staff",
+              staff_role: "development",
+              is_tenant_admin: false,
+              updated_at: "2026-11-23T00:00:00.000Z",
+            },
+          ]);
+        }
+
+        if (pathname !== "/rest/v1/rpc/create_crm_note") {
+          throw new Error(`Unexpected CRM request: ${pathname}`);
+        }
+
+        const args = await parsePostgrestJsonBody(init, noteArgs);
+
+        const result = await rpcMock(
+          pathname.slice("/rest/v1/rpc/".length),
+          args,
+        );
+
+        return Response.json(result.data);
       },
-      assignmentDenial: null,
-      isAuthenticated: true,
-    });
+    );
     rpcMock.mockResolvedValue({
       data: {
         commandLogId: "log-1",
@@ -110,9 +124,10 @@ describe("POST /api/admin/crm/notes idempotency key validation", () => {
       },
       error: null,
     });
-    createRequestSessionClientMock.mockResolvedValue({
-      rpc: rpcMock,
-    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it.each([

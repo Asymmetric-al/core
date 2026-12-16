@@ -1,3 +1,7 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, test } from "vitest";
 
 import {
@@ -7,7 +11,27 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-batches/batch-identity";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
-type Row = Record<string, unknown>;
+type Row = {
+  id: string;
+  tenant_id: string;
+  operation: string;
+  status: string;
+  execution_mode: string;
+  created_by_profile_id: string;
+  selection_snapshot: {
+    records: {
+      id: string;
+      stagedGiftId?: string;
+      payload?: { amount: number };
+    }[];
+  };
+  processed_count: number;
+  succeeded_count: number;
+  skipped_count: number;
+  failed_count: number;
+  follow_up_task_count: number;
+  reason?: string;
+};
 
 const TENANT = "tenant-1";
 const ACTOR = "profile-1";
@@ -16,35 +40,21 @@ const SEEDED_GIFT = "80000000-0000-0000-0000-000000000001";
 
 /** A batches table filtered by tenant and id, like the route's read. */
 function batchesTable(rows: Row[]) {
-  return {
-    from(table: string) {
-      expect(table).toBe("contribution_operation_batches");
-      const filters: Record<string, unknown> = {};
+  return createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    expect(pathname).toBe("/rest/v1/contribution_operation_batches");
 
-      const query = {
-        select: () => query,
-        eq(column: string, value: unknown) {
-          filters[column] = value;
+    const matches = rows.filter(
+      (row) =>
+        searchParams.get("tenant_id") === `eq.${row.tenant_id}` &&
+        searchParams.get("id") === `eq.${row.id}`,
+    );
 
-          return query;
-        },
-        maybeSingle: async () => ({
-          data:
-            rows.find((row) =>
-              Object.entries(filters).every(
-                ([key, value]) => row[key] === value,
-              ),
-            ) ?? null,
-          error: null,
-        }),
-      };
-
-      return query;
-    },
-  } as never;
+    return Response.json(matches);
+  });
 }
 
-function storedBatch(overrides: Row = {}): Row {
+function storedBatch(overrides: Partial<Row> = {}) {
   return {
     id: BATCH_ID,
     tenant_id: TENANT,
@@ -87,10 +97,10 @@ describe("contribution batch identity", () => {
   });
 
   it("recognizes a duplicate batch id insert", () => {
-    expect(isUniqueViolation({ code: "23505", message: "duplicate key" })).toBe(
-      true,
-    );
-    expect(isUniqueViolation({ code: "23503", message: "fk" })).toBe(false);
+    const duplicate = { code: "23505", message: "duplicate key" };
+    const foreignKey = { code: "23503", message: "fk" };
+    expect(isUniqueViolation(duplicate)).toBe(true);
+    expect(isUniqueViolation(foreignKey)).toBe(false);
     expect(isUniqueViolation(null)).toBe(false);
   });
 

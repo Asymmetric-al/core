@@ -1,3 +1,5 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
@@ -14,12 +16,14 @@ const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   requireCapability: vi.fn(),
   requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(() => {
+  getAdminClient: vi.fn<
+    typeof import("@asym/database/supabase/admin").getAdminClient
+  >(() => {
     throw new Error("approve and relink take no service-role client");
   }),
   createRequestSessionClient: vi.fn(),
   requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
+  revalidateTag: vi.fn(),
   loadContributionDetail: vi.fn(),
   loadApprovalPolicy: vi.fn(),
   requireFreshProof: vi.fn(),
@@ -40,12 +44,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.getAdminClient,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: vi.fn() }),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
@@ -58,14 +56,14 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: mocks.requireFreshProof,
 }));
 
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
-}));
+vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<
+      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
+    >()),
     loadContributionDetailFromSupabase: mocks.loadContributionDetail,
     loadCorrectionApprovalPolicy: mocks.loadApprovalPolicy,
   }),
@@ -206,10 +204,10 @@ type RpcAnswer = {
 };
 
 function sessionWith(answers: Record<string, RpcAnswer | (() => RpcAnswer)>) {
-  const calls: [string, Record<string, unknown>][] = [];
+  const calls: [string, Record<string, Json | undefined>][] = [];
 
   const session = {
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn(async (fn: string, args: Record<string, Json | undefined>) => {
       calls.push([fn, args]);
       const answer = answers[fn];
 
@@ -217,7 +215,7 @@ function sessionWith(answers: Record<string, RpcAnswer | (() => RpcAnswer)>) {
         return { data: null, error: { message: `unexpected ${fn}` } };
       }
 
-      return typeof answer === "function" ? answer() : answer;
+      return "data" in answer ? answer : answer();
     }),
     from: vi.fn(() => {
       throw new Error("the route reads tables only through the detail loader");
@@ -229,7 +227,7 @@ function sessionWith(answers: Record<string, RpcAnswer | (() => RpcAnswer)>) {
   return { session, calls };
 }
 
-function post(body: Record<string, unknown>) {
+function post(body: Record<string, Json | undefined>) {
   return POST(
     new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -319,9 +317,13 @@ describe("single contribution actions run on the caller's session", () => {
     });
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(replayAnswer.parse(body).result.idempotentReplay).toBe(false);
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it("approve answers a duplicate as an idempotent replay and does not revalidate the cache", async () => {
@@ -337,7 +339,7 @@ describe("single contribution actions run on the caller's session", () => {
 
     expect(response.status).toBe(200);
     expect(replayAnswer.parse(body).result.idempotentReplay).toBe(true);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("a gift whose money has all gone back is closed by one close_returned_staged_gift call on the session and answered 409 stale with the plain sentence", async () => {
@@ -402,7 +404,7 @@ describe("single contribution actions run on the caller's session", () => {
     expect(
       calls.filter(([fn]) => fn === "close_returned_staged_gift"),
     ).toHaveLength(1);
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
 
     for (const call of errors.mock.calls) {
       expect(JSON.stringify(call)).not.toContain(STAGED_GIFT_ID);
@@ -496,9 +498,13 @@ describe("single contribution actions run on the caller's session", () => {
       "correction-1",
     );
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it("relink without a staged gift id takes it from the session detail", async () => {
@@ -707,7 +713,12 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
   });
 
   it("dispatches JSON resend_receipt to the resend handler and JSON approve_staged_gift to the session action", async () => {
-    mocks.getAdminClient.mockReturnValueOnce({ client: {}, error: null });
+    mocks.getAdminClient.mockReturnValueOnce({
+      client: createFakeSupabaseClient(async () => {
+        throw new Error("Malformed resends must not read the database");
+      }),
+      error: null,
+    });
 
     const resendRequest = new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -793,7 +804,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
     ]);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("answers 409 stale with the unclosed message and logs without gift detail when close_returned_staged_gift throws", async () => {
@@ -820,14 +831,14 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
       true,
     );
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
 
     for (const call of errors.mock.calls) {
       expect(JSON.stringify(call)).not.toContain(STAGED_GIFT_ID);
       expect(JSON.stringify(call)).not.toContain(TENANT_ID);
     }
 
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
     errors.mockRestore();
   });
 
@@ -851,11 +862,15 @@ describe("returned gift close answers honestly and refreshes cache only on a com
 
     expect(changedResponse.status).toBe(409);
     expect(errorAnswer.parse(changedBody).error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
 
-    mocks.revalidateAdminContributionsCache.mockClear();
+    mocks.revalidateTag.mockClear();
 
     sessionWith({
       approve_and_post_staged_gift: {
@@ -876,7 +891,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
 
     expect(unchangedResponse.status).toBe(409);
     expect(errorAnswer.parse(unchangedBody).error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 });
 
@@ -911,7 +926,7 @@ describe("session action schema drops unreachable resend rules", () => {
   });
 
   it("answers 400 and makes no RPC call when a session action carries any receiptEvidence", async () => {
-    const evidences: unknown[] = [
+    const evidences: Json[] = [
       {
         kind: "provider_case",
         identifier: "case-1",

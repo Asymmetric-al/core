@@ -11,7 +11,12 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "./organization-funds-fixture";
+import type { JsonObject } from "@asym/database/types";
 
 import type {
   DesignationAllocationInput,
@@ -361,49 +366,31 @@ describe("admin/contribution-shared/row-inputs", () => {
       ],
     ]);
 
-    function createQueryStub(table: string) {
+    const supabaseStub = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = z.string().parse(pathname.split("/").at(-1));
       const calls: ChainCall[] = [];
+
+      for (const [key, value] of searchParams) {
+        if (key === "select") {
+          calls.push(["select", [value]]);
+        }
+
+        if (value.startsWith("eq.")) {
+          calls.push(["eq", [key, value.slice(3)]]);
+        }
+
+        if (value.startsWith("in.(")) {
+          calls.push(["in", [key, value.slice(4, -1).split(",")]]);
+        }
+      }
+
       const existing = chainsByTable.get(table) ?? [];
       existing.push(calls);
       chainsByTable.set(table, existing);
 
-      const builder = {
-        select: (...args: unknown[]) => {
-          calls.push(["select", args]);
-
-          return builder;
-        },
-        eq: (...args: unknown[]) => {
-          calls.push(["eq", args]);
-
-          return builder;
-        },
-        in: (...args: unknown[]) => {
-          calls.push(["in", args]);
-
-          return builder;
-        },
-        order: (...args: unknown[]) => {
-          calls.push(["order", args]);
-
-          return builder;
-        },
-        then: (
-          resolve: (value: { data: unknown[]; error: null }) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) =>
-          Promise.resolve({
-            data: resultsByTable.get(table) ?? [],
-            error: null,
-          }).then(resolve, reject),
-      };
-
-      return builder;
-    }
-
-    const supabaseStub = {
-      from: (table: string) => createQueryStub(table),
-    } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0];
+      return Response.json(resultsByTable.get(table) ?? []);
+    });
 
     const hub = await loadSharedContributionRowInputs(supabaseStub, {
       tenantId: "tenant-1",
@@ -457,7 +444,7 @@ describe("admin/contribution-shared/row-inputs", () => {
           .filter(([method]) => method === "select")
           .map(([, args]) => args[0]),
       ),
-    ).toEqual(["id, party_id"]);
+    ).toEqual(["id,party_id"]);
 
     // Missionaries owned by looked-up funds are labeled too: designation
     // lines fall back to fund.missionary_id, so the missionary query must
@@ -475,47 +462,29 @@ describe("admin/contribution-shared/row-inputs", () => {
 
   it("labels reserved fee-cover funds as Fee cover and behaves cleanly when no fee-cover fund exists", async () => {
     const createLoaderStub = (
-      fundRows: Record<string, unknown>[],
-      allocationRows: Record<string, unknown>[],
+      fundRows: JsonObject[],
+      allocationRows: JsonObject[],
     ) => {
       const selectedByTable = new Map<string, string[]>();
 
-      const makeBuilder = (table: string) => {
-        const builder = {
-          select: (cols: string) => {
-            const list = selectedByTable.get(table) ?? [];
-            list.push(cols);
-            selectedByTable.set(table, list);
+      const rows = new Map([
+        ["funds", fundRows],
+        ["staged_gift_allocations", allocationRows],
+      ]);
 
-            return builder;
-          },
-          eq: () => builder,
-          in: () => builder,
-          order: () => builder,
-          then: (
-            resolve: (value: { data: unknown[]; error: null }) => unknown,
-            reject?: (reason: unknown) => unknown,
-          ) => {
-            const data =
-              table === "funds"
-                ? fundRows
-                : table === "staged_gift_allocations"
-                  ? allocationRows
-                  : [];
+      const client = createFakeSupabaseClient(async (input) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+        const table = z.string().parse(pathname.split("/").at(-1));
+        const cols = z.string().parse(searchParams.get("select"));
+        selectedByTable.set(table, [
+          ...(selectedByTable.get(table) ?? []),
+          cols,
+        ]);
 
-            return Promise.resolve({ data, error: null }).then(resolve, reject);
-          },
-        };
+        return Response.json(rows.get(table) ?? []);
+      });
 
-        return builder;
-      };
-
-      return {
-        selectedByTable,
-        client: {
-          from: (table: string) => makeBuilder(table),
-        } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0],
-      };
+      return { selectedByTable, client };
     };
 
     const withFeeCover = createLoaderStub(
@@ -608,12 +577,10 @@ describe("admin/contribution-shared/row-inputs", () => {
 });
 
 describe("a held gift's fee-cover line read on the staff session, which cannot read system_purpose funds", () => {
-  const sessionWithoutSystemFunds = (
-    allocationRows: Record<string, unknown>[],
-  ) => {
+  const sessionWithoutSystemFunds = (allocationRows: JsonObject[]) => {
     const selectedByTable = new Map<string, string[]>();
 
-    const strict = strictTableClient({
+    const tables = {
       contribution_corrections: [
         { tenant_id: "tenant-2", donation_id: "donation-1", status: "applied" },
       ],
@@ -684,30 +651,18 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
           fund_kind: "project",
         },
       ],
-    });
-
-    const recordingSelects = (table: string) => {
-      const query = strict.from(table);
-      const select = query.select.bind(query);
-
-      return Object.assign(query, {
-        select: (cols: string) => {
-          selectedByTable.set(table, [
-            ...(selectedByTable.get(table) ?? []),
-            cols,
-          ]);
-
-          return select(cols);
-        },
-      });
     };
 
-    return {
-      selectedByTable,
-      client: {
-        from: recordingSelects,
-      } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0],
-    };
+    const client = createFakeSupabaseClient(
+      strictReadFetch(tables, (table, cols) => {
+        selectedByTable.set(table, [
+          ...(selectedByTable.get(table) ?? []),
+          cols,
+        ]);
+      }),
+    );
+
+    return { selectedByTable, client };
   };
 
   const allocation = (isFeeCover: boolean | null) => [
@@ -755,7 +710,7 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
     const { session } = await load(true);
 
     expect(
-      session.selectedByTable.get("staged_gift_allocations")?.[0]?.split(", "),
+      session.selectedByTable.get("staged_gift_allocations")?.[0]?.split(","),
     ).toContain("is_fee_cover");
   });
 

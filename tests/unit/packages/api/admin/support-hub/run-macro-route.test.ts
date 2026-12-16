@@ -15,16 +15,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 
 vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
-  }),
-);
-
-vi.mock(
   "../../../../../../packages/api/src/admin/support-hub/adapter",
   async () => {
     const actual = await vi.importActual<
@@ -40,6 +30,9 @@ vi.mock(
 
 beforeEach(() => {
   __resetInMemorySupportHubStore();
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("Unexpected data call");
+  });
   getAuthContextMock.mockResolvedValue({
     userId: "auth-user-admin",
     email: "admin@givehope.org",
@@ -63,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -96,6 +90,7 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
           headers: {
             "content-type": "application/json",
             cookie: "__Host-sb-127-auth-token=session",
+            authorization: "Bearer fixture",
           },
           body: JSON.stringify({
             conversationId: conversation.id,

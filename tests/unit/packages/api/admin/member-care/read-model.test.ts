@@ -69,7 +69,7 @@ function createFakeSession() {
       result = activity;
     }
 
-    const chain = {
+    const chain = Object.assign(Promise.resolve(result), {
       select: (...args: unknown[]) => {
         select(table, ...args);
 
@@ -95,9 +95,7 @@ function createFakeSession() {
 
         return chain;
       },
-      then: <T>(resolve: (value: typeof result) => T) =>
-        Promise.resolve(result).then(resolve),
-    };
+    });
 
     return chain;
   });

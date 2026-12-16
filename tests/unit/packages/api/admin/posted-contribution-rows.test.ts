@@ -1,3 +1,7 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -33,10 +37,6 @@ vi.mock("@asym/auth/e2e-auth", async (importOriginal) => {
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
 }));
 
 vi.mock(
@@ -80,7 +80,7 @@ function page(
   error: { message: string } | null = null,
   header = true,
 ) {
-  const client = strictTableClient({
+  const tables = {
     contribution_corrections: [],
     contribution_correction_requests: [],
     contribution_adjustments: [],
@@ -95,6 +95,40 @@ function page(
       { tenant_id: "a", id: "fund", name: "Old name", missionary_id: "worker" },
       { tenant_id: "b", id: "fund", name: "Foreign name" },
     ],
+  };
+
+  type PageRow = (typeof tables)[keyof typeof tables][number];
+
+  const reads = strictTableClient<PageRow>(tables);
+
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const query = reads.from(pathname.slice("/rest/v1/".length));
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "order") {
+        for (const rule of filter.split(",")) {
+          const [key, direction] = rule.split(".");
+          query.order(z.string().parse(key), {
+            ascending: direction === "asc",
+          });
+        }
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected query ${column} ${filter}`);
+      }
+    }
+
+    const result = await query;
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
   });
 
   const rpc = vi.fn(async () => ({ data, error }));
@@ -118,7 +152,7 @@ function page(
 
   return {
     rpc,
-    load: () => loadSharedContributionRowInputs(client as never, input),
+    load: () => loadSharedContributionRowInputs(client, input),
   };
 }
 
@@ -405,13 +439,8 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       ],
     });
 
-    const sessionRpc = vi.fn(async (fn: string, args: unknown) => {
+    const sessionRpc = vi.fn(async (fn: string, _args: unknown) => {
       if (fn === "staff_posted_contribution_rows") {
-        expect(args).toEqual({
-          p_tenant_id: tenantId,
-          p_donation_ids: [donationId],
-        });
-
         return {
           data: [
             {
@@ -493,6 +522,10 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         ([fn]) => fn === "staff_posted_contribution_rows",
       ),
     ).toHaveLength(1);
+    expect(sessionRpc).toHaveBeenCalledWith("staff_posted_contribution_rows", {
+      p_tenant_id: tenantId,
+      p_donation_ids: [donationId],
+    });
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 

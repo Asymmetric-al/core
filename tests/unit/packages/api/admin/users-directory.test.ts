@@ -1,3 +1,6 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { callerHeaders, callerFetch } from "./organization-funds-fixture";
+import type { Caller } from "./organization-funds-fixture";
 /**
  * Council round 1 on WP2a, F8: Mission Control's users list reads the
  * tenant's people through `public.tenant_member_directory` on the caller's
@@ -6,24 +9,16 @@
  * `profiles.*` and nothing the directory does not.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 import { GET } from "../../../../../packages/api/src/admin/users";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -39,10 +34,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     ),
     error: null,
   }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
 }));
 
 vi.mock(
@@ -61,29 +52,33 @@ type Call = [string, ...unknown[]];
 function sessionClient(result: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
 
-  const query = {
-    eq: (...args: unknown[]) => {
+  class DirectoryQuery extends SupabaseQuery<typeof result> {
+    eq(...args: unknown[]) {
       calls.push(["eq", ...args]);
 
-      return query;
-    },
-    order: (...args: unknown[]) => {
+      return this;
+    }
+    order(...args: unknown[]) {
       calls.push(["order", ...args]);
 
-      return query;
-    },
-    range: (...args: unknown[]) => {
+      return this;
+    }
+    range(...args: unknown[]) {
       calls.push(["range", ...args]);
 
-      return query;
-    },
-    setHeader: (...args: unknown[]) => {
+      return this;
+    }
+    setHeader(...args: unknown[]) {
       calls.push(["setHeader", ...args]);
 
-      return query;
-    },
-    then: <T>(resolve: (value: typeof result) => T) => resolve(result),
-  };
+      return this;
+    }
+    protected result() {
+      return Promise.resolve(result);
+    }
+  }
+
+  const query = new DirectoryQuery();
 
   return {
     calls,
@@ -109,43 +104,42 @@ const directoryRow = {
   updated_at: "2026-11-23T00:00:00.000Z",
 };
 
+const caller: Caller = {
+  userId: "00000000-0000-4000-9000-000000000001",
+  email: null,
+  tenantId: TENANT,
+  role: "staff",
+  staffRole: "development",
+  isTenantAdmin: true,
+  assignmentId: ROW,
+  profileId: "00000000-0000-4000-8000-000000000001",
+  revision: "1",
+};
+
 const list = (query: string) =>
   GET(
     new NextRequest(`https://admin.example.test/api/admin/users?${query}`, {
-      headers: { authorization: "Bearer directory-fixture" },
+      headers: callerHeaders(caller, "directory-fixture"),
     }),
   );
 
 beforeEach(() => {
-  h.auth.mockResolvedValue({
-    userId: "00000000-0000-4000-9000-000000000001",
-    email: null,
-    tenantId: TENANT,
-    role: "admin",
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin: true,
+  vi.stubGlobal(
+    "fetch",
+    callerFetch(
+      caller,
+      async () => {
+        throw new Error("Unexpected data request");
       },
-    ],
-    assignment: {
-      assignmentId: ROW,
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin: true,
-    },
-    assignmentDenial: null,
-    profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
-  } satisfies AuthContext);
+      "directory-fixture",
+    ),
+  );
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {

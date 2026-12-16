@@ -1,10 +1,14 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { donorIdsLinkedToMatchingLogins } from "../../../../../packages/api/src/admin/contributions/linked-login-search";
 
 type Row = Record<string, string | null>;
-
-type Result = { data: Row[]; error: null };
 
 const MAX_ROWS = 1000;
 
@@ -45,120 +49,117 @@ function sessionClient(
   const reads: { table: string; ids: number | null }[] = [];
   const directoryCalls: number[] = [];
 
-  return {
-    reads,
-    directoryCalls,
-    async rpc(
-      fn: string,
-      args: { p_tenant_id: string; p_profile_ids: string[] },
-    ) {
-      if (fn !== "tenant_member_directory") {
-        throw new Error(`unexpected rpc "${fn}"`);
-      }
+  function directory(
+    fn: string,
+    args: { p_tenant_id: string; p_profile_ids: string[] },
+  ) {
+    if (fn !== "tenant_member_directory") {
+      throw new Error(`unexpected rpc "${fn}"`);
+    }
 
-      if (args.p_tenant_id !== directoryTenant) {
-        return {
-          data: null,
-          error: { code: "42501", message: "member directory refused" },
-        };
-      }
-
-      if (args.p_profile_ids.length > 150) {
-        return {
-          data: null,
-          error: { code: "22023", message: "at most 150 profile IDs" },
-        };
-      }
-
-      directoryCalls.push(args.p_profile_ids.length);
-
+    if (args.p_tenant_id !== directoryTenant) {
       return {
-        data: logins.flatMap((login) =>
-          args.p_profile_ids.includes(login.id) &&
-          login.liveIn.includes(args.p_tenant_id)
-            ? [
-                {
-                  profile_id: login.id,
-                  display_name: directoryName(login),
-                  email: login.email,
-                },
-              ]
-            : [],
-        ),
-        error: null,
+        data: null,
+        error: { code: "42501", message: "member directory refused" },
       };
-    },
-    from(table: string) {
-      if (table !== "account_links" && table !== "donors") {
-        throw new Error(`unexpected table "${table}"`);
-      }
+    }
 
-      const rows = tables[table].filter(
-        (row) => row.tenant_id === sessionTenant,
+    if (args.p_profile_ids.length > 150) {
+      return {
+        data: null,
+        error: { code: "22023", message: "at most 150 profile IDs" },
+      };
+    }
+
+    directoryCalls.push(args.p_profile_ids.length);
+
+    return {
+      data: logins.flatMap((login) =>
+        args.p_profile_ids.includes(login.id) &&
+        login.liveIn.includes(args.p_tenant_id)
+          ? [
+              {
+                profile_id: login.id,
+                display_name: directoryName(login),
+                email: login.email,
+              },
+            ]
+          : [],
+      ),
+      error: null,
+    };
+  }
+
+  const session = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table.startsWith("rpc/")) {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.object({
+          p_tenant_id: z.string(),
+          p_profile_ids: z.array(z.string()),
+        }),
       );
 
-      const filters: ((row: Row) => boolean)[] = [];
-      let sortBy: string | null = null;
-      let max = MAX_ROWS;
-      let ids: number | null = null;
+      const { data, error } = directory(table.slice(4), args);
 
-      const query = {
-        select: () => query,
-        eq(column: string, value: string) {
-          filters.push((row) => row[column] === value);
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    }
 
-          return query;
-        },
-        gt(column: string, value: string) {
-          filters.push((row) => byText(row[column] ?? "", value) > 0);
+    if (table !== "account_links" && table !== "donors") {
+      throw new Error(`unexpected table "${table}"`);
+    }
 
-          return query;
-        },
-        in(column: string, values: readonly string[]) {
-          ids = values.length;
-          filters.push((row) => values.includes(row[column] ?? ""));
+    let rows = tables[table].filter((row) => row.tenant_id === sessionTenant);
+    let ids: number | null = null;
 
-          return query;
-        },
-        order(column: string) {
-          sortBy = column;
+    for (const [column, filter] of searchParams) {
+      if (filter.startsWith("eq.")) {
+        rows = rows.filter((row) => row[column] === filter.slice(3));
+      }
 
-          return query;
-        },
-        limit(count: number) {
-          max = Math.min(count, MAX_ROWS);
+      if (filter.startsWith("gt.")) {
+        rows = rows.filter(
+          (row) => byText(row[column] ?? "", filter.slice(3)) > 0,
+        );
+      }
 
-          return query;
-        },
-        then<A = Result, B = never>(
-          resolve?: ((value: Result) => A | PromiseLike<A>) | null,
-          reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-        ): PromiseLike<A | B> {
-          reads.push({ table, ids });
-          const kept = rows.filter((row) => filters.every((keep) => keep(row)));
-          const column = sortBy;
+      if (filter.startsWith("in.(")) {
+        const values = filter.slice(4, -1).split(",");
+        ids = values.length;
+        rows = rows.filter((row) => values.includes(row[column] ?? ""));
+      }
+    }
 
-          const sorted = column
-            ? [...kept].sort((a, b) => byText(a[column] ?? "", b[column] ?? ""))
-            : kept;
+    reads.push({ table, ids });
+    const column = searchParams.get("order")?.split(".")[0];
 
-          return Promise.resolve({
-            data: sorted.slice(0, max),
-            error: null,
-          }).then(resolve, reject);
-        },
-      };
+    if (column) {
+      rows.sort((a, b) => byText(a[column] ?? "", b[column] ?? ""));
+    }
 
-      return query;
-    },
-  };
+    const limit = searchParams.get("limit");
+
+    return Response.json(
+      rows.slice(
+        0,
+        limit === null ? MAX_ROWS : Math.min(Number(limit), MAX_ROWS),
+      ),
+    );
+  });
+
+  return { reads, directoryCalls, session };
 }
 
 const pad = (n: number) => String(n).padStart(4, "0");
 
 type Person = {
   login: Login;
-  link: Row;
+  link: Row & { party_id: string };
   donor: Row | null;
 };
 
@@ -210,7 +211,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-z-local"]);
   });
 
@@ -226,7 +227,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-z-last"]);
     expect(mock.directoryCalls).toEqual([
       150, 150, 150, 150, 150, 150, 100, 150, 51,
@@ -242,7 +243,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     );
 
     const found = await donorIdsLinkedToMatchingLogins(
-      mock as never,
+      mock.session,
       "tenant-1",
       "pat",
     );
@@ -261,7 +262,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-z-donor"]);
   });
 
@@ -281,7 +282,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-a-shared"]);
   });
 
@@ -292,7 +293,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual([]);
   });
 
@@ -311,10 +312,10 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-by-email", "donor-by-full", "donor-by-parts"]);
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "p_t"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "p_t"),
     ).resolves.toEqual([]);
   });
 
@@ -330,10 +331,10 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "robert"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "robert"),
     ).resolves.toEqual([]);
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "bobby"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "bobby"),
     ).resolves.toEqual(["donor-hidden"]);
   });
 
@@ -347,7 +348,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     ]);
 
     await expect(
-      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", "pat"),
     ).resolves.toEqual(["donor-stayed"]);
   });
 
@@ -372,7 +373,7 @@ describe("admin contributions search: donors linked to a matching login, read th
     );
 
     await expect(
-      donorIdsLinkedToMatchingLogins(refused as never, "tenant-1", "pat"),
+      donorIdsLinkedToMatchingLogins(refused.session, "tenant-1", "pat"),
     ).rejects.toMatchObject({ status: 500 });
   });
 });

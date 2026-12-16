@@ -28,15 +28,6 @@ const h = vi.hoisted(() => ({
   captureError: vi.fn(),
 }));
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
@@ -55,10 +46,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     ),
     error: null,
   }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({
@@ -144,7 +131,13 @@ async function bodyOf(response: Response) {
 }
 
 describe("AL-2681: caller-token gift hold and large-gift threshold commands", () => {
-  const rpc = vi.fn();
+  const rpc =
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >();
 
   beforeEach(() => {
     vi.stubGlobal("fetch", () => {
@@ -156,7 +149,20 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     h.session.mockReset();
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
-    h.session.mockReturnValue({ rpc });
+    h.session.mockReturnValue({
+      rpc: (name: string, args: unknown) =>
+        name === "check_staff_session"
+          ? Promise.resolve({
+              data: {
+                state: "active",
+                user_id: "00000000-0000-4000-9000-000000000001",
+                session_id: "session",
+                proof: "password",
+              },
+              error: null,
+            })
+          : rpc(name, args),
+    });
   });
 
   afterEach(() => {
@@ -175,8 +181,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(200);
-      expect(rpc).toHaveBeenCalledOnce();
-      expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("resolve_gift_hold", {
         p_tenant_id: TENANT,
         p_hold_id: HOLD,
         p_reason: "Confirmed the large gift with the donor",
@@ -474,9 +479,9 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       ],
     ])(
       "maps database refusal %o to a fixed message",
-      async (error, status, message) => {
+      async (refusal, status, message) => {
         h.auth.mockResolvedValue(makeAuth("finance", true));
-        rpc.mockResolvedValueOnce({ data: null, error });
+        rpc.mockResolvedValueOnce({ data: null, error: refusal });
 
         const res = await setThreshold({
           thresholdCents: 100_000,
@@ -486,7 +491,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
         expect(res.status).toBe(status);
         const body = await bodyOf(res);
         expect(body.error).toBe(message);
-        expect(JSON.stringify(body)).not.toContain(error.message);
+        expect(JSON.stringify(body)).not.toContain(refusal.message);
       },
     );
 

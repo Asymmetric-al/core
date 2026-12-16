@@ -2,13 +2,19 @@ import { z } from "zod";
 import type { AutomationRule } from "../../../../../packages/api/src/admin/mission-control-automations/types";
 import type * as AutomationStore from "../../../../../packages/api/src/admin/mission-control-automations/store";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  callerHeaders,
+  callerFetch,
+  administrator,
+} from "./organization-funds-fixture";
 
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
-const getAuthContextMock =
-  vi.fn<typeof import("@asym/auth/context").getAuthContext>();
+const caller = {
+  ...administrator,
+  staffRole: "development",
+} satisfies typeof administrator;
 
 const loadMissionControlAutomationDashboardMock =
   vi.fn<typeof AutomationStore.loadMissionControlAutomationDashboard>();
@@ -17,11 +23,6 @@ const saveMissionControlAutomationRuleMock =
   vi.fn<typeof AutomationStore.saveMissionControlAutomationRule>();
 
 const sessionClient = { kind: "session" };
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -64,7 +65,7 @@ function createJsonRequest(body: unknown): NextRequest {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer fixture",
+        ...callerHeaders(caller),
       },
       body: JSON.stringify(body),
     },
@@ -78,7 +79,7 @@ function createRawRequest(body: string): NextRequest {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer fixture",
+        ...callerHeaders(caller),
       },
       body,
     },
@@ -95,29 +96,20 @@ async function loadPostRoute() {
 describe("mission control automation POST route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAuthContextMock.mockResolvedValue({
-      userId: "user_1",
-      email: "admin@example.com",
-      tenantId: "tenant_1",
-      role: "admin",
-      // AL-2675: an administrator is the flagged staff row.
-      memberships: membershipsForRole("admin", "tenant_1"),
-      assignment: {
-        assignmentId: "assignment_1",
-        userId: "user_1",
-        tenantId: "tenant_1",
-        membershipRole: "staff",
-        staffRole: "development",
-        isTenantAdmin: true,
-        revision: "1",
-      },
-      profileId: "profile_1",
-      isAuthenticated: true,
-    });
+    vi.stubGlobal(
+      "fetch",
+      callerFetch(caller, async () => {
+        throw new Error("Unexpected request outside session");
+      }),
+    );
     saveMissionControlAutomationRuleMock.mockResolvedValue({
       id: "rule_1",
       ...validAutomationRule,
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("accepts wrapped rule payloads after route-level validation (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -130,7 +122,7 @@ describe("mission control automation POST route", () => {
     expect(response.status).toBe(201);
     expect(saveMissionControlAutomationRuleMock).toHaveBeenCalledWith({
       client: sessionClient,
-      tenantId: "tenant_1",
+      tenantId: caller.tenantId,
       rule: validAutomationRule,
     });
   });

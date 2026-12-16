@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-
-import type * as AuthModule from "@asym/auth/context";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 import {
   DELETE,
   GET,
@@ -28,10 +29,16 @@ const mocks = vi.hoisted(() => ({
   getAdminClient: vi.fn(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionRpc: vi.fn(),
+  sessionFrom: vi.fn<(table: string) => void>(),
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args: import("@asym/database/types").JsonObject,
+    ) => Promise<{
+      data: object | null;
+      error: { code: string; message: string } | null;
+    }>
+  >(),
   eqCalls: [] as [string, unknown][],
 }));
 
@@ -40,19 +47,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: mocks.getAdminClient,
   publicAdminClientFailure: () => "Admin unavailable",
 }));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },
@@ -88,37 +82,53 @@ const DIRECTORY_ROWS = [
   },
 ];
 
-function locationsQuery(): unknown {
-  return Object.assign(Promise.resolve({ data: LOCATION_ROWS, error: null }), {
-    select: () => locationsQuery(),
-    order: () => locationsQuery(),
-    eq: (column: string, value: unknown) => {
-      mocks.eqCalls.push([column, value]);
+const staff = {
+  ...administrator,
+  userId: USER_ID,
+  profileId: USER_ID,
+  tenantId: TENANT_ID,
+  email: "staff@locations.test",
+  assignmentId: "33333333-3333-4333-8333-333333333333",
+  staffRole: "development",
+  isTenantAdmin: false,
+  revision: "rev-1",
+} satisfies typeof administrator;
 
-      return locationsQuery();
-    },
-  });
-}
+function useCaller(actor: typeof administrator) {
+  vi.stubGlobal(
+    "fetch",
+    callerFetch(
+      actor,
+      async (url, request) => {
+        const name = z.string().parse(url.pathname.split("/").at(-1));
 
-function makeAuth(role: "staff" | "donor") {
-  return {
-    isAuthenticated: true,
-    userId: USER_ID,
-    profileId: USER_ID,
-    tenantId: TENANT_ID,
-    email: `${role}@locations.test`,
-    role,
-    memberships: membershipsForRole(role, TENANT_ID),
-    assignment: {
-      assignmentId: "33333333-3333-4333-8333-333333333333",
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: role === "donor" ? "donor" : "staff",
-      staffRole: role === "donor" ? null : "development",
-      isTenantAdmin: false,
-      revision: "rev-1",
-    },
-  };
+        if (url.pathname.includes("/rpc/")) {
+          const args = z
+            .record(z.string(), z.json())
+            .parse(await request.json());
+
+          const { data, error } = await mocks.sessionRpc(name, args);
+
+          return Response.json(error ?? data, { status: error ? 400 : 200 });
+        }
+
+        mocks.sessionFrom(name);
+
+        for (const [key, value] of url.searchParams) {
+          if (value.startsWith("eq.")) {
+            mocks.eqCalls.push([key, value.slice(3)]);
+          }
+        }
+
+        if (name !== "locations") {
+          throw new Error(`Unexpected table ${name}`);
+        }
+
+        return Response.json(LOCATION_ROWS);
+      },
+      "test-token",
+    ),
+  );
 }
 
 function jsonRequest(method: string, body: unknown) {
@@ -126,7 +136,7 @@ function jsonRequest(method: string, body: unknown) {
     method,
     body: JSON.stringify(body),
     headers: {
-      authorization: "Bearer test-token",
+      ...callerHeaders(staff, "test-token"),
       "content-type": "application/json",
     },
   });
@@ -135,25 +145,24 @@ function jsonRequest(method: string, body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.eqCalls.length = 0;
-  mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
-  mocks.sessionFrom.mockImplementation(locationsQuery);
-  mocks.sessionRpc.mockImplementation((fn: string) =>
-    Promise.resolve(
-      fn === "admin_missionary_directory_rows"
-        ? { data: DIRECTORY_ROWS, error: null }
-        : { data: { id: "new-location" }, error: null },
-    ),
-  );
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: mocks.sessionFrom,
-    rpc: mocks.sessionRpc,
-  });
+  mocks.sessionRpc.mockImplementation(async (name) => ({
+    data:
+      name === "admin_missionary_directory_rows"
+        ? DIRECTORY_ROWS
+        : { id: "new-location" },
+    error: null,
+  }));
+  useCaller(staff);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 test("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(staff, "test-token") },
     }),
   );
 
@@ -181,11 +190,18 @@ test("GET reads locations on the session inside the caller's tenant and names wo
 });
 
 test("GET refuses a donor before reading anything", async () => {
-  mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+  const donor = {
+    ...staff,
+    role: "donor",
+    staffRole: null,
+    email: "donor@locations.test",
+  } satisfies typeof administrator;
+
+  useCaller(donor);
 
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(donor, "test-token") },
     }),
   );
 

@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
@@ -5,7 +6,19 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { z } from "zod";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
+  withPlatformOperation:
+    (
+      handler: (
+        context: ReturnType<typeof batchContext> & { request: NextRequest },
+      ) => Promise<Response>,
+    ) =>
+    (request: NextRequest & ReturnType<typeof batchContext>) =>
+      handler({
+        request,
+        auth: request.auth,
+        requestId: request.requestId,
+        supabaseAdmin: request.supabaseAdmin,
+      }),
 }));
 
 const OWN = "tenant_own";
@@ -87,20 +100,10 @@ function fixture(ownCount: number) {
   return { reads, writes, supabaseAdmin };
 }
 
-async function post(
-  supabaseAdmin: unknown,
-  records: { id: string; stagedGiftId?: string | null }[],
-  confirmationToken = TOKEN,
+function batchContext(
+  supabaseAdmin: ReturnType<typeof fixture>["supabaseAdmin"],
 ) {
-  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-
-  const { POST } =
-    await import("../../../../../packages/api/src/admin/contribution-batches/route");
-
-  const response = await (
-    POST as unknown as (context: unknown) => Promise<Response>
-  )({
+  return {
     auth: {
       tenantId: OWN,
       profileId: "profile_own",
@@ -111,19 +114,36 @@ async function post(
     },
     requestId: "request_fixture",
     supabaseAdmin,
-    request: new Request(
-      "https://admin.example.test/api/admin/contribution-batches",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          actionType: "resend_receipt",
-          confirmationToken,
-          records: records.map((record) => ({ payload: {}, ...record })),
-        }),
-      },
-    ),
-  });
+  };
+}
+
+async function post(
+  supabaseAdmin: ReturnType<typeof fixture>["supabaseAdmin"],
+  records: { id: string; stagedGiftId?: string | null }[],
+  confirmationToken = TOKEN,
+) {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
+  const { POST } =
+    await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
+  const request = new NextRequest(
+    "https://admin.example.test/api/admin/contribution-batches",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        actionType: "resend_receipt",
+        confirmationToken,
+        records: records.map((record) => ({ payload: {}, ...record })),
+      }),
+    },
+  );
+
+  const response = await POST(
+    Object.assign(request, batchContext(supabaseAdmin)),
+  );
 
   return {
     status: response.status,
@@ -249,11 +269,19 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
         "the batch row is stamped with the caller's tenant",
       ).toBe(OWN);
 
-      if (mode === "background") {
+      const items = own.writes
+        .slice(1, 2)
+        .filter(
+          (write) => write.table === "contribution_operation_batch_items",
+        );
+
+      expect(items).toHaveLength(mode === "background" ? 1 : 0);
+
+      for (const item of items) {
         expect(
           z
             .array(z.looseObject({ donation_id: z.string() }))
-            .parse(own.writes[1]?.rows)
+            .parse(item.rows)
             .map((row) => row.donation_id),
         ).toEqual(records.map((record) => record.id.toLowerCase()));
       }

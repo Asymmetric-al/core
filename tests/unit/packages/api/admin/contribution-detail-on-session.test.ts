@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
@@ -7,9 +7,15 @@ import { parseContributionCommand } from "../../../../../packages/api/src/admin/
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { JsonObject } from "@asym/database/types";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  strictReadFetch,
+  callerHeaders,
+  callerFetch,
+  administrator,
+} from "./organization-funds-fixture";
 
-import type * as AuthContext from "@asym/auth/context";
 import { z } from "zod";
 
 const TENANT = "10000000-0000-4000-8000-000000000001";
@@ -23,54 +29,38 @@ const FEE_FUND = "50000000-0000-4000-8000-000000000002";
 const HOLD = "60000000-0000-4000-8000-000000000001";
 const DELIVERY = "70000000-0000-4000-8000-000000000001";
 
-const state = vi.hoisted(() => ({
-  adminClients: 0,
-  session: null as unknown,
-  sessionScopes: [] as unknown[],
-}));
+const state = vi.hoisted(() => {
+  const sessionScopes: unknown[] = [];
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => ({
-    userId: "user-1",
-    email: "finance@example.test",
-    tenantId: TENANT,
-    role: "staff",
-    profileId: "profile-1",
-    isAuthenticated: true,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole: "finance",
-        isActive: true,
-        isTenantAdmin: false,
-      },
-    ],
-    assignment: {
-      assignmentId: "assignment-1",
-      userId: "user-1",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "finance",
-      isTenantAdmin: false,
-    },
-  }),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-}));
+  return { adminClients: 0, sessionScopes };
+});
+
+const staff = {
+  ...administrator,
+  userId: "00000000-0000-4000-8000-0000000000b1",
+  profileId: "00000000-0000-4000-8000-0000000000c1",
+  tenantId: TENANT,
+  email: "finance@example.test",
+  isTenantAdmin: false,
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+let activeSession: ReturnType<typeof sessionOver>;
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
-    ...(await original<object>()),
+    ...(await original<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async (_request: unknown, scope: unknown) => {
       state.sessionScopes.push(scope);
 
-      return state.session;
+      return activeSession;
     },
-    requestCarriesSupabaseSession: () => true,
   }),
 );
 
@@ -82,45 +72,34 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: () => ({}) }));
-
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
-type Row = Record<string, unknown>;
+type Row = JsonObject;
 
 function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
-  const strict = strictTableClient(tables);
   const selects: string[] = [];
-  const rpcs: { fn: string; args: unknown }[] = [];
+  const rpcs: { fn: string; args: Row }[] = [];
 
-  return {
-    selects,
-    rpcs,
-    from(table: string) {
-      const query = strict.from(table);
-      const select = query.select.bind(query);
+  const client = createFakeSupabaseClient(
+    strictReadFetch(
+      tables,
+      (name, columns) => {
+        selects.push(`${name}:${columns}`);
+      },
+      async (fn, args) => {
+        rpcs.push({ fn, args });
 
-      query.select = (columns: string, options?: never) => {
-        selects.push(`${table}:${columns}`);
+        if (!(fn in rpcAnswers)) {
+          throw new Error(`unexpected rpc ${fn}`);
+        }
 
-        return select(columns, options);
-      };
+        return Response.json(rpcAnswers[fn]);
+      },
+    ),
+  );
 
-      return query;
-    },
-    rpc: async (fn: string, args: unknown) => {
-      rpcs.push({ fn, args });
-
-      if (!(fn in rpcAnswers)) {
-        throw new Error(`unexpected rpc ${fn}`);
-      }
-
-      return { data: rpcAnswers[fn], error: null };
-    },
-  };
+  return Object.assign(client, { selects, rpcs });
 }
 
-function donation(overrides: Row = {}): Row {
+function donation(overrides: Row = {}) {
   return {
     id: GIFT,
     tenant_id: TENANT,
@@ -259,10 +238,21 @@ const HOLD_ROW = {
 };
 
 async function detailOf(id: string) {
+  vi.stubGlobal(
+    "fetch",
+    callerFetch(
+      staff,
+      async () => {
+        throw new Error("Unexpected request outside session");
+      },
+      "session-token",
+    ),
+  );
+
   const response = await GET(
     new NextRequest(
       `https://admin.example.test/api/admin/contribution-operations/${id}`,
-      { headers: { authorization: "Bearer session-token" } },
+      { headers: callerHeaders(staff, "session-token") },
     ),
     { params: Promise.resolve({ contributionId: id }) },
   );
@@ -284,14 +274,14 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       staff_staged_gift_holds: [HOLD_ROW],
     });
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
     expect(status).toBe(200);
     expect(state.adminClients).toBe(0);
     expect(state.sessionScopes).toEqual([
-      { tenantId: TENANT, assignmentId: "assignment-1" },
+      { tenantId: TENANT, assignmentId: staff.assignmentId },
     ]);
 
     const { contribution } = contributionDetailAnswerSchema.parse(body);
@@ -326,10 +316,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { fn: "staff_staged_gift_holds", args: { p_staged_gift_id: STAGED } },
     ]);
     expect(session.selects).toContain(
-      "contribution_approval_policies:ownership_mode, suppressed_gates, stronger_approval_categories",
+      "contribution_approval_policies:ownership_mode,suppressed_gates,stronger_approval_categories",
     );
     expect(session.selects).toContain(
-      "contribution_correction_requests:id, action_type, status, reason, requested_by_profile_id, created_at",
+      "contribution_correction_requests:id,action_type,status,reason,requested_by_profile_id,created_at",
     );
     expect(session.selects).toContain(
       "email_send_logs:id,status,purpose,recipient_id,resend_of,error_code",
@@ -356,7 +346,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       ],
     });
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
@@ -383,10 +373,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("answers another organization's gift id with the same 404 as an id that does not exist, on the session", async () => {
-    const answers: { status: number; body: Row }[] = [];
+    const answers: { status: number; body: { error: unknown } }[] = [];
 
     for (const id of [FOREIGN_GIFT, "20000000-0000-4000-8000-0000000000ff"]) {
-      state.session = sessionOver(tablesFor("needs_review", false), {
+      activeSession = sessionOver(tablesFor("needs_review", false), {
         staff_staged_gift_holds: [],
       });
 
@@ -424,7 +414,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { staff_staged_gift_holds: [] },
     );
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
@@ -439,38 +429,20 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     });
     expect(
       session.selects.filter((select) => select.startsWith("donors:")),
-    ).toEqual([
-      "donors:id, name, email, phone, mobile, location, organization",
-    ]);
+    ).toEqual(["donors:id,name,email,phone,mobile,location,organization"]);
   });
 });
 
 function adminOver(tables: Record<string, Row[]>) {
-  const strict = strictTableClient({
-    staged_gift_holds: [],
-    ...tables,
-  });
-
   const postedRows = POSTED_LINES.map((line) => ({
     ...line,
     donation_id: GIFT,
   }));
 
-  return {
-    from: strict.from.bind(strict),
-    rpc(fn: string) {
-      if (fn !== "line_based_gift_lines") {
-        throw new Error(`unexpected admin rpc ${fn}`);
-      }
-
-      const chain = {
-        order: () => chain,
-        range: async () => ({ data: postedRows, error: null }),
-      };
-
-      return chain;
-    },
-  };
+  return sessionOver(
+    { staged_gift_holds: [], ...tables },
+    { line_based_gift_lines: postedRows },
+  );
 }
 
 function postedGiftWithCommandHistory(operationEvents: Row[] = []) {
@@ -524,13 +496,13 @@ describe("contribution detail revision parity across session and admin reads", (
     const admin = adminOver(tables);
 
     const sessionDetail = await loadContributionDetailFromSupabase({
-      sessionClient: session as never,
+      sessionClient: session,
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const adminDetail = await loadContributionDetailFromSupabase({
-      supabaseAdmin: admin as never,
+      supabaseAdmin: admin,
       tenantId: TENANT,
       contributionId: GIFT,
     });
@@ -543,14 +515,14 @@ describe("contribution detail revision parity across session and admin reads", (
 
   it("allows a receipt resend that carries the revision returned by the session detail GET for a gift with command history", async () => {
     const tables = postedGiftWithCommandHistory();
-    state.session = postedSessionOver(tables);
+    activeSession = postedSessionOver(tables);
     const admin = adminOver(tables);
 
     const { status, body } = await detailOf(GIFT);
     expect(status).toBe(200);
     const { contribution } = contributionDetailAnswerSchema.parse(body);
 
-    const dependencies = createContributionActionDependencies(admin as never);
+    const dependencies = createContributionActionDependencies(admin);
 
     const sendReceipt = vi.fn(async () => ({
       sendLogId: "send-1",
@@ -601,19 +573,19 @@ describe("contribution detail revision parity across session and admin reads", (
     ]);
 
     const sessionBefore = await loadContributionDetailFromSupabase({
-      sessionClient: postedSessionOver(beforeTables) as never,
+      sessionClient: postedSessionOver(beforeTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const sessionAfter = await loadContributionDetailFromSupabase({
-      sessionClient: postedSessionOver(afterTables) as never,
+      sessionClient: postedSessionOver(afterTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const adminAfter = await loadContributionDetailFromSupabase({
-      supabaseAdmin: adminOver(afterTables) as never,
+      supabaseAdmin: adminOver(afterTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });

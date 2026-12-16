@@ -1,5 +1,10 @@
+import {
+  administrator,
+  callerHeaders,
+  rpcFetch,
+} from "../organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import {
   parkedGET,
@@ -11,13 +16,21 @@ const refusalAnswer = z.looseObject({
   error: z.string().optional(),
 });
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const rpc =
+  vi.fn<
+    (
+      name: string,
+      args: import("@asym/database/types").JsonObject,
+    ) => Promise<{ data: unknown; error: unknown }>
+  >();
 
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation:
-    (handler: (ctx: unknown) => Promise<Response>) => (request: Request) =>
-      handler({ request, requestId: "parked", sessionClient: { rpc } }),
-}));
+beforeEach(() => {
+  vi.stubGlobal("fetch", rpcFetch(administrator, rpc));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 
@@ -37,6 +50,7 @@ test("passes the decision and bounded directory candidates through the staff ses
         target: "fund",
         candidates: id,
       })}`,
+      { headers: callerHeaders(administrator) },
     ),
   );
 
@@ -67,7 +81,10 @@ test.each([
     const res = await parkedPOST(
       new NextRequest(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           kind: "operation",
           id,
@@ -85,11 +102,22 @@ test.each([
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
 
-    if (hint === "PARKED_BINDING_INACTIVE") {
-      expect(answer.error).toBe(
+    const messages = new Map([
+      [
+        "PARKED_BINDING_INACTIVE",
         "The original payment account cannot retry this operation in its current state.",
-      );
-    }
+      ],
+      [
+        "PARKED_GENERATION_CHANGED",
+        "This payment changed. Review its latest details.",
+      ],
+      [
+        "unrelated",
+        "The item changed or the evidence does not support this decision. Refresh and review it.",
+      ],
+    ]);
+
+    expect(answer.error).toBe(messages.get(hint));
 
     expect(JSON.stringify(answer)).not.toContain(message);
   },

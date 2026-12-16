@@ -1,3 +1,9 @@
+import type { JsonObject } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -8,7 +14,7 @@ import {
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import type { ContributionRefundAttempt } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject;
 
 type AuditMode = "ok" | "error" | "unclear";
 
@@ -25,13 +31,15 @@ function read(row: Row, column: string) {
   const base = separator === -1 ? column : column.slice(0, separator);
   const key = separator === -1 ? "" : column.slice(separator + 3);
   const nested = row[base];
-  let value = nested;
+  let value: unknown = nested;
 
   if (key) {
     value = isRecord(nested) ? nested[key] : undefined;
   }
 
-  return value === undefined || value === null ? null : String(value);
+  return value === undefined || value === null
+    ? null
+    : String(z.union([z.string(), z.number(), z.boolean()]).parse(value));
 }
 
 function matches(row: Row, filters: Filter[]) {
@@ -60,106 +68,98 @@ function fakeDatabase(row: Row) {
     beforeAuditInsert: undefined as (() => Promise<void>) | undefined,
   };
 
-  const client = {
-    from(table: string) {
-      const rows =
-        table === "contribution_refund_attempts" ? db.attempts : db.audits;
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.split("/").at(-1);
 
-      const filters: Filter[] = [];
-      let op = "select";
-      let values: Row = {};
-      let limit = Infinity;
+    const rows =
+      table === "contribution_refund_attempts" ? db.attempts : db.audits;
 
-      const run = async () => {
-        if (op === "insert") {
-          await db.beforeAuditInsert?.();
+    const filters: Filter[] = [];
 
-          if (values.id && db.audits.some((audit) => audit.id === values.id)) {
-            return {
-              data: null,
-              error: { code: "23505", message: "duplicate primary key" },
-            };
-          }
+    for (const [column, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        filters.push({ column, op: "eq", value: value.slice(3) });
+      } else if (value.startsWith("in.(")) {
+        filters.push({
+          column,
+          op: "in",
+          value: value.slice(4, -1).split(","),
+        });
+      } else if (value === "is.null") {
+        filters.push({ column, op: "is", value: null });
+      } else if (!["select", "limit"].includes(column)) {
+        throw new Error(`Unexpected filter ${column}=${value}`);
+      }
+    }
 
-          if (db.auditMode === "error") {
-            return { data: null, error: { message: "audit unavailable" } };
-          }
+    const values = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
 
-          const inserted = { id: `audit-${db.audits.length + 1}`, ...values };
-          db.audits.push(inserted);
+    const limit = searchParams.has("limit")
+      ? Number(searchParams.get("limit"))
+      : Infinity;
 
-          return db.auditMode === "unclear"
-            ? { data: null, error: { message: "connection reset" } }
-            : { data: [inserted], error: null };
+    const run = async () => {
+      if (init?.method === "POST") {
+        await db.beforeAuditInsert?.();
+
+        if (
+          z.string().min(1).safeParse(values.id).success &&
+          db.audits.some((audit) => audit.id === values.id)
+        ) {
+          return {
+            data: null,
+            error: { code: "23505", message: "duplicate primary key" },
+          };
         }
 
-        const found = rows.filter((r) => matches(r, filters)).slice(0, limit);
-
-        if (op === "update") {
-          for (const r of found) {
-            Object.assign(r, values);
-          }
+        if (db.auditMode === "error") {
+          return { data: null, error: { message: "audit unavailable" } };
         }
 
-        return { data: found.map((r) => ({ ...r })), error: null };
-      };
+        const inserted = { id: `audit-${db.audits.length + 1}`, ...values };
+        db.audits.push(inserted);
 
-      const chain: Row = {
-        update(next: Row) {
-          op = "update";
-          values = next;
+        return db.auditMode === "unclear"
+          ? { data: null, error: { message: "connection reset" } }
+          : { data: [inserted], error: null };
+      }
 
-          return chain;
-        },
-        insert(next: Row) {
-          op = "insert";
-          values = next;
+      const found = rows.filter((r) => matches(r, filters)).slice(0, limit);
 
-          return chain;
-        },
-        select: () => chain,
-        eq(column: string, value: unknown) {
-          filters.push({ column, op: "eq", value });
+      if (init?.method === "PATCH") {
+        for (const r of found) {
+          Object.assign(r, values);
+        }
+      }
 
-          return chain;
-        },
-        is(column: string, value: unknown) {
-          filters.push({ column, op: "is", value });
+      return { data: found.map((r) => ({ ...r })), error: null };
+    };
 
-          return chain;
-        },
-        in(column: string, value: unknown) {
-          filters.push({ column, op: "in", value });
+    const { data, error } = await run();
 
-          return chain;
-        },
-        limit(count: number) {
-          limit = count;
+    if (error) {
+      return Response.json(error, { status: 400 });
+    }
 
-          return chain;
-        },
-        maybeSingle: async () => {
-          const { data, error } = await run();
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      if (!data[0]) {
+        return Response.json({ message: "no row" }, { status: 406 });
+      }
 
-          return { data: data?.[0] ?? null, error };
-        },
-        single: async () => {
-          const { data, error } = await run();
+      return Response.json(data[0]);
+    }
 
-          return data?.[0]
-            ? { data: data[0], error: null }
-            : { data: null, error: error ?? { message: "no row" } };
-        },
-        then(resolve: (value: unknown) => unknown) {
-          return Promise.resolve(run()).then(resolve);
-        },
-      };
+    return Response.json(data);
+  });
 
-      return chain;
-    },
-  };
-
-  return { db, client: client as never };
+  return { db, client };
 }
 
 const row = () => ({
@@ -172,26 +172,32 @@ const row = () => ({
   updated_at: "2026-12-01T00:00:00.000Z",
 });
 
-const relisted = (current: Row): ContributionRefundAttempt => ({
-  id: String(current.id),
-  tenantId: String(current.tenant_id),
-  donationId: String(current.donation_id),
-  idempotencyKey: "refund-idempotency-1",
-  requestedAmount: 1000,
-  state: current.state === "claimed" ? "claimed" : "finalized",
-  providerOutcome:
-    (current.provider_outcome as ContributionRefundAttempt["providerOutcome"]) ??
-    null,
-  recoveryContext:
-    (current.recovery_context as ContributionRefundAttempt["recoveryContext"]) ??
-    null,
-  providerReferenceId: null,
-  correctionId: null,
-  claimedAt: "2026-12-01T00:00:00.000Z",
-  finalizedAt: "2026-12-01T00:00:00.000Z",
-  createdAt: "2026-12-01T00:00:00.000Z",
-  updatedAt: String(current.updated_at),
-});
+async function relisted(current: Row): Promise<ContributionRefundAttempt> {
+  const supabaseAdmin = createFakeSupabaseClient(async () =>
+    Response.json([
+      {
+        idempotency_key: "refund-idempotency-1",
+        requested_amount: 1000,
+        provider_reference_id: null,
+        correction_id: null,
+        claimed_at: "2026-12-01T00:00:00.000Z",
+        finalized_at: "2026-12-01T00:00:00.000Z",
+        created_at: "2026-12-01T00:00:00.000Z",
+        ...current,
+      },
+    ]),
+  );
+
+  const [attempt] = await listLegacyRefundsForReview({
+    supabaseAdmin,
+    afterId: null,
+    cutoff: "2026-12-07T00:00:00.000Z",
+  });
+
+  assert.isDefined(attempt);
+
+  return attempt;
+}
 
 function deferred() {
   let release!: () => void;
@@ -206,7 +212,7 @@ function deferred() {
 describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Piece 7b)", () => {
   it("writes one automation audit event for the gift and organization of the row it updated", async () => {
     const { db, client } = fakeDatabase(row());
-    const stale = { ...relisted(row()), donationId: "donation-stale" };
+    const stale = { ...(await relisted(row())), donationId: "donation-stale" };
     await expect(
       adoptLegacyRefundForReview({ supabaseAdmin: client, attempt: stale }),
     ).resolves.toBe(true);
@@ -259,7 +265,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
 
     await adoptLegacyRefundForReview({
       supabaseAdmin: client,
-      attempt: relisted(current),
+      attempt: await relisted(current),
     });
 
     expect(db.audits).toContainEqual(execution);
@@ -284,13 +290,13 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       return release.promise;
     };
 
-    const finish = () => {
+    const finish = async () => {
       const current = db.attempts[0];
       assert.isDefined(current);
 
-      return adoptLegacyRefundForReview({
+      return await adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(current),
+        attempt: await relisted(current),
       });
     };
 
@@ -323,7 +329,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(row()),
+        attempt: await relisted(row()),
       }),
     ).resolves.toBe(false);
     expect(db.audits).toHaveLength(0);
@@ -338,7 +344,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(row()),
+        attempt: await relisted(row()),
       }),
     ).rejects.toThrow("Could not record the legacy refund review.");
     expect(db.audits).toHaveLength(1);
@@ -353,7 +359,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(attempt5),
+        attempt: await relisted(attempt5),
       }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);
@@ -370,7 +376,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(row()),
+        attempt: await relisted(row()),
       }),
     ).rejects.toThrow("Could not record the legacy refund review.");
     expect(db.audits).toHaveLength(0);
@@ -385,7 +391,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     await expect(
       adoptLegacyRefundForReview({
         supabaseAdmin: client,
-        attempt: relisted(attempt7),
+        attempt: await relisted(attempt7),
       }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);
@@ -403,29 +409,24 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     const ors: string[] = [];
     const isFilters: [string, unknown][] = [];
 
-    const chain: Row = {
-      select: () => chain,
-      or(filter: string) {
-        ors.push(filter);
+    const supabaseAdmin = createFakeSupabaseClient(async (input) => {
+      const { searchParams } = postgrestRequestUrl(input);
 
-        return chain;
-      },
-      is(column: string, value: unknown) {
-        isFilters.push([column, value]);
+      for (const [key, value] of searchParams) {
+        if (key === "or") {
+          ors.push(value.slice(1, -1));
+        }
 
-        return chain;
-      },
-      lte: () => chain,
-      gt: () => chain,
-      order: () => chain,
-      limit: () => chain,
-      then(resolve: (value: unknown) => unknown) {
-        return Promise.resolve({ data: [], error: null }).then(resolve);
-      },
-    };
+        if (value === "is.null") {
+          isFilters.push([key, null]);
+        }
+      }
+
+      return Response.json([]);
+    });
 
     await listLegacyRefundsForReview({
-      supabaseAdmin: { from: () => chain } as never,
+      supabaseAdmin,
       afterId: null,
       cutoff: "2026-12-07T00:00:00.000Z",
     });

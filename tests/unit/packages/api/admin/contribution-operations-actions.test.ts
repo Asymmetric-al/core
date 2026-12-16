@@ -81,7 +81,7 @@ describe("contribution operations action executor", () => {
       }),
     );
     expect(result.auditEventId).toBe("audit_1");
-    expect(result.canonicalContribution.id).toBe("donation_1");
+    expect(result.canonicalContribution).toMatchObject({ id: "donation_1" });
     expect(result.providerOutcome).toEqual({
       provider: "resend",
       status: "sent",
@@ -113,7 +113,7 @@ describe("contribution operations action executor", () => {
           actorCapabilities: ["contributions.apply_corrections"],
           sourceSurface: "donor_crm_record",
           contributionId: "donation_1",
-          ...(stagedGiftId ? { stagedGiftId } : {}),
+          ...(stagedGiftId ? { stagedGiftId } : undefined),
           actionType: "approve_staged_gift",
           reason: "Reviewed staging failure",
           payload,
@@ -438,15 +438,17 @@ describe("contribution operations action executor", () => {
       },
     });
 
+    const keyPattern: unknown = expect.stringMatching(
+      /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
+    );
+
     expect(relinkDonor).toHaveBeenCalledWith({
       tenantId: "tenant_1",
       contributionId: "donation_1",
       donorId: "donor_new",
       expectedRevision: "rev_relink",
       reason: "Merged duplicate donor",
-      idempotencyKey: expect.stringMatching(
-        /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
-      ),
+      idempotencyKey: keyPattern,
     });
     expect(createCorrectionRecord).toHaveBeenCalledWith(
       expect.objectContaining({

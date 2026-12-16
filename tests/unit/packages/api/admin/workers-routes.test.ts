@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -48,15 +49,6 @@ const h = vi.hoisted(() => ({
   capabilities: null as string[] | null,
   inviteReady: vi.fn(),
   inviteMail: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
 }));
 
 vi.mock(
@@ -198,73 +190,80 @@ function commandAnswer(
 
 type Answer = { data?: unknown; error?: unknown; count?: number | null };
 
-interface Query {
-  order: (column: string) => Query;
-  range: (from: number, to: number) => Query;
-  then: <R>(
-    resolve: (value: {
-      data: unknown;
-      error: unknown;
-      count?: number | null;
-    }) => R,
-  ) => Promise<R>;
-}
-
 function stubSession(
-  answers: Record<string, Answer | ((page: number) => Answer)>,
+  answers: Record<string, Answer | { readPage: (page: number) => Answer }>,
   cap = Number.POSITIVE_INFINITY,
 ) {
   const orders: string[][] = [];
   const ranges: [number, number][] = [];
   let pages = 0;
 
-  const rpc = vi.fn((fn: string, _args?: JsonObject) => {
-    const order: string[] = [];
-    orders.push(order);
-    let range: [number, number] | null = null;
+  const rpc = vi.fn(
+    (
+      fn: string,
+      _args?: JsonObject,
+      _options?: { count?: string; head?: boolean },
+    ) => {
+      const order: string[] = [];
+      orders.push(order);
+      let range: [number, number] | null = null;
 
-    const query: Query = {
-      order: (column) => {
-        order.push(column);
+      return new (class extends SupabaseQuery<Answer> {
+        order(column: string) {
+          order.push(column);
 
-        return query;
-      },
-      range: (from, to) => {
-        range = [from, to];
-        ranges.push(range);
-
-        return query;
-      },
-      then: async (resolve) => {
-        const answer = answers[fn];
-
-        if (!answer) {
-          throw new Error(`unexpected rpc ${fn}`);
+          return this;
         }
+        range(from: number, to: number) {
+          range = [from, to];
+          ranges.push(range);
 
-        const value = typeof answer === "function" ? answer(pages++) : answer;
-        let data = value.data ?? null;
-
-        if (range && Array.isArray(data)) {
-          data = data.slice(range[0], range[1] + 1);
+          return this;
         }
+        protected async result() {
+          const answer = answers[fn];
 
-        if (Array.isArray(data)) {
-          data = data.slice(0, cap);
+          if (!answer) {
+            throw new Error(`unexpected rpc ${fn}`);
+          }
+
+          const value =
+            "readPage" in answer ? answer.readPage(pages++) : answer;
+
+          let data = value.data ?? null;
+
+          if (range && Array.isArray(data)) {
+            data = data.slice(range[0], range[1] + 1);
+          }
+
+          if (Array.isArray(data)) {
+            data = data.slice(0, cap);
+          }
+
+          return {
+            data,
+            error: value.error ?? null,
+            count: value.count,
+          };
         }
+      })();
+    },
+  );
 
-        return resolve({
-          data,
-          error: value.error ?? null,
-          count: value.count,
-        });
-      },
-    };
-
-    return query;
+  h.session.mockResolvedValue({
+    rpc: (...args: Parameters<typeof rpc>) =>
+      args[0] === "check_staff_session"
+        ? Promise.resolve({
+            data: {
+              state: "active",
+              user_id: "00000000-0000-4000-9000-000000000001",
+              session_id: "session",
+              proof: "password",
+            },
+            error: null,
+          })
+        : rpc(...args),
   });
-
-  h.session.mockResolvedValue({ rpc });
 
   return Object.assign(rpc, { orders, ranges });
 }
@@ -280,10 +279,12 @@ function get(path: string) {
 }
 
 function post(path: string, body: unknown, type = "application/json") {
+  const raw = z.string().safeParse(body);
+
   return new NextRequest(`https://admin.example.test${path}`, {
     method: "POST",
     headers: { "content-type": type, authorization: "Bearer worker-fixture" },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: raw.success ? raw.data : JSON.stringify(body),
   });
 }
 
@@ -400,10 +401,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     stubSession(
       {
-        worker_records: (page) =>
-          page === 0
-            ? { data: rows }
-            : { error: { code: "57014", message: "canceling statement" } },
+        worker_records: {
+          readPage: (page) =>
+            page === 0
+              ? { data: rows }
+              : { error: { code: "57014", message: "canceling statement" } },
+        },
       },
       2,
     );
@@ -821,11 +824,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     let reads = 0;
 
     const rpc = stubSession({
-      worker_records: () => ({
-        data: [
-          reads++ === 0 ? row() : row({ security_level_source: "manual" }),
-        ],
-      }),
+      worker_records: {
+        readPage: () => ({
+          data: [
+            reads++ === 0 ? row() : row({ security_level_source: "manual" }),
+          ],
+        }),
+      },
       confirm_worker_security_level: { data: commandAnswer() },
     });
 
@@ -996,9 +1001,15 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       expect(raw).toEqual({
         error: NOT_PERMITTED,
         code: "NOT_PERMITTED",
-        requestId: expect.stringMatching(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-        ),
+        requestId: z
+          .object({
+            requestId: z
+              .string()
+              .regex(
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+              ),
+          })
+          .parse(raw).requestId,
       });
     },
   );
@@ -1025,8 +1036,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (_name, _path, handler, body, extra, reread) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
       stubSession({
-        worker_records: (page) =>
-          page === 0 || reread === null ? { data: [row()] } : reread,
+        worker_records: {
+          readPage: (page) =>
+            page === 0 || reread === null ? { data: [row()] } : reread,
+        },
         restrict_worker_publication: { data: commandAnswer(extra) },
         lift_worker_restriction: { data: commandAnswer(extra) },
         confirm_worker_security_level: { data: commandAnswer(extra) },
@@ -1657,39 +1670,38 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it("W1 (fix round of 2869): the legal-entities read answers this organization's entities, id and name only, ordered by name, with no-store, to staff holding Restrict publication; a missionary is refused 403 and nothing is read (red: no read)", async () => {
     const calls: unknown[][] = [];
 
-    const query = {
-      select: (...args: unknown[]) => {
-        calls.push(["select", ...args]);
+    const query = Object.assign(
+      Promise.resolve({
+        data: [
+          {
+            id: "00000000-0000-4000-8000-0000000000e1",
+            name: "Give Hope UK",
+          },
+          {
+            id: "00000000-0000-4000-8000-0000000000e2",
+            name: "Give Hope US",
+          },
+        ],
+        error: null,
+      }),
+      {
+        select: (...args: unknown[]) => {
+          calls.push(["select", ...args]);
 
-        return query;
-      },
-      eq: (...args: unknown[]) => {
-        calls.push(["eq", ...args]);
+          return query;
+        },
+        eq: (...args: unknown[]) => {
+          calls.push(["eq", ...args]);
 
-        return query;
-      },
-      order: (...args: unknown[]) => {
-        calls.push(["order", ...args]);
+          return query;
+        },
+        order: (...args: unknown[]) => {
+          calls.push(["order", ...args]);
 
-        return query;
+          return query;
+        },
       },
-      then: <R>(resolve: (value: { data: unknown; error: null }) => R) =>
-        Promise.resolve(
-          resolve({
-            data: [
-              {
-                id: "00000000-0000-4000-8000-0000000000e1",
-                name: "Give Hope UK",
-              },
-              {
-                id: "00000000-0000-4000-8000-0000000000e2",
-                name: "Give Hope US",
-              },
-            ],
-            error: null,
-          }),
-        ),
-    };
+    );
 
     const from = vi.fn(() => query);
     h.session.mockResolvedValue({ rpc: vi.fn(), from });
