@@ -105,9 +105,11 @@ BEGIN
      ORDER BY g.created_at DESC, g.id
      LIMIT v_limit
   ), cohort AS (
-    SELECT DISTINCT ON (c.group_id) c.group_id, c.id, c.ctrl_state
+    SELECT DISTINCT ON (c.group_id) c.group_id, c.id,
+           CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END AS ctrl_state
       FROM public.recurring_cohorts AS c
       JOIN picked AS p ON p.id = c.group_id
+      JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
      WHERE c.tenant_id = v_ctx.tenant_id
      ORDER BY c.group_id, c.created_at DESC, c.id DESC
   ), epoch AS (
@@ -117,10 +119,12 @@ BEGIN
      WHERE e.tenant_id = v_ctx.tenant_id
      ORDER BY e.cohort_id, e.epoch_num DESC
   ), terms AS (
-    SELECT DISTINCT ON (t.line_id) t.line_id, t.amount_cents
+    SELECT DISTINCT ON (t.line_id) t.line_id, COALESCE(b.active_cents, t.amount_cents) AS amount_cents
       FROM public.recurring_line_terms AS t
-      JOIN picked AS p ON p.id = t.group_id
-     WHERE t.tenant_id = v_ctx.tenant_id
+      JOIN cohort AS c ON c.group_id = t.group_id
+      LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
+      LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
+     WHERE t.tenant_id = v_ctx.tenant_id AND t.by_kind = 'intake'
      ORDER BY t.line_id, t.version_num DESC
   ), lines AS (
     SELECT l.group_id,
@@ -167,6 +171,17 @@ BEGIN
            'status', p.status,
            'revision', p.revision,
            'ctrl_state', c.ctrl_state,
+           'stop_failed', p.status = 'stop_pending' AND EXISTS (
+             SELECT FROM public.recurring_provider_ops AS o
+              WHERE o.tenant_id = v_ctx.tenant_id AND o.cohort_id = c.id AND o.request_kind = 'cancel_subscription'
+                AND o.status IN ('dead_letter','refused','abandoned','parked')),
+           'amount_change', (SELECT CASE
+             WHEN o.unknown_out OR o.status = 'parked' THEN 'uncertain'
+             WHEN o.status IN ('dead_letter','refused','abandoned') THEN 'failed'
+             WHEN o.status <> 'linked' THEN 'pending' END
+             FROM public.recurring_provider_ops AS o
+            WHERE o.tenant_id = v_ctx.tenant_id AND o.cohort_id = c.id AND o.request_kind = 'update_item_amount'
+            ORDER BY o.cohort_seq DESC LIMIT 1),
            'amount_cents', ln.total,
            'currency', p.currency,
            'lines', ln.items,
@@ -271,7 +286,7 @@ BEGIN
    LIMIT 1
      FOR UPDATE;
 
-  IF NOT FOUND OR v_cohort.ctrl_state <> 'managed' THEN
+  IF NOT FOUND OR v_cohort.ctrl_state <> 'managed' OR v_cohort.livemode THEN
     RAISE EXCEPTION 'recurring_control_lost' USING ERRCODE = '55000';
   END IF;
 
@@ -372,10 +387,12 @@ BEGIN
               AND private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS FALSE
              THEN g.donor_id
            END AS donor_id,
-           (SELECT t.amount_cents
+           (SELECT COALESCE(b.active_cents, t.amount_cents)
               FROM public.recurring_line_terms AS t
-             WHERE t.tenant_id = l.tenant_id
-               AND t.line_id = l.id
+              JOIN public.recurring_cohorts AS c ON c.tenant_id = t.tenant_id AND c.group_id = t.group_id
+              LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
+              LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
+             WHERE t.tenant_id = l.tenant_id AND t.group_id = l.group_id AND t.line_id = l.id AND t.by_kind = 'intake'
              ORDER BY t.version_num DESC
              LIMIT 1) AS amount_cents
       FROM public.recurring_lines AS l
