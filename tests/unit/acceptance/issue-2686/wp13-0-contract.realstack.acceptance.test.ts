@@ -482,6 +482,16 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const upload = issued.value;
+      await resetRole(db);
+
+      const expiry = await db.query<{ hours: number }>(
+        `select (extract(epoch from (purge_at - created_at)) / 3600)::integer as hours
+         from private.import_batches
+         where tenant_id=$1 and id=$2 and state='uploading'`,
+        [w.A.tenant, upload.batch_id],
+      );
+
+      expect(expiry.rows).toEqual([{ hours: 24 }]);
       expect(upload.object_key).toBe(
         `${w.A.tenant}/${upload.batch_id}/input.ndjson`,
       );
@@ -1405,6 +1415,91 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await restoreOwners();
       }
+    });
+
+    it("shows why validation ended even when the oversized row is beyond the first reject page", async () => {
+      const w = await world();
+
+      const issued = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "long-line",
+        p_request_id: randomUUID(),
+      });
+
+      if (!issued.ok) {
+        throw new Error(issued.message);
+      }
+
+      const batch = issued.value.batch_id;
+      const problem = "row_too_large_remaining_rows_unchecked";
+
+      expect(
+        await startImportDryRunRpc(db, w.A.admin, { p_batch_id: batch }),
+      ).toMatchObject({ ok: true });
+
+      for (let chunk = 0; chunk < 3; chunk += 1) {
+        const claim = await claimImportChunkRpc(db, { p_phase: "validate" });
+
+        if (!claim.ok || claim.value?.batch_id !== batch) {
+          throw new Error("Expected the validation claim for this batch");
+        }
+
+        const terminal = chunk === 2;
+
+        const rows: Parsed[] = Array.from(
+          { length: terminal ? 1 : 25 },
+          (_, index) => ({
+            row_no: 25 * chunk + index + 1,
+            raw_hash: sha256Hex(`row-${chunk}-${index}`),
+            row: null,
+            code: terminal ? problem : "invalid_json",
+          }),
+        );
+
+        expect(
+          await stageImportChunkRpc(db, {
+            p_batch_id: batch,
+            p_attempt: claim.value.attempt,
+            p_offset: claim.value.byte_offset,
+            p_next: claim.value.byte_offset + (terminal ? 0 : 100),
+            p_rows: rows,
+            p_eof: terminal,
+          }),
+        ).toMatchObject({
+          ok: true,
+          value: {
+            state: terminal ? "rejected" : "validating",
+            problem: terminal ? problem : null,
+          },
+        });
+      }
+
+      const first = await readImportBatchRpc(db, w.A.admin, {
+        p_batch_id: batch,
+        p_after: 0,
+      });
+
+      if (!first.ok) {
+        throw new Error(first.message);
+      }
+
+      expect(first.value).toMatchObject({
+        state: "rejected",
+        rejected: 51,
+        problem,
+      });
+      expect(first.value.errors).toHaveLength(50);
+      expect(
+        first.value.errors.every((row) => row.code === "invalid_json"),
+      ).toBe(true);
+      expect(
+        await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: batch,
+          p_after: 50,
+        }),
+      ).toMatchObject({
+        ok: true,
+        value: { errors: [{ row_no: 51, code: problem }] },
+      });
     });
 
     it("rejects empty files, pages rejects 50 at a time with no payload, and pauses on reconciliation mismatch", async () => {

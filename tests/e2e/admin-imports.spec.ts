@@ -281,6 +281,11 @@ test("The file goes straight to storage and its rejected rows block the import",
   );
 
   await page.goto(imports.toString());
+  await expect(
+    page.getByText(
+      "Use demo data only. Uploaded files are not deleted automatically.",
+    ),
+  ).toBeVisible();
 
   await page.getByLabel("Source system").fill("old-crm");
   await page.getByLabel("Import file").setInputFiles({
