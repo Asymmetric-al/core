@@ -444,7 +444,7 @@ export default function GivingBreakdownView({
             margin={{
               top: 5,
               right: 5,
-              left: 0,
+              left: 1,
               bottom: 0,
             }}
             barGap={2}
