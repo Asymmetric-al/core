@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
 import { runImports } from "../../../../../packages/api/src/admin/crm/imports/run";
@@ -136,6 +136,13 @@ function ports() {
 }
 
 describe("import schedule", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
     const { db, store } = ports();
     const result = await runImports(db, store);
@@ -152,25 +159,102 @@ describe("import schedule", () => {
     expect(JSON.stringify(result)).not.toContain("Zoë");
   });
 
-  it("stops on an idle rotation or when the deadline passes during a read", async () => {
+  it("stops on an idle rotation", async () => {
     const { db, store } = ports();
     vi.mocked(db.claim_import_chunk).mockResolvedValue(null);
     await runImports(db, store);
     expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
-    vi.useFakeTimers();
+  });
 
-    try {
-      vi.mocked(db.claim_import_chunk).mockResolvedValue(claim);
-      vi.mocked(store.read).mockImplementation(async () => {
-        vi.advanceTimersByTime(21_000);
+  it("finishes the fenced stage when a successful read crosses the deadline", async () => {
+    const { db, store } = ports();
+    vi.mocked(store.read).mockImplementation(async () => {
+      vi.advanceTimersByTime(21_000);
 
-        return { bytes: Buffer.from(line), eof: true };
+      return { bytes: Buffer.from(line), eof: true };
+    });
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        p_batch_id: batch,
+        p_attempt: 2,
+        p_offset: 12,
+        p_next: 12 + Buffer.byteLength(line),
+      }),
+    );
+    expect(db.claim_import_chunk).toHaveBeenCalledOnce();
+  });
+
+  it.each([11_000, 20_001])(
+    "yields a validation claim returned after %i ms without reading or recording progress",
+    async (elapsed) => {
+      const { db, store } = ports();
+      vi.mocked(db.claim_import_chunk).mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(elapsed);
+
+        return claim;
       });
-      await runImports(db, store);
-      expect(db.stage_import_chunk).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 0,
+        failed: 0,
+      });
+      expect(store.read).not.toHaveBeenCalled();
+      expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith({
+        p_batch_id: batch,
+        p_attempt: 2,
+        p_offset: 12,
+        p_next: 12,
+        p_rows: [],
+        p_eof: false,
+      });
+      expect(db.claim_import_chunk).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["apply", "reverse"] as const)(
+    "finishes an admitted %s claim even when the claim response is late",
+    async (phase) => {
+      const { db, store } = ports();
+      vi.mocked(db.claim_import_chunk).mockImplementation(async (args) => {
+        if (args.p_phase !== phase) {
+          return null;
+        }
+
+        vi.advanceTimersByTime(20_001);
+
+        return { ...claim, phase, object_key: null };
+      });
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 1,
+        failed: 0,
+      });
+      expect(db[`${phase}_import_chunk`]).toHaveBeenCalledExactlyOnceWith({
+        p_batch_id: batch,
+        p_attempt: 2,
+      });
+      expect(store.read).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not claim another validation without time for a full storage read", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.stage_import_chunk).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(11_000);
+
+      return { state: "validating", cursor: 5, problem: null };
+    });
+    vi.mocked(db.claim_import_chunk).mockImplementation(async (args) =>
+      args.p_phase === "validate" ? claim : null,
+    );
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(store.read).toHaveBeenCalledOnce();
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
   });
 
   it("leaves a failed claim unacknowledged and still validates the next organization's batch", async () => {
