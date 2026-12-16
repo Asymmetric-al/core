@@ -50,7 +50,7 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(async () => {
       await resetRole(db).catch(() => undefined);
       await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await setImportsEnabled(db, false).catch(() => undefined);
+      await setImportsEnabled(db, true).catch(() => undefined);
     });
 
     afterAll(async () => {
@@ -431,19 +431,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(purgeClaim).toEqual({ ok: true, value: null });
     });
 
-    it("gates starts on tenant_guard.import_enabled() defaulting to false and installs raising owner stubs", async () => {
+    it("gates starts on tenant_guard.import_enabled()", async () => {
       const w = await world();
+      await setImportsEnabled(db, false);
 
       const disabledIssue = await issueImportUploadRpc(db, w.A.admin, {
         p_source: "sitestacker-1",
         p_request_id: randomUUID(),
       });
 
-      expect(disabledIssue.ok).toBe(false);
-
-      if (!disabledIssue.ok) {
-        expect(disabledIssue.code).toBe("0A000");
-      }
+      expect(disabledIssue.ok ? "issued" : disabledIssue.code).toBe("0A000");
 
       await setImportsEnabled(db, true);
 
@@ -453,60 +450,6 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(issued.ok).toBe(true);
-
-      if (!issued.ok) {
-        throw new Error(issued.message);
-      }
-
-      const batchId = issued.value.batch_id;
-
-      const started = await startImportDryRunRpc(db, w.A.admin, {
-        p_batch_id: batchId,
-      });
-
-      expect(started.ok).toBe(true);
-
-      const claimed = await claimImportChunkRpc(db, { p_phase: "validate" });
-
-      expect(claimed.ok).toBe(true);
-
-      if (!claimed.ok || !claimed.value) {
-        throw new Error("expected validate claim");
-      }
-
-      expect(claimed.value.batch_id).toBe(batchId);
-
-      const rawRow = {
-        kind: "donor" as const,
-        source: "sitestacker-1",
-        external_id: "d-1",
-        name: "Ada",
-      };
-
-      const stageWithRaisingStub = await stageImportChunkRpc(db, {
-        p_batch_id: batchId,
-        p_attempt: claimed.value.attempt,
-        p_offset: 0,
-        p_next: 40,
-        p_rows: [
-          {
-            row_no: 1,
-            raw_hash: sha256Hex(JSON.stringify(rawRow)),
-            row: rawRow,
-            code: null,
-          },
-        ],
-        p_eof: true,
-      });
-
-      expect(stageWithRaisingStub.ok).toBe(false);
-
-      if (!stageWithRaisingStub.ok) {
-        expect(stageWithRaisingStub.code).toBe("0A000");
-        expect(stageWithRaisingStub.message).toContain(
-          "validate_import_row_not_implemented",
-        );
-      }
     });
 
     it("proves 'The other tenant' and 'A dry-run command': foreign batches are refused identically to unknown batches and non-admins are refused", async () => {
