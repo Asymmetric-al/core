@@ -110,11 +110,13 @@ packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
+packages/api/src/storage/import-store.ts admin_client 1 ruling:D-2686
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1
 packages/api/src/stripe/payment-events-webhook.ts admin_client 1 ruling:W8-R39
 packages/api/src/workflows/admin-client.ts admin_client 1
 packages/api/src/workflows/functions/dispatch-recovery-scan.ts workflow_admin_wrapper 1
+packages/api/src/workflows/functions/import-schedule.ts workflow_admin_wrapper 1 ruling:D-2686
 packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_wrapper 1
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42
 packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 ruling:W8-R40
@@ -934,6 +936,7 @@ export function evaluateServiceRoleClientGate(
 }
 
 const MEDIA_STORE = "packages/api/src/storage/media-store";
+const IMPORT_STORE = "packages/api/src/storage/import-store";
 const MAIL_HUB = "packages/api/src/email/sender-secrets";
 
 export const CALLER_PRIVILEGED_IMPORT_EXCEPTIONS = Object.freeze([
@@ -972,6 +975,7 @@ export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([
 export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({
   [MEDIA_STORE]: CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
   [MAIL_HUB]: CALLER_MAIL_HUB_ALLOWED_EXPORTS,
+  [IMPORT_STORE]: Object.freeze(["signImportUpload"]),
 });
 
 const WITH_OPERATION = "packages/api/src/shared/with-operation";
@@ -1086,7 +1090,13 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
   }
 
   const callerImportExceptions = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
-  const reachesPrivileged = new Set([...privileged, MEDIA_STORE, MAIL_HUB]);
+
+  const reachesPrivileged = new Set([
+    ...privileged,
+    MEDIA_STORE,
+    MAIL_HUB,
+    IMPORT_STORE,
+  ]);
 
   const reaches = (target) =>
     reachesPrivileged.has(target) || reachesPrivileged.has(`${target}/index`);
@@ -1124,7 +1134,11 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       continue;
     }
 
-    if (callerImportExceptions.has(target)) {
+    if (
+      callerImportExceptions.has(target) ||
+      (file === "packages/api/src/admin/crm/imports/index.ts" &&
+        target === IMPORT_STORE)
+    ) {
       const allowed = CALLER_PRIVILEGED_ALLOWED_EXPORTS[target];
 
       const validNamedOnly =

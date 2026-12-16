@@ -343,6 +343,34 @@ describe("Mission Control destinations by role", () => {
     expect(sitesHrefs("finance", ["admin.dashboard.access"])).toEqual([]);
   });
 
+  it("offers Import last under CRM, only when the active assignment holds imports.commit (AL-2686)", () => {
+    expect(findNavDestination("/crm/imports")).toMatchObject({
+      item: { id: "crm" },
+      sub: { id: "crm-imports", title: "Import" },
+    });
+
+    const importHrefs = (
+      role: Parameters<typeof getNavItemsByRole>[0],
+      capabilities?: readonly string[],
+    ) =>
+      getNavItemsByRole(role, capabilities)
+        .flatMap((item) => item.items ?? [])
+        .filter((sub) => sub.href === "/crm/imports");
+
+    expect(
+      getNavItemsByRole("admin", ["imports.commit"])
+        .find((item) => item.id === "crm")
+        ?.items?.at(-1),
+    ).toMatchObject({
+      id: "crm-imports",
+      href: "/crm/imports",
+      requiredCapability: "imports.commit",
+    });
+    expect(importHrefs("admin")).toEqual([]);
+    expect(importHrefs("admin", ["admin.dashboard.access"])).toEqual([]);
+    expect(importHrefs("fundraising", ["crm.read"])).toEqual([]);
+  });
+
   it("finds Funds under Administration, offered only with contributions.manage_settings (AL-2681)", () => {
     expect(findNavDestination("/settings/funds")).toMatchObject({
       item: { id: "admin" },
@@ -383,12 +411,13 @@ describe("Mission Control destinations by role", () => {
 });
 
 describe("Mission Control destinations narrowed by their pages", () => {
-  it("hands back a destination as configured unless one of its pages narrows access, as Administration's pages do", () => {
+  it("hands back a destination as configured unless one of its pages narrows access, as Administration's and CRM's pages do", () => {
     const offered = getNavItemsByRole("admin", [
       "admin.dashboard.access",
       "care.access",
       "sites.manage",
       "contributions.manage_settings",
+      "imports.commit",
     ]);
 
     const configured = new Map(navigation.map((item) => [item.id, item]));
@@ -398,7 +427,13 @@ describe("Mission Control destinations narrowed by their pages", () => {
     expect(administration).not.toBe(configured.get("admin"));
     expect(administration?.items).toEqual(configured.get("admin")?.items);
 
-    for (const item of offered.filter((entry) => entry.id !== "admin")) {
+    expect(offered.find((item) => item.id === "crm")?.items).toEqual(
+      configured.get("crm")?.items,
+    );
+
+    for (const item of offered.filter(
+      (entry) => entry.id !== "admin" && entry.id !== "crm",
+    )) {
       expect(item).toBe(configured.get(item.id));
     }
   });

@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly; D-18, AL-2681 donor giving zero rows: donors_donor_giving and donors_donor_giving_delete are added and write only private.donor_giving)", () =>
+    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly; D-18, AL-2681 donor giving zero rows: donors_donor_giving and donors_donor_giving_delete are added and write only private.donor_giving; D-18, AL-2686 WP13 people: import_person_touch_ministry_assignment_id and import_person_touch_self are added and write only private.import_bindings)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
 
@@ -85,6 +85,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(triggers.rows.map((r) => r.tgname)).toEqual([
           "donors_donor_giving",
           "donors_donor_giving_delete",
+          "import_person_touch_ministry_assignment_id",
+          "import_person_touch_self",
           "zy_donor_email_provenance",
         ]);
 
@@ -320,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(readState()).resolves.toEqual(before);
       }));
 
-    it("3. after r5b, no pg_proc function inserts into donors without party_id, add_partner and private.insert_giver_donor succeed directly (D-18, AL-2681 WP8b: begin_donation_saga and atomic_create_donation_with_audit, which this case also ran at the base, are dropped) without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
+    it("3. after r5b, no pg_proc function inserts into donors without party_id, add_partner and private.insert_giver_donor succeed directly (D-18, AL-2681 WP8b: begin_donation_saga and atomic_create_donation_with_audit, which this case also ran at the base, are dropped; D-18, AL-2686 WP13 people: private.import_create_person_or_fund inserts each imported donor with its Party) without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
       tx(db, async () => {
         const col = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
@@ -359,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(omitting.map((r) => r.fn)).toEqual([]);
         expect(writers.rows.map((r) => r.fn)).toEqual([
+          "private.import_create_person_or_fund",
           "private.insert_giver_donor",
           "tenant_guard.add_partner",
           "tenant_guard.money_apply_payment_event",

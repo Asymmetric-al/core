@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2686 WP13 lane 2: the import person and fund owner, running as tenant_guard, writes Parties, private legal names, ministry assignments, donors, hidden organization funds and external identifiers through one private writer that checks the entered organization and the applying batch."
+  ],
+  "entries": ["private.import_create_person_or_fund(uuid,uuid,bigint) EXECUTE"]
+}

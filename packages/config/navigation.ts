@@ -135,6 +135,13 @@ export const navigation: NavItem[] = [
         href: "/crm/relationships",
         keywords: ["households", "pledges", "activity"],
       },
+      {
+        id: "crm-imports",
+        title: "Import",
+        href: "/crm/imports",
+        requiredCapability: "imports.commit",
+        keywords: ["import", "upload", "spreadsheet", "migration"],
+      },
     ],
   },
   {

@@ -1,0 +1,261 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ImportRequestError,
+  importApi,
+  importBatchIsActive,
+  putImportFile,
+  useImportBatch,
+} from "../../../../../packages/database/hooks/use-import-batch";
+import { getQueryClient } from "../../../../../packages/database/providers/query-client";
+import { QueryProvider } from "../../../../../packages/database/providers/query-provider";
+
+import type { ImportApi, Status } from "@asym/database/types";
+
+const BATCH_ID = "11111111-1111-4111-8111-111111111111";
+const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
+const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
+const SIGNED_URL = `https://project.supabase.co/storage/v1/object/upload/sign/core-imports/t/${BATCH_ID}/input.ndjson?token=abc`;
+
+const SUMMARY = {
+  counts: { worker: 1, fund: 1, donor: 2, gift: 3 },
+  totals: { [`${ENTITY_ID}/usd`]: "15000" },
+  created: 7,
+  unchanged: 0,
+};
+
+function status(overrides: Partial<Status> = {}): Status {
+  return {
+    batch_id: BATCH_ID,
+    state: "ready",
+    phase: null,
+    cursor: 7,
+    digest: "a".repeat(64),
+    expected: SUMMARY,
+    actual: null,
+    rejected: 0,
+    errors: [],
+    problem: null,
+    reverse_until: null,
+    ...overrides,
+  };
+}
+
+function answer(body: unknown, init: { status?: number } = {}) {
+  return new Response(JSON.stringify(body), {
+    status: init.status ?? 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function Wrapper({ children }: { children: React.ReactNode }) {
+  return <QueryProvider>{children}</QueryProvider>;
+}
+
+beforeEach(() => {
+  getQueryClient().clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  getQueryClient().clear();
+});
+
+describe("AL-2686 WP13 lane 4: the import screen's client of the imports route", () => {
+  it("implements every ImportApi method", () => {
+    const methods: (keyof ImportApi)[] = [
+      "issue_import_upload",
+      "start_import_dry_run",
+      "read_import_batch",
+      "commit_import",
+      "reverse_import",
+      "resume_import",
+    ];
+
+    expect(Object.keys(importApi).sort()).toEqual([...methods].sort());
+  });
+
+  it("reads a batch by GET with its id and reject cursor, never from the HTTP cache", async () => {
+    const fetchMock = vi.fn(async () => answer(status()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      importApi.read_import_batch({ p_batch_id: BATCH_ID, p_after: 50 }),
+    ).resolves.toEqual(status());
+
+    const [input, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+
+    const url = new URL(input, "http://localhost");
+
+    expect(url.pathname).toBe("/api/admin/crm/imports");
+    expect(url.searchParams.get("batch_id")).toBe(BATCH_ID);
+    expect(url.searchParams.get("after")).toBe("50");
+    expect(init.method ?? "GET").toBe("GET");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("posts each command as one method and its exact arguments", async () => {
+    const fetchMock = vi.fn(async () =>
+      answer(status({ state: "committing", phase: "apply", cursor: 0 })),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const args = {
+      p_batch_id: BATCH_ID,
+      p_digest: "a".repeat(64),
+      p_expected: SUMMARY,
+      p_reason: "Move our history from the old system",
+    };
+
+    await expect(importApi.commit_import(args)).resolves.toMatchObject({
+      state: "committing",
+    });
+
+    const [input, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+
+    expect(new URL(input, "http://localhost").pathname).toBe(
+      "/api/admin/crm/imports",
+    );
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      method: "commit_import",
+      args,
+    });
+  });
+
+  it("returns the signed upload address the route issued for a new batch", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer({ batch_id: BATCH_ID, signedUrl: SIGNED_URL })),
+    );
+
+    await expect(
+      importApi.issue_import_upload({
+        p_source: "old-crm",
+        p_request_id: REQUEST_ID,
+      }),
+    ).resolves.toEqual({ batch_id: BATCH_ID, signedUrl: SIGNED_URL });
+  });
+
+  it("refuses an answer that is not the named result", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer({ batch_id: BATCH_ID, state: "unknown" })),
+    );
+
+    await expect(
+      importApi.start_import_dry_run({ p_batch_id: BATCH_ID }),
+    ).rejects.toBeInstanceOf(ImportRequestError);
+  });
+
+  it("carries the route's refusal and status, for a batch of another organization too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        answer({ error: "Import batch not found" }, { status: 404 }),
+      ),
+    );
+
+    const refusal = await importApi
+      .read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 })
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ImportRequestError);
+    expect(refusal).toMatchObject({
+      status: 404,
+      message: "Import batch not found",
+    });
+  });
+
+  it("sends the file straight to the signed storage address", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const file = new Blob(['{"kind":"donor"}\n'], {
+      type: "application/x-ndjson",
+    });
+
+    await putImportFile(SIGNED_URL, file);
+
+    const [input, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+
+    expect(input).toBe(SIGNED_URL);
+    expect(init.method).toBe("PUT");
+    expect(new Headers(init.headers).get("content-type")).toBe(
+      "application/x-ndjson",
+    );
+    expect(init.body).toBe(file);
+  });
+
+  it("never sends the file to an address that is not a signed import upload", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new Blob(["{}\n"]);
+
+    await expect(
+      putImportFile("https://elsewhere.example/upload", file),
+    ).rejects.toBeInstanceOf(ImportRequestError);
+    await expect(
+      putImportFile("javascript:alert(1)", file),
+    ).rejects.toBeInstanceOf(ImportRequestError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("treats only validating, committing and reversing as in progress", () => {
+    expect(importBatchIsActive(status({ state: "validating" }))).toBe(true);
+    expect(importBatchIsActive(status({ state: "committing" }))).toBe(true);
+    expect(importBatchIsActive(status({ state: "reversing" }))).toBe(true);
+    expect(importBatchIsActive(status({ state: "ready" }))).toBe(false);
+    expect(importBatchIsActive(status({ state: "paused" }))).toBe(false);
+    expect(importBatchIsActive(status({ state: "committed" }))).toBe(false);
+  });
+
+  it("polls a batch in progress and stops once it settles", async () => {
+    const answers = [
+      status({ state: "committing", phase: "apply", cursor: 2 }),
+      status({ state: "committed", phase: null, cursor: 7, actual: SUMMARY }),
+    ];
+
+    const fetchMock = vi.fn(async () =>
+      answer(answers.shift() ?? status({ state: "committed" })),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(
+      () => useImportBatch(BATCH_ID, { pollMs: 20 }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.data?.state).toBe("committed"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads nothing without a batch", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderHook(() => useImportBatch(null), { wrapper: Wrapper });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

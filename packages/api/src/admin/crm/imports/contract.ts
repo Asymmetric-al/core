@@ -62,6 +62,7 @@ export const IMPORT_BATCH_STATES = [
   "committed",
   "reversing",
   "reversed",
+  "stopped",
   "paused",
 ] as const;
 

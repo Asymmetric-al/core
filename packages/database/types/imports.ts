@@ -70,6 +70,7 @@ export type ImportBatchState =
   | "committed"
   | "reversing"
   | "reversed"
+  | "stopped"
   | "paused";
 
 export type ImportActivePhase = "validate" | "apply" | "reverse";

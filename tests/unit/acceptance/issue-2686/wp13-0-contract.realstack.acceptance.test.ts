@@ -43,14 +43,29 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const createdTenants: string[] = [];
 
+    let owners: string[] = [];
+
     beforeAll(async () => {
       await db.connect();
+      owners = (
+        await db.query<{ def: string }>(
+          "SELECT pg_catalog.pg_get_functiondef(f::regprocedure) AS def FROM unnest($1::text[]) AS f",
+          [
+            [
+              "tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)",
+              "tenant_guard.apply_import_person_or_fund(uuid,uuid,bigint)",
+              "tenant_guard.archive_import_person(uuid,uuid,bigint)",
+              "tenant_guard.post_import_gift(uuid,uuid,bigint)",
+            ],
+          ],
+        )
+      ).rows.map((row) => row.def);
     });
 
     afterEach(async () => {
       await resetRole(db).catch(() => undefined);
       await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await setImportsEnabled(db, false).catch(() => undefined);
+      await setImportsEnabled(db, true).catch(() => undefined);
     });
 
     afterAll(async () => {
@@ -227,90 +242,12 @@ describe.skipIf(!ADMIN_URL)(
     `);
     }
 
-    async function restoreRaisingStubs() {
+    async function restoreOwners() {
       await resetRole(db);
-      await db.query(`
-      CREATE OR REPLACE FUNCTION tenant_guard.validate_import_row(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT,
-        p_input JSONB
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      BEGIN
-        RAISE EXCEPTION 'validate_import_row_not_implemented' USING ERRCODE = '0A000';
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) TO tenant_guard;
 
-      CREATE OR REPLACE FUNCTION tenant_guard.apply_import_person_or_fund(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      BEGIN
-        RAISE EXCEPTION 'apply_import_person_or_fund_not_implemented' USING ERRCODE = '0A000';
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) TO tenant_guard;
-
-      CREATE OR REPLACE FUNCTION tenant_guard.archive_import_person(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      BEGIN
-        RAISE EXCEPTION 'archive_import_person_not_implemented' USING ERRCODE = '0A000';
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) TO tenant_guard;
-
-      CREATE OR REPLACE FUNCTION tenant_guard.post_import_gift(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      BEGIN
-        RAISE EXCEPTION 'post_import_gift_not_implemented' USING ERRCODE = '0A000';
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) TO tenant_guard;
-    `);
+      for (const def of owners) {
+        await db.query(def);
+      }
     }
 
     it("provisions private tables with forced RLS, core-imports bucket with no client policies, parties.import_archived_at, and minimal grants", async () => {
@@ -431,19 +368,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(purgeClaim).toEqual({ ok: true, value: null });
     });
 
-    it("gates starts on tenant_guard.import_enabled() defaulting to false and installs raising owner stubs", async () => {
+    it("gates starts on tenant_guard.import_enabled()", async () => {
       const w = await world();
+      await setImportsEnabled(db, false);
 
       const disabledIssue = await issueImportUploadRpc(db, w.A.admin, {
         p_source: "sitestacker-1",
         p_request_id: randomUUID(),
       });
 
-      expect(disabledIssue.ok).toBe(false);
-
-      if (!disabledIssue.ok) {
-        expect(disabledIssue.code).toBe("0A000");
-      }
+      expect(disabledIssue.ok ? "issued" : disabledIssue.code).toBe("0A000");
 
       await setImportsEnabled(db, true);
 
@@ -453,60 +387,6 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(issued.ok).toBe(true);
-
-      if (!issued.ok) {
-        throw new Error(issued.message);
-      }
-
-      const batchId = issued.value.batch_id;
-
-      const started = await startImportDryRunRpc(db, w.A.admin, {
-        p_batch_id: batchId,
-      });
-
-      expect(started.ok).toBe(true);
-
-      const claimed = await claimImportChunkRpc(db, { p_phase: "validate" });
-
-      expect(claimed.ok).toBe(true);
-
-      if (!claimed.ok || !claimed.value) {
-        throw new Error("expected validate claim");
-      }
-
-      expect(claimed.value.batch_id).toBe(batchId);
-
-      const rawRow = {
-        kind: "donor" as const,
-        source: "sitestacker-1",
-        external_id: "d-1",
-        name: "Ada",
-      };
-
-      const stageWithRaisingStub = await stageImportChunkRpc(db, {
-        p_batch_id: batchId,
-        p_attempt: claimed.value.attempt,
-        p_offset: 0,
-        p_next: 40,
-        p_rows: [
-          {
-            row_no: 1,
-            raw_hash: sha256Hex(JSON.stringify(rawRow)),
-            row: rawRow,
-            code: null,
-          },
-        ],
-        p_eof: true,
-      });
-
-      expect(stageWithRaisingStub.ok).toBe(false);
-
-      if (!stageWithRaisingStub.ok) {
-        expect(stageWithRaisingStub.code).toBe("0A000");
-        expect(stageWithRaisingStub.message).toContain(
-          "validate_import_row_not_implemented",
-        );
-      }
     });
 
     it("proves 'The other tenant' and 'A dry-run command': foreign batches are refused identically to unknown batches and non-admins are refused", async () => {
@@ -916,7 +796,7 @@ describe.skipIf(!ADMIN_URL)(
           unchanged: 0,
         });
       } finally {
-        await restoreRaisingStubs();
+        await restoreOwners();
       }
     });
 
@@ -1135,7 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(finalStatus.value.reverse_until).toBeTruthy();
         expect(finalStatus.value.actual).toEqual(expected);
       } finally {
-        await restoreRaisingStubs();
+        await restoreOwners();
       }
     });
 
@@ -1464,7 +1344,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(reverseTwice.code).toBe("55000");
         }
       } finally {
-        await restoreRaisingStubs();
+        await restoreOwners();
       }
     });
 
@@ -1666,7 +1546,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
       } finally {
-        await restoreRaisingStubs();
+        await restoreOwners();
       }
     });
   },

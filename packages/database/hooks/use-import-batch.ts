@@ -1,0 +1,231 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+
+import { ownApiFetch } from "../own-api";
+
+import type {
+  CommitImportArgs,
+  ImportApi,
+  ImportBatchState,
+  ImportPostMethod,
+  IssueImportUploadArgs,
+  ReadImportBatchArgs,
+  ResumeImportArgs,
+  ReverseImportArgs,
+  SignedUpload,
+  StartImportDryRunArgs,
+  Status,
+} from "../types/imports";
+
+export const IMPORTS_API_PATH = "/api/admin/crm/imports";
+
+export const IMPORT_BATCH_QUERY_KEY = ["admin", "crm", "imports"] as const;
+
+const IMPORT_UPLOAD_PATH = "/storage/v1/object/upload/sign/core-imports/";
+
+const DEFAULT_POLL_MS = 2000;
+
+const ACTIVE_STATES: ReadonlySet<ImportBatchState> = new Set([
+  "validating",
+  "committing",
+  "reversing",
+]);
+
+export class ImportRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ImportRequestError";
+    this.status = status;
+  }
+}
+
+const safeCode = z.string().regex(/^[a-z0-9_]{1,64}$/);
+
+const summarySchema = z.object({
+  counts: z.object({
+    worker: z.number().int().nonnegative(),
+    fund: z.number().int().nonnegative(),
+    donor: z.number().int().nonnegative(),
+    gift: z.number().int().nonnegative(),
+  }),
+  totals: z.record(z.string(), z.string()),
+  created: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+});
+
+const statusSchema: z.ZodType<Status> = z.object({
+  batch_id: z.uuid(),
+  state: z.enum([
+    "uploading",
+    "validating",
+    "ready",
+    "rejected",
+    "committing",
+    "committed",
+    "reversing",
+    "reversed",
+    "stopped",
+    "paused",
+  ]),
+  phase: z.enum(["validate", "apply", "reverse", "purge"]).nullable(),
+  cursor: z.number().int().nonnegative(),
+  digest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+  expected: summarySchema.nullable(),
+  actual: summarySchema.nullable(),
+  rejected: z.number().int().nonnegative(),
+  errors: z.array(
+    z.object({ row_no: z.number().int().positive(), code: safeCode }),
+  ),
+  problem: safeCode.nullable(),
+  reverse_until: z.string().nullable(),
+});
+
+const signedUploadSchema: z.ZodType<SignedUpload> = z.object({
+  batch_id: z.uuid(),
+  signedUrl: z.url({ protocol: /^https?$/ }),
+});
+
+const refusalSchema = z.object({ error: z.string().trim().min(1) });
+
+async function readAnswer<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const body: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const refusal = refusalSchema.safeParse(body);
+
+    throw new ImportRequestError(
+      response.status,
+      refusal.success ? refusal.data.error : "The import could not be read.",
+    );
+  }
+
+  const parsed = schema.safeParse(body);
+
+  if (!parsed.success) {
+    throw new ImportRequestError(
+      response.status,
+      "The import's answer could not be read.",
+    );
+  }
+
+  return parsed.data;
+}
+
+async function post<T>(
+  method: ImportPostMethod,
+  args: unknown,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const response = await ownApiFetch(IMPORTS_API_PATH, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ method, args }),
+  });
+
+  return await readAnswer(response, schema);
+}
+
+async function readImportBatch(args: ReadImportBatchArgs): Promise<Status> {
+  const query = new URLSearchParams({
+    batch_id: args.p_batch_id,
+    after: String(args.p_after),
+  });
+
+  const response = await ownApiFetch(`${IMPORTS_API_PATH}?${query}`, {
+    method: "GET",
+    headers: { accept: "application/json" },
+  });
+
+  return await readAnswer(response, statusSchema);
+}
+
+export const importApi: ImportApi = {
+  issue_import_upload: (args: IssueImportUploadArgs) =>
+    post("issue_import_upload", args, signedUploadSchema),
+  start_import_dry_run: (args: StartImportDryRunArgs) =>
+    post("start_import_dry_run", args, statusSchema),
+  read_import_batch: readImportBatch,
+  commit_import: (args: CommitImportArgs) =>
+    post("commit_import", args, statusSchema),
+  reverse_import: (args: ReverseImportArgs) =>
+    post("reverse_import", args, statusSchema),
+  resume_import: (args: ResumeImportArgs) =>
+    post("resume_import", args, statusSchema),
+};
+
+function isImportUploadAddress(address: string): boolean {
+  if (!URL.canParse(address)) {
+    return false;
+  }
+
+  const url = new URL(address);
+
+  return (
+    ["http:", "https:"].includes(url.protocol) &&
+    url.pathname.startsWith(IMPORT_UPLOAD_PATH)
+  );
+}
+
+export async function putImportFile(
+  signedUrl: string,
+  file: Blob,
+): Promise<void> {
+  if (!isImportUploadAddress(signedUrl)) {
+    throw new ImportRequestError(0, "The upload address could not be used.");
+  }
+
+  const stored = await fetch(signedUrl, {
+    method: "PUT",
+    headers: { "content-type": "application/x-ndjson" },
+    body: file,
+  });
+
+  if (!stored.ok) {
+    throw new ImportRequestError(
+      stored.status,
+      "The file could not be stored. Try again.",
+    );
+  }
+}
+
+export function importBatchIsActive(status: Status): boolean {
+  return ACTIVE_STATES.has(status.state);
+}
+
+export function importBatchQueryKey(batchId: string | null) {
+  return [...IMPORT_BATCH_QUERY_KEY, batchId] as const;
+}
+
+export function useImportBatch(
+  batchId: string | null,
+  options: { pollMs?: number } = {},
+) {
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+
+  return useQuery<Status, ImportRequestError>({
+    queryKey: importBatchQueryKey(batchId),
+    queryFn: () =>
+      importApi.read_import_batch({ p_batch_id: batchId ?? "", p_after: 0 }),
+    enabled: batchId !== null,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      query.state.data && importBatchIsActive(query.state.data)
+        ? pollMs
+        : false,
+  });
+}

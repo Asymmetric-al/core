@@ -126,6 +126,7 @@
     "./admin/contributions/answers": "./src/admin/contributions/answers.ts",
     "./crm": "./src/crm/index.ts",
     "./admin/crm": "./src/admin/crm/index.ts",
+    "./admin/crm/imports": "./src/admin/crm/imports/index.ts",
     "./admin/crm/detail": "./src/admin/crm/detail/index.ts",
     "./admin/crm/gift-history-row-model": "./src/admin/crm/gift-history-row-model.ts",
     "./admin/crm/tags": "./src/admin/crm/tags.ts",
