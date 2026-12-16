@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
   claimArgs,
@@ -181,10 +182,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         const { A } = await seedTwoTenants(db);
         const site = await website(db, A, true);
 
-        const checkoutKey = {
-          key: randomUUID(),
-          anchorDate: new Date().toISOString().slice(0, 10),
-        };
+        const key = randomUUID();
 
         const disconnect = () =>
           db.query(
@@ -192,11 +190,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             [A.tenant, A.binding],
           );
 
-        const checkout = async (amountCents = 2500) => {
+        const create = async (anchorDate: string, amountCents = 2500) => {
           const command = recurringCommand(
             site.host,
             {
-              ...checkoutKey,
+              key,
+              anchorDate,
               mode: "guest",
               surface: "website",
               cadence: "monthly",
@@ -228,7 +227,13 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           return result;
         };
 
-        const started = await checkout();
+        const { result: started, anchor } = await firstMonthlyCheckout(
+          db,
+          create,
+        );
+
+        const checkout = (amountCents = 2500) => create(anchor, amountCents);
+
         expect(started, started.message).toMatchObject({ ok: true });
 
         const gift = started.rows[0]!.gift as {

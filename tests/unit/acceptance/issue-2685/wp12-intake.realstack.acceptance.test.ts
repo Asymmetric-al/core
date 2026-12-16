@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
   ADMIN_URL,
@@ -58,12 +59,10 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
 
   it("freezes two destinations and fee cover into one pending group, one occurrence and one send", () =>
     inTx(db, async () => {
-      const { A, B, siteA, workerA } = await world(db);
+      const { A, siteA, workerA, workerB } = await world(db);
       const key = randomUUID();
 
-      const today = new Date().toISOString().slice(0, 10);
-
-      const begin = (worker = workerA, cents = 2000, anchorDate = today) =>
+      const begin = (worker: string, cents: number, anchorDate: string) =>
         service(
           recurringCommand(
             siteA.host,
@@ -96,15 +95,26 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       }
 
       expect(
+        await begin(workerB, 2000, new Date().toISOString().slice(0, 10)),
+      ).toMatchObject({
+        code: "22023",
+        message: "target_not_found",
+      });
+      expect(
         (
           await db.query(
-            "SELECT id FROM public.recurring_provider_ops WHERE tenant_id=$1",
+            `SELECT (SELECT count(*)::int FROM public.recurring_groups WHERE tenant_id=$1) AS gifts,
+                    (SELECT count(*)::int FROM public.recurring_provider_ops WHERE tenant_id=$1) AS sends`,
             [A.tenant],
           )
         ).rows,
-      ).toHaveLength(0);
-      expect(await begin(B.fund)).toMatchObject({ code: "22023" });
-      const first = await begin();
+      ).toEqual([{ gifts: 0, sends: 0 }]);
+
+      const { result: first, anchor: today } = await firstMonthlyCheckout(
+        db,
+        (anchor) => begin(workerA, 2000, anchor),
+      );
+
       expect(first).toMatchObject({
         ok: true,
         rows: [
@@ -118,7 +128,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
           },
         ],
       });
-      const replay = await begin();
+      const replay = await begin(workerA, 2000, today);
       expect(replay).toMatchObject({
         ok: true,
         rows: [
@@ -134,7 +144,9 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       expect(await begin(workerA, 2000, "2000-01-31")).toMatchObject({
         code: "23505",
       });
-      expect(await begin(workerA, 2100)).toMatchObject({ code: "23505" });
+      expect(await begin(workerA, 2100, today)).toMatchObject({
+        code: "23505",
+      });
 
       const result = await db.query(
         `
@@ -237,9 +249,18 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
         code: "22023",
         message: "schedule_changed",
       });
-      expect(await begin(who)).toMatchObject({ ok: true });
-      expect(await begin(who)).toMatchObject({ ok: true });
-      expect(await begin(await linked(A))).toMatchObject({ ok: true });
+      const first = await firstMonthlyCheckout(db, (date) => begin(who, date));
+
+      expect(first.result).toMatchObject({ ok: true });
+      expect(await begin(who, first.anchor)).toMatchObject({ ok: true });
+
+      const other = await linked(A);
+
+      const second = await firstMonthlyCheckout(db, (date) =>
+        begin(other, date),
+      );
+
+      expect(second.result).toMatchObject({ ok: true });
 
       const contacts = await db.query(
         "SELECT actor_user_id FROM public.recurring_intake_contacts WHERE tenant_id=$1",

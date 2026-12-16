@@ -7,6 +7,7 @@ import {
   cancelCommitmentAsStaff,
   listStaffCommitments,
 } from "../../../../packages/api/src/admin/recurring/service";
+import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
   claimArgs,
@@ -82,15 +83,24 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     },
   });
 
-  async function asService(sql: string, params: unknown[]) {
+  async function tryService(sql: string, params: unknown[]) {
     await role(db, null);
     await db.query("SELECT set_config('app.current_tenant_id','',true)");
     await role(db, "service_role");
     const r = await attempt(db, sql, params);
     await role(db, null);
+
+    return r;
+  }
+
+  function serviceValue(r: Awaited<ReturnType<typeof tryService>>) {
     expect(r, `${r.code} ${r.message}`).toMatchObject({ ok: true });
 
     return r.rows[0]!.r as Record<string, unknown>;
+  }
+
+  async function asService(sql: string, params: unknown[]) {
+    return serviceValue(await tryService(sql, params));
   }
 
   async function opOf(group: string, kind: string) {
@@ -133,35 +143,40 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     worker: string,
     provider: { customer: string; product: string },
   ) {
-    const command = recurringCommand(
-      CORE_DONOR_NAME,
-      {
-        key: randomUUID(),
-        surface: "donor_account",
-        mode: "signed_in",
-        cadence: "monthly",
-        anchorDate: new Date().toISOString().slice(0, 10),
-        paymentMethod: "card",
-        isAnonymous: false,
-        coverFees: false,
-        lines: [{ missionaryId: worker, amountCents: 2500 }],
-        contact: { email: donor.email, firstName: "Walk", lastName: "Donor" },
-        challengeToken: "test",
-      },
-      { user_id: donor.user, email: donor.email, email_confirmed: true },
-    );
+    const key = randomUUID();
 
-    const values = Object.entries(command.args);
+    const create = (anchorDate: string) => {
+      const command = recurringCommand(
+        CORE_DONOR_NAME,
+        {
+          key,
+          surface: "donor_account",
+          mode: "signed_in",
+          cadence: "monthly",
+          anchorDate,
+          paymentMethod: "card",
+          isAnonymous: false,
+          coverFees: false,
+          lines: [{ missionaryId: worker, amountCents: 2500 }],
+          contact: { email: donor.email, firstName: "Walk", lastName: "Donor" },
+          challengeToken: "test",
+        },
+        { user_id: donor.user, email: donor.email, email_confirmed: true },
+      );
 
-    const replay = () =>
-      asService(
+      const values = Object.entries(command.args);
+
+      return tryService(
         `SELECT public.${command.fn}(${values.map(([n], i) => `${n} => $${i + 1}`).join(",")}) AS r`,
         values.map(([, v]) =>
           v !== null && typeof v === "object" ? JSON.stringify(v) : v,
         ),
       );
+    };
 
-    const started = await replay();
+    const { result, anchor } = await firstMonthlyCheckout(db, create);
+    const started = serviceValue(result);
+    const replay = async () => serviceValue(await create(anchor));
     const group = started.group_id as string;
     const sub = sid("sub");
     const { customer, product } = provider;

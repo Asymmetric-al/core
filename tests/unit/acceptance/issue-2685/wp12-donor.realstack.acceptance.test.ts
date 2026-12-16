@@ -897,7 +897,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
     it("uses confirmed siblings for the next preview and allocation after a failed change", () =>
       inTx(db, async () => {
-        const { A, group, leg, request, portal, change } = await monthly();
+        const { A, group, leg, request, portal, change, recipient } =
+          await monthly();
+
         const sibling = randomUUID();
         await db.query(
           `INSERT INTO public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
@@ -942,6 +944,22 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         expect(await renewal(A, [5000, 1500])).toMatchObject({
           outcome: "applied",
         });
+
+        const allocation = await db.query(
+          `SELECT a.amount::int AS cents, a.missionary_id, a.fund_id
+           FROM public.staged_gifts AS g
+           JOIN public.staged_gift_allocations AS a
+             ON a.tenant_id = g.tenant_id AND a.staged_gift_id = g.id
+          WHERE g.tenant_id = $1 AND g.stripe_payment_intent_id = $2
+          ORDER BY a.line_number`,
+          [A.tenant, "pi_Renewal"],
+        );
+
+        expect(recipient?.worker).toBeTruthy();
+        expect(allocation.rows).toEqual([
+          { cents: 5000, missionary_id: recipient?.worker, fund_id: null },
+          { cents: 1500, missionary_id: null, fund_id: A.fund },
+        ]);
       }));
   });
 
