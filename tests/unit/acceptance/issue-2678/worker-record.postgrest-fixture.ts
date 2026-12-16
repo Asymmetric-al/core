@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -11,7 +12,7 @@ export const anon = process.env.WP5_IDENTITY_IT_ANON_KEY;
 export const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 export const required = process.env.GITHUB_JOB === "local-supabase";
 
-let authSink: (auth: unknown) => void = () => {};
+let authSink: (auth: unknown) => void = () => undefined;
 
 export function onAuth(sink: (auth: unknown) => void) {
   authSink = sink;
@@ -105,7 +106,9 @@ export const REFUSAL_TEXT: Record<string, string> = {
 
 export function restoreEnv(name: string, value: string | undefined) {
   if (value === undefined) {
-    delete process.env[name];
+    if (!Reflect.deleteProperty(process.env, name)) {
+      throw new TypeError(`Cannot remove ${name}`);
+    }
   } else {
     process.env[name] = value;
   }
@@ -138,7 +141,7 @@ export async function api(
   });
 }
 
-export async function rpc(name: string, body: Record<string, unknown>) {
+export async function rpc(name: string, body: JsonObject) {
   const response = await fetch(`${url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
@@ -161,17 +164,7 @@ export async function rpc(name: string, body: Record<string, unknown>) {
 
 export type Role = "staff" | "missionary" | "donor";
 
-export const contexts: Record<
-  string,
-  {
-    who: Person;
-    tenant: string;
-    assignment: string;
-    role: Role;
-    staffRole: string | null;
-    admin: boolean;
-  }
-> = {
+export const contexts = {
   A: {
     who: "A",
     tenant: TA,
@@ -236,12 +229,22 @@ export const contexts: Record<
     staffRole: null,
     admin: false,
   },
-};
+} satisfies Record<
+  string,
+  {
+    who: Person;
+    tenant: string;
+    assignment: string;
+    role: Role;
+    staffRole: string | null;
+    admin: boolean;
+  }
+>;
 
 export function as(key: keyof typeof contexts) {
   const c = contexts[key];
 
-  if (!c) {
+  if (!Object.hasOwn(contexts, key)) {
     throw new Error("Unknown worker record caller");
   }
 
@@ -530,10 +533,11 @@ export async function cleanupWorkerRecordStack() {
     const failures: string[] = [];
 
     const logins: [string, string][] = [
-      ...PEOPLE.filter((who) => user[who]).map((who): [string, string] => [
-        who,
-        user[who],
-      ]),
+      ...PEOPLE.flatMap((who): [string, string][] => {
+        const userId = user[who];
+
+        return userId ? [[who, userId]] : [];
+      }),
       ...extra.map((userId): [string, string] => [userId, userId]),
     ];
 

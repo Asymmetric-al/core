@@ -286,8 +286,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const fresh = await newPerson(`${NBSP}${NBSP}`, "Gift Full");
         await gift(id.TA, fresh);
+        const partyId: unknown = expect.any(String);
+
         await expect(donorParty(id.TA, fresh)).resolves.toEqual([
-          { party_id: expect.any(String), display_name: "Gift Full" },
+          { party_id: partyId, display_name: "Gift Full" },
         ]);
         await gift(id.TA, fresh);
         await expect(count("parties", id.TA)).resolves.toBe(parties + 2);
@@ -496,6 +498,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: a guest, then the same person signed in after claiming the guest's gift, gives through either legacy writer: each call is 42883 and nothing is written (D-18, AL-2681 WP8b: both writers are dropped; at the base the signed-in gift found the claimed donor through the account link and wrote no twin)", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         await droppedFor(id.TA, null);
         const person = await newPerson("Claimer", null);
@@ -508,6 +511,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: after the key refuses a second donor, both retired gift writers still return 42883 and write nothing for the linked login", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         const party = randomUUID();
         await db.query(
@@ -568,6 +572,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two first gifts of one signed-in person through the dropped begin_donation_saga, one after the other, are each 42883 and write nothing (D-18, AL-2681 WP8b; the two-session race of the Party writer's lock is now wp8a-rest1-sessions' 'two first gifts of one unlinked login at once', through the line-based intake)", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         const person = await newPerson("Racing giver", null);
         await droppedFor(id.TA, person);

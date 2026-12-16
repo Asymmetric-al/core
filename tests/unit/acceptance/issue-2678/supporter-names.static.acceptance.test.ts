@@ -93,7 +93,11 @@ function splitTopLevel(text: string): string[] {
 
   parts.push(text.slice(start));
 
-  return parts.map((p) => p.trim()).filter(Boolean);
+  return parts.flatMap((part) => {
+    const trimmed = part.trim();
+
+    return trimmed.length === 0 ? [] : [trimmed];
+  });
 }
 
 function parseSelect(text: string): Item[] | null {
@@ -167,6 +171,14 @@ function propertyName(name: ts.PropertyName | undefined): string | null {
   return null;
 }
 
+function calleeName(callee: ts.Expression) {
+  if (ts.isIdentifier(callee)) {
+    return callee.text;
+  }
+
+  return ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
+}
+
 function factsOf(file: string, text: string): FileFacts {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const values = new Map<string, ts.Expression[]>();
@@ -210,11 +222,7 @@ function factsOf(file: string, text: string): FileFacts {
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
 
-      const name = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee)
-          ? callee.name.text
-          : null;
+      const name = calleeName(callee);
 
       const arg = node.arguments[0] && unwrap(node.arguments[0]);
 
@@ -252,7 +260,7 @@ function factsOf(file: string, text: string): FileFacts {
 
     const importsValue =
       !!clause &&
-      !clause.isTypeOnly &&
+      clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
       (!!clause.name ||
         (!!bindings &&
           (ts.isNamespaceImport(bindings) ||
@@ -288,13 +296,19 @@ function factsOf(file: string, text: string): FileFacts {
 }
 
 function moduleBase(from: string, specifier: string): string | null {
-  const base = specifier.startsWith(".")
-    ? path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier))
-    : specifier.startsWith("@asym/api/")
-      ? `packages/api/src/${specifier.slice("@asym/api/".length)}`
-      : null;
+  let base: string;
 
-  return base?.replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "") ?? null;
+  if (specifier.startsWith(".")) {
+    base = path.posix.normalize(
+      path.posix.join(path.posix.dirname(from), specifier),
+    );
+  } else if (specifier.startsWith("@asym/api/")) {
+    base = `packages/api/src/${specifier.slice("@asym/api/".length)}`;
+  } else {
+    return null;
+  }
+
+  return base.replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "");
 }
 
 function resolveModule(
@@ -372,11 +386,13 @@ function withoutComments(sql: string): string {
       j = i + 2;
 
       while (j < sql.length && depth > 0) {
-        const step = sql.startsWith("/*", j)
-          ? 1
-          : sql.startsWith("*/", j)
-            ? -1
-            : 0;
+        let step = 0;
+
+        if (sql.startsWith("/*", j)) {
+          step = 1;
+        } else if (sql.startsWith("*/", j)) {
+          step = -1;
+        }
 
         depth += step;
         j += step === 0 ? 1 : 2;
@@ -416,9 +432,13 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
   const renames: [string, string][] = [];
   const unplaced: string[] = [];
 
-  for (const [file, text] of [...migrations].sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )) {
+  for (const [file, text] of [...migrations].sort(([a], [b]) => {
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  })) {
     const sql = withoutComments(text);
     const headers = [...sql.matchAll(TABLE_HEADER)];
     const lineOf = (index: number) => sql.slice(0, index).split("\n").length;
@@ -726,11 +746,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
 
-        const name = ts.isIdentifier(callee)
-          ? callee.text
-          : ts.isPropertyAccessExpression(callee)
-            ? callee.name.text
-            : null;
+        const name = calleeName(callee);
 
         const options = node.arguments[0] && unwrap(node.arguments[0]);
 
@@ -754,11 +770,13 @@ function scanSources(sources: Map<string, string>): Violation[] {
               ? property.name
               : unwrap(property.initializer);
 
-            const resolvers = ts.isIdentifier(value)
-              ? declaredObject(value.text)
-              : ts.isObjectLiteralExpression(value)
-                ? value
-                : null;
+            let resolvers: ts.ObjectLiteralExpression | null = null;
+
+            if (ts.isIdentifier(value)) {
+              resolvers = declaredObject(value.text);
+            } else if (ts.isObjectLiteralExpression(value)) {
+              resolvers = value;
+            }
 
             if (!resolvers) {
               continue;
@@ -798,7 +816,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
     let resolver: ts.Node | undefined = node.parent;
 
     while (
-      resolver &&
+      resolver !== undefined &&
       !(
         (ts.isPropertyAssignment(resolver) ||
           ts.isMethodDeclaration(resolver)) &&
@@ -808,7 +826,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
       resolver = resolver.parent;
     }
 
-    return !!resolver && ownDonationsFields(fact).has(resolver);
+    return resolver !== undefined && ownDonationsFields(fact).has(resolver);
   };
 
   for (const [file, fact] of facts) {
@@ -853,22 +871,10 @@ function scanSources(sources: Map<string, string>): Violation[] {
                 tablesReferringToDonors().has(root),
             );
 
-          const values = arg
-            ? resolveExpr(file, arg, new Set())
-            : onDonors
-              ? ["*"]
-              : [];
+          const implicit = onDonors ? ["*"] : [];
+          const values = arg ? resolveExpr(file, arg, new Set()) : implicit;
 
-          if (!values) {
-            if (blind) {
-              report(
-                file,
-                callee.name,
-                "S1",
-                `unresolvable: ${arg ? arg.getText(fact.sf) : "()"}`,
-              );
-            }
-          } else {
+          if (values) {
             for (const value of values) {
               const items = parseSelect(value);
 
@@ -897,6 +903,13 @@ function scanSources(sources: Map<string, string>): Violation[] {
                 }
               }
             }
+          } else if (blind) {
+            report(
+              file,
+              callee.name,
+              "S1",
+              `unresolvable: ${arg ? arg.getText(fact.sf) : "()"}`,
+            );
           }
         }
       }

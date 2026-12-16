@@ -180,9 +180,11 @@ describe("a handler that reads through the shared reader", () => {
   it("answers an untyped JSON body with 415 and changes nothing (D-18: AL-2677 WP4b Wave 3: the refusal now carries withOperation's request id)", async () => {
     const response = await edit(write("PATCH", json));
     expect(response.status).toBe(415);
+    const requestId: unknown = expect.any(String);
+
     await expect(response.json()).resolves.toEqual({
       error: "Unsupported mutation content type.",
-      requestId: expect.any(String),
+      requestId,
     });
     expect(h.update).not.toHaveBeenCalled();
   });

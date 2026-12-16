@@ -232,48 +232,27 @@ const LEGACY_WRITERS = [
   "atomic_create_donation_with_audit",
 ] as const;
 
-const legacyGiftCode = (
+const legacyGiftCode = async (
   c: Client,
   tenant: string,
   user: string | null,
   writer: (typeof LEGACY_WRITERS)[number],
-) =>
-  c
-    .query(
+) => {
+  try {
+    await c.query(
       writer === "begin_donation_saga"
         ? "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) r"
         : "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300) r",
       writer === "begin_donation_saga"
         ? [tenant, user, randomUUID()]
         : [tenant, user],
-    )
-    .then(
-      () => "ok",
-      (error: unknown) => readPgFailure(error).code ?? "?",
     );
 
-async function droppedFor(w: World, user: string | null) {
-  const before = await state(w, user ?? randomUUID());
-
-  for (const writer of LEGACY_WRITERS) {
-    const c = await session();
-
-    try {
-      expect([writer, await legacyGiftCode(c, w.tenant, user, writer)]).toEqual(
-        [writer, "42883"],
-      );
-    } finally {
-      await finish(c);
-    }
+    return "ok";
+  } catch (error) {
+    return readPgFailure(error).code ?? "?";
   }
-
-  const after = await state(w, user ?? randomUUID());
-  expect([after.parties, after.donors, after.gifts]).toEqual([
-    before.parties,
-    before.donors,
-    before.gifts,
-  ]);
-}
+};
 
 const redeem = (c: Client, tenant: string, t: string) =>
   c
@@ -314,6 +293,29 @@ async function state(w: World, user: string) {
       "select existing_donor_id, incoming_donor_id, confidence, status from public.donor_merge_candidates where tenant_id = $1",
     ),
   };
+}
+
+async function droppedFor(w: World, user: string | null) {
+  const before = await state(w, user ?? randomUUID());
+
+  for (const writer of LEGACY_WRITERS) {
+    const c = await session();
+
+    try {
+      expect([writer, await legacyGiftCode(c, w.tenant, user, writer)]).toEqual(
+        [writer, "42883"],
+      );
+    } finally {
+      await finish(c);
+    }
+  }
+
+  const after = await state(w, user ?? randomUUID());
+  expect([after.parties, after.donors, after.gifts]).toEqual([
+    before.parties,
+    before.donors,
+    before.gifts,
+  ]);
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -672,8 +674,7 @@ describe.skipIf(!ADMIN_URL)(
           let answer: unknown;
 
           try {
-            answer = await redeem(claim, w.tenant, t).then(
-              (r) => r,
+            answer = await redeem(claim, w.tenant, t).catch(
               (error: unknown) => readPgFailure(error).code,
             );
             await claim.query("commit").catch(() => undefined);

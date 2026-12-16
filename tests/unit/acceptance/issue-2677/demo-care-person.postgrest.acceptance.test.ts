@@ -10,6 +10,17 @@ import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
 
+function isUserResponse(value: unknown): value is { id: unknown } {
+  return typeof value === "object" && value !== null && "id" in value;
+}
+
+function isUserId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+  );
+}
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -187,9 +198,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     });
 
     it("the seed's care person holds one live staff row in the demonstration organization: member_care, not an administrator", async () => {
+      const careId: unknown = expect.any(String);
+
       await expect(liveStaffRows(CARE.userId)).resolves.toEqual([
         {
-          id: expect.any(String),
+          id: careId,
           staff_role: "member_care",
           is_tenant_admin: false,
         },
@@ -215,9 +228,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
 
     it("the seed's owner keeps one staff row, development with administration, and is refused (403)", async () => {
       const rows = await liveStaffRows(OWNER.userId);
+      const ownerId: unknown = expect.any(String);
+
       expect(rows).toEqual([
         {
-          id: expect.any(String),
+          id: ownerId,
           staff_role: "development",
           is_tenant_admin: true,
         },
@@ -253,17 +268,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       expect(created.status, await created.clone().text()).toBe(200);
       const createdBody: unknown = await created.json();
 
-      const createdId =
-        typeof createdBody === "object" &&
-        createdBody !== null &&
-        "id" in createdBody
-          ? createdBody.id
-          : undefined;
+      const createdId = isUserResponse(createdBody)
+        ? createdBody.id
+        : undefined;
 
-      if (
-        typeof createdId !== "string" ||
-        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(createdId)
-      ) {
+      if (!isUserId(createdId)) {
         throw new Error("the Auth admin API returned no user id");
       }
 
@@ -281,10 +290,12 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
 
       await db.query(grantBlock().replaceAll(OWNER.userId, dualUserId));
       const rows = await liveStaffRows(dualUserId);
+      const careId: unknown = expect.any(String);
+
       expect(rows).toEqual([
         { id: development, staff_role: "development", is_tenant_admin: true },
         {
-          id: expect.any(String),
+          id: careId,
           staff_role: "member_care",
           is_tenant_admin: false,
         },

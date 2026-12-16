@@ -23,10 +23,9 @@ const NOTES = "public.crm_notes_page(uuid,text,text,boolean,integer,integer)";
 const RELATIONSHIPS =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
 
-function readPage(value: unknown): {
+function readPage(value: unknown): ReturnType<typeof readRow> & {
   rows: ReturnType<typeof readRows>;
   totalCount: number;
-  report?: unknown;
 } {
   const page = readRow(value);
 
@@ -100,7 +99,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx<T>(fn: () => Promise<T>) {
       for (const k of Object.keys(id)) {
-        delete id[k];
+        if (!Reflect.deleteProperty(id, k)) {
+          throw new TypeError(`Cannot remove ${k}`);
+        }
       }
 
       await db.query("begin");

@@ -784,7 +784,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     async function cleanUpSiteFixture() {
       for (const key of ENV_KEYS) {
         if (savedEnv[key] === undefined) {
-          delete process.env[key];
+          if (!Reflect.deleteProperty(process.env, key)) {
+            throw new TypeError(`Cannot remove ${key}`);
+          }
         } else {
           process.env[key] = savedEnv[key];
         }

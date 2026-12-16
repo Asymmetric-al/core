@@ -39,10 +39,11 @@ async function blockedOrSettled(
   ms = 10_000,
 ) {
   let settled = false;
-  call.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
+  void call
+    .finally(() => {
+      settled = true;
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
 
   for (;;) {
@@ -70,19 +71,19 @@ type Outcome =
   | { ok: true; r: ReturnType<typeof readRow> }
   | { ok: false; code?: string; message?: string };
 
-const outcome = (call: Promise<QueryResult>): Promise<Outcome> =>
-  call.then(
-    (r) => ({ ok: true as const, r: readRow(readColumn(r.rows[0], "r")) }),
-    (error: unknown) => {
-      const failure = readPgFailure(error);
+async function outcome(call: Promise<QueryResult>): Promise<Outcome> {
+  let result;
 
-      return {
-        ok: false as const,
-        code: failure.code,
-        message: failure.message,
-      };
-    },
-  );
+  try {
+    result = await call;
+  } catch (error) {
+    const failure = readPgFailure(error);
+
+    return { ok: false as const, code: failure.code, message: failure.message };
+  }
+
+  return { ok: true as const, r: readRow(readColumn(result.rows[0], "r")) };
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, invariant 11): staff holding people.manage_members and safety.restrict_publication invite a worker, new or existing; the invited person's acceptance writes the membership, an account link ('invitation') and the worker's login in one transaction under the donor writer's lock, and refuses, writing nothing, another address, a worker that has a login, a person tied to another Party there, and the second of two at once",
@@ -826,10 +827,8 @@ describe.skipIf(!ADMIN_URL)(
             "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as r",
             [tenant, mail, w.party],
           )
-          .then(
-            () => "answered",
-            (error: unknown) => readPgFailure(error).where ?? "",
-          );
+          .then(() => "answered")
+          .catch((error: unknown) => readPgFailure(error).where ?? "");
         await c.query("rollback to savepoint w5");
         answer = await inviteExisting(c, mail, w.party);
       } finally {

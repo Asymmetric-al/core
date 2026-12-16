@@ -501,20 +501,28 @@ describe.skipIf(!ADMIN_URL)(
         await expect(captureState(f)).resolves.toEqual(before);
       }
 
-      it("(a) refuses x-asym-tenant: A with B's assignment named through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(a) refuses x-asym-tenant: A with B's assignment named through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "a", [
             { "x-asym-tenant": f.tenantA, "x-asym-assignment": f.mDualB },
           ]),
-        ));
+        );
+      });
 
-      it("(b) refuses x-asym-tenant: A with no assignment header through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(b) refuses x-asym-tenant: A with no assignment header through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "b", [{ "x-asym-tenant": f.tenantA }]),
-        ));
+        );
+      });
 
-      it("(c) refuses missing or blank x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(c) refuses missing or blank x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "c", [
             { "x-asym-assignment": f.mDualB },
             {},
@@ -523,15 +531,19 @@ describe.skipIf(!ADMIN_URL)(
             { "x-asym-tenant": "   ", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "   " },
           ]),
-        ));
+        );
+      });
 
-      it("(d) refuses malformed x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(d) refuses malformed x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "d", [
             { "x-asym-tenant": "not-a-uuid", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "not-a-uuid" },
           ]),
-        ));
+        );
+      });
 
       it("(e) serves x-asym-tenant: B through public and tenant_guard", () =>
         withFixture(async (f) => {

@@ -90,17 +90,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
             [id.TA, id.UM, second],
           )
-          .then(
-            () => ({ code: "inserted", constraint: null }),
-            (error: unknown) => {
-              const failure = readPgFailure(error);
+          .then(() => ({ code: "inserted", constraint: null }))
+          .catch((error: unknown) => {
+            const failure = readPgFailure(error);
 
-              return {
-                code: failure.code ?? "?",
-                constraint: failure.constraint ?? null,
-              };
-            },
-          );
+            return {
+              code: failure.code ?? "?",
+              constraint: failure.constraint ?? null,
+            };
+          });
 
         await db.query("rollback to savepoint second_link");
         expect(link).toEqual({
@@ -114,17 +112,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
             [id.TA, id.pMA],
           )
-          .then(
-            () => ({ code: "inserted", constraint: null }),
-            (error: unknown) => {
-              const failure = readPgFailure(error);
+          .then(() => ({ code: "inserted", constraint: null }))
+          .catch((error: unknown) => {
+            const failure = readPgFailure(error);
 
-              return {
-                code: failure.code ?? "?",
-                constraint: failure.constraint ?? null,
-              };
-            },
-          );
+            return {
+              code: failure.code ?? "?",
+              constraint: failure.constraint ?? null,
+            };
+          });
 
         await db.query("rollback to savepoint second_worker");
         expect(worker).toEqual({
@@ -205,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
 
     type Relink = (c: Client, id: Record<string, string>) => Promise<void>;
 
-    const RELINKS: Record<string, Relink> = {
+    const RELINKS = {
       "staff unlink the caller's worker": async (c, id) => {
         await c.query(
           "delete from public.account_links where tenant_id = $1 and user_id = $2",
@@ -236,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM, id.US],
         );
       },
-    };
+    } satisfies Record<string, Relink>;
 
     const COMMANDS = {
       "Add Partner": {
@@ -253,11 +249,23 @@ describe.skipIf(!ADMIN_URL)(
       },
     } as const;
 
-    const CASES = Object.keys(COMMANDS).flatMap((command) =>
-      Object.keys(RELINKS).map(
-        (relink) => [command, relink] as [keyof typeof COMMANDS, string],
-      ),
-    );
+    function isCommand(label: string): label is keyof typeof COMMANDS {
+      return Object.hasOwn(COMMANDS, label);
+    }
+
+    function isRelink(label: string): label is keyof typeof RELINKS {
+      return Object.hasOwn(RELINKS, label);
+    }
+
+    const CASES = Object.keys(COMMANDS).flatMap((command) => {
+      if (!isCommand(command)) {
+        throw new Error(`Unknown command ${command}`);
+      }
+
+      return Object.keys(RELINKS).map(
+        (relink): [keyof typeof COMMANDS, string] => [command, relink],
+      );
+    });
 
     async function removeFixture(id: Record<string, string>) {
       for (const sql of [
@@ -309,11 +317,12 @@ describe.skipIf(!ADMIN_URL)(
             "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ministry_assignment_key'), pg_catalog.hashtext($1::text || ':' || $2::text))",
             [id.TA, id.UM],
           );
-          const changeLink = RELINKS[relink];
 
-          if (!changeLink) {
+          if (!isRelink(relink)) {
             throw new Error("Unknown relink case");
           }
+
+          const changeLink = RELINKS[relink];
 
           await changeLink(holder, id);
           await callerClient.query("begin");
@@ -329,17 +338,21 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           await callerClient.query("savepoint raced");
-          outcome = callerClient.query(COMMANDS[command].sql(id)).then(
-            () => ({ code: "answered", hint: null }),
-            (error: unknown) => {
+
+          const raceAnswer = async () => {
+            try {
+              await callerClient.query(COMMANDS[command].sql(id));
+
+              return { code: "answered", hint: null };
+            } catch (error) {
               const failure = readPgFailure(error);
 
-              return {
-                code: failure.code ?? "?",
-                hint: failure.hint ?? null,
-              };
-            },
-          );
+              return { code: failure.code ?? "?", hint: failure.hint ?? null };
+            }
+          };
+
+          outcome = raceAnswer();
+
           await waitsOrSettles(db, outcome, callerPid, holderPid);
           await holder.query("commit");
           const got = await outcome;

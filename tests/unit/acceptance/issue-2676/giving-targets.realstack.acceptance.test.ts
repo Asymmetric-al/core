@@ -703,14 +703,17 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       }
 
       await db.query("rollback to savepoint refused");
+
+      const preflightHint: unknown = expect.stringContaining(
+        "scripts/sql/giving-target-preflight.sql",
+      );
+
       expect(refusal).toMatchObject({
         code: "P0001",
         message:
           "Giving-target preflight: tenantless funds=1, tenantless missionaries=1, wrong-tenant fund references=6, wrong-tenant missionary references=5, tenants with a blank name=1",
         detail: `Tenants with a blank name: ${blank}`,
-        hint: expect.stringContaining(
-          "scripts/sql/giving-target-preflight.sql",
-        ),
+        hint: preflightHint,
       });
       const [targets, references] = await results(operatorQuery);
       assert(targets !== undefined && references !== undefined);

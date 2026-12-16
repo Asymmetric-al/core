@@ -554,7 +554,7 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
   while (changed) {
     changed = false;
 
-    for (const [key, roots] of [...varRoots.entries()]) {
+    for (const [key, roots] of new Map(varRoots)) {
       const sep = key.indexOf("\0");
       const file = key.slice(0, sep);
       const name = key.slice(sep + 1);
@@ -681,7 +681,9 @@ function repoEvaluation(): Evaluation {
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
       sources.set(file, readFileSync(file, "utf-8"));
-    } catch {}
+    } catch {
+      continue;
+    }
   }
 
   cachedRepoEvaluation = evaluateEmbeds(scanSources(sources), EXEMPTIONS);

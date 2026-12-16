@@ -410,12 +410,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(byGift[ids.gX]?.profile).toBeNull();
 
         for (const [gift, missionary] of Object.entries(byGift)) {
-          if (gift !== ids.gW && gift !== ids.gX) {
-            expect(Object.keys(missionary.profile ?? {}).sort(), gift).toEqual([
-              "avatar_url",
-              "id",
-            ]);
-          }
+          const expectedKeys =
+            gift === ids.gW || gift === ids.gX ? [] : ["avatar_url", "id"];
+
+          expect(Object.keys(missionary.profile ?? {}).sort(), gift).toEqual(
+            expectedKeys,
+          );
         }
 
         expect(JSON.stringify([computed.data, restBody])).not.toMatch(

@@ -818,12 +818,14 @@ describe.skipIf(!ADMIN_URL)(
           last_error: "inbound_recovery_pending",
           domain_authenticated: true,
         });
+        const provenAt: unknown = expect.any(String);
+
         expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([
           expect.objectContaining({
             connection_verified_at: before.connection_verified_at,
             last_error: "inbound_recovery_pending",
             inbound_domain_proven: "example.test",
-            inbound_domain_proven_at: expect.any(String),
+            inbound_domain_proven_at: provenAt,
             domain_authenticated: true,
             dkim_verified: true,
             spf_verified: true,
@@ -1798,9 +1800,9 @@ describe.skipIf(!ADMIN_URL)(
             );
 
           const before = await state();
-          expect(before).toEqual([
-            { content: "edited", audits: expect.any(Number) },
-          ]);
+          const audits: unknown = expect.any(Number);
+
+          expect(before).toEqual([{ content: "edited", audits }]);
 
           await suspend(db, T);
           expectRefused(

@@ -309,9 +309,11 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, newUser],
           );
 
+          const partyId: unknown = expect.any(String);
+
           expect(donor.rows).toEqual([
             {
-              party_id: expect.any(String),
+              party_id: partyId,
               tenant_id: id.TA,
               display_name: "Gift Giver",
             },
@@ -433,9 +435,9 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, id.UM2],
           );
 
-          expect(linkedDonor.rows).toEqual([
-            { id: expect.any(String), party_id: id.pM2 },
-          ]);
+          const donorId: unknown = expect.any(String);
+
+          expect(linkedDonor.rows).toEqual([{ id: donorId, party_id: id.pM2 }]);
           await expect(count("parties")).resolves.toBe(parties);
           await expect(count("account_links")).resolves.toBe(links);
 
@@ -738,14 +740,12 @@ describe.skipIf(!ADMIN_URL)(
 
           const refused = await db
             .query(preflight(PERSONS, "persons-empty"))
-            .then(
-              () => null,
-              (error: unknown) => {
-                const { code, message } = readPgFailure(error);
+            .then(() => null)
+            .catch((error: unknown) => {
+              const { code, message } = readPgFailure(error);
 
-                return `${code} ${message}`;
-              },
-            );
+              return `${code} ${message}`;
+            });
 
           await db.query("rollback to savepoint persons_preflight");
           expect(refused).toBe(

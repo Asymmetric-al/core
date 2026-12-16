@@ -65,7 +65,7 @@ const OLD_POLICIES = {
   ],
 } satisfies Record<string, [string, string, string | null]>;
 
-const FIXTURE_ROWS: Record<string, (keyof Ids)[]> = {
+const FIXTURE_ROWS = {
   donors: ["dA", "dAB", "dC", "d2"],
   donations: ["gA", "gC", "g2", "gB"],
   donor_pledges: ["plA", "plC", "pl2", "plB"],
@@ -74,7 +74,7 @@ const FIXTURE_ROWS: Record<string, (keyof Ids)[]> = {
   follows: ["fA", "fC", "f2", "fB"],
   donor_feed_preferences: ["pfA", "pfC", "pf2", "pfB"],
   parties: ["pDA", "pDAB", "pDC", "pD2", "pMA", "pMB", "pM2"],
-};
+} satisfies Record<string, (keyof Ids)[]>;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 own-row policies through account links (plan WP5, brief section B)",
@@ -113,11 +113,17 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function visible(person: Who, table: string) {
-      const fixture = FIXTURE_ROWS[table];
+      function isFixtureTable(
+        tableName: string,
+      ): tableName is keyof typeof FIXTURE_ROWS {
+        return Object.hasOwn(FIXTURE_ROWS, tableName);
+      }
 
-      if (!fixture) {
+      if (!isFixtureTable(table)) {
         throw new Error(`No rows for ${table}`);
       }
+
+      const fixture = FIXTURE_ROWS[table];
 
       const rows = fixture.map((k) => `'${id[k]}'`).join(", ");
 
@@ -146,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const expected: Record<string, Partial<Record<Who, string[]>>> = {
+    const expected = {
       donors: {
         donorA: ["dA"],
         claimed: ["dC"],
@@ -231,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
         staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
         staffB: ["pDAB", "pMB"],
       },
-    };
+    } satisfies Record<string, Partial<Record<Who, string[]>>>;
 
     it("account_links: the owner reads their own link (claimed and backfilled), another user of the tenant and the same user in another tenant read none of it, a forged header reads nothing, and staff read every link of their own tenant only", async () => {
       const cells: Partial<Record<Who, string[]>> = {
@@ -335,17 +341,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback to savepoint old_policy");
         }
 
-        for (const person of people) {
-          if (person === "claimed") {
-            expect(before[person], `${table} claimed before`).toEqual([]);
-            expect(
-              readStrings(now[person]).length,
-              `${table} claimed now`,
-            ).toBeLessThanOrEqual(1);
-            continue;
-          }
+        const { claimed, ...unchanged } = before;
+        expect(claimed, `${table} claimed before`).toEqual([]);
+        expect(
+          readStrings(now.claimed).length,
+          `${table} claimed now`,
+        ).toBeLessThanOrEqual(1);
 
-          expect(now[person], `${table} ${person}`).toEqual(before[person]);
+        for (const [person, rows] of Object.entries(unchanged)) {
+          expect(now[person], `${table} ${person}`).toEqual(rows);
         }
       }
     });

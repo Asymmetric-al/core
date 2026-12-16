@@ -236,10 +236,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await ok("GET", listComments(call(o.staff, "GET", path))),
       );
 
+      const author: unknown = expect.objectContaining({ id: o.staff.user });
+
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
-          author: expect.objectContaining({ id: o.staff.user }),
+          author,
         }),
       ]);
       const before = await tenantState(o.tenant);
@@ -280,7 +282,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       const location = (title: string, id?: string) => ({
-        ...(id ? { id } : {}),
+        ...(id && { id }),
         title,
         lat: 1,
         lng: 2,

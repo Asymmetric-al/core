@@ -666,7 +666,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       "x-asym-assignment": assignment,
     });
 
-    let testFailed = false;
+    let cleanupFailure: { error: unknown } | undefined;
     let secondPromise: Promise<{ error: unknown }> | undefined;
 
     try {
@@ -782,7 +782,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await db.query("commit");
       const secondResult = await second.query;
 
-      if (!secondResult) {
+      const receivedResult = Boolean(secondResult);
+
+      if (!receivedResult) {
         throw new Error("second set_account_brand call returned no result");
       }
 
@@ -829,9 +831,6 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         from: { display_name: "Alpha" },
         to: { display_name: "Beta" },
       });
-    } catch (error) {
-      testFailed = Boolean(error);
-      throw error;
     } finally {
       await db.query("rollback").catch(() => {});
 
@@ -870,10 +869,12 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       } catch (cleanupError) {
         await db.query("rollback").catch(() => {});
 
-        if (!testFailed) {
-          throw cleanupError;
-        }
+        cleanupFailure = { error: cleanupError };
       }
+    }
+
+    if (cleanupFailure) {
+      throw cleanupFailure.error;
     }
   });
 });

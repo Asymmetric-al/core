@@ -1,10 +1,10 @@
+import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
-import type { QueryResultRow } from "pg";
 import {
   afterAll,
   assert,
@@ -26,6 +26,7 @@ import {
   readRequiredRow,
   readRow,
   readRowId,
+  readRows,
 } from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -204,20 +205,18 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
           });
         }
 
-        if (fieldKey === "giving_preferences") {
-          return Object.freeze({
-            recordType: "donors",
-            fieldKey,
-            surface: "donor" as const,
-            tenantId: null,
-            visible: false,
-            editable: false,
-            exportable: false,
-            sensitivityCategory: "security" as const,
-          });
-        }
-
-        return undefined;
+        return fieldKey === "giving_preferences"
+          ? Object.freeze({
+              recordType: "donors",
+              fieldKey,
+              surface: "donor" as const,
+              tenantId: null,
+              visible: false,
+              editable: false,
+              exportable: false,
+              sensitivityCategory: "security" as const,
+            })
+          : undefined;
       },
     };
 
@@ -283,20 +282,18 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
           });
         }
 
-        if (fieldKey === "total_given") {
-          return Object.freeze({
-            recordType: "donors",
-            fieldKey,
-            surface: "missionary" as const,
-            tenantId: null,
-            visible: true,
-            editable: false,
-            exportable: false,
-            sensitivityCategory: "financial" as const,
-          });
-        }
-
-        return undefined;
+        return fieldKey === "total_given"
+          ? Object.freeze({
+              recordType: "donors",
+              fieldKey,
+              surface: "missionary" as const,
+              tenantId: null,
+              visible: true,
+              editable: false,
+              exportable: false,
+              sensitivityCategory: "financial" as const,
+            })
+          : undefined;
       },
     };
 
@@ -423,16 +420,17 @@ describe.skipIf(!ADMIN_URL)(
       ids.userAnonDonorA,
     ];
 
-    async function asCaller<T extends QueryResultRow = QueryResultRow>(
+    async function asCaller(
       client: Client,
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],
     ): Promise<
-      | { ok: true; rows: T[] }
+      | { ok: true; rows: ReturnType<typeof readRows> }
       | { ok: false; code?: string; hint?: string; message: string }
     > {
       await client.query("BEGIN");
+      let result;
 
       try {
         const sessionId = await fixtureSessionId(
@@ -457,21 +455,28 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
-        const res = await client.query<T>(sql, params);
+        result = await client.query(sql, params);
         await client.query("COMMIT");
-
-        return { ok: true, rows: res.rows };
       } catch (error) {
         await client.query("ROLLBACK");
-        const e = error as { code?: string; hint?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
+
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
 
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(error),
+          message,
         };
       }
+
+      return { ok: true, rows: readRows(result.rows) };
     }
 
     beforeAll(async () => {
@@ -2197,7 +2202,7 @@ describe.skipIf(!ADMIN_URL)(
           assignmentId: staffMemS,
         };
 
-        const byWorkerId = await asCaller<{ id: string; tenant_id: string }>(
+        const byWorkerId = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
@@ -2209,7 +2214,7 @@ describe.skipIf(!ADMIN_URL)(
           rows: [{ id: ids.workerA, tenant_id: ids.tenantA }],
         });
 
-        const byUserId = await asCaller<{ id: string; tenant_id: string }>(
+        const byUserId = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
@@ -2230,10 +2235,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossTenantWorker).toEqual({ ok: true, rows: [] });
 
-        const anonRes = await asCaller<{
-          id: string;
-          is_anonymous_to_recipient: boolean;
-        }>(
+        const anonRes = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[]) ORDER BY id",
@@ -2243,7 +2245,10 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(anonRes.ok);
         expect(
           Object.fromEntries(
-            anonRes.rows.map((r) => [r.id, r.is_anonymous_to_recipient]),
+            anonRes.rows.map((r) => [
+              readRowId(r),
+              readColumn(r, "is_anonymous_to_recipient"),
+            ]),
           ),
         ).toEqual({
           [ids.donorA]: false,

@@ -9,6 +9,7 @@ import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import {
@@ -196,17 +197,13 @@ describe.skipIf(!ADMIN_URL)(
           checkId,
           evidence: proof(`reversal/${checkId}`),
         })),
-        runbooks: (
-          Object.keys(
-            EVE_LAUNCH_RUNBOOKS,
-          ) as (keyof typeof EVE_LAUNCH_RUNBOOKS)[]
-        ).map((runbookId) => ({
+        runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",
           path: EVE_LAUNCH_RUNBOOKS[runbookId],
           runbookId,
         })),
-        schemaVersion: "eve-launch-manifest-v1",
+        schemaVersion: "eve-launch-manifest-v1" as const,
         slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
           acceptanceEvidence: proof(`slice/${sliceId}/acceptance`),
           implementationRevision: REVISION,
@@ -494,6 +491,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each(NOT_AN_OPERATOR)("refuse %s", (_label, aal) =>
         inTx(db, async () => {
+          expect.hasAssertions();
           const { A, adminA } = await world();
 
           for (const sql of READS) {

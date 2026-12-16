@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -27,7 +28,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     from(table: string) {
       throw new Error(`Unexpected privileged table ${table}`);
     },
-    rpc(fn: string, args: Record<string, unknown>) {
+    rpc(fn: string, args: JsonObject) {
       if (fn !== "record_export_audit") {
         throw new Error(`Unexpected privileged call ${fn}`);
       }

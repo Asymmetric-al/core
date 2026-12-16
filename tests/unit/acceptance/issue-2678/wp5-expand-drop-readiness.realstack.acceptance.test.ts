@@ -209,13 +209,13 @@ const COLUMN_DEPENDENTS = [
   "profiles.tenant_id: constraint profiles_tenant_id_fkey on table profiles",
 ];
 
-const PROFILE_KEYED_MISSIONARY_IDS = [
+const PROFILE_KEYED_MISSIONARY_IDS = new Set([
   "public.donors.missionary_id donors_missionary_id_fkey",
   "public.follower_requests.missionary_id follower_requests_missionary_id_fkey",
   "public.follows.missionary_id follows_missionary_id_fkey",
   "public.missionary_tasks.missionary_id missionary_tasks_missionary_id_fkey",
   "public.posts.missionary_id posts_missionary_id_fkey",
-];
+]);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5-Expand: nothing live reads or writes profiles.role, profiles.tenant_id, donors.profile_id or missionaries.profile_id, so Release 12 drops them without CASCADE (real stack)",
@@ -445,18 +445,20 @@ describe.skipIf(!ADMIN_URL)(
         [[...DYNAMIC_SQL_ROUTINES.keys()]],
       );
 
-      const changed = rows
-        .filter(
-          (row) => DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest,
-        )
-        .map((row) => row.name);
+      const changed = new Set<string>();
+
+      for (const row of rows) {
+        if (DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest) {
+          changed.add(row.name);
+        }
+      }
 
       return [...new Set([...built, ...DYNAMIC_SQL_ROUTINES.keys()])]
         .filter(
           (name) =>
             !built.includes(name) ||
             !DYNAMIC_SQL_ROUTINES.has(name) ||
-            changed.includes(name),
+            changed.has(name),
         )
         .sort();
     }
@@ -734,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return rows
             .map((row) => row.key)
-            .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.includes(key));
+            .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.has(key));
         };
 
         for (const removedBefore of [false, true]) {

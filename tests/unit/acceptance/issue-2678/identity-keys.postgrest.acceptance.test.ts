@@ -22,7 +22,7 @@ import { donorActivitySchema } from "../../../../packages/database/collections/s
 import type * as AuthModule from "../../../../packages/auth/context";
 import { fixtureSetting, readResponseRows, readResponse } from "./harness";
 
-const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
+const s = vi.hoisted(() => ({
   auth: null,
 }));
 

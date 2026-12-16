@@ -87,6 +87,8 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
       expect(getAdminClient).not.toHaveBeenCalled();
       expect(createAuditLogger).not.toHaveBeenCalled();
 
+      const scopedReports: string[] = [];
+
       for (const scope of [
         null,
         { tenantId: staff.tenant_id, assignmentId: staff.id },
@@ -160,8 +162,7 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
             reportPolicies,
           );
 
-          expect(csv).toContain('"label","net_amount_cents"');
-          expect(csv).toContain('"Local relief","4700"');
+          scopedReports.push(csv);
         }
 
         expect(
@@ -175,6 +176,10 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
           projection: scope ? { amount: 1250 } : {},
         });
       }
+
+      expect(scopedReports).toHaveLength(1);
+      expect(scopedReports[0]).toContain('"label","net_amount_cents"');
+      expect(scopedReports[0]).toContain('"Local relief","4700"');
     } finally {
       vi.unstubAllEnvs();
       await session.auth.signOut({ scope: "local" });

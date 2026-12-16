@@ -148,27 +148,23 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         contentType?: string | null;
       } = {},
     ) {
-      const headers: Record<string, string> = {
+      const contentType =
+        opts.contentType === undefined && opts.body !== undefined
+          ? "application/json"
+          : opts.contentType;
+
+      const headers = {
         authorization: `Bearer ${actor.token}`,
         "x-asym-role-class":
           opts.roleClass ??
           (path.startsWith("/api/admin/") ? "staff" : "missionary"),
         "sec-fetch-site": "same-origin",
+
+        ...(opts.tenantId && { "x-asym-tenant": opts.tenantId }),
+        ...(opts.assignmentId && { "x-asym-assignment": opts.assignmentId }),
+        ...(contentType !== null &&
+          contentType !== undefined && { "content-type": contentType }),
       };
-
-      if (opts.tenantId) {
-        headers["x-asym-tenant"] = opts.tenantId;
-      }
-
-      if (opts.assignmentId) {
-        headers["x-asym-assignment"] = opts.assignmentId;
-      }
-
-      if (opts.contentType !== undefined && opts.contentType !== null) {
-        headers["content-type"] = opts.contentType;
-      } else if (opts.body !== undefined && opts.contentType === undefined) {
-        headers["content-type"] = "application/json";
-      }
 
       return new NextRequest(new URL(path, url), {
         method: opts.method ?? "GET",
@@ -409,9 +405,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         [uBackfill.userId],
       );
 
+      const membershipId: unknown = expect.any(String);
+
       expect(backfilled.rows).toEqual([
         {
-          id: expect.any(String),
+          id: membershipId,
           staff_role: "development",
           is_tenant_admin: true,
         },
@@ -733,8 +731,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         nameMissing: false,
         name: "Care Unlinked",
       });
+      const checkIn: unknown = expect.stringContaining("2026-11-15");
+
       expect(lastContacts[mA1]).toMatchObject({
-        "Check-in": expect.stringContaining("2026-11-15"),
+        "Check-in": checkIn,
       });
       expect(lastContacts[mA1]).not.toHaveProperty("Pastoral Note");
       expect(lastContacts[mANoProfile]).toEqual({});
@@ -938,9 +938,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(nonJsonRes.status, `${spec.name} 415`).toBe(415);
+          const nonJsonRequestId: unknown = expect.any(String);
+          const nonJsonError: unknown = expect.any(String);
+
           await expect(nonJsonRes.json()).resolves.toMatchObject({
-            error: expect.any(String),
-            requestId: expect.any(String),
+            error: nonJsonError,
+            requestId: nonJsonRequestId,
           });
 
           const malformedRes = await spec.handler(
@@ -955,9 +958,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           expect(malformedRes.status, `${spec.name} malformed`).toBe(
             spec.malformedStatus,
           );
+          const malformedRequestId: unknown = expect.any(String);
+          const malformedError: unknown = expect.any(String);
+
           await expect(malformedRes.json()).resolves.toMatchObject({
-            error: expect.any(String),
-            requestId: expect.any(String),
+            error: malformedError,
+            requestId: malformedRequestId,
           });
 
           const invalidRes = await spec.handler(
@@ -970,10 +976,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(invalidRes.status, `${spec.name} 422`).toBe(422);
+          const details: unknown = expect.any(Object);
+
+          const invalidRequestId: unknown = expect.any(String);
+
           await expect(invalidRes.json()).resolves.toMatchObject({
             error: "Invalid request payload.",
-            details: expect.any(Object),
-            requestId: expect.any(String),
+            details,
+            requestId: invalidRequestId,
           });
 
           const missingRes = await spec.handler(
@@ -987,9 +997,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
           expect(missingRes.status, `${spec.name} missing 404`).toBe(404);
           const missingBody: unknown = await missingRes.json();
+          const missingRequestId: unknown = expect.any(String);
+
           expect(missingBody).toEqual({
             error: "Not found",
-            requestId: expect.any(String),
+            requestId: missingRequestId,
           });
 
           const foreignRes = await spec.handler(
@@ -1002,9 +1014,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(foreignRes.status, `${spec.name} foreign 404`).toBe(404);
+          const foreignRequestId: unknown = expect.any(String);
+
           await expect(foreignRes.json()).resolves.toEqual({
             error: "Not found",
-            requestId: expect.any(String),
+            requestId: foreignRequestId,
           });
         }
 
@@ -1023,9 +1037,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignGoalRes.status).toBe(404);
+        const foreignGoalRequestId: unknown = expect.any(String);
+
         await expect(foreignGoalRes.json()).resolves.toEqual({
           error: "Not found",
-          requestId: expect.any(String),
+          requestId: foreignGoalRequestId,
         });
 
         const foreignReqRes = await postRequirements(
@@ -1043,9 +1059,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignReqRes.status).toBe(404);
+        const foreignReqRequestId: unknown = expect.any(String);
+
         await expect(foreignReqRes.json()).resolves.toEqual({
           error: "Not found",
-          requestId: expect.any(String),
+          requestId: foreignReqRequestId,
         });
 
         expect(consoleErrorSpy).not.toHaveBeenCalled();

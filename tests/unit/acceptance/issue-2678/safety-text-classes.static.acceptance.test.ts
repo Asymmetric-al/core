@@ -105,7 +105,7 @@ describe(`AL-2678 r1: the safety text's classes, derived from this runtime's Uni
     expect(whitespace).toHaveLength(2);
     expect(removal[1]).toBe(removal[0]);
     expect(whitespace[1]).toBe(whitespace[0]);
-    expect(readFileSync(MIGRATION, "utf-8")).toMatch(/^[\u0000-\u007F]*$/);
+    expect(readFileSync(MIGRATION, "utf-8")).toMatch(/^\p{ASCII}*$/u);
   });
 
   it("the blank characters no Unicode property marks are removed: the Braille blank, the Egyptian hieroglyph full and half blanks, the musical null notehead, and the Syriac abbreviation mark, which draws nothing on its own (C2, C3)", () => {

@@ -1,3 +1,4 @@
+import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
@@ -100,7 +101,19 @@ const WORKERS = {
 
 type WorkerKey = keyof typeof WORKERS;
 
-const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
+function isWorkerKey(key: string): key is WorkerKey {
+  return Object.hasOwn(WORKERS, key);
+}
+
+function workerKey(key: string) {
+  if (!isWorkerKey(key)) {
+    throw new Error(`Unknown worker ${key}`);
+  }
+
+  return key;
+}
+
+const WORKER_KEYS = Object.keys(WORKERS).map(workerKey);
 const IN_A = WORKER_KEYS.filter((key) => WORKERS[key].tenant === "A");
 const WITHHELD = WORKER_KEYS.filter((key) => !WORKERS[key].publishable);
 const PUBLISHABLE_A = IN_A.filter((key) => WORKERS[key].publishable);
@@ -116,27 +129,24 @@ describe.skipIf(!ADMIN_URL)(
     const tenant = { A: randomUUID(), B: randomUUID() };
     const entity = { A: randomUUID(), B: randomUUID() };
 
-    const worker = Object.fromEntries(
-      WORKER_KEYS.map((key) => [
-        key,
-        {
-          id: randomUUID(),
-          party: randomUUID(),
-          login: randomUUID(),
-          partyName: `${key} party name ${tag}`,
-          alias: `${key} alias ${tag}`,
-        },
-      ]),
-    ) as Record<
-      WorkerKey,
-      {
-        id: string;
-        party: string;
-        login: string;
-        partyName: string;
-        alias: string;
-      }
-    >;
+    function makeWorker(key: WorkerKey) {
+      return {
+        id: randomUUID(),
+        party: randomUUID(),
+        login: randomUUID(),
+        partyName: `${key} party name ${tag}`,
+        alias: `${key} alias ${tag}`,
+      };
+    }
+
+    const worker = {
+      standard: makeWorker("standard"),
+      sensitive: makeWorker("sensitive"),
+      doNotPublish: makeWorker("doNotPublish"),
+      restricted: makeWorker("restricted"),
+      highRisk: makeWorker("highRisk"),
+      tenantB: makeWorker("tenantB"),
+    } satisfies Record<WorkerKey, ReturnType<typeof makeWorker>>;
 
     const callers = (["standard", "restricted"] as const).map((key) => ({
       key,
@@ -146,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
     }));
 
     function serial<T>(work: () => Promise<T>): Promise<T> {
-      const next = queue.then(work, work);
+      const next = queue.then(work);
       queue = next.catch(() => undefined);
 
       return next;
@@ -192,12 +202,19 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = error as { code?: string; message?: string };
+          const e = readPgFailure(error);
+          const message = e.message ?? String(error);
+
+          if (error === null || error === undefined) {
+            throw new TypeError("Expected a PostgreSQL failure", {
+              cause: error,
+            });
+          }
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(error),
+            message,
           };
         }
       });

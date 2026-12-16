@@ -166,10 +166,10 @@ describe.skipIf(!ADMIN_URL)(
         total: basePolicies.total + 5,
       });
 
-      const again = await db.query(readFileSync(file, "utf-8")).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const again = await db
+        .query(readFileSync(file, "utf-8"))
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       await db.query("rollback");
       expect(again).toMatchObject({

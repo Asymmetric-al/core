@@ -766,6 +766,10 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        const completedAt: unknown = expect.any(String);
+
+        const createdAt: unknown = expect.any(String);
+
         expect(rows["platform.tenant_provisioning"]).toEqual([
           {
             provisioning_key: r.key,
@@ -773,8 +777,8 @@ describe.skipIf(!ADMIN_URL)(
             request_digest: digest,
             requested_by: id.UOP,
             admin_invitation_id: invitation.invitation_id,
-            core_completed_at: expect.any(String),
-            created_at: expect.any(String),
+            core_completed_at: completedAt,
+            created_at: createdAt,
           },
         ]);
         expect(
@@ -1401,7 +1405,7 @@ describe.skipIf(!ADMIN_URL)(
       const operator = randomUUID();
       const keys: string[] = [];
       const pending: Promise<unknown>[] = [];
-      let failure: unknown = null;
+      let failure: unknown;
       const cleanupErrors: unknown[] = [];
       const connected = new Set<Client>();
 
@@ -1671,14 +1675,16 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      if (failure && cleanupErrors.length > 0) {
+      const failed = Boolean(failure);
+
+      if (failed && cleanupErrors.length > 0) {
         throw new AggregateError(
           [failure, ...cleanupErrors],
           "the two-connection case failed, and so did its cleanup",
         );
       }
 
-      if (failure) {
+      if (failed) {
         throw failure;
       }
 

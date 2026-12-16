@@ -154,9 +154,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("select pg_catalog.txid_current()");
         const first = await grant();
         const rows = await writtenMemberships();
+        const membershipId: unknown = expect.any(String);
+
         expect(rows).toEqual([
           {
-            id: expect.any(String),
+            id: membershipId,
             user_id: OWNER,
             tenant_id: DEMO,
             role: "staff",
@@ -170,6 +172,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.join("\n")).toMatch(/granted/i);
         const audit = await writtenAudit();
         const membership = readRequiredRow(rows[0]);
+        const grantingMigration: unknown = expect.stringContaining(SUFFIX);
+
+        const details: unknown = expect.objectContaining({
+          target_user_id: OWNER,
+          granted_by_migration: grantingMigration,
+          to: {
+            membership_id: membership.id,
+            role: "staff",
+            staff_role: "member_care",
+            is_tenant_admin: false,
+          },
+        });
+
         expect(audit).toEqual([
           {
             tenant_id: DEMO,
@@ -177,16 +192,7 @@ describe.skipIf(!ADMIN_URL)(
             action: "membership_granted",
             resource_type: "membership",
             resource_id: membership.id,
-            details: expect.objectContaining({
-              target_user_id: OWNER,
-              granted_by_migration: expect.stringContaining(SUFFIX),
-              to: {
-                membership_id: membership.id,
-                role: "staff",
-                staff_role: "member_care",
-                is_tenant_admin: false,
-              },
-            }),
+            details,
           },
         ]);
 

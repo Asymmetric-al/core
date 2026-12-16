@@ -272,11 +272,11 @@ describe.each([admin, donor, missionary])(
         ),
       );
 
-      if (proxy === donor) {
-        expect(response.headers.get("x-middleware-next")).toBe("1");
-      } else {
-        expect(response.status).toBe(415);
-      }
+      const expected = proxy === donor ? { next: "1" } : { status: 415 };
+      expect({
+        next: response.headers.get("x-middleware-next"),
+        status: response.status,
+      }).toMatchObject(expected);
     });
 
     it("uses the browser's request authority rather than Next's bind address", async () => {

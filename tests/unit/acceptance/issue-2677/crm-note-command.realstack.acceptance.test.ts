@@ -903,7 +903,9 @@ describe.skipIf(!ADMIN_URL)(
         const person = await administrator();
         const key = randomUUID();
 
-        if (kind === "retry") {
+        const retry = kind === "retry";
+
+        if (retry) {
           await begin(one, person);
           expect((await create(one, key)).code).toBeNull();
           await one.query("commit");
@@ -916,21 +918,24 @@ describe.skipIf(!ADMIN_URL)(
         await expect(waitsOnLock()).resolves.toBe(true);
         await admin.query(outcome === "commits" ? "commit" : "rollback");
         const reply = await pending;
-        const before = kind === "retry" ? 1 : 0;
+        const refused = outcome === "commits";
 
-        if (outcome === "commits") {
-          expect(reply).toEqual({ code: "42501", result: null });
-          await two.query("rollback");
-          await expect(stored(key)).resolves.toEqual({
-            notes: before,
-            logs: before,
-          });
-        } else {
-          expect(reply.code).toBeNull();
-          expect(reply.result?.duplicate).toBe(kind === "retry");
-          await two.query("commit");
-          await expect(stored(key)).resolves.toEqual({ notes: 1, logs: 1 });
-        }
+        const result =
+          reply.result === null
+            ? reply
+            : { code: reply.code, duplicate: reply.result?.duplicate };
+
+        expect(result).toEqual(
+          refused
+            ? { code: "42501", result: null }
+            : { code: null, duplicate: retry },
+        );
+        await two.query(refused ? "rollback" : "commit");
+        const count = refused && !retry ? 0 : 1;
+        await expect(stored(key)).resolves.toEqual({
+          notes: count,
+          logs: count,
+        });
       },
     );
 

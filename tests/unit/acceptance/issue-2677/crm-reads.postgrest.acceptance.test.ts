@@ -551,12 +551,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               const more = seen.length < expected.length;
               expect(page.hasMore).toBe(more);
 
-              if (more) {
-                expect(page.nextCursor).toBeTruthy();
-                assert.isNotNull(page.nextCursor);
+              expect(Boolean(page.nextCursor)).toBe(more);
+              expect(page.nextCursor === null).toBe(!more);
+
+              if (page.nextCursor !== null) {
                 query.set("after", page.nextCursor);
-              } else {
-                expect(page.nextCursor).toBeNull();
               }
             }
 
@@ -758,11 +757,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [minted],
         );
 
+        const noteKey: unknown = expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        );
+
         expect(stored.rows).toEqual([
           {
-            idempotency_key: expect.stringMatching(
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-            ),
+            idempotency_key: noteKey,
           },
         ]);
         const refused = await post("not-a-uuid", { title: malformed });
@@ -916,8 +917,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect(res.status).toBe(200);
         const body: unknown = await res.json();
 
-        if (operation === "preferences") {
-          expect(body).toMatchObject({
+        const expected = {
+          preferences: {
             user: {
               settings: { columns: { designation: true, statusLine: false } },
             },
@@ -925,29 +926,31 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               settings: { columns: { designation: true, statusLine: false } },
             },
             canManageTenantDefaults: true,
-          });
-        }
+          },
+          views: { ids: [viewIds[0]] },
+          "default pre-check": { statusLine: true },
+        };
+
+        let settings = body;
 
         if (operation === "views") {
-          expect(
-            z
-              .object({ views: z.array(identified) })
-              .parse(body)
-              .views.map((view) => view.id),
-          ).toEqual([viewIds[0]]);
+          const listed = z.object({ views: z.array(identified) }).parse(body);
+          settings = { ids: listed.views.map((view) => view.id) };
         }
 
         if (operation === "default pre-check") {
-          expect(
-            readColumn(
+          settings = {
+            statusLine: readColumn(
               body,
               "tenantDefault",
               "settings",
               "columns",
               "statusLine",
             ),
-          ).toBe(true);
+          };
         }
+
+        expect(settings).toMatchObject(expected[operation]);
 
         expect(getAdminClient).not.toHaveBeenCalled();
       },
@@ -1080,6 +1083,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       expect(hidden.status).toBe(404);
       expect((await detail(request(path(randomUUID())))).status).toBe(404);
 
+      const details = [];
+
       for (const side of [0, 1] as const) {
         const res = await detail(request(path(donorIds[side])));
         expect(res.status).toBe(200);
@@ -1099,13 +1104,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           }),
         ]);
 
-        if (side === 0) {
-          expect(JSON.stringify(body.giftHistory)).toContain(giftIds[0]);
-          expect(JSON.stringify(body)).toContain("Riley Okafor");
-        }
-
+        details.push(body);
         expect(JSON.stringify(body)).not.toContain(giftIds[1]);
       }
+
+      const [first] = details;
+      assert.isDefined(first);
+      expect(JSON.stringify(first.giftHistory)).toContain(giftIds[0]);
+      expect(JSON.stringify(first)).toContain("Riley Okafor");
 
       expect(getAdminClient).not.toHaveBeenCalled();
     });
@@ -1551,9 +1557,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             "application/json",
           );
           expect(refused.headers.has("content-disposition")).toBe(false);
+          const requestId: unknown = expect.any(String);
+
           await expect(refused.json()).resolves.toEqual({
             error: "Failed to export CRM report.",
-            requestId: expect.any(String),
+            requestId,
           });
           await expect(exportAuditCount()).resolves.toBe(before);
           expect(serialize).not.toHaveBeenCalled();

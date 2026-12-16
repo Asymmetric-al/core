@@ -51,6 +51,18 @@ const REMOVED_SINCE_R1 = [
   0xe_01_f0, 0xe_08_f7, 0xe_0f_ff,
 ];
 
+async function publicationResult(call: Promise<unknown>) {
+  try {
+    await call;
+
+    return "done";
+  } catch (error) {
+    const err = readPgFailure(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 worker safety room (plan WP5 lines 984 and 1003-1007, Phase 10, W5-R7)",
   () => {
@@ -1374,19 +1386,12 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": f.tenant, "x-asym-assignment": f.membership })}', true);`,
         );
 
-        const outcome = command
-          .query(
+        const outcome = publicationResult(
+          command.query(
             "select public.restrict_worker_publication($1, $2, 'high_risk', 'Cedar', true, 'Urgent threat') as r",
             [f.tenant, f.party],
-          )
-          .then(
-            () => "done",
-            (error: unknown) => {
-              const err = readPgFailure(error);
-
-              return `${err.code ?? "?"} ${err.message ?? ""}`;
-            },
-          );
+          ),
+        );
 
         await waitsOn(observer, commandPid, revokerPid);
         await revoker.query("commit");
@@ -1420,19 +1425,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await nameWriter.query("begin");
 
-        const outcome = nameWriter
-          .query(
+        const outcome = publicationResult(
+          nameWriter.query(
             "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, 'Alice')",
             [f.party, f.tenant],
-          )
-          .then(
-            () => "done",
-            (error: unknown) => {
-              const err = readPgFailure(error);
-
-              return `${err.code ?? "?"} ${err.message ?? ""}`;
-            },
-          );
+          ),
+        );
 
         await waitsOn(observer, namePid, levelPid);
         await levelWriter.query("commit");

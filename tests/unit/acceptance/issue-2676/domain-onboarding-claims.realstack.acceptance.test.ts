@@ -2677,7 +2677,7 @@ describe.skipIf(!ADMIN_URL)(
         await rehearsal.close();
       });
       await rehearsal.build();
-      const db = await rehearsal.db();
+      const rehearsalDb = await rehearsal.db();
 
       const rollbackFile = path.resolve(
         process.cwd(),
@@ -2766,7 +2766,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const readFunctionSet = async (signatures: readonly string[]) => {
-        const res = await db.query<{
+        const res = await rehearsalDb.query<{
           sig: string;
           owner: string | null;
           acl: string[] | null;
@@ -2788,7 +2788,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const readTableAclSet = async (rel: string) => {
-        const res = await db.query<{ acl: string[] }>(
+        const res = await rehearsalDb.query<{ acl: string[] }>(
           `select coalesce(array_agg(x::text order by x::text), array[]::text[]) as acl
              from pg_catalog.pg_class as c,
                   unnest(coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))) as x
@@ -2800,7 +2800,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const readFieldPolicySet = async () => {
-        const res = await db.query<{ row_key: string }>(
+        const res = await rehearsalDb.query<{ row_key: string }>(
           `select record_type || ':' || field_key || ':' || surface || ':' || visible::text || ':' || editable::text || ':' || exportable::text || ':' || sensitivity_category::text as row_key
              from public.field_policies
             where tenant_id is null
@@ -2816,7 +2816,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const ledgerExists = readRequiredRow(
         (
-          await db.query<{ present: boolean }>(
+          await rehearsalDb.query<{ present: boolean }>(
             "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
           )
         ).rows[0],
@@ -2838,7 +2838,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         if (ledgerExists) {
-          const inserted = await db.query<{ version: string }>(
+          const inserted = await rehearsalDb.query<{ version: string }>(
             `insert into supabase_migrations.schema_migrations (version, statements, name)
              values ($1, $2::text[], $3)
              on conflict (version) do nothing
@@ -2849,17 +2849,22 @@ describe.skipIf(!ADMIN_URL)(
           seededP5Sentinel = inserted.rows.length > 0;
         }
 
+        let testFailure: { error: unknown } | undefined;
+        let cleanupFailure: Error | undefined;
+
         try {
           if (!ledgerExists) {
-            await db.query("create schema if not exists supabase_migrations");
-            await db.query(
+            await rehearsalDb.query(
+              "create schema if not exists supabase_migrations",
+            );
+            await rehearsalDb.query(
               "create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text)",
             );
             createdLedger = true;
           }
 
           originalLedgerRows = (
-            await db.query<{ row_json: string }>(
+            await rehearsalDb.query<{ row_json: string }>(
               "select pg_catalog.to_jsonb(sm)::text as row_json from supabase_migrations.schema_migrations as sm order by sm.version",
             )
           ).rows.map((r) => r.row_json);
@@ -2872,13 +2877,15 @@ describe.skipIf(!ADMIN_URL)(
             (v) => v <= "20261201040100",
           );
 
-          await db.query("delete from supabase_migrations.schema_migrations");
-          await db.query(
+          await rehearsalDb.query(
+            "delete from supabase_migrations.schema_migrations",
+          );
+          await rehearsalDb.query(
             "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
             [appliedUpToN5],
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into supabase_migrations.schema_migrations (version) values ('20991231000000') on conflict do nothing",
           );
 
@@ -2892,11 +2899,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(laterRefusal.stderr).toMatch(
             /n5_1_domain_onboarding_down_refused/,
           );
-          await db.query(
+          await rehearsalDb.query(
             "delete from supabase_migrations.schema_migrations where version = '20991231000000'",
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into private.reserved_domain_hosts (host, reason) values ($1, 'G2 owner reservation')",
             [customReserved],
           );
@@ -2918,7 +2925,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const ledgerAfterRefusal = (
-            await db.query<{ version: string }>(
+            await rehearsalDb.query<{ version: string }>(
               "select version from supabase_migrations.schema_migrations where version in ('20261201040000', '20261201040100') order by version",
             )
           ).rows.map((r) => r.version);
@@ -2927,22 +2934,24 @@ describe.skipIf(!ADMIN_URL)(
             "20261201040000",
             "20261201040100",
           ]);
-          await db.query(
+          await rehearsalDb.query(
             "delete from private.reserved_domain_hosts where host = $1",
             [customReserved],
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into public.tenants (id, name, slug, status) values ($1, 'G2 Temp', $2, 'active')",
             [tempTenant, `g2-temp-${tempTenant.slice(0, 8)}`],
           );
-          await db.query("insert into auth.users (id) values ($1)", [tempUser]);
-          await db.query(
+          await rehearsalDb.query("insert into auth.users (id) values ($1)", [
+            tempUser,
+          ]);
+          await rehearsalDb.query(
             "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Default', true, 'active')",
             [tempSite, tempTenant],
           );
           const token = `asym-verify=${"a".repeat(64)}`;
-          await db.query(
+          await rehearsalDb.query(
             `insert into public.site_domain_verification_attempts
             (tenant_id, environment, host, site_id, surfaces, challenge_record_name, challenge_token, challenge_sha256, started_by_kind, started_by, expires_at)
            values ($1, 'production', $2, $3, array['website']::text[], '_asym-verify.' || $2, $4, pg_catalog.sha256(pg_catalog.convert_to($4, 'UTF8')), 'operator', $5, now() + interval '7 days')`,
@@ -2962,15 +2971,19 @@ describe.skipIf(!ADMIN_URL)(
           expect(attemptRefusal.stderr).toMatch(
             /site_domain_verification_attempts/,
           );
-          await db.query(
+          await rehearsalDb.query(
             "delete from public.site_domain_verification_attempts where tenant_id = $1",
             [tempTenant],
           );
-          await db.query("delete from public.sites where id = $1", [tempSite]);
-          await db.query("delete from public.tenants where id = $1", [
+          await rehearsalDb.query("delete from public.sites where id = $1", [
+            tempSite,
+          ]);
+          await rehearsalDb.query("delete from public.tenants where id = $1", [
             tempTenant,
           ]);
-          await db.query("delete from auth.users where id = $1", [tempUser]);
+          await rehearsalDb.query("delete from auth.users where id = $1", [
+            tempUser,
+          ]);
 
           const beforeFns = await readFunctionSet([
             ...n5Functions,
@@ -2983,11 +2996,11 @@ describe.skipIf(!ADMIN_URL)(
 
           const beforePolicies = await readFieldPolicySet();
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into public.tenants (id, name, slug, status) values ($1, 'P4 Policy Org', $2, 'active')",
             [overrideTenant, `p4-org-${overrideTenant.slice(0, 8)}`],
           );
-          await db.query(
+          await rehearsalDb.query(
             `insert into public.field_policies (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
            values
              ('site_domains', 'claim_attempt_id', 'mission_control', $1, false, false, false, 'internal'),
@@ -3006,16 +3019,16 @@ describe.skipIf(!ADMIN_URL)(
             }
           };
 
-          db.on("notification", onPgrstNotify);
-          await db.query("listen pgrst");
+          rehearsalDb.on("notification", onPgrstNotify);
+          await rehearsalDb.query("listen pgrst");
           let fullDown: { status: number; stdout: string; stderr: string };
 
           try {
             fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
-            await db.query("select 1");
+            await rehearsalDb.query("select 1");
           } finally {
-            await db.query("unlisten pgrst");
-            db.off("notification", onPgrstNotify);
+            await rehearsalDb.query("unlisten pgrst");
+            rehearsalDb.off("notification", onPgrstNotify);
           }
 
           expect(fullDown.status, fullDown.stderr).toBe(0);
@@ -3027,7 +3040,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const restoredHome = readRequiredRow(
             (
-              await db.query<{
+              await rehearsalDb.query<{
                 owner: string;
                 prosrc: string;
                 acl: string[];
@@ -3053,7 +3066,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(readFieldPolicySet()).resolves.toEqual([]);
 
           const survivingTenantOverrides = (
-            await db.query<{ key: string }>(
+            await rehearsalDb.query<{ key: string }>(
               `select record_type || ':' || field_key || ':' || surface as key
                from public.field_policies
               where tenant_id = $1
@@ -3072,7 +3085,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const remainingTables = readRequiredRow(
             (
-              await db.query<{ present: boolean }>(
+              await rehearsalDb.query<{ present: boolean }>(
                 `select (
                pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null
                or pg_catalog.to_regclass('public.site_domain_proof_evidence') is not null
@@ -3086,7 +3099,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(remainingTables).toBe(false);
 
           const appliedAfterDown = (
-            await db.query<{ version: string }>(
+            await rehearsalDb.query<{ version: string }>(
               "select version from supabase_migrations.schema_migrations order by version",
             )
           ).rows.map((r) => r.version);
@@ -3131,6 +3144,8 @@ describe.skipIf(!ADMIN_URL)(
             beforeSiteDomainsAcl,
           );
           await expect(readFieldPolicySet()).resolves.toEqual(beforePolicies);
+        } catch (error) {
+          testFailure = { error };
         } finally {
           const cleanupErrors: string[] = [];
 
@@ -3174,13 +3189,13 @@ describe.skipIf(!ADMIN_URL)(
 
           await recordCleanup("delete custom reserved host", async () => {
             const exists = (
-              await db.query<{ present: boolean }>(
+              await rehearsalDb.query<{ present: boolean }>(
                 "select pg_catalog.to_regclass('private.reserved_domain_hosts') is not null as present",
               )
             ).rows[0]?.present;
 
             if (exists) {
-              await db.query(
+              await rehearsalDb.query(
                 "delete from private.reserved_domain_hosts where host = $1",
                 [customReserved],
               );
@@ -3188,72 +3203,95 @@ describe.skipIf(!ADMIN_URL)(
           });
           await recordCleanup("delete temp attempt", async () => {
             const exists = (
-              await db.query<{ present: boolean }>(
+              await rehearsalDb.query<{ present: boolean }>(
                 "select pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as present",
               )
             ).rows[0]?.present;
 
             if (exists) {
-              await db.query(
+              await rehearsalDb.query(
                 "delete from public.site_domain_verification_attempts where tenant_id = $1",
                 [tempTenant],
               );
             }
           });
           await recordCleanup("delete temp site", () =>
-            db.query("delete from public.sites where id = $1", [tempSite]),
-          );
-          await recordCleanup("delete temp tenant", () =>
-            db.query("delete from public.tenants where id = $1", [tempTenant]),
-          );
-          await recordCleanup("delete P4 tenant field_policies overrides", () =>
-            db.query("delete from public.field_policies where tenant_id = $1", [
-              overrideTenant,
+            rehearsalDb.query("delete from public.sites where id = $1", [
+              tempSite,
             ]),
           );
+          await recordCleanup("delete temp tenant", () =>
+            rehearsalDb.query("delete from public.tenants where id = $1", [
+              tempTenant,
+            ]),
+          );
+          await recordCleanup("delete P4 tenant field_policies overrides", () =>
+            rehearsalDb.query(
+              "delete from public.field_policies where tenant_id = $1",
+              [overrideTenant],
+            ),
+          );
           await recordCleanup("delete P4 override tenant", () =>
-            db.query("delete from public.tenants where id = $1", [
+            rehearsalDb.query("delete from public.tenants where id = $1", [
               overrideTenant,
             ]),
           );
           await recordCleanup("delete temp user", () =>
-            db.query("delete from auth.users where id = $1", [tempUser]),
+            rehearsalDb.query("delete from auth.users where id = $1", [
+              tempUser,
+            ]),
           );
 
-          if (createdLedger) {
-            await recordCleanup("drop temp ledger", () =>
-              db.query(
-                "drop table if exists supabase_migrations.schema_migrations",
-              ),
+          const restoreLedger = async () => {
+            await rehearsalDb.query(
+              "delete from supabase_migrations.schema_migrations",
             );
-          } else {
-            await recordCleanup("restore ledger", async () => {
-              await db.query(
-                "delete from supabase_migrations.schema_migrations",
-              );
 
-              if (originalLedgerRows.length > 0) {
-                await db.query(
-                  `insert into supabase_migrations.schema_migrations
+            if (originalLedgerRows.length > 0) {
+              await rehearsalDb.query(
+                `insert into supabase_migrations.schema_migrations
                    select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, raw::jsonb)).*
                      from unnest($1::text[]) as raw
                    on conflict (version) do nothing`,
-                  [originalLedgerRows],
-                );
-              }
-            });
-          }
+                [originalLedgerRows],
+              );
+            }
+          };
+
+          await (createdLedger
+            ? recordCleanup("drop temp ledger", () =>
+                rehearsalDb.query(
+                  "drop table if exists supabase_migrations.schema_migrations",
+                ),
+              )
+            : recordCleanup("restore ledger", restoreLedger));
 
           if (cleanupErrors.length > 0) {
-            throw new Error(
+            cleanupFailure = new Error(
               `G2 way-back cleanup failed: ${cleanupErrors.join("; ")}`,
             );
           }
         }
 
+        if (testFailure && cleanupFailure) {
+          throw new AggregateError(
+            [testFailure.error, cleanupFailure],
+            cleanupFailure.message,
+            { cause: testFailure.error },
+          );
+        }
+
+        if (testFailure) {
+          throw testFailure.error;
+        }
+
+        if (cleanupFailure) {
+          throw cleanupFailure;
+        }
+
         if (seededP5Sentinel) {
           const restored = (
-            await db.query<{
+            await rehearsalDb.query<{
               version: string;
               name: string | null;
               statements: string[] | null;
@@ -3274,7 +3312,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       } finally {
         if (seededP5Sentinel) {
-          await db.query(
+          await rehearsalDb.query(
             "delete from supabase_migrations.schema_migrations where version = $1",
             [p5SentinelVersion],
           );

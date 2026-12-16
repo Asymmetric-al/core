@@ -2,6 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -28,6 +29,20 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
+async function workerOutcome(call: Promise<QueryResult>) {
+  let result;
+
+  try {
+    result = await call;
+  } catch (error) {
+    const failure = readPgFailure(error);
+
+    return { ok: false as const, code: failure.code, message: failure.message };
+  }
+
+  return { ok: true as const, r: readRow(readColumn(result.rows[0], "r")) };
+}
+
 async function blockedOrSettled(
   observer: Client,
   call: Promise<unknown>,
@@ -36,10 +51,11 @@ async function blockedOrSettled(
   ms = 10_000,
 ) {
   let settled = false;
-  call.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
+  void call
+    .finally(() => {
+      settled = true;
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
 
   for (;;) {
@@ -142,26 +158,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const confirm = (c: Client, party: string, level: string, source: string) =>
-      c
-        .query(
+      workerOutcome(
+        c.query(
           "select public.confirm_worker_security_level($1, $2, $3, $4, 'Reviewed') as r",
           [tenant, party, level, source],
-        )
-        .then(
-          (r) => ({
-            ok: true as const,
-            r: readRow(readColumn(r.rows[0], "r")),
-          }),
-          (error: unknown) => {
-            const failure = readPgFailure(error);
-
-            return {
-              ok: false as const,
-              code: failure.code,
-              message: failure.message,
-            };
-          },
-        );
+        ),
+      );
 
     const lift = (c: Client, party: string) =>
       c.query(
@@ -247,10 +249,8 @@ describe.skipIf(!ADMIN_URL)(
             "select public.confirm_worker_security_level($1, $2, 'standard', 'unreviewed_default', 'Reviewed') as r",
             [tenant, randomUUID()],
           )
-          .then(
-            () => null,
-            (error: unknown) => readPgFailure(error),
-          );
+          .then(() => null)
+          .catch((error: unknown) => readPgFailure(error));
 
         expect(failure?.code).toBe("P0002");
         expect(failure?.where ?? "").toContain(
@@ -357,8 +357,8 @@ describe.skipIf(!ADMIN_URL)(
         tenantId?: string;
       } = {},
     ) =>
-      c
-        .query(
+      workerOutcome(
+        c.query(
           "select public.create_worker($1, $2, $3, null, null, $4, $5, $6, $7) as r",
           [
             fields.tenantId ?? tenant,
@@ -369,22 +369,8 @@ describe.skipIf(!ADMIN_URL)(
             fields.entity ?? null,
             fields.reason ?? "New field worker",
           ],
-        )
-        .then(
-          (r) => ({
-            ok: true as const,
-            r: readRow(readColumn(r.rows[0], "r")),
-          }),
-          (error: unknown) => {
-            const failure = readPgFailure(error);
-
-            return {
-              ok: false as const,
-              code: failure.code,
-              message: failure.message,
-            };
-          },
-        );
+        ),
+      );
 
     const counts = async () =>
       readWorkerCounts(

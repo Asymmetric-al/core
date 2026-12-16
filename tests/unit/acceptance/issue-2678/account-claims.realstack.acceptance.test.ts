@@ -764,14 +764,12 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $3, $4, $5, now() + interval '1 hour')`,
             [id.TA, id.dY, email("UY"), id.UY, digest(token())],
           )
-          .then(
-            () => null,
-            (error: unknown) => {
-              const { code, message } = readPgFailure(error);
+          .then(() => null)
+          .catch((error: unknown) => {
+            const { code, message } = readPgFailure(error);
 
-              return `${code} ${message}`;
-            },
-          );
+            return `${code} ${message}`;
+          });
 
         await db.query("rollback to savepoint no_address");
         expect(noAddress).toBe(
@@ -964,16 +962,20 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
           );
 
-        const redeemOn = (c: Client, t: string) =>
-          c
-            .query("select public.redeem_account_claim($1, $2) as r", [
-              tenant,
-              t,
-            ])
-            .then(
-              (r) => readRow(readColumn(r.rows[0], "r")),
-              (error: unknown) => ({ error: readPgFailure(error).code }),
+        const redeemOn = async (c: Client, t: string) => {
+          let result;
+
+          try {
+            result = await c.query(
+              "select public.redeem_account_claim($1, $2) as r",
+              [tenant, t],
             );
+          } catch (error) {
+            return { error: readPgFailure(error).code };
+          }
+
+          return readRow(readColumn(result.rows[0], "r"));
+        };
 
         const firstPid = await backendPid(first);
         const secondPid = await backendPid(second);
@@ -1248,14 +1250,6 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function startCaller(user: string, tenant: string) {
-      const c = new Client({ connectionString: ADMIN_URL });
-      await c.connect();
-      const pid = await backendPid(c);
-
-      return { pid, call: () => startOn(c, user, tenant) };
-    }
-
     async function startOn(c: Client, user: string, tenant: string) {
       try {
         await c.query(
@@ -1279,6 +1273,14 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await c.end().catch(() => undefined);
       }
+    }
+
+    async function startCaller(user: string, tenant: string) {
+      const c = new Client({ connectionString: ADMIN_URL });
+      await c.connect();
+      const pid = await backendPid(c);
+
+      return { pid, call: () => startOn(c, user, tenant) };
     }
 
     const outcomes = async (admin: Client, tenant: string, user: string) =>

@@ -1248,10 +1248,9 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("savepoint g");
 
-        const refused = await comment(postG, [id.UDA]).then(
-          () => "inserted",
-          (error: unknown) => readPgFailure(error).code,
-        );
+        const refused = await comment(postG, [id.UDA])
+          .then(() => "inserted")
+          .catch((error: unknown) => readPgFailure(error).code);
 
         await db.query("rollback to savepoint g");
         expect(refused).toBe("23502");

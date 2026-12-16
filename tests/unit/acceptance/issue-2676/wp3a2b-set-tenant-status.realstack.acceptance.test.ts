@@ -462,12 +462,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(suspend.code, suspend.message).toBeNull();
+        const suspendedAt: unknown = expect.any(String);
+
         expect(readColumn(suspend.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "active",
           status: "suspended",
           changed: true,
-          updatedAt: expect.any(String),
+          updatedAt: suspendedAt,
         });
         const afterSuspend = await tenantState(id.TA);
         expect(afterSuspend.status).toBe("suspended");
@@ -573,12 +575,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(reactivate.code, reactivate.message).toBeNull();
+        const reactivatedAt: unknown = expect.any(String);
+
         expect(readColumn(reactivate.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "suspended",
           status: "active",
           changed: true,
-          updatedAt: expect.any(String),
+          updatedAt: reactivatedAt,
         });
         expect((await tenantState(id.TA)).status).toBe("active");
 
@@ -816,12 +820,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(closed.code, closed.message).toBeNull();
+        const closedAt: unknown = expect.any(String);
+
         expect(readColumn(closed.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "suspended",
           status: "closed",
           changed: true,
-          updatedAt: expect.any(String),
+          updatedAt: closedAt,
         });
         expect((await tenantState(id.TA)).status).toBe("closed");
 
@@ -869,19 +875,14 @@ describe.skipIf(!ADMIN_URL)(
         "End operations",
       );
 
-      if (allowed) {
-        expect(out.code, out.message).toBeNull();
-        expect(out.rows[0]?.r).toMatchObject({
-          tenantId: tenant,
-          status: "closed",
-          changed: true,
-        });
-      } else {
-        expect([out.code, out.message]).toEqual([
-          "40001",
-          "tenant_has_active_obligations",
-        ]);
-      }
+      const expected = allowed
+        ? { result: { tenantId: tenant, status: "closed", changed: true } }
+        : { message: "tenant_has_active_obligations" };
+
+      expect(out.code, out.message).toBe(allowed ? null : "40001");
+      expect({ result: out.rows[0]?.r, message: out.message }).toMatchObject(
+        expected,
+      );
 
       await db.query("rollback to savepoint close_attempt");
     }
@@ -982,6 +983,7 @@ describe.skipIf(!ADMIN_URL)(
       "checks a %s legacy saga",
       (status) =>
         tx(async () => {
+          expect.hasAssertions();
           await db.query(
             `insert into public.donation_saga_outbox(tenant_id,donation_id,donor_id,amount,currency,idempotency_key,status)
           values ($1,$2,$3,2550,'usd',$4,$5)`,
@@ -1194,6 +1196,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("blocks a confirmed unposted refund on a non-refunded staged gift", () =>
       tx(async () => {
+        expect.hasAssertions();
         await db.query(
           `insert into public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency, status)
           values ($1, $2, $3, 2550, 'usd', 'failed')`,

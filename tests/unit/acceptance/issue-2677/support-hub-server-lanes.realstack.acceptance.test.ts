@@ -380,11 +380,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const noteMessage = readColumn(note.rows[0], "res", "message");
 
+        const author: unknown = expect.objectContaining({
+          id: AGENT_DEV,
+          role: "agent",
+        });
+
         expect(noteMessage).toMatchObject({
           type: "note",
           is_private: true,
           delivery_state: "delivered",
-          author: expect.objectContaining({ id: AGENT_DEV, role: "agent" }),
+          author,
         });
 
         for (const [sub, assignment] of [

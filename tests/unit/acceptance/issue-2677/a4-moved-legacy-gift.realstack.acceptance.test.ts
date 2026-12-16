@@ -1,6 +1,9 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readPgFailure } from "../issue-2678/harness";
 import type { JsonObject, Tables } from "@asym/database/types";
 import { z } from "zod";
 import { readRequiredRow } from "../../../fixtures/pg-results";
+import type { readRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -216,9 +219,16 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = error as { code?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
 
-        return { ok: false, code: e.code, message: e.message ?? String(error) };
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
+        return { ok: false, code: e.code, message };
       }
     }
 
@@ -316,15 +326,38 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function jsonAt(row: Record<string, unknown>, column: string) {
-      const [head, ...path] = column.split(/->>?/);
-      let value: unknown = row[head!];
+    type StaffRow = ReturnType<typeof readRow>;
+
+    function isText(value: unknown): value is string {
+      return typeof value === "string";
+    }
+
+    function isJsonContainer(value: unknown): value is StaffRow | unknown[] {
+      return isRecord(value) || Array.isArray(value);
+    }
+
+    function jsonField(value: StaffRow | unknown[], key: string) {
+      if (isRecord(value)) {
+        return value[key];
+      }
+
+      if (key === "length") {
+        return value.length;
+      }
+
+      const index = Number(key);
+
+      return String(index) === key && Number.isInteger(index)
+        ? value[index]
+        : undefined;
+    }
+
+    function jsonAt(row: StaffRow, column: string) {
+      const path = column.split(/->>?/);
+      let value: unknown = row;
 
       for (const key of path) {
-        value =
-          value && typeof value === "object"
-            ? (value as Record<string, unknown>)[key]
-            : undefined;
+        value = isJsonContainer(value) ? jsonField(value, key) : undefined;
       }
 
       return value;
@@ -340,12 +373,11 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      if (needle && typeof needle === "object") {
+      if (isRecord(needle)) {
         return (
-          !!haystack &&
-          typeof haystack === "object" &&
+          isJsonContainer(haystack) &&
           Object.entries(needle).every(([key, want]) =>
-            containsAll((haystack as Record<string, unknown>)[key], want),
+            containsAll(jsonField(haystack, key), want),
           )
         );
       }
@@ -353,11 +385,9 @@ describe.skipIf(!ADMIN_URL)(
       return haystack === needle;
     }
 
-    function staffReaderOver(
-      tables: Record<string, Record<string, unknown>[]>,
-    ) {
-      const builder = (source: Record<string, unknown>[]) => {
-        const filters: ((row: Record<string, unknown>) => boolean)[] = [];
+    function staffReaderOver(tables: Record<string, StaffRow[]>) {
+      const builder = (source: StaffRow[]) => {
+        const filters: ((row: StaffRow) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
         let selection = "";
@@ -402,8 +432,7 @@ describe.skipIf(!ADMIN_URL)(
             return query;
           },
           contains(column: string, value: unknown) {
-            const needle: unknown =
-              typeof value === "string" ? JSON.parse(value) : value;
+            const needle: unknown = isText(value) ? JSON.parse(value) : value;
 
             filters.push((row) => containsAll(jsonAt(row, column), needle));
 
@@ -433,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return { data: rows[0] ?? null, error: null };
           },
-          then(resolve: (value: unknown) => unknown) {
+          then<R>(resolve: (value: { data: StaffRow[]; error: null }) => R) {
             let rows = source.filter((row) => filters.every((f) => f(row)));
             rows = [...rows].sort((left, right) => {
               for (const column of orders) {
@@ -1084,16 +1113,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("N2: the partner reader returns the derived naming flag and no preferences object, with the same rule as the gift reader", async () => {
+      const compareProjection = (left: unknown[], right: unknown[]) => {
+        const a = String(left);
+        const b = String(right);
+
+        if (a === b) {
+          return 0;
+        }
+
+        return a < b ? -1 : 1;
+      };
+
       const toA = await partnersFor(ctxA, [id.donor, id.donorAnon]);
       expect(
         toA
           .map((row) => [row.id, row.named_to_worker, row.giving_preferences])
-          .sort(),
+          .sort(compareProjection),
       ).toEqual(
         [
           [id.donor, true, null],
           [id.donorAnon, false, null],
-        ].sort(),
+        ].sort(compareProjection),
       );
       const toB = await partnersFor(ctxB, [id.donor]);
       expect(

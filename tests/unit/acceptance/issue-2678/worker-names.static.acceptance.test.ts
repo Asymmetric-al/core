@@ -62,7 +62,11 @@ function splitTopLevel(text: string): string[] {
 
   parts.push(text.slice(start));
 
-  return parts.map((p) => p.trim()).filter(Boolean);
+  return parts.flatMap((part) => {
+    const trimmed = part.trim();
+
+    return trimmed.length === 0 ? [] : [trimmed];
+  });
 }
 
 function parseSelect(text: string): Item[] | null {
@@ -111,22 +115,6 @@ function parseSelect(text: string): Item[] | null {
   return items;
 }
 
-function workerSelectProblems(items: Item[]): string[] {
-  const problems: string[] = [];
-
-  for (const item of items) {
-    if (item.children === null && NAME_COLUMNS.has(item.name)) {
-      problems.push(`a worker row's ${item.name}`);
-    }
-
-    if (item.children === null && item.name === "*") {
-      problems.push("every column of a worker row");
-    }
-  }
-
-  return [...problems, ...nestedProfileProblems(items)];
-}
-
 function nestedProfileProblems(items: Item[]): string[] {
   const problems: string[] = [];
 
@@ -147,6 +135,22 @@ function nestedProfileProblems(items: Item[]): string[] {
   }
 
   return problems;
+}
+
+function workerSelectProblems(items: Item[]): string[] {
+  const problems: string[] = [];
+
+  for (const item of items) {
+    if (item.children === null && NAME_COLUMNS.has(item.name)) {
+      problems.push(`a worker row's ${item.name}`);
+    }
+
+    if (item.children === null && item.name === "*") {
+      problems.push("every column of a worker row");
+    }
+  }
+
+  return [...problems, ...nestedProfileProblems(items)];
 }
 
 type Literal = { start: number; end: number; text: string; whole: boolean };
@@ -1117,7 +1121,9 @@ function repoViolations(): Violation[] {
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
       sources.set(file, readFileSync(file, "utf-8"));
-    } catch {}
+    } catch {
+      continue;
+    }
   }
 
   cached = scanSources(sources);

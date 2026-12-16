@@ -33,9 +33,6 @@ describe.skipIf(!ADMIN_URL)(
     const call = asRole(db, id);
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
-
-    afterEach(() => db.query("rollback"));
     beforeEach(async () => {
       await db.query("begin");
       await db.query(fixtureSql(id));
@@ -76,6 +73,10 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, host],
       );
     });
+
+    afterEach(() => db.query("rollback"));
+
+    afterAll(() => db.end());
 
     function target(
       tenant = id.TA,
@@ -238,10 +239,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(audit.rowCount).toBe(2);
 
+        const expiresAt: unknown = expect.any(String);
+
         for (const row of audit.rows) {
           expect(row.details).toEqual({
             kind,
-            expires_at: expect.any(String),
+            expires_at: expiresAt,
           });
         }
 

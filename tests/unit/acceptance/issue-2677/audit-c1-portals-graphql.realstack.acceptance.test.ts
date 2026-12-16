@@ -1,3 +1,4 @@
+import { readPgFailure } from "../issue-2678/harness";
 import type { JsonObject, Tables } from "@asym/database/types";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -5,7 +6,6 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
-import type { QueryResultRow } from "pg";
 import {
   afterAll,
   assert,
@@ -20,7 +20,14 @@ import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin
 import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
-import { readRequiredRow, readRow } from "../../../fixtures/pg-results";
+import {
+  readRequiredRow,
+  readRow,
+  readColumn,
+  readText,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -179,15 +186,16 @@ describe.skipIf(!ADMIN_URL)(
 
     const profiledUsers = allUsers.filter((u) => u !== ids.userDonorNoProfile);
 
-    async function asCaller<T extends QueryResultRow = QueryResultRow>(
+    async function asCaller(
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],
     ): Promise<
-      | { ok: true; rows: T[] }
+      | { ok: true; rows: ReturnType<typeof readRows> }
       | { ok: false; code?: string; hint?: string; message: string }
     > {
       const sp = `sp_audit_c1_${++savepointSeq}`;
+      let result;
       await db.query(`SAVEPOINT ${sp}`);
 
       try {
@@ -213,26 +221,33 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
-        const res = await db.query<T>(sql, params);
+        result = await db.query(sql, params);
         await db.query("RESET ROLE");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
         );
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-
-        return { ok: true, rows: res.rows };
       } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = error as { code?: string; hint?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
+
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
 
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(error),
+          message,
         };
       }
+
+      return { ok: true, rows: readRows(result.rows) };
     }
 
     async function markAssetReady(
@@ -912,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(donorAfterFail.rows[0]?.phone).not.toBe("555-9999");
       expect(donorAfterFail.rows[0]?.avatar_url).toBeNull();
 
-      const started = await asCaller<{ r: { asset_id: string } }>(
+      const started = await asCaller(
         donorACtx,
         "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
         [ids.tenantA],
@@ -921,7 +936,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(started.ok, started.ok ? "" : started.message).toBe(true);
 
       const assetId = started.ok
-        ? readRequiredRow(started.rows[0]).r.asset_id
+        ? readText(
+            readColumn(readRequiredRow(started.rows[0]), "r", "asset_id"),
+          )
         : "";
 
       await markAssetReady(ids.tenantA, assetId, "c".repeat(64));
@@ -1033,7 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const startUpload = async () => {
-          const started = await asCaller<{ r: { asset_id: string } }>(
+          const started = await asCaller(
             donorACtx,
             "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
             [ids.tenantA],
@@ -1041,7 +1058,11 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(started.ok, started.ok ? "" : started.message).toBe(true);
 
-          return started.ok ? readRequiredRow(started.rows[0]).r.asset_id : "";
+          return started.ok
+            ? readText(
+                readColumn(readRequiredRow(started.rows[0]), "r", "asset_id"),
+              )
+            : "";
         };
 
         const notReady = await startUpload();
@@ -1235,10 +1256,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("M6: missionary_own_partners derives has_active_pledge from live worker-scoped donor_pledges instead of stale donors.has_active_pledge", async () => {
-      const allPartners = await asCaller<{
-        id: string;
-        has_active_pledge: boolean;
-      }>(
+      const allPartners = await asCaller(
         missACtx,
         "SELECT id, has_active_pledge FROM public.missionary_own_partners(NULL, 50, 0)",
       );
@@ -1246,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
       assert.isTrue(allPartners.ok, allPartners.ok ? "" : allPartners.message);
 
       {
-        const byId = new Map(allPartners.rows.map((r) => [r.id, r]));
+        const byId = new Map(allPartners.rows.map((r) => [readRowId(r), r]));
         expect(byId.get(ids.donorA)?.has_active_pledge).toBe(true);
         expect(byId.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
@@ -1304,11 +1322,7 @@ describe.skipIf(!ADMIN_URL)(
           [ids.donorA, ids.donorA2, ids.donorNoProfile],
         );
 
-        const listed = await asCaller<{
-          id: string;
-          created_at: Date | null;
-          updated_at: Date | null;
-        }>(
+        const listed = await asCaller(
           missACtx,
           "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
         );
@@ -1325,7 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
             [ids.tenantA, ids.workerA],
           );
 
-          const listedIds = listed.rows.map((r) => r.id);
+          const listedIds = listed.rows.map(readRowId);
           expect(listedIds).toEqual(stored.rows.map((r) => r.id));
           expect(listedIds.indexOf(ids.donorA2)).toBeLessThan(
             listedIds.indexOf(ids.donorNoProfile),
@@ -1339,8 +1353,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const row of listed.rows) {
-            expect(row.created_at, row.id).toEqual(storedCreatedAt.get(row.id));
-            expect(row.updated_at, row.id).toBeNull();
+            const donorId = readRowId(row);
+            expect(row.created_at, donorId).toEqual(
+              storedCreatedAt.get(donorId),
+            );
+            expect(row.updated_at, donorId).toBeNull();
           }
         }
       } finally {
@@ -1348,10 +1365,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f3_order");
       }
 
-      const byIds = await asCaller<{
-        id: string;
-        has_active_pledge: boolean;
-      }>(
+      const byIds = await asCaller(
         missACtx,
         "SELECT id, has_active_pledge FROM public.missionary_own_partners($1::uuid[], NULL, NULL)",
         [[ids.donorA, ids.donorA2]],
@@ -1360,29 +1374,14 @@ describe.skipIf(!ADMIN_URL)(
       assert.isTrue(byIds.ok, byIds.ok ? "" : byIds.message);
 
       {
-        const map = new Map(byIds.rows.map((r) => [r.id, r]));
+        const map = new Map(byIds.rows.map((r) => [readRowId(r), r]));
         expect(map.get(ids.donorA)?.has_active_pledge).toBe(true);
         expect(map.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
     });
 
     it("H5: missionary_own_legacy_adjustments returns only own applied legacy adjustments with staff memo and metadata stripped, enforcing tenant and role isolation", async () => {
-      const own = await asCaller<{
-        id: string;
-        donation_id: string;
-        status: string;
-        effective_values: {
-          amountCents?: number;
-          paymentStatus?: string;
-          designationLines?: {
-            id?: string;
-            fundId?: string;
-            missionaryId?: string;
-            amountCents?: number;
-            memo?: string;
-          }[];
-        };
-      }>(
+      const own = await asCaller(
         missACtx,
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA, ids.donOtherWorkerA, ids.donTenantB]],
@@ -1396,16 +1395,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(row.id).toBe(ids.adjAppliedA);
         expect(row.donation_id).toBe(ids.donLegacyA);
         expect(row.status).toBe("applied");
-        expect(row.effective_values.amountCents).toBe(6000);
-        expect(row.effective_values.paymentStatus).toBe("completed");
-        expect(row.effective_values.designationLines).toEqual([
-          {
-            id: "line-1",
-            amountCents: 6000,
-            fundId: ids.fundA,
-            missionaryId: ids.workerA,
-          },
-        ]);
+        expect(readColumn(row, "effective_values", "amountCents")).toBe(6000);
+        expect(readColumn(row, "effective_values", "paymentStatus")).toBe(
+          "completed",
+        );
+        expect(readColumn(row, "effective_values", "designationLines")).toEqual(
+          [
+            {
+              id: "line-1",
+              amountCents: 6000,
+              fundId: ids.fundA,
+              missionaryId: ids.workerA,
+            },
+          ],
+        );
         expect("reason" in row).toBe(false);
         expect("actor_profile_id" in row).toBe(false);
         expect("source_surface" in row).toBe(false);
@@ -1453,10 +1456,7 @@ describe.skipIf(!ADMIN_URL)(
           [adjustmentId, ids.tenantA, giftId],
         );
 
-        const own = await asCaller<{
-          id: string;
-          effective_values: JsonObject;
-        }>(
+        const own = await asCaller(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[giftId]],
@@ -1538,13 +1538,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const gifts = [splitGift, movedGift, returnedGift];
 
-        const own = await asCaller<{
-          id: string;
-          donation_id: string;
-          status: string;
-          effective_values: JsonObject;
-          created_at: Date;
-        }>(
+        const own = await asCaller(
           missACtx,
           "SELECT id, donation_id, status, effective_values, created_at FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [gifts],
@@ -1609,14 +1603,18 @@ describe.skipIf(!ADMIN_URL)(
           rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
           giftId: string,
         ) =>
-          rows
-            .filter((row) => row.donation_id === giftId)
-            .map((row) =>
+          rows.flatMap((row) => {
+            if (row.donation_id !== giftId) {
+              return [];
+            }
+
+            return [
               mapContributionAdjustmentRow({
                 ...row,
                 created_at: String(row.created_at),
               }),
-            );
+            ];
+          });
 
         const shares = (
           rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
@@ -1634,11 +1632,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(shares(stored.rows)).toEqual([6000, null, 5000]);
 
-        const ownGifts = await asCaller<{
-          id: string;
-          amount: string;
-          refund_amount: string;
-        }>(
+        const ownGifts = await asCaller(
           missACtx,
           "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
         );
@@ -1709,10 +1703,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const own = await asCaller<{
-          id: string;
-          effective_values: JsonObject;
-        }>(
+        const own = await asCaller(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[gift]],
@@ -1732,9 +1723,10 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const row of own.rows) {
-          expect(Object.keys(row.effective_values), row.id).not.toContain(
-            "designationLines",
-          );
+          expect(
+            Object.keys(readRow(row.effective_values)),
+            readRowId(row),
+          ).not.toContain("designationLines");
         }
 
         expect(readRequiredRow(own.rows[0]).effective_values).toHaveProperty(
@@ -1750,7 +1742,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("M7: donor_own_giving_years returns all settled legacy + non-voided posted giving years for the caller in the active tenant only", async () => {
-      const years = await asCaller<{ giving_year: number }>(
+      const years = await asCaller(
         donorACtx,
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );

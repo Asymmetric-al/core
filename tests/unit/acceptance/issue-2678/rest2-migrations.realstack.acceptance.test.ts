@@ -100,10 +100,10 @@ describe.skipIf(!ADMIN_URL)(
     const catchUp = (version: string) => {
       for (const f of readdirSync(MIG)
         .filter(
-          (f) =>
-            /^\d{14}_.+\.sql$/.test(f) &&
-            f.slice(0, 14) >= FIRST &&
-            f.slice(0, 14) < version,
+          (file) =>
+            /^\d{14}_.+\.sql$/.test(file) &&
+            file.slice(0, 14) >= FIRST &&
+            file.slice(0, 14) < version,
         )
         .sort()) {
         if (!applied.has(`${MIG}/${f}`)) {
@@ -215,6 +215,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("20261127060000 (the Party lock): the check, the file, the Down (the saga, the atomic writer and the claim with its comment restored, the two helpers dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2_party_lock");
     }, 300_000);
 
@@ -324,38 +325,47 @@ describe.skipIf(!ADMIN_URL)(
     }, 300_000);
 
     it("20261127060200 (the assignment-key race): the check, the file, the Down (the four functions and three comments restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2_assignment_key_race");
     }, 300_000);
 
     it("20261127090000 (part B, the stale confirm's entry): the check, the file, the Down (the command and its wrapper dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_confirm_level");
     }, 300_000);
 
     it("20261127090100 (part B, create_worker): the check, the file, the Down (the command, its wrapper and private.insert_worker dropped, tenant_guard's grant on its schema as before) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_create_worker");
     }, 300_000);
 
     it("20261127090200 (part B, issue 2835's items of 28 November): the check, the file, the Down (the claim's text and comment, and the two key triggers' comments, restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_claim_and_key_order");
     }, 300_000);
 
     it("20261127090300 (part B, worker invitations): the check, the file, the Down (the acceptance's text and comment restored, the invite command, its wrapper and the helper dropped, the column with its key, check, index and five field_policies rows removed) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_worker_invitations");
     }, 300_000);
 
     it("20261127090400 (part B, Care's worker names): the check, the file, the Down (the reader's text and comment restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_care_worker_names");
     }, 300_000);
 
     it("20261127120000 (part C, the workspace entries): the check, the file, the Down (the resolver and the eight entries dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_workspace");
     }, 300_000);
 
     it("20261127120100 (part C, the commands' placement): the check, the file, the Down (own_ministry's and add_partner's texts and comments restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_command_placement");
     }, 300_000);
 
     it("20261127120200 (part C, issue 2835 item 10): the check, the file, the Down (the confirm's text and comment restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_confirm_not_found");
     }, 300_000);
 

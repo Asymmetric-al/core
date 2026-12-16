@@ -1,3 +1,4 @@
+import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
@@ -99,7 +100,19 @@ const WORKERS = {
 
 type WorkerKey = keyof typeof WORKERS;
 
-const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
+function isWorkerKey(key: string): key is WorkerKey {
+  return Object.hasOwn(WORKERS, key);
+}
+
+function workerKey(key: string) {
+  if (!isWorkerKey(key)) {
+    throw new Error(`Unknown worker ${key}`);
+  }
+
+  return key;
+}
+
+const WORKER_KEYS = Object.keys(WORKERS).map(workerKey);
 const SELF_WORKERS = WORKER_KEYS.filter((key) => key !== "tenantB");
 
 type SelfWorker = (typeof SELF_WORKERS)[number];
@@ -144,50 +157,44 @@ describe.skipIf(!ADMIN_URL)(
 
     type DonorKey = keyof typeof donor;
 
-    const worker = Object.fromEntries(
-      WORKER_KEYS.map((key, index) => [
-        key,
-        {
-          id: randomUUID(),
-          party: randomUUID(),
-          login: randomUUID(),
-          photo: randomUUID(),
-          partyName: `${key} party name ${tag}`,
-          alias: `${key} alias ${tag}`,
-          approvedName: `${key} approved name ${tag}`,
-          missionField: `${key} mission field ${tag}`,
-          story: `${key} approved story ${tag}`,
-          tagline: `${key} approved tagline ${tag}`,
-          fundingGoal: 9_100_017 + index * 101_013,
-          currentFunding: 4_300_029 + index * 70_009,
-          createdAt: `2026-0${index + 1}-11T08:15:3${index}.125Z`,
-          updatedAt: `2026-0${index + 1}-21T17:45:1${index}.250Z`,
-        },
-      ]),
-    ) as Record<
-      WorkerKey,
-      {
-        id: string;
-        party: string;
-        login: string;
-        photo: string;
-        partyName: string;
-        alias: string;
-        approvedName: string;
-        missionField: string;
-        story: string;
-        tagline: string;
-        fundingGoal: number;
-        currentFunding: number;
-        createdAt: string;
-        updatedAt: string;
-      }
-    >;
+    function makeWorker(key: WorkerKey) {
+      const index = WORKER_KEYS.indexOf(key);
+
+      return {
+        id: randomUUID(),
+        party: randomUUID(),
+        login: randomUUID(),
+        photo: randomUUID(),
+        partyName: `${key} party name ${tag}`,
+        alias: `${key} alias ${tag}`,
+        approvedName: `${key} approved name ${tag}`,
+        missionField: `${key} mission field ${tag}`,
+        story: `${key} approved story ${tag}`,
+        tagline: `${key} approved tagline ${tag}`,
+        fundingGoal: 9_100_017 + index * 101_013,
+        currentFunding: 4_300_029 + index * 70_009,
+        createdAt: `2026-0${index + 1}-11T08:15:3${index}.125Z`,
+        updatedAt: `2026-0${index + 1}-21T17:45:1${index}.250Z`,
+      };
+    }
+
+    const worker = {
+      standard: makeWorker("standard"),
+      sensitive: makeWorker("sensitive"),
+      doNotPublish: makeWorker("doNotPublish"),
+      restricted: makeWorker("restricted"),
+      highRisk: makeWorker("highRisk"),
+      tenantB: makeWorker("tenantB"),
+    } satisfies Record<WorkerKey, ReturnType<typeof makeWorker>>;
 
     const gift = {
-      self: Object.fromEntries(
-        [...PUBLISHABLE_A, ...WITHHELD].map((key) => [key, randomUUID()]),
-      ) as Record<SelfWorker, string>,
+      self: {
+        standard: randomUUID(),
+        sensitive: randomUUID(),
+        doNotPublish: randomUUID(),
+        restricted: randomUUID(),
+        highRisk: randomUUID(),
+      } satisfies Record<SelfWorker, string>,
       sameTenantToRestricted: randomUUID(),
       sameTenantToStandard: randomUUID(),
       tenantB: randomUUID(),
@@ -224,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     function serial<T>(work: () => Promise<T>): Promise<T> {
-      const next = queue.then(work, work);
+      const next = queue.then(work);
       queue = next.catch(() => undefined);
 
       return next;
@@ -270,12 +277,19 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = error as { code?: string; message?: string };
+          const e = readPgFailure(error);
+          const message = e.message ?? String(error);
+
+          if (error === null || error === undefined) {
+            throw new TypeError("Expected a PostgreSQL failure", {
+              cause: error,
+            });
+          }
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(error),
+            message,
           };
         }
       });
@@ -297,12 +311,19 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = error as { code?: string; message?: string };
+          const e = readPgFailure(error);
+          const message = e.message ?? String(error);
+
+          if (error === null || error === undefined) {
+            throw new TypeError("Expected a PostgreSQL failure", {
+              cause: error,
+            });
+          }
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(error),
+            message,
           };
         }
       });
@@ -618,11 +639,14 @@ describe.skipIf(!ADMIN_URL)(
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
         const missionary = readRow(row.missionary);
+        const createdAt: unknown = expect.any(String);
+        const updatedAt: unknown = expect.any(String);
+
         expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
-          created_at: expect.any(String),
-          updated_at: expect.any(String),
+          created_at: createdAt,
+          updated_at: updatedAt,
           tenant_id: null,
           worker_public_profile: null,
           mission_field: null,
@@ -689,11 +713,14 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(present(missionary)).sort(),
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
+        const createdAt: unknown = expect.any(String);
+        const updatedAt: unknown = expect.any(String);
+
         expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
-          created_at: expect.any(String),
-          updated_at: expect.any(String),
+          created_at: createdAt,
+          updated_at: updatedAt,
           tenant_id: null,
           bio: null,
           mission_field: null,

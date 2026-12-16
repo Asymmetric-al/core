@@ -891,10 +891,10 @@ describe.skipIf(!ADMIN_URL)(
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
-      const again = await db.query(readFileSync(file, "utf-8")).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const again = await db
+        .query(readFileSync(file, "utf-8"))
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       await db.query("rollback");
       expect(again).toMatchObject({

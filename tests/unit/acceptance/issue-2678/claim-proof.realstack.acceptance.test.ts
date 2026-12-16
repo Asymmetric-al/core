@@ -322,10 +322,9 @@ describe.skipIf(!ADMIN_URL)(
 
             await db.query("savepoint refused_move");
 
-            const refused = await move().then(
-              () => null,
-              (error: unknown) => error,
-            );
+            const refused = await move()
+              .then(() => null)
+              .catch((error: unknown) => error);
 
             await db.query("rollback to savepoint refused_move");
 
@@ -420,10 +419,10 @@ describe.skipIf(!ADMIN_URL)(
               );
               await db.query(`set local role ${role}`);
 
-              const code = await db.query(sql).then(
-                () => "done",
-                (error: unknown) => readPgFailure(error).code,
-              );
+              const code = await db
+                .query(sql)
+                .then(() => "done")
+                .catch((error: unknown) => readPgFailure(error).code);
 
               await db.query("rollback to savepoint direct");
               expect(code, `${role}: ${sql}`).toBe("42501");

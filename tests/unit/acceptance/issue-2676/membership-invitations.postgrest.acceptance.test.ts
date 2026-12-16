@@ -429,7 +429,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw error;
       }
 
-      let testFailed = false;
+      let cleanupFailure: { error: unknown } | undefined;
 
       try {
         const body = {
@@ -497,9 +497,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(created.invitation_id).toBeTruthy();
         expect(created.selector).toBeTruthy();
         expect(created.verifier).toBeTruthy();
-      } catch (error) {
-        testFailed = Boolean(error);
-        throw error;
       } finally {
         try {
           await db.query("begin");
@@ -522,10 +519,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db.query("rollback").catch(() => {});
 
-          if (!testFailed) {
-            throw cleanupError;
-          }
+          cleanupFailure = { error: cleanupError };
         }
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure.error;
       }
     });
 
@@ -673,7 +672,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       ];
 
-      let testFailed = false;
+      let cleanupFailure: { error: unknown } | undefined;
 
       try {
         const beforeView = readRows(
@@ -812,9 +811,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }
           }
         }
-      } catch (error) {
-        testFailed = Boolean(error);
-        throw error;
       } finally {
         try {
           await db.query("begin");
@@ -849,10 +845,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db.query("rollback").catch(() => {});
 
-          if (!testFailed) {
-            throw cleanupError;
-          }
+          cleanupFailure = { error: cleanupError };
         }
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure.error;
       }
     });
 

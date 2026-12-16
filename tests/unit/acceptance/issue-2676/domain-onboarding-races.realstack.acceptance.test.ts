@@ -1332,28 +1332,12 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           const deadline = Date.now() + 10_000;
+          let lockMessage: string | undefined;
 
           while (!settled() && Date.now() < deadline) {
             if (observedNotices.length > 0) {
-              const locks = await observer.query<{
-                relation: string;
-                mode: string;
-                granted: boolean;
-              }>(
-                `select c.relname as relation, l.mode, l.granted
-                   from pg_catalog.pg_locks as l
-                   join pg_catalog.pg_class as c on c.oid = l.relation
-                  where l.pid = $1
-                    and c.oid = 'public.site_domains'::regclass`,
-                [pid2],
-              );
-
-              expect(
-                locks.rows,
-                `${label} must hold and queue zero locks on site_domains while retrying`,
-              ).toEqual([]);
-
-              return;
+              lockMessage = `${label} must hold and queue zero locks on site_domains while retrying`;
+              break;
             }
 
             const activity = await observer.query<{
@@ -1365,25 +1349,8 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             if (activity.rows[0]?.wait_event === "PgSleep") {
-              const locks = await observer.query<{
-                relation: string;
-                mode: string;
-                granted: boolean;
-              }>(
-                `select c.relname as relation, l.mode, l.granted
-                   from pg_catalog.pg_locks as l
-                   join pg_catalog.pg_class as c on c.oid = l.relation
-                  where l.pid = $1
-                    and c.oid = 'public.site_domains'::regclass`,
-                [pid2],
-              );
-
-              expect(
-                locks.rows,
-                `${label} must hold and queue zero locks on site_domains while sleeping between NOWAIT retries`,
-              ).toEqual([]);
-
-              return;
+              lockMessage = `${label} must hold and queue zero locks on site_domains while sleeping between NOWAIT retries`;
+              break;
             }
 
             let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1400,13 +1367,33 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
 
-          throw new Error(
-            `${label} never observed NOWAIT retry notice (${expectedNoticePrefix}) or PgSleep contention on pid ${pid2}`,
+          if (lockMessage === undefined) {
+            throw new Error(
+              `${label} never observed NOWAIT retry notice (${expectedNoticePrefix}) or PgSleep contention on pid ${pid2}`,
+            );
+          }
+
+          const locks = await observer.query<{
+            relation: string;
+            mode: string;
+            granted: boolean;
+          }>(
+            `select c.relname as relation, l.mode, l.granted
+                   from pg_catalog.pg_locks as l
+                   join pg_catalog.pg_class as c on c.oid = l.relation
+                  where l.pid = $1
+                    and c.oid = 'public.site_domains'::regclass`,
+            [pid2],
           );
+
+          expect(locks.rows, lockMessage).toEqual([]);
         } finally {
           s2.off("notice", onNotice);
         }
       };
+
+      let testFailure: { error: unknown } | undefined;
+      let cleanupFailure: Error | undefined;
 
       try {
         for (const [label, lockBlock, noticePrefix] of [
@@ -1484,6 +1471,8 @@ describe.skipIf(!ADMIN_URL)(
         await waitPending.query;
 
         await s2.query("rollback");
+      } catch (error) {
+        testFailure = { error };
       } finally {
         const cleanupResults = await Promise.allSettled([
           s1.query("rollback"),
@@ -1496,8 +1485,26 @@ describe.skipIf(!ADMIN_URL)(
           .map((r) => String(r.reason));
 
         if (rejected.length > 0) {
-          throw new Error(`G2 race cleanup failed: ${rejected.join("; ")}`);
+          cleanupFailure = new Error(
+            `G2 race cleanup failed: ${rejected.join("; ")}`,
+          );
         }
+      }
+
+      if (testFailure && cleanupFailure) {
+        throw new AggregateError(
+          [testFailure.error, cleanupFailure],
+          cleanupFailure.message,
+          { cause: testFailure.error },
+        );
+      }
+
+      if (testFailure) {
+        throw testFailure.error;
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure;
       }
     });
 
@@ -1614,6 +1621,9 @@ describe.skipIf(!ADMIN_URL)(
 
       let savedLaterRows: string[] = [];
 
+      let testFailure: { error: unknown } | undefined;
+      let cleanupFailure: Error | undefined;
+
       try {
         if (hasLedger) {
           savedLaterRows = (
@@ -1651,6 +1661,8 @@ describe.skipIf(!ADMIN_URL)(
         ).ok;
 
         expect(stillIntact).toBe(true);
+      } catch (error) {
+        testFailure = { error };
       } finally {
         const errors: string[] = [];
 
@@ -1675,8 +1687,26 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         if (errors.length > 0) {
-          throw new Error(`P2 race cleanup failed: ${errors.join("; ")}`);
+          cleanupFailure = new Error(
+            `P2 race cleanup failed: ${errors.join("; ")}`,
+          );
         }
+      }
+
+      if (testFailure && cleanupFailure) {
+        throw new AggregateError(
+          [testFailure.error, cleanupFailure],
+          cleanupFailure.message,
+          { cause: testFailure.error },
+        );
+      }
+
+      if (testFailure) {
+        throw testFailure.error;
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure;
       }
     });
   },

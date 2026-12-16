@@ -474,14 +474,11 @@ export async function waitsOrSettles(
   ms = 10_000,
 ) {
   let settled = false;
-  void call.then(
-    () => {
+  void call
+    .finally(() => {
       settled = true;
-    },
-    () => {
-      settled = true;
-    },
-  );
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
 
   for (;;) {

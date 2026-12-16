@@ -791,11 +791,14 @@ describe.skipIf(!ADMIN_URL)(
           "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
         );
         const other = randomUUID();
+
+        const constraintMessage: unknown = expect.stringContaining(
+          'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
+        );
+
         await expect(prepare(i, other)).resolves.toMatchObject({
           code: "23514",
-          message: expect.stringContaining(
-            'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
-          ),
+          message: constraintMessage,
         });
         expect(
           (
@@ -954,12 +957,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(decision.rows).toEqual([{ allowed }]);
           const result = await prepare(i, randomUUID(), "member_handoff");
 
-          if (allowed) {
-            expect(result.code).toBeNull();
-            expect(result.rows[0]?.r).toMatchObject({ outcome: "handoff" });
-          } else {
-            expect(result.code).toBe("55000");
-          }
+          const expected = allowed
+            ? { code: null, result: { outcome: "handoff" } }
+            : { code: "55000" };
+
+          expect({
+            code: result.code,
+            result: result.rows[0]?.r,
+          }).toMatchObject(expected);
         }),
     );
 

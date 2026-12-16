@@ -800,14 +800,16 @@ describe.skipIf(!ADMIN_URL)(
           } as never,
         });
 
+        const channelConfig: unknown = expect.objectContaining({
+          tenantId: A,
+          channel: "discord",
+          destinationKey: "discord:ops-primary",
+        });
+
         expect(parsedWorkerCtx).toMatchObject({
           tenantId: A,
           channel: "discord",
-          channelConfig: expect.objectContaining({
-            tenantId: A,
-            channel: "discord",
-            destinationKey: "discord:ops-primary",
-          }),
+          channelConfig,
         });
 
         const unknownNotifId = randomUUID();

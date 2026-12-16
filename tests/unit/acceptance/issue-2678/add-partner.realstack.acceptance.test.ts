@@ -763,10 +763,17 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          const waiting = callerClient.query(partner(id.TA, key)).then(
-            () => null,
-            (error: unknown) => readPgFailure(error).code ?? "?",
-          );
+          const addPartner = async () => {
+            try {
+              await callerClient.query(partner(id.TA, key));
+
+              return null;
+            } catch (error) {
+              return readPgFailure(error).code ?? "?";
+            }
+          };
+
+          const waiting = addPartner();
 
           await waitsOn(db, callerPid, holderPid);
           await db.query("set lock_timeout = '10s'");

@@ -1,3 +1,4 @@
+import { readPgFailure } from "../issue-2678/harness";
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 import {
@@ -30,7 +31,9 @@ import { fixtureSessionId } from "../shared/provider-session";
 import type * as SessionClient from "../../../../packages/api/src/shared/request-session-client";
 import type * as AuthContext from "@asym/auth/context";
 
-type RouteRpc = (fn: string, args: JsonObject) => unknown;
+type ReaderResult = { data: unknown; error: unknown };
+
+type RouteRpc = (fn: string, args: JsonObject) => Promise<ReaderResult>;
 
 const route = vi.hoisted(() => ({
   caller: null as null | {
@@ -153,7 +156,7 @@ type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
 
-type Row = Record<string, unknown>;
+type Row = ReturnType<typeof readRow>;
 
 const OLD_COLUMNS = [
   "donor_giving_preferences",
@@ -278,20 +281,26 @@ describe.skipIf(!ADMIN_URL)(
         const res = await db.query<T>(sql, params);
         await db.query("RESET ROLE");
 
-        if (keep) {
-          await db.query(`RELEASE SAVEPOINT ${sp}`);
-        } else {
+        if (!keep) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
-          await db.query(`RELEASE SAVEPOINT ${sp}`);
         }
+
+        await db.query(`RELEASE SAVEPOINT ${sp}`);
 
         return { ok: true, rows: res.rows };
       } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = error as { code?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
 
-        return { ok: false, code: e.code, message: e.message ?? String(error) };
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
+        return { ok: false, code: e.code, message };
       }
     }
 
@@ -512,6 +521,10 @@ describe.skipIf(!ADMIN_URL)(
       return entries;
     }
 
+    function isText(value: unknown): value is string {
+      return typeof value === "string";
+    }
+
     function expectedName(entry: Entry): string | null {
       const body = entry.body;
 
@@ -519,10 +532,8 @@ describe.skipIf(!ADMIN_URL)(
         return identity.named.name;
       }
 
-      return typeof body.name === "string" ? body.name.trim() : null;
+      return isText(body.name) ? body.name.trim() : null;
     }
-
-    type ReaderResult = { data: unknown; error: unknown };
 
     type ReaderQuery = Promise<ReaderResult> & {
       select: (list: string) => ReaderQuery;
@@ -531,10 +542,7 @@ describe.skipIf(!ADMIN_URL)(
       maybeSingle: () => Promise<ReaderResult>;
     };
 
-    const READER_SQL: Record<
-      string,
-      (args: JsonObject) => [string, unknown[], boolean]
-    > = {
+    const READER_SQL = {
       missionary_own_tasks: () => [
         "SELECT * FROM public.missionary_own_tasks()",
         [],
@@ -556,14 +564,21 @@ describe.skipIf(!ADMIN_URL)(
         ],
         false,
       ],
-    };
+    } satisfies Record<
+      string,
+      (args: JsonObject) => [string, unknown[], boolean]
+    >;
+
+    function isReader(fn: string): fn is keyof typeof READER_SQL {
+      return Object.hasOwn(READER_SQL, fn);
+    }
 
     function readerRpc(fn: string, args: JsonObject = {}) {
-      const reader = READER_SQL[fn];
-
-      if (!reader) {
+      if (!isReader(fn)) {
         throw new Error(`unexpected RPC ${fn}`);
       }
+
+      const reader = READER_SQL[fn];
 
       const [sql, params, keep] = reader(args);
       const columns: string[] = [];
@@ -1154,15 +1169,14 @@ describe.skipIf(!ADMIN_URL)(
             : [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther],
         );
 
-        const namedIds = [...rows.values()]
-          .filter(
-            (row) =>
-              !isAnonymousToRecipient({
-                namedToWorker: row.named_to_worker,
-                restrictedParty: row.donor_is_restricted_party,
-              }),
-          )
-          .map((row) => row.id);
+        const namedIds = [...rows.values()].flatMap((row) =>
+          isAnonymousToRecipient({
+            namedToWorker: row.named_to_worker,
+            restrictedParty: row.donor_is_restricted_party,
+          })
+            ? []
+            : [row.id],
+        );
 
         expect(namedIds).toEqual([id.donorNamed]);
       },
@@ -1331,7 +1345,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           redactAnonymousGiftDonors(
             [{ id: "gift", donor_id: id.donorNamed }],
-            [byId as Row & { id: string }],
+            [{ ...byId, id: readRowId(byId) }],
           ),
           "metrics",
         ).toEqual([{ id: "gift", donor_id: id.donorNamed }]);
@@ -1346,11 +1360,19 @@ describe.skipIf(!ADMIN_URL)(
     const described = (entry: Entry) => {
       const name = entry.body.name;
 
-      if (typeof name !== "string") {
+      if (!isText(name)) {
         return entry.label;
       }
 
-      const cps = [...name].map((c) => c.codePointAt(0)!.toString(16));
+      const cps = Array.from(name, (c) => {
+        const point = c.codePointAt(0);
+
+        if (point === undefined) {
+          throw new TypeError("Expected a code point");
+        }
+
+        return point.toString(16);
+      });
 
       return `${cps.length} code points, ${name.length} UTF-16 units, first U+${cps[0] ?? "-"}, last U+${cps.at(-1) ?? "-"}`;
     };
@@ -1469,16 +1491,24 @@ describe.skipIf(!ADMIN_URL)(
         const direct = await directEdit({ name });
         expect(viaRoute.status).toBe(status);
 
-        if (status === 200) {
-          expect(rowsOf(direct.outcome)).toEqual([{ id: id.donorNamed }]);
-          expect(direct.stored).toEqual({ name: name.trim(), phone: null });
-          expect(viaRoute.stored).toEqual(direct.stored);
-        } else {
-          expect(direct.outcome.ok ? "stored" : direct.outcome.code).toBe(
-            "22023",
-          );
-          expect(direct.stored).toEqual(unchanged);
-        }
+        const accepted = status === 200;
+        expect(
+          direct.outcome.ok,
+          direct.outcome.ok ? "" : direct.outcome.message,
+        ).toBe(accepted);
+
+        const result = direct.outcome.ok
+          ? { rows: direct.outcome.rows, stored: viaRoute.stored }
+          : { code: direct.outcome.code };
+
+        expect(result).toEqual(
+          accepted
+            ? { rows: [{ id: id.donorNamed }], stored: direct.stored }
+            : { code: "22023" },
+        );
+        expect(direct.stored).toEqual(
+          accepted ? { name: name.trim(), phone: null } : unchanged,
+        );
       },
     );
 
@@ -1560,6 +1590,10 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
+      const partnerResult: unknown = expect.stringMatching(
+        /, donor_is_restricted_party boolean, named_to_worker boolean\)$/,
+      );
+
       expect(attrs.rows).toEqual([
         {
           fn: "missionary_own_partners(uuid[],integer,integer)",
@@ -1570,9 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
           config: ['search_path=""'],
           acl: "{postgres=X/postgres,authenticated=X/postgres}",
           args: "p_donor_ids uuid[] DEFAULT NULL::uuid[], p_limit integer DEFAULT NULL::integer, p_offset integer DEFAULT 0",
-          result: expect.stringMatching(
-            /, donor_is_restricted_party boolean, named_to_worker boolean\)$/,
-          ),
+          result: partnerResult,
         },
         {
           fn: "tenant_guard.update_missionary_partner(uuid,uuid,jsonb)",

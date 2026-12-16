@@ -515,55 +515,61 @@ describe.skipIf(!ADMIN_URL)(
             true,
           );
 
-          if (entry.refusal.kind === "empty") {
-            expect(
-              outcome.code,
-              `${entry.name} ${tag}: ${outcome.message}`,
-            ).toBeNull();
-          } else {
-            expect(
-              outcome.code,
-              `${entry.name} ${tag}: ${outcome.message}`,
-            ).toBe("42501");
-            expect(outcome.message, `${entry.name} ${tag}`).toBe(
-              entry.refusal.message,
-            );
-          }
+          const expectedCode = entry.refusal.kind === "empty" ? null : "42501";
 
+          const expectedMessage =
+            entry.refusal.kind === "empty" ? "" : entry.refusal.message;
+
+          expect(outcome.code, `${entry.name} ${tag}: ${outcome.message}`).toBe(
+            expectedCode,
+          );
+          expect(outcome.message, `${entry.name} ${tag}`).toBe(expectedMessage);
           expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
         }
 
         await expect(captureState(f)).resolves.toEqual(before);
       }
 
-      it("(a) refuses x-asym-tenant: A with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(a) refuses x-asym-tenant: A with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "a", [
             { "x-asym-tenant": f.tenantA, "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": f.tenantA },
           ]),
-        ));
+        );
+      });
 
-      it("(b) refuses missing x-asym-tenant (no headers and B's row named alone), writing nothing", () =>
-        withFixture((f) =>
+      it("(b) refuses missing x-asym-tenant (no headers and B's row named alone), writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "b", [{}, { "x-asym-assignment": f.mDualB }]),
-        ));
+        );
+      });
 
-      it("(c-blank) refuses blank x-asym-tenant ('') with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(c-blank) refuses blank x-asym-tenant ('') with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "c-blank", [
             { "x-asym-tenant": "", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "" },
           ]),
-        ));
+        );
+      });
 
-      it("(c-spaces) refuses spaces-only x-asym-tenant ('   ') with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(c-spaces) refuses spaces-only x-asym-tenant ('   ') with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "c-spaces", [
             { "x-asym-tenant": "   ", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "   " },
           ]),
-        ));
+        );
+      });
 
       it("(d) raises 22P02 on malformed x-asym-tenant ('not-a-uuid') with B's row named and with none, writing nothing", () =>
         withFixture(async (f) => {
