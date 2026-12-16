@@ -264,7 +264,7 @@ const pressedKeys = async (page: Page) =>
 async function openMissionControl(
   page: Page,
   path: string,
-  viewport: Viewport,
+  viewport: Parameters<Page["setViewportSize"]>[0],
   ready: Locator,
   baseURL = adminBaseURL,
 ) {
@@ -1177,6 +1177,37 @@ test.describe("UI SDK flows in the real Mission Control", () => {
 
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
+  });
+
+  test("Support inbox keeps the next table subject focused after resolving an open conversation", async ({
+    page,
+  }) => {
+    const api = new SupportApiStub({ conversations: inboxConversations() });
+    await api.install(page);
+    const table = page.getByRole("table");
+    const first = table.getByRole("button", { name: SUBJECTS[0], exact: true });
+    const next = table.getByRole("button", { name: SUBJECTS[1], exact: true });
+
+    await openMissionControl(
+      page,
+      "/support?layout=table&status=open&id=conversation-1",
+      { width: 3840, height: 2160 },
+      first,
+    );
+    await expect(first).toHaveAttribute("aria-current", "true");
+    await first.focus();
+    await expect(first).toBeFocused();
+    await page.keyboard.press("e");
+    await expect(first).toHaveCount(0);
+    await expect(next).toHaveAttribute("aria-current", "true");
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("id"))
+      .toBe("conversation-2");
+    await nextFrames(page);
+    await expect(next).toBeFocused();
+    expect(api.writes(/^conversations\/conversation-1\/status$/)).toHaveLength(
+      1,
+    );
   });
 
   for (const viewport of VIEWPORTS) {
