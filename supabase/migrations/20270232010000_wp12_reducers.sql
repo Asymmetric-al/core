@@ -1182,16 +1182,17 @@ BEGIN
       v_outcome := 'applied';
     END IF;
 
-    -- Accept the money even when its period predates the debt. A payment
-    -- cannot establish recovery from a later (or unordered) provider report.
+    -- A report can omit billing dates and leave an expired period on the leg.
+    -- Record the money, but only a period still current or later can clear debt.
     v_next := g.status;
     IF g.status IN ('pending', 'past_due') AND leg.is_current THEN
       IF g.status = 'pending' AND leg.p_status IS DISTINCT FROM 'past_due' THEN
         v_next := 'active';
       ELSIF v_paid > 0 AND occ.period_start < occ.period_end
-         AND (leg.last_event_at IS NULL OR v_paid_at > leg.last_event_at)
+         AND (leg.last_event_at IS NULL OR
+              (v_paid_at > leg.last_event_at AND occ.period_end > leg.last_event_at))
          AND (leg.period_start IS NULL OR occ.period_start >= leg.period_start)
-         AND COALESCE(occ.period_end >= leg.period_end, occ.period_end > leg.last_event_at, true)
+         AND (leg.period_end IS NULL OR occ.period_end >= leg.period_end)
          AND NOT EXISTS (
            SELECT 1 FROM public.recurring_invoices AS debt
             WHERE debt.tenant_id = p_tenant_id AND debt.leg_id = v_leg
@@ -1363,7 +1364,7 @@ BEGIN
      WHERE i.tenant_id = p_tenant_id AND i.leg_id = v_leg
        AND i.occurrence_id IS NOT NULL AND i.paid_cents > 0 AND i.period_start < i.period_end
        AND (v_ps IS NULL OR i.period_start >= v_ps)
-       AND COALESCE(i.period_end >= v_pe, i.period_end > v_at)
+       AND i.period_end > v_at AND (v_pe IS NULL OR i.period_end >= v_pe)
        AND fx.effect_kind = 'paid' AND fx.provider_at > v_at
        AND CASE WHEN (e.raw_payload #>> '{data,object,status_transitions,paid_at}') ~ '^[0-9]{1,11}$'
                 THEN pg_catalog.to_timestamp((e.raw_payload #>> '{data,object,status_transitions,paid_at}')::double precision) > v_at
