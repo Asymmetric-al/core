@@ -2,7 +2,6 @@
 
 "use no memo";
 
-import { useAuth } from "@asym/auth/use-auth";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useLocaleFormat } from "@asym/lib/hooks";
 import {
@@ -55,7 +54,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
-import { useLoadRetry } from "@asym/ui/hooks";
+import { useLoadRetry, useRetainedDraftSessionPending } from "@asym/ui/hooks";
 import { ChevronDown, FileText, Globe, Loader2, Users, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -819,7 +818,7 @@ function WorkerFeedContent({
 }
 
 function WorkerFeedPageView() {
-  const { loading: checkingAccount } = useAuth();
+  const checkingAccount = useRetainedDraftSessionPending();
   const vm = useWorkerFeedPageView();
 
   const {
