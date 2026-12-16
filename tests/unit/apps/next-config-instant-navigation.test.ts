@@ -1,3 +1,4 @@
+import "../helpers/isolated-next-config";
 import { describe, expect, it } from "vitest";
 
 const APP_CONFIGS = [

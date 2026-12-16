@@ -1,3 +1,4 @@
+import "../helpers/isolated-next-config";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -14,6 +15,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ getUserCalls: 0, rpcCalls: 0 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The three proxies must make zero getUser or RPC calls on link entry, even when a missing cookie would let getUser finish without fetching.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -29,10 +31,6 @@ vi.mock("@supabase/ssr", () => ({
       return { data: [], error: null };
     },
   }),
-}));
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
 }));
 
 const APPS = {

@@ -1,10 +1,9 @@
+import "../helpers/isolated-next-config";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   withEve: vi.fn((config: unknown) => config),
 }));
-
-vi.mock("@next/env", () => ({ loadEnvConfig: vi.fn() }));
 
 vi.mock("@payloadcms/next/withPayload", () => ({
   withPayload: (config: unknown) => config,

@@ -1,3 +1,4 @@
+import "../../helpers/isolated-next-config";
 import { readInteger, readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
@@ -70,6 +71,7 @@ const signIn = vi.hoisted(() => ({
   calls: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retired PDF proxy probe requires a signed-in staff session without contacting Supabase Auth and checks getUser and check_staff_session in order.
 vi.mock("@supabase/ssr", async (importOriginal) => {
   const actual = await importOriginal<{
     createServerClient: (...args: unknown[]) => SupabaseClient<Database>;
@@ -110,10 +112,6 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
 
   return { ...actual, createServerClient };
 });
-
-vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 

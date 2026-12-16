@@ -1,10 +1,7 @@
+import "../../helpers/isolated-next-config";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 import { NON_PAGE_FIRST_SEGMENTS } from "../../../../packages/lib/payments/checkout-designations";
-
-vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 afterEach(() => {
   vi.unstubAllEnvs();

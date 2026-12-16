@@ -1,8 +1,8 @@
+import "../helpers/isolated-next-config";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { updateInitialEnv } from "@next/env";
 import { z } from "zod";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -154,7 +154,6 @@ function headersFor(rules: Rule[], pathname: string) {
 }
 
 async function configs() {
-  updateInitialEnv(process.env);
   const admin = (await import("../../../apps/admin/next.config")).nextConfig;
 
   const missionary = (await import("../../../apps/missionary/next.config"))

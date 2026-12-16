@@ -1,3 +1,4 @@
+import "../helpers/isolated-next-config";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -74,6 +75,23 @@ function loadAfterAppDirectory(override?: string) {
 }
 
 describe("workspace environment loading", () => {
+  it("keeps machine dotenv values out of tests importing the Next configuration", async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "core-config-unit-"));
+    temporaryRoots.push(root);
+    writeFileSync(
+      path.join(root, ".env.test.local"),
+      "CORE_CONFIG_UNIT_PROBE=from-file\n",
+    );
+
+    const { loadWorkspaceEnvironment } =
+      await import("../../../scripts/load-workspace-env.mjs");
+
+    const before = process.env.CORE_CONFIG_UNIT_PROBE;
+
+    loadWorkspaceEnvironment(root);
+    expect(process.env.CORE_CONFIG_UNIT_PROBE).toBe(before);
+  });
+
   it("loads the workspace env after Next has cached an empty app directory", () => {
     expect(loadAfterAppDirectory()).toEqual({
       value: "from-workspace",

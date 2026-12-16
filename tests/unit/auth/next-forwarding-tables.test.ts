@@ -1,12 +1,9 @@
+import "../helpers/isolated-next-config";
 import { safeNextParam } from "@asym/auth/demo-login";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { legacyRedirects as staffForwards } from "../../../apps/admin/lib/legacy-redirects";
 import { legacyRedirects as workspaceForwards } from "../../../apps/missionary/lib/legacy-redirects";
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 type Forward = { source: string; destination: string };
 

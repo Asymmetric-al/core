@@ -1,8 +1,7 @@
+import "../helpers/isolated-next-config";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-
-import { updateInitialEnv } from "@next/env";
 
 import { buildCustomRoute } from "next/dist/lib/build-custom-route";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
@@ -681,7 +680,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
 
-    updateInitialEnv(process.env);
     const adminMod = await import("../../../apps/admin/next.config");
     const missionaryMod = await import("../../../apps/missionary/next.config");
     const donorMod = await import("../../../apps/donor/next.config");
@@ -752,7 +750,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", "not an origin");
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "http://m.example.test");
 
-    updateInitialEnv(process.env);
     const donorMod = await import("../../../apps/donor/next.config");
 
     expect(donorMod.default.rewrites).toBeUndefined();
@@ -766,7 +763,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", ADMIN_UPSTREAM);
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", MISSIONARY_UPSTREAM);
 
-    updateInitialEnv(process.env);
     const adminMod = await import("../../../apps/admin/next.config");
     const missionaryMod = await import("../../../apps/missionary/next.config");
     const donorMod = await import("../../../apps/donor/next.config");
@@ -822,7 +818,6 @@ describe("the three next.config.ts files in off and on modes", () => {
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", MISSIONARY_UPSTREAM);
       vi.stubEnv(variable, "");
 
-      updateInitialEnv(process.env);
       await expect(import("../../../apps/donor/next.config")).rejects.toThrow(
         new RegExp(`^${variable} is missing`),
       );
@@ -836,7 +831,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", ADMIN_UPSTREAM);
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "http://m.example.test");
 
-    updateInitialEnv(process.env);
     let failure: unknown;
 
     try {
@@ -856,7 +850,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
 
-    updateInitialEnv(process.env);
     expect(
       (await import("../../../apps/admin/next.config")).nextConfig.basePath,
     ).toBe("/admin");

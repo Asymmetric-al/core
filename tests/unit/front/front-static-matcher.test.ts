@@ -1,3 +1,4 @@
+import "../helpers/isolated-next-config";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

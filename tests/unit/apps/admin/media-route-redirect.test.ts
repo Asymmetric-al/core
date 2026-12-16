@@ -1,3 +1,4 @@
+import "../../helpers/isolated-next-config";
 import { assert, expect, test } from "vitest";
 
 import { nextConfig } from "../../../../apps/admin/next.config";

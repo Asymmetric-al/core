@@ -1,3 +1,4 @@
+import "../../helpers/isolated-next-config";
 import loadConfig, { normalizeConfig } from "next/dist/server/config";
 import { hasLocalMatch } from "next/dist/shared/lib/match-local-pattern";
 import { isObject } from "../../helpers/workflow-values";

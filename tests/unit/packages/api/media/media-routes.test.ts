@@ -1,3 +1,4 @@
+import "../../../helpers/isolated-next-config";
 import type { RequestScope } from "@asym/database/request-scope-headers";
 import { randomUUID } from "node:crypto";
 
@@ -86,10 +87,6 @@ vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   finalizeMediaUpload: mocks.finalizeMediaUpload,
   readMediaVariant: mocks.readMediaVariant,
   readPublicMediaVariant: mocks.readPublicMediaVariant,
-}));
-
-vi.mock("../../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
 }));
 
 const assignmentCapabilities = new Map<string, readonly string[]>();
