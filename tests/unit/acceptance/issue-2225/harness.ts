@@ -7,7 +7,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
+import { compileFunction } from "node:vm";
+import { isObject, isNumber, isString } from "../../helpers/workflow-values";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 import ts from "typescript";
 import { expect as vexpect } from "vitest";
 
@@ -36,8 +38,6 @@ export type World = Partial<{
   status: string;
 }>;
 
-type Dyn = Record<string | symbol, unknown>;
-
 export type Step = {
   kind: string;
   path: string;
@@ -50,34 +50,40 @@ export type Step = {
 
 type Locator = { path: string; namedHeading?: boolean };
 
-type Fn = (...a: unknown[]) => unknown;
+type Fn = (...a: unknown[]) => void | Promise<void>;
 
 export type Case = { title: string; describes: string[]; fn: Fn };
 
 type Opts = { env?: object; modules?: object; world?: World };
 
-class Skip extends Error {}
+class SkipError extends Error {
+  override name = "SkipError";
+}
 
-const LOCATOR = Symbol("locator");
+const locators = new WeakMap<object, Locator>();
 const ACTION = /^(click|fill|press|check|hover|tap)$/;
 
 const fmt = (a: unknown) =>
-  JSON.stringify(a, (_k, v) => (v instanceof RegExp ? String(v) : v)) ?? "";
+  JSON.stringify(a, (_key, value: unknown) =>
+    value instanceof RegExp ? String(value) : value,
+  ) ?? "";
 
 const visibleOption = (options: unknown) =>
-  (options as { visible?: boolean } | undefined)?.visible ?? true;
+  isObject(options) && "visible" in options ? (options.visible ?? true) : true;
 
-const SHOW: Record<string, (vis: boolean, n: unknown) => boolean> = {
-  toBeVisible: (vis, options) => vis === visibleOption(options),
-  toBeAttached: (vis) => vis,
-  toBeHidden: (vis) => !vis,
-  toHaveCount: (vis, n) => (vis ? 1 : 0) === n,
-};
+type VisibilityCheck = (visible: boolean, options: unknown) => boolean;
+
+const SHOW = new Map<string, VisibilityCheck>([
+  ["toBeVisible", (vis, options) => vis === visibleOption(options)],
+  ["toBeAttached", (vis) => vis],
+  ["toBeHidden", (vis) => !vis],
+  ["toHaveCount", (vis, n) => (vis ? 1 : 0) === n],
+]);
 
 const VITALS = { lcp: 900, fcp: 500, ttfb: 300, cls: 0 };
 const CJS = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 };
 
-const res = (h: object, url = "", status = 200) => ({
+const res = (h: Record<string, string>, url = "", status = 200) => ({
   url: () => url,
   ok: () => status < 300,
   status: () => status,
@@ -86,7 +92,7 @@ const res = (h: object, url = "", status = 200) => ({
 
 /** What a locator assertion observes in the simulated Support Hub. */
 function judge(w: World, p: string, m: string, args: unknown[]) {
-  const show = (vis: boolean) => SHOW[m]?.(vis, args[0]);
+  const show = (vis: boolean) => SHOW.get(m)?.(vis, args[0]);
 
   if (p.includes("#__next_error__")) {
     return show(!!w.crashed);
@@ -102,38 +108,43 @@ function judge(w: World, p: string, m: string, args: unknown[]) {
 
   const item = /\bTable\b/.test(p) ? "table" : /\bBoard\b/.test(p) && "board";
 
-  if (item && /pressed|checked/i.test(m + fmt(args))) {
+  if (item !== false && /pressed|checked/i.test(m + fmt(args))) {
     return fmt(args).includes('"false"') !== (w.layout === item);
   }
 
-  if (!p.includes("Status filter") || !m.includes("Text")) {
-    return undefined;
-  }
+  const matchesStatus = () => {
+    const label = w.status === "open" ? "Open" : "All statuses";
+    const x = args[0];
 
-  const label = w.status === "open" ? "Open" : "All statuses";
-  const x = args[0];
+    if (x instanceof RegExp) {
+      return x.test(label);
+    }
 
-  if (x instanceof RegExp) {
-    return x.test(label);
-  }
+    return m === "toHaveText" ? label === x : label.includes(String(x));
+  };
 
-  return m === "toHaveText" ? label === x : label.includes(String(x));
+  return p.includes("Status filter") && m.includes("Text")
+    ? matchesStatus()
+    : undefined;
 }
 
 function fakes(w: World, steps: Step[]) {
-  const proxy = (get: (k: string) => unknown, locator?: Locator) =>
-    new Proxy<Dyn>(
+  const proxy = (get: (k: string) => object, locator?: Locator) => {
+    const value = new Proxy(
       {},
       {
         get(_t, k) {
-          if (k === LOCATOR) {
-            return locator;
-          }
-
-          return typeof k === "symbol" || k === "then" ? undefined : get(k);
+          return isString(k) && k !== "then" ? get(k) : undefined;
         },
       },
     );
+
+    if (locator) {
+      locators.set(value, locator);
+    }
+
+    return value;
+  };
 
   const click = async (p: string, k: string) => {
     steps.push({ kind: k, path: p });
@@ -152,13 +163,12 @@ function fakes(w: World, steps: Step[]) {
   const call =
     (locator: Locator, k: string) =>
     (...a: unknown[]) => {
-      const name = (a[1] as { name?: unknown } | undefined)?.name;
+      const name = isObject(a[1]) && "name" in a[1] ? a[1].name : undefined;
 
       const namedHeading =
         k === "getByRole" &&
         a[0] === "heading" &&
-        (name instanceof RegExp ||
-          (typeof name === "string" && name.trim() !== ""));
+        (name instanceof RegExp || (isString(name) && name.trim() !== ""));
 
       return chain({
         path: `${locator.path}.${k}(${fmt(a)})`,
@@ -168,22 +178,25 @@ function fakes(w: World, steps: Step[]) {
       });
     };
 
-  const chain = (locator: Locator): Dyn =>
-    proxy(
-      (k) => (ACTION.test(k) ? () => click(locator.path, k) : call(locator, k)),
-      locator,
-    );
+  function member(locator: Locator, k: string) {
+    return ACTION.test(k) ? () => click(locator.path, k) : call(locator, k);
+  }
 
-  const handlers: Fn[] = [];
+  const chain = (locator: Locator): object =>
+    proxy((k) => member(locator, k), locator);
 
-  const base: Record<string, unknown> = {
+  type ResponseHandler = (response: ReturnType<typeof res>) => void;
+
+  const handlers: ResponseHandler[] = [];
+
+  const base = {
     request: {
       get: async () => ({
         ...res({}, "", w.demoStatus ?? 200),
         json: async () => ({ roles: w.roles ?? { admin: true } }),
       }),
     },
-    on: (evt: string, h: Fn) => {
+    on: (evt: string, h: ResponseHandler) => {
       steps.push({ kind: `on:${evt}`, path: "page" });
 
       if (evt === "response") {
@@ -217,12 +230,13 @@ function fakes(w: World, steps: Step[]) {
 
   const pageLocator = { path: "page" };
 
-  const page = proxy(
-    (k) => (k in base ? base[k] : chain(pageLocator)[k]),
-    pageLocator,
-  );
+  const page = proxy((k) => {
+    const own = Object.entries(base).find(([name]) => name === k);
 
-  const matchers = (locator: Locator, not: boolean): Dyn =>
+    return own ? own[1] : member(pageLocator, k);
+  }, pageLocator);
+
+  const matchers = (locator: Locator, not: boolean): object =>
     proxy((m) => {
       if (m === "not") {
         return matchers(locator, !not);
@@ -238,7 +252,7 @@ function fakes(w: World, steps: Step[]) {
             ? visibleOption(args[0]) !== not
             : m === "toBeHidden" && not;
 
-        const path = locator.path + fmt(args);
+        const targetPath = locator.path + fmt(args);
 
         const error =
           judge(w, locator.path, m, args) === not
@@ -247,7 +261,7 @@ function fakes(w: World, steps: Step[]) {
 
         steps.push({
           kind: "expect",
-          path,
+          path: targetPath,
           m,
           pathname,
           namedHeading: locator.namedHeading,
@@ -262,7 +276,7 @@ function fakes(w: World, steps: Step[]) {
     });
 
   const expect = (v: unknown, msg?: string) => {
-    const locator = (v as Dyn | null)?.[LOCATOR] as Locator | undefined;
+    const locator = isObject(v) ? locators.get(v) : undefined;
 
     if (locator) {
       return matchers(locator, false);
@@ -273,31 +287,44 @@ function fakes(w: World, steps: Step[]) {
     return vexpect(v, msg);
   };
 
-  return { page, expect: Object.assign(expect, { soft: expect }) };
+  return {
+    page,
+    request: base.request,
+    expect: Object.assign(expect, { soft: expect }),
+  };
 }
 
 /** Load a spec into a registry; `modules` maps import-specifier suffixes. */
 export function loadSpec(rel: string, opts: Opts = {}) {
   const w: World = { ...opts.world };
   const steps: Step[] = [];
-  const { page, expect } = fakes(w, steps);
+  const { page, request, expect } = fakes(w, steps);
   const tests: Case[] = [];
   const hooks: Fn[] = [];
   const stack: string[] = [];
-  const last = (a: unknown[]) => a.at(-1) as Fn;
 
-  const reg = (title: string, ...a: unknown[]) =>
+  const last = <T extends Fn>(a: (object | T)[]): T => {
+    const fn = a.at(-1);
+
+    if (!isCallable(fn)) {
+      throw new TypeError("Expected a spec callback");
+    }
+
+    return fn;
+  };
+
+  const reg = (title: string, ...a: (object | Fn)[]) =>
     tests.push({ title, describes: [...stack], fn: last(a) });
 
-  const describe = (title: string, ...a: unknown[]) => {
+  const describe = (title: string, ...a: (object | (() => void))[]) => {
     stack.push(title);
     last(a)();
     stack.pop();
   };
 
   const skip = (cond?: unknown, reason?: string) => {
-    if (typeof cond !== "string" && (cond === undefined || cond)) {
-      throw new Skip(reason);
+    if (!isString(cond) && (cond === undefined || Boolean(cond))) {
+      throw new SkipError(reason);
     }
   };
 
@@ -306,11 +333,11 @@ export function loadSpec(rel: string, opts: Opts = {}) {
 
   const info = { attach, annotations: [], project: { name: "chromium" } };
   const beforeEach = (f: Fn) => hooks.push(f);
-  const extra = { setTimeout() {}, info: () => info };
+  const extra = { setTimeout: () => undefined, info: () => info };
   const test = Object.assign(reg, { describe, skip, beforeEach, ...extra });
   const log = (...a: unknown[]) => steps.push({ kind: "log", path: fmt(a) });
 
-  const modules: Record<string, unknown> = {
+  const modules = {
     "@playwright/test": { test, expect },
     vitest: { describe, it: test, test, expect },
     "./base-urls": { adminBaseURL: "http://admin.test" },
@@ -327,19 +354,25 @@ export function loadSpec(rel: string, opts: Opts = {}) {
   };
 
   const require = (id: string) => {
-    const key = Object.keys(modules).find((k) => id.endsWith(k));
+    const match = Object.entries(modules).find(([key]) => id.endsWith(key));
 
-    if (!key) {
+    if (!match) {
       throw new Error(`#2225 harness: unexpected import ${id}`);
     }
 
-    return modules[key];
+    return match[1];
   };
 
   const js = ts.transpileModule(read(rel), { compilerOptions: CJS }).outputText;
   const env = { ...opts.env };
-  const params = ["require", "exports", "console", "process", js];
-  new Function(...params)(require, {}, { ...console, log }, { env });
+
+  const execute = compileFunction(
+    js,
+    ["require", "exports", "console", "process"],
+    { filename: rel },
+  );
+
+  execute(require, {}, { ...console, log }, { env });
 
   async function run(c: Case) {
     steps.length = 0;
@@ -349,12 +382,15 @@ export function loadSpec(rel: string, opts: Opts = {}) {
         await h({ page }, info);
       }
 
-      await c.fn({ page, request: page.request }, info);
+      await c.fn({ page, request }, info);
 
       return { outcome: "passed", error: "", steps: [...steps] };
     } catch (error_) {
-      const outcome = error_ instanceof Skip ? "skipped" : "failed";
-      const error = String((error_ as Error)?.message);
+      const outcome = error_ instanceof SkipError ? "skipped" : "failed";
+
+      const error = String(
+        isObject(error_) && "message" in error_ ? error_.message : undefined,
+      );
 
       return { outcome, error, steps: [...steps] };
     }
@@ -367,18 +403,19 @@ export function loadSpec(rel: string, opts: Opts = {}) {
 export async function runOne(rel: string, re: RegExp | number, o: Opts = {}) {
   const spec = loadSpec(rel, o);
 
-  const found =
-    typeof re === "number"
-      ? spec.tests.slice(re, re + 1)
-      : spec.tests.filter((t) => re.test(t.title));
+  const found = isNumber(re)
+    ? spec.tests.slice(re, re + 1)
+    : spec.tests.filter((t) => re.test(t.title));
 
   const titles = fmt(found.map((t) => t.title));
 
-  if (found.length !== 1) {
+  const [selected] = found;
+
+  if (found.length !== 1 || !selected) {
     throw new Error(`want one ${re} in ${rel}: ${titles}`);
   }
 
-  return { ...(await spec.run(found[0]!)), title: found[0]!.title };
+  return { ...(await spec.run(selected)), title: selected.title };
 }
 
 /** Recorded expect steps whose locator matches `re` and matcher+args `m`. */

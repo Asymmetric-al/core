@@ -136,19 +136,23 @@ function grep(args: string[], pathspecs: string[]): Hit[] {
   }
 
   if (result.status !== 0) {
-    throw new Error(`git grep failed: ${args}`);
+    throw new Error(`git grep failed: ${args.join(",")}`);
   }
 
   return result.stdout
     .split("\n")
     .filter(Boolean)
     .map((raw) => {
-      const match = /^(.*?):(\d+):(.*)$/.exec(raw) as RegExpExecArray;
+      const match = /^(.*?):(\d+):(.*)$/.exec(raw);
+
+      if (match?.[1] === undefined || match[3] === undefined) {
+        throw new TypeError(`unparseable git grep line: ${raw}`);
+      }
 
       return {
-        file: match[1] as string,
+        file: match[1],
         line: Number(match[2]),
-        text: match[3] as string,
+        text: match[3],
       };
     })
     .filter((hit) => !hit.file.startsWith(ACCEPTANCE_DIR));

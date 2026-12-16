@@ -19,6 +19,7 @@ import type {
   TestError,
 } from "@playwright/test/reporter";
 import { afterAll, it } from "vitest";
+import { z } from "zod";
 
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
@@ -137,7 +138,7 @@ export function run(
 
     const lines = fs.readFileSync(f, "utf-8").trim().split("\n");
 
-    return lines.map((l) => JSON.parse(l) as string[]);
+    return lines.map((l) => z.array(z.string()).parse(JSON.parse(l)));
   };
 
   return {
@@ -226,7 +227,9 @@ type Stats = Partial<Omit<JSONReport["stats"], "startTime" | "duration">>;
 export function report(
   specs: JSONReportSpec[],
   o: { errors?: TestError[]; stats?: Stats } = {},
-): JSONReport {
+): Omit<JSONReport, "config"> & {
+  config: Pick<JSONReport["config"], "projects">;
+} {
   const all = specs.flatMap((s) => s.tests);
 
   const count = (s: JSONReportTest["status"]) =>
@@ -252,7 +255,7 @@ export function report(
     specs: [],
   };
 
-  const config = { projects: [] } as unknown as JSONReport["config"];
+  const config = { projects: [] };
 
   return {
     config,

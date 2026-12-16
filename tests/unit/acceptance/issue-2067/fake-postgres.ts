@@ -91,13 +91,17 @@
 
 import { createRequire } from "node:module";
 
+import { z } from "zod";
+
 import { isObject, isString } from "../../helpers/workflow-values";
 import { READER_ROLE, contractFunction } from "./document-cutover-contract";
 import { fakeDb } from "./fake-supabase";
 
 import type { DocumentCutoverRoute } from "./document-cutover-contract";
+import type { FakeTableRow } from "./fake-supabase";
+import type { PoolConfig } from "pg";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, string | boolean | undefined>;
 
 export { READER_ROLE } from "./document-cutover-contract";
 
@@ -158,13 +162,13 @@ export interface FakePgConnectAttempt {
    * The config object the gate passed, minus connectionString (which carries
    * the password), e.g. to assert it never sets `ssl: false` (#2169 round 3).
    */
-  gateConfig: Record<string, unknown>;
+  gateConfig: Omit<PoolConfig, "connectionString" | "password">;
 }
 
 export interface FakePgData {
   schemaVersion: () => string | null;
   userCount: () => number;
-  tableRows(table: string): Row[];
+  tableRows: (table: string) => FakeTableRow[];
   mode: () => string;
 }
 
@@ -871,7 +875,9 @@ function routeRow(
     }
 
     case "table": {
-      const table = String(args[0] ?? "");
+      const value = args[0];
+      const text = String(value);
+      const table = value === null || value === undefined ? "" : text;
 
       if (!PROTOTYPE_TABLES.some((name) => name === table)) {
         throw new FakePgError(
@@ -931,6 +937,10 @@ function routeRow(
           ).length,
         ),
       };
+    }
+
+    default: {
+      throw new Unsupported(`unknown function route ${fn}`);
     }
   }
 }
@@ -1180,43 +1190,30 @@ async function dispatch(
 // pg module surface (Client, Pool)
 // ---------------------------------------------------------------------------
 
-type ConnectionConfig =
-  | string
-  | { connectionString?: string; user?: string; [key: string]: unknown }
-  | undefined;
+type ConnectionConfig = string | PoolConfig | undefined;
 
 const pgRequire = createRequire(import.meta.url);
 
-type ConnectionParametersCtor = new (
-  config: unknown,
-) => Record<string, unknown>;
-
 /** The real driver's resolver (pg 8.x), or null if pg is not installed. */
-function connectionParametersCtor(): ConnectionParametersCtor | null {
-  try {
-    return pgRequire(
-      "pg/lib/connection-parameters.js",
-    ) as ConnectionParametersCtor;
-  } catch {
-    return null;
-  }
-}
-
 function resolveEffective(
   config: ConnectionConfig,
 ): EffectiveConnection | null {
-  const Ctor = connectionParametersCtor();
-
-  if (!Ctor) {
-    return null;
-  }
-
   try {
-    const params = new Ctor(config);
+    const ctor: unknown = pgRequire("pg/lib/connection-parameters.js");
+
+    if (typeof ctor !== "function") {
+      return null;
+    }
+
+    const params: unknown = Reflect.construct(ctor, [config]);
     const out: EffectiveConnection = {};
 
     for (const field of EFFECTIVE_FIELDS) {
-      const value = params[field];
+      const value: unknown = Object.getOwnPropertyDescriptor(
+        params,
+        field,
+      )?.value;
+
       out[field] = isObject(value) ? JSON.stringify(value) : value;
     }
 
@@ -1227,21 +1224,20 @@ function resolveEffective(
 }
 
 /** Effective params now, and the fields that change once PG* vars are gone. */
-export function effectiveConnection(config: ConnectionConfig): {
-  effective: EffectiveConnection | null;
-  pgEnvInfluence: EffectiveField[];
-} {
+export function effectiveConnection(config: ConnectionConfig) {
   const effective = resolveEffective(config);
   const pgKeys = Object.keys(process.env).filter((key) => key.startsWith("PG"));
 
   if (!effective || pgKeys.length === 0) {
-    return { effective, pgEnvInfluence: [] };
+    const pgEnvInfluence: EffectiveField[] = [];
+
+    return { effective, pgEnvInfluence };
   }
 
   const saved = pgKeys.map((key) => [key, process.env[key]] as const);
 
   for (const key of pgKeys) {
-    delete process.env[key];
+    Reflect.deleteProperty(process.env, key);
   }
 
   let clean: EffectiveConnection | null;
@@ -1263,11 +1259,16 @@ export function effectiveConnection(config: ConnectionConfig): {
 
 function parsedUrlUser(connectionString: string): string | undefined {
   try {
-    const parse = (
-      createRequire(pgRequire.resolve("pg/package.json"))(
-        "pg-connection-string",
-      ) as { parse: (value: string) => { user?: string | null } }
-    ).parse;
+    const parse = z
+      .function({
+        input: [z.string()],
+        output: z.looseObject({ user: z.string().nullish() }),
+      })
+      .parse(
+        createRequire(pgRequire.resolve("pg/package.json"))(
+          "pg-connection-string",
+        ),
+      );
 
     return parse(connectionString).user ?? undefined;
   } catch {
@@ -1320,11 +1321,21 @@ function sessionUserFor(
   return { connectionString, user: dot === -1 ? user : user.slice(0, dot) };
 }
 
+function publicConfig({
+  connectionString: _url,
+  password: _password,
+  ...rest
+}: PoolConfig) {
+  return rest;
+}
+
 type QueryArg = string | { text: string; values?: unknown[] };
 
-export function createFakePgModule(
-  state: FakePgState,
-): Record<string, unknown> {
+type QueryCallback = (
+  ...args: [error: unknown] | [error: null, result: FakePgResult]
+) => void;
+
+export function createFakePgModule(state: FakePgState) {
   class Client {
     private readonly config: ConnectionConfig;
     private user: string | null = null;
@@ -1345,13 +1356,7 @@ export function createFakePgModule(
           : [],
         effective,
         pgEnvInfluence,
-        gateConfig: isObject(this.config)
-          ? Object.fromEntries(
-              Object.entries(this.config).filter(
-                ([key]) => key !== "connectionString" && key !== "password",
-              ),
-            )
-          : {},
+        gateConfig: isObject(this.config) ? publicConfig(this.config) : {},
       });
 
       try {
@@ -1405,8 +1410,8 @@ export function createFakePgModule(
 
     async query(
       arg: QueryArg,
-      values?: unknown[] | ((...a: unknown[]) => void),
-      callback?: (...a: unknown[]) => void,
+      values?: unknown[] | QueryCallback,
+      callback?: QueryCallback,
     ): Promise<FakePgResult> {
       if (this.ended || this.user === null) {
         throw new FakePgError(
@@ -1420,7 +1425,8 @@ export function createFakePgModule(
       const params =
         (isObject(arg) && arg.values) || (Array.isArray(values) ? values : []);
 
-      const cb = typeof values === "function" ? values : callback;
+      const cb =
+        values === undefined || Array.isArray(values) ? callback : values;
 
       try {
         const out = await dispatch(
@@ -1509,6 +1515,6 @@ export function createFakePgModule(
 }
 
 /** `vi.mock("pg", ...)` factory body for the #2067 suite. */
-export function mockPgModule(): Record<string, unknown> {
+export function mockPgModule() {
   return createFakePgModule(fakePg);
 }

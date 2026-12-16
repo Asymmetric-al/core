@@ -671,7 +671,9 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
 
     expect(forced).not.toBe(def);
     await db.query(`begin; ${forced}; set local role tenant_guard`);
-    await expect(db.query(enter(a))).rejects.toThrow();
+    await expect(db.query(enter(a))).rejects.toThrow(
+      "tenant_guard: tenant setting did not read back",
+    );
     await db.query("rollback");
   });
 });

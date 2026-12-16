@@ -15,6 +15,16 @@ const git = (cmd: string) =>
 const SPEC =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm;
 
+function specifiers(file: string) {
+  return [...read(file).matchAll(SPEC)].map(([, specifier]) => {
+    if (specifier === undefined) {
+      throw new TypeError(`Missing module specifier in ${file}`);
+    }
+
+    return specifier;
+  });
+}
+
 const ORACLE =
   /^(?:packages|apps)\/[^/]+\/tests\/oracles\/(?:[^/]+\/)*[^/]+\.oracle\.ts$/;
 
@@ -32,12 +42,12 @@ describe("#492 criterion 13: wired only through the auth context (amended by AL-
     expect(files.length).toBeGreaterThan(100);
 
     const wired = files.filter((f) =>
-      [...read(f).matchAll(SPEC)].some(([, s]) =>
-        s!.startsWith(".")
-          ? `${path.posix.normalize(path.posix.join(path.posix.dirname(f), s!))}/`.startsWith(
+      specifiers(f).some((s) =>
+        s.startsWith(".")
+          ? `${path.posix.normalize(path.posix.join(path.posix.dirname(f), s))}/`.startsWith(
               `${CAP_DIR}/`,
             )
-          : /^@asym\/auth\/capabilities(\/|$)/.test(s!),
+          : /^@asym\/auth\/capabilities(\/|$)/.test(s),
       ),
     );
 
@@ -53,7 +63,7 @@ describe("#492 criterion 13: wired only through the auth context (amended by AL-
     ).toEqual(["packages/auth/tests/oracles/capability-grants.oracle.ts"]);
     expect(
       sources.filter((f) =>
-        [...read(f).matchAll(SPEC)].some(([, s]) => ORACLE_SPECIFIER.test(s!)),
+        specifiers(f).some((s) => ORACLE_SPECIFIER.test(s)),
       ),
       "AL-2973: no file under packages or apps imports an oracle file, so an oracle opens no route from shipped code to the registry",
     ).toEqual([]);

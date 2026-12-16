@@ -10,16 +10,11 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import * as H from "../issue-492/harness";
 
 import type { AuthenticatedContext } from "../../../../packages/auth/context";
-
-// Same seam as packages/auth/context.require.test.ts: context.ts loads the admin client.
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: null, error: null })),
-}));
 
 const DIR = "tests/fixtures/capability-registry";
 const FIXTURE = "authenticated-context.ts";

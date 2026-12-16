@@ -18,13 +18,11 @@ export default mergeConfig(base, {
       name: "acc-2224-image-utils-mutant",
       enforce: "pre" as const,
       load(id: string) {
-        const file = id.split("?")[0]!.replaceAll("\\", "/");
+        const file = id.replace(/\?.*$/s, "").replaceAll("\\", "/");
 
-        if (mutant && file.endsWith("/packages/lib/image-utils.ts")) {
-          return readFileSync(mutant, "utf-8");
-        }
-
-        return undefined;
+        return mutant && file.endsWith("/packages/lib/image-utils.ts")
+          ? readFileSync(mutant, "utf-8")
+          : undefined;
       },
     },
   ],

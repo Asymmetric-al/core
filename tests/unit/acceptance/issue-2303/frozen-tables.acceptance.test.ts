@@ -28,13 +28,13 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const file = (m: string) => `${H.CAP_DIR}/${m}.ts`;
 
 /** Table -> [module, the `as const satisfies` type text kept inside the call, if any]. */
-const FIVE: Record<string, [string, string?]> = {
+const FIVE = {
   CAPABILITY_REGISTRY: ["registry", "Record<string, CapabilityMeta>"],
   CAPABILITY_BUNDLES: ["bundles", "Record<string, readonly Capability[]>"],
   ROLE_DEFAULT_BUNDLES: ["bundles"],
   UNSPECIALIZED_ASSIGNMENT_BUNDLES: ["effective-capabilities"],
   NAMED_SUBJECTS: ["effective-capabilities"],
-};
+} satisfies Record<string, [string, string?]>;
 
 const EXPORTED = [
   "CAPABILITY_REGISTRY",
@@ -48,19 +48,22 @@ function unfrozen(
   path: string,
   seen = new Set<object>(),
 ): string[] {
-  if (typeof value !== "object" || value === null || seen.has(value)) {
+  if (!isObject(value) || seen.has(value)) {
     return [];
   }
 
   seen.add(value);
 
-  const own: string[] = Reflect.ownKeys(value).flatMap((k) =>
-    unfrozen(
-      (value as Record<PropertyKey, unknown>)[k],
-      `${path}.${String(k)}`,
-      seen,
-    ),
-  );
+  const own = Reflect.ownKeys(value).flatMap((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    const child: unknown =
+      descriptor?.get === undefined
+        ? descriptor?.value
+        : descriptor.get.call(value);
+
+    return unfrozen(child, `${path}.${String(key)}`, seen);
+  });
 
   return Object.isFrozen(value) ? own : [path, ...own];
 }
@@ -85,7 +88,7 @@ type Tables = {
   REG: ReturnType<typeof table>;
   B: ReturnType<typeof table>;
   RDB: ReturnType<typeof table>;
-  resolve: (...args: unknown[]) => unknown;
+  resolve: Awaited<ReturnType<typeof H.loadResolver>>;
 };
 
 /** A fresh module graph, so a write that succeeds cannot leak into another case. */
@@ -93,13 +96,13 @@ async function fresh(): Promise<Tables> {
   vi.resetModules();
   const registry = await H.loadRegistry();
   const bundles = await H.loadBundles();
-  const eff = await H.load("effective-capabilities");
+  const resolve = await H.loadResolver();
 
   return {
     REG: table(registry.CAPABILITY_REGISTRY),
     B: table(bundles.CAPABILITY_BUNDLES),
     RDB: table(bundles.ROLE_DEFAULT_BUNDLES),
-    resolve: eff.resolveEffectiveCapabilities,
+    resolve,
   };
 }
 
@@ -110,7 +113,7 @@ const PROBES: [string, object][] = [
 ];
 
 const WANT = Object.fromEntries([
-  ...H.SUBJECTS.map((s) => [s, H.expected(s)]),
+  ...H.SUBJECTS.map((s): [string, string[]] => [s, H.expected(s)]),
   ["staff, no subrole", H.sorted(H.members(H.BUNDLES, "donor_care"))],
 ]);
 
@@ -274,37 +277,66 @@ describe("#2303 criterion 9: the exported tables are deep-frozen at module load"
     },
   );
 
-  const MUTATIONS: [string, (t: Tables) => unknown][] = [
+  const MUTATIONS: [string, (t: Tables) => void][] = [
     [
       "write a nested registry field",
-      (t) => (table(t.REG["contributions.view_detail"]).label = "x"),
+      (t) => {
+        table(t.REG["contributions.view_detail"]).label = "x";
+      },
     ],
     [
       "add a registry key",
-      (t) => (t.REG["admin.root"] = t.REG["permissions.view"]),
+      (t) => {
+        t.REG["admin.root"] = t.REG["permissions.view"];
+      },
     ],
-    ["delete a registry key", (t) => delete t.REG["permissions.view"]],
+    [
+      "delete a registry key",
+      (t) => {
+        delete t.REG["permissions.view"];
+      },
+    ],
     [
       "push a capability into a bundle",
-      (t) => list(t.B.donor_care).push(H.APPROVE),
+      (t) => {
+        list(t.B.donor_care).push(H.APPROVE);
+      },
     ],
     [
       "overwrite a bundle element",
-      (t) => (list(t.B.staff_base)[0] = H.APPROVE),
+      (t) => {
+        list(t.B.staff_base)[0] = H.APPROVE;
+      },
     ],
-    ["add a bundle", (t) => (t.B.root = [H.APPROVE])],
+    [
+      "add a bundle",
+      (t) => {
+        t.B.root = [H.APPROVE];
+      },
+    ],
     [
       "reassign a subject's bundles",
-      (t) => (t.RDB["member:donor"] = ["contribution_admin"]),
+      (t) => {
+        t.RDB["member:donor"] = ["contribution_admin"];
+      },
     ],
     [
       "push a bundle into a subject",
-      (t) => list(t.RDB["member:missionary"]).push("contribution_admin"),
+      (t) => {
+        list(t.RDB["member:missionary"]).push("contribution_admin");
+      },
     ],
-    ["delete a subject", (t) => delete t.RDB.tenant_admin],
+    [
+      "delete a subject",
+      (t) => {
+        delete t.RDB.tenant_admin;
+      },
+    ],
     [
       "truncate a subject's bundles",
-      (t) => (list(t.RDB.tenant_admin).length = 0),
+      (t) => {
+        list(t.RDB.tenant_admin).length = 0;
+      },
     ],
   ];
 

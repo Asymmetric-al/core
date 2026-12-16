@@ -18,6 +18,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { isObject, isString } from "../../helpers/workflow-values";
+
 import { allowlistedOwner, authorizationFor } from "./command-harness";
 import {
   InMemoryDocumentCutoverProofStore,
@@ -54,15 +56,13 @@ async function approve(ownerRole: string) {
     now: () => new Date(COMPLETED_AT.getTime() + 60_000),
   } satisfies Parameters<typeof recordDocumentCutoverApproval>[0];
 
-  let error: unknown = null;
-
   try {
     await recordDocumentCutoverApproval(input);
-  } catch (error_) {
-    error = error_;
+  } catch (error) {
+    return { error, stored: await store.list() };
   }
 
-  return { error, stored: await store.list() };
+  return { error: null, stored: await store.list() };
 }
 
 describe("issue #2067 addendum 4 — criterion 8 (m2): the library checks the owner role", () => {
@@ -77,10 +77,15 @@ describe("issue #2067 addendum 4 — criterion 8 (m2): the library checks the ow
     expect(allowlistedOwner().role).not.toBe(WRONG_ROLE);
     const { error, stored } = await approve(WRONG_ROLE);
     expect(error).not.toBeNull();
-    const { code, message } = error as { code?: unknown; message?: unknown };
+
+    const code = isObject(error) && "code" in error ? error.code : undefined;
+
+    const message =
+      isObject(error) && "message" in error ? error.message : undefined;
+
     expect(
       code === "owner_unauthorized" ||
-        (typeof message === "string" && /role/i.test(message)),
+        (isString(message) && /role/i.test(message)),
       `unexpected rejection: ${String(message)}`,
     ).toBe(true);
     expect(stored).toEqual([]);

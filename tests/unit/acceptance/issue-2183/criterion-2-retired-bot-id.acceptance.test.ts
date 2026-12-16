@@ -69,9 +69,7 @@ describe("issue #2183 done criterion 2", () => {
         ["authorizeEveGithubActor", /authorizeEveGithubActor/],
         ["APPROVED_PR_AUTOMATION_BOT_IDS", /APPROVED_PR_AUTOMATION_BOT_IDS/],
       ] satisfies [string, RegExp][]
-    )
-      .filter(([, pattern]) => !pattern.test(source))
-      .map(([name]) => name);
+    ).flatMap(([name, pattern]) => (pattern.test(source) ? [] : [name]));
 
     expect(
       missing,

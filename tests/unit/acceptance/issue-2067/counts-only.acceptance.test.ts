@@ -46,6 +46,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The census must count seeded rows without leaking their distinctive fields. The rows exist only in the in-memory reader.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -128,15 +129,7 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
     seedDistinctiveTarget();
     fakeDb.schemaVersion = "20260704140000";
 
-    const pg = createFakePgModule(fakePg) as {
-      Client: new (url: string) => {
-        connect: () => Promise<void>;
-        query: (
-          text: string,
-          values?: unknown[],
-        ) => Promise<{ rows: Record<string, unknown>[] }>;
-      };
-    };
+    const pg = createFakePgModule(fakePg);
 
     const client = new pg.Client(fakeDatabaseUrl(READER_ROLE));
     await client.connect();

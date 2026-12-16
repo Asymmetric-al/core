@@ -40,7 +40,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
+import { z } from "zod";
+import { isObject, isString } from "../../helpers/workflow-values";
 import * as E from "../../helpers/github-expression";
 import * as W from "../../helpers/workflow-yaml";
 
@@ -70,7 +71,7 @@ export const ciJobs = () => W.workflowJobs(ciDoc(), CI);
 export function commentJob(): W.WorkflowJob {
   const job = ciJobs()[JOB_ID];
 
-  if (!job || typeof job !== "object") {
+  if (!isObject(job)) {
     throw new Error(
       `${CI} has no \`${JOB_ID}\` job (spec §2 I1: append it after ci-gate)`,
     );
@@ -80,7 +81,7 @@ export function commentJob(): W.WorkflowJob {
 }
 
 export function runSteps(job: W.WorkflowJob): W.WorkflowStep[] {
-  return W.allSteps(job).filter((step) => typeof step.run === "string");
+  return W.allSteps(job).filter((step) => isString(step.run));
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +121,7 @@ export function sameRepoPrGithub(v: PullRequestValues): E.ExprValue {
   return {
     event_name: "pull_request",
     repository: REPO,
-    repository_owner: REPO.split("/")[0]!,
+    repository_owner: REPO.replace(/\/.*/s, ""),
     server_url: SERVER_URL,
     api_url: "https://api.github.com",
     run_id: v.runId,
@@ -161,7 +162,16 @@ export function ifContext(
   result: string,
   runCancelled: boolean,
 ): E.EvalContext {
-  const g = github as Record<string, E.ExprValue> & { event: object };
+  if (!isObject(github) || Array.isArray(github)) {
+    throw new TypeError("Expected a GitHub context");
+  }
+
+  const g = github;
+
+  if (!isObject(g.event) || Array.isArray(g.event)) {
+    throw new TypeError("Expected an event payload");
+  }
+
   const event = { pull_request: null, ...g.event };
 
   return {
@@ -200,7 +210,7 @@ export function renderEnvValue(value: string, ctx: E.EvalContext): string {
       return "";
     }
 
-    return typeof result === "object" ? JSON.stringify(result) : String(result);
+    return isObject(result) ? JSON.stringify(result) : String(result);
   });
 }
 
@@ -237,6 +247,28 @@ export type FakeState = {
   faults: Fault[];
   calls: ApiCall[];
 };
+
+const simulatedRun = z.looseObject({
+  calls: z.array(
+    z.looseObject({
+      method: z.string(),
+      path: z.string(),
+      query: z.record(z.string(), z.string()),
+      body: z.string().optional(),
+      token: z.string(),
+      via: z.string(),
+      argv: z.array(z.string()),
+    }),
+  ),
+  comments: z.array(
+    z.looseObject({
+      id: z.number(),
+      login: z.string(),
+      body: z.string(),
+      patched: z.boolean().optional(),
+    }),
+  ),
+});
 
 const WRITE_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 export const isWrite = (call: ApiCall) => WRITE_METHODS.has(call.method);
@@ -593,7 +625,10 @@ export function markerBody(conclusion: string, v: PullRequestValues): string {
 }
 
 /** Shell argv for a `run:` step, as the hosted runner builds it. */
-function shellArgv(step: W.WorkflowStep, job: W.WorkflowJob): string[] {
+function shellArgv(
+  step: W.WorkflowStep,
+  job: W.WorkflowJob,
+): [string, ...string[]] {
   const { shell, workingDirectory } = W.resolveRunSettings(step, job);
 
   if (workingDirectory.value !== undefined) {
@@ -708,13 +743,13 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
     let failed = false;
 
     for (const step of W.allSteps(job)) {
-      if (typeof step.uses === "string") {
-        throw new Error(
+      if (isString(step.uses)) {
+        throw new TypeError(
           `${JOB_ID} step uses ${step.uses}: actions are not modelled (spec §1: no uses: steps)`,
         );
       }
 
-      if (typeof step.run !== "string") {
+      if (!isString(step.run)) {
         continue;
       }
 
@@ -745,7 +780,7 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
       writeFileSync(script, step.run);
       const [shell, ...flags] = shellArgv(step, job);
 
-      const proc = spawnSync(path.join(toolDir, shell!), [...flags, script], {
+      const proc = spawnSync(path.join(toolDir, shell), [...flags, script], {
         cwd: workDir,
         encoding: "utf-8",
         timeout: 30_000,
@@ -776,8 +811,8 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
       const status = proc.status ?? 1;
       steps.push({
         status,
-        stdout: String(proc.stdout ?? ""),
-        stderr: String(proc.stderr ?? ""),
+        stdout: proc.stdout ?? "",
+        stderr: proc.stderr ?? "",
         continueOnError,
       });
 
@@ -786,7 +821,9 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
       }
     }
 
-    const final = JSON.parse(readFileSync(statePath, "utf-8")) as FakeState;
+    const final = simulatedRun.parse(
+      JSON.parse(readFileSync(statePath, "utf-8")),
+    );
 
     return {
       jobRan: true,
@@ -802,25 +839,27 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
   }
 }
 
-/** Bodies of the comments a run created. */
-export const posted = (out: SimulateOutcome) =>
-  out.writes.filter((c) => c.method === "POST").map((c) => postedText(c));
-
 function postedText(call: ApiCall): string {
   if (call.body === undefined) {
     return "";
   }
 
   try {
-    const parsed = JSON.parse(call.body) as { body?: unknown };
+    const parsed: unknown = JSON.parse(call.body);
 
-    return typeof parsed.body === "string" ? parsed.body : call.body;
+    return isObject(parsed) && "body" in parsed && isString(parsed.body)
+      ? parsed.body
+      : call.body;
   } catch {
     return call.body;
   }
 }
 
+/** Bodies of the comments a run created. */
+export const posted = (out: SimulateOutcome) =>
+  out.writes.filter((c) => c.method === "POST").map((c) => postedText(c));
 /** Marker comments by the bot (starts with the marker), as the job must see them. */
+
 export const botMarkers = (comments: FakeComment[]) =>
   comments.filter((c) => c.login === BOT && c.body.startsWith(MARKER));
 

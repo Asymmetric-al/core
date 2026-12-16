@@ -160,18 +160,15 @@ async function post(req: Request) {
   return await POST(req);
 }
 
-async function rejected(req: Request, status: number) {
-  const response = await post(req);
-  expect(response.status).toBe(status);
+async function checkRejection(response: Response) {
+  const error: unknown = expect.any(String);
   expect(response.headers.get("content-type")).toContain("application/json");
-  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
+  await expect(response.json()).resolves.toEqual({ error });
   expect(h.upload).not.toHaveBeenCalled();
   expect(h.uploadToSignedUrl).not.toHaveBeenCalled();
 }
 
-async function stored(req: Request, _purpose = "avatars", ext = "webp") {
-  const response = await post(req);
-  expect(response.status).toBe(201);
+async function checkStored(response: Response, req: Request, ext = "webp") {
   const body: unknown = await response.json();
   expect(body).toEqual({
     assetId: ASSET_ID,
@@ -252,15 +249,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  const requests = vi.mocked(globalThis.fetch).mock.calls.length;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+
+  if (requests > 0) {
+    throw new Error("Unexpected fetch during image upload");
+  }
 });
 
 describe("#2308 missionary avatar and cover uploads (A)", () => {
   it.each(["", "asym_e2e_auth_missionary=fake-signed-session"])(
     "C1: a request with no session, neither a bearer nor the session cookie, returns 401 before auth/client lookup, cookie=%s",
     async (cookie) => {
-      await rejected(request({ token: null, cookie }), 401);
+      const response = await post(request({ token: null, cookie }));
+      expect(response.status).toBe(401);
+      await checkRejection(response);
       expect(h.auth).not.toHaveBeenCalled();
       expect(h.client).not.toHaveBeenCalled();
     },
@@ -270,8 +274,11 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     "C2: rejected bearer %s returns 401 without storage",
     async (token) => {
       context.isAuthenticated = false;
-      await rejected(request({ token }), 401);
-      expect(h.auth).toHaveBeenCalled();
+      const req = request({ token });
+      const response = await post(req);
+      expect(response.status).toBe(401);
+      await checkRejection(response);
+      expect(h.auth).toHaveBeenCalledWith(req);
       expect(h.from).not.toHaveBeenCalled();
     },
   );
@@ -279,7 +286,9 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   it("C3: donor avatar stores the 1 KB crop through custody and returns 201 { url, path, assetId }", async () => {
     const file = image();
     const req = request({ file });
-    await stored(req);
+    const response = await post(req);
+    expect(response.status).toBe(201);
+    await checkStored(response, req);
     expect(h.auth).toHaveBeenCalledWith(req);
     const call = h.uploadToSignedUrl.mock.calls[0];
 
@@ -295,46 +304,67 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
 
   it.each(["avatars/../covers", "other-user"])(
     "C4: client path %s cannot reach the object key",
-    async (path) => await rejected(request({ path }), 400),
+    async (path) => {
+      const response = await post(request({ path }));
+      expect(response.status).toBe(400);
+      await checkRejection(response);
+    },
   );
 
   it.each(["email-assets", "arbitrary-bucket"])(
     "C5: bucket %s is rejected",
-    async (bucket) => await rejected(request({ bucket }), 400),
+    async (bucket) => {
+      const response = await post(request({ bucket }));
+      expect(response.status).toBe(400);
+      await checkRejection(response);
+    },
   );
 
   it("C5: missing bucket defaults to profiles", async () => {
-    await stored(request({ bucket: null }));
+    const req = request({ bucket: null });
+    const response = await post(req);
+    expect(response.status).toBe(201);
+    await checkStored(response, req);
   });
 
   it("C6: cover upload is rejected on donor-only upload route", async () => {
     context.role = "missionary";
     context.memberships = membershipsForRole("missionary", TENANT);
-    await rejected(request({ path: "covers" }), 403);
+    const response = await post(request({ path: "covers" }));
+    expect(response.status).toBe(403);
+    await checkRejection(response);
   });
 
   it("C6: a cover upload from a non-missionary gets 403", async () => {
-    await rejected(request({ path: "covers" }), 403);
+    const response = await post(request({ path: "covers" }));
+    expect(response.status).toBe(403);
+    await checkRejection(response);
   });
 
   it("C7: missing file returns 400", async () => {
-    await rejected(request({ file: null }), 400);
+    const response = await post(request({ file: null }));
+    expect(response.status).toBe(400);
+    await checkRejection(response);
   });
 
   it("C7: text/plain returns 415", async () => {
-    await rejected(
+    const response = await post(
       request({ file: new File(["text"], "text.txt", { type: "text/plain" }) }),
-      415,
     );
+
+    expect(response.status).toBe(415);
+    await checkRejection(response);
   });
 
   it("C7: PNG declaration with non-PNG bytes returns 415", async () => {
-    await rejected(
+    const response = await post(
       request({
         file: new File(["not PNG"], "fake.png", { type: "image/png" }),
       }),
-      415,
     );
+
+    expect(response.status).toBe(415);
+    await checkRejection(response);
   });
 
   it.each<[keyof typeof signatures, string]>([
@@ -342,11 +372,16 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     ["image/png", "png"],
     ["image/webp", "webp"],
   ])("C8: matching %s bytes store through custody", async (type, ext) => {
-    await stored(request({ file: image(type) }), "avatars", ext);
+    const req = request({ file: image(type) });
+    const response = await post(req);
+    expect(response.status).toBe(201);
+    await checkStored(response, req, ext);
   });
 
   it("C8: GIF is rejected with 415 under media custody", async () => {
-    await rejected(request({ file: image("image/gif") }), 415);
+    const response = await post(request({ file: image("image/gif") }));
+    expect(response.status).toBe(415);
+    await checkRejection(response);
   });
 
   it("accepts a 4 MB multipart file at the donor mount and refuses one byte more", async () => {
@@ -375,7 +410,10 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
 
     const file = image("image/webp", MAX_PROFILE_IMAGE_BYTES);
     expect(file.size).toBe(4_000_000);
-    await stored(request({ file }));
+    const req = request({ file });
+    const response = await post(req);
+    expect(response.status).toBe(201);
+    await checkStored(response, req);
     const call = h.uploadToSignedUrl.mock.calls[0];
 
     if (call === undefined) {
@@ -386,7 +424,12 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   });
 
   it("C9: a cropped upload of 4 MB + 1 byte returns 413", async () => {
-    await rejected(request({ file: image("image/webp", 4_000_000 + 1) }), 413);
+    const response = await post(
+      request({ file: image("image/webp", 4_000_000 + 1) }),
+    );
+
+    expect(response.status).toBe(413);
+    await checkRejection(response);
   });
 
   it("C10: storage rejection returns generic 502 { error }", async () => {
@@ -415,7 +458,9 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       );
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
       h.client.mockResolvedValue(null);
-      await rejected(request(), 503);
+      const response = await post(request());
+      expect(response.status).toBe(503);
+      await checkRejection(response);
     },
   );
 });
@@ -455,9 +500,15 @@ async function observedBody(declaredLength?: string) {
     { highWaterMark: 0 },
   );
 
+  const contentType = encoded.headers.get("content-type");
+
+  if (contentType === null) {
+    throw new TypeError("Missing multipart content type");
+  }
+
   const headers = new Headers({
     authorization: `Bearer ${TOKEN}`,
-    "content-type": encoded.headers.get("content-type")!,
+    "content-type": contentType,
   });
 
   if (declaredLength !== undefined) {
@@ -503,7 +554,9 @@ describe("#2308 body-cap acceptance (A)", () => {
     "caps valid multipart when Content-Length is %s",
     async (_label, length) => {
       const { req, observed } = await observedBody(length);
-      await rejected(req, 413);
+      const response = await post(req);
+      expect(response.status).toBe(413);
+      await checkRejection(response);
       expect(observed.bytes).toBeGreaterThan(BODY_CAP);
       expect(observed.bytes).toBeLessThanOrEqual(BODY_CAP + CHUNK_BYTES);
       expect(observed.cancelled).toBe(true);
@@ -514,7 +567,9 @@ describe("#2308 body-cap acceptance (A)", () => {
   it("returns 401 for rejected auth before checking an oversized declaration", async () => {
     context.isAuthenticated = false;
     const { req, observed } = await observedBody(String(BODY_CAP + 1));
-    await rejected(req, 401);
+    const response = await post(req);
+    expect(response.status).toBe(401);
+    await checkRejection(response);
     expect(h.auth).toHaveBeenCalledWith(req);
     expect(observed.reads).toBe(0);
     expect(observed.bytes).toBe(0);

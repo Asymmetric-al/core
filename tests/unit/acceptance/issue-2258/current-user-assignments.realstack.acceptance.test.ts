@@ -22,6 +22,7 @@
  * each new login in the demo tenant; the resolver takes the surface's role
  * class and prefers no class over another (criterion 17 restated).
  */
+import { strictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -130,7 +131,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         { encoding: "utf-8", env, timeout: 30_000 },
       );
 
-      expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);
+      strictEqual(r.status, 0, `${file}: ${r.error?.message ?? r.stderr}`);
     }
 
     await db.connect();

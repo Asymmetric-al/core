@@ -27,7 +27,6 @@ export type Guard = {
 
 /** Builder-owned (spec §2 I1); does not exist before the #2180 PR. */
 export const GUARD_FILE = "tests/unit/helpers/self-hosted-runner-guard.ts";
-const GUARD_SPECIFIER = "../../helpers/self-hosted-runner-guard";
 export const DOC = "docs/ops/self-hosted-runners.md";
 
 const EXPORTS = [
@@ -38,21 +37,21 @@ const EXPORTS = [
 
 /** Import the guard at run time so a missing file fails each test by name. */
 export async function guard(): Promise<Guard> {
-  let mod: Record<string, unknown>;
+  let mod: typeof import("../../helpers/self-hosted-runner-guard");
 
   try {
-    mod = (await import(/* @vite-ignore */ GUARD_SPECIFIER)) as never;
+    mod = await import("../../helpers/self-hosted-runner-guard");
   } catch (error) {
     return expect.fail(`${GUARD_FILE} is missing: ${String(error)}`);
   }
 
   for (const name of EXPORTS) {
-    expect(typeof mod[name], `${GUARD_FILE} must export ${name}()`).toBe(
+    expect(mod[name], `${GUARD_FILE} must export ${name}()`).toBeTypeOf(
       "function",
     );
   }
 
-  return mod as unknown as Guard;
+  return mod;
 }
 
 export const WORKFLOW_DIR = ".github/workflows";
@@ -83,7 +82,13 @@ export function treeWith(file: string, source: string) {
 export function mutated(file: string, from: string, to: string, count = 1) {
   const tree = realTree();
 
-  return { ...tree, [file]: mutate(tree[file]!, from, to, count) };
+  const source = tree[file];
+
+  if (source === undefined) {
+    throw new TypeError(`Missing workflow ${file}`);
+  }
+
+  return { ...tree, [file]: mutate(source, from, to, count) };
 }
 
 /** A minimal workflow with one job `probe` (indent `runs-on` 4 spaces). */

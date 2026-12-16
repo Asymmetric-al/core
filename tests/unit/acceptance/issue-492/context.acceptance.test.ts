@@ -39,15 +39,15 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
       const hats = { memberships: [financeHat], profileRole: "super_admin" };
       const args = [{ ...H.ctx(selected), ...hats }, undefined, hats];
       let out: unknown = own;
+      let refusal: string | undefined;
 
       try {
         out = resolve(...args);
       } catch (error) {
-        expect(H.CODES).toContain(
-          z.object({ code: z.string() }).parse(error).code,
-        );
+        refusal = z.object({ code: z.string() }).parse(error).code;
       }
 
+      expect([undefined, ...H.CODES]).toContain(refusal);
       expect(out).toEqual(own);
       expect(arity).toBeLessThanOrEqual(2);
     },

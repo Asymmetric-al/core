@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const ROOT = process.cwd();
 const ACC = "tests/unit/acceptance";
@@ -117,7 +118,7 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const read = () => fs.readFileSync(argvFile, "utf-8");
 
   const cliArgv = fs.existsSync(argvFile)
-    ? (JSON.parse(read()) as string[])
+    ? z.array(z.string()).parse(JSON.parse(read()))
     : null;
 
   return { status: run.status, out, cliArgv };

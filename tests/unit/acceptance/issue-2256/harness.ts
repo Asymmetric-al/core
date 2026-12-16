@@ -207,7 +207,11 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
     const assigned = /(?:let|const|var)\s+(\w+)\s*=\s*[\w.\s]*$/.exec(before);
 
     if (assigned) {
-      const name = assigned[1]!;
+      const name = assigned[1];
+
+      if (name === undefined) {
+        throw new TypeError("Missing profile query variable");
+      }
 
       const later = new RegExp(
         String.raw`\b${name}\s*(?:=\s*${name}\s*)?\.(?:eq|neq|in|is|filter|not)\(\s*["'\`](?:tenant_id|role)["'\`]`,

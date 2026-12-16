@@ -110,13 +110,11 @@ function arrayLiterals(block: string, name: string): string[] {
     block,
   );
 
-  if (!match) {
+  if (match?.[1] === undefined) {
     throw new Error(`${name} array not found`);
   }
 
-  return [...(match[1] as string).matchAll(/"([^"]+)"/g)].map(
-    (m) => m[1] as string,
-  );
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[0].slice(1, -1));
 }
 
 const contract = () => getDocumentPurposeContract(PURPOSE_ID);

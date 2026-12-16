@@ -24,12 +24,11 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
       const caps = await H.resolveFor(s);
       expect(caps, s).not.toContain(H.APPROVE);
 
-      if (/^(member|staff):/.test(s)) {
-        expect(
-          caps.filter((c) => H.PERMS.includes(c)),
-          s,
-        ).toEqual([]);
-      }
+      const forbidden = /^(member|staff):/.test(s) ? H.PERMS : [H.APPROVE];
+      expect(
+        caps.filter((c) => forbidden.includes(c)),
+        s,
+      ).toEqual([]);
     }
   });
 

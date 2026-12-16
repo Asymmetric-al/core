@@ -24,7 +24,14 @@ const section = (doc: string, heading: RegExp) => {
     return "";
   }
 
-  const level = /^#+/.exec(lines[at]!)![0].length;
+  const line = lines[at];
+  const headingMatch = line === undefined ? null : /^#+/.exec(line);
+
+  if (!headingMatch) {
+    throw new TypeError("Missing heading marker");
+  }
+
+  const level = headingMatch[0].length;
 
   const end = lines.findIndex(
     (l, i) => i > at && (/^#+ /.exec(l)?.[0].trim().length ?? 99) <= level,

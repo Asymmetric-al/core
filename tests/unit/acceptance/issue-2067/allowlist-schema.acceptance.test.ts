@@ -31,6 +31,8 @@ import path from "node:path";
 
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
+import { isString } from "../../helpers/workflow-values";
+
 import {
   LOCAL_TARGET_ENV,
   cleanTarget,
@@ -45,25 +47,45 @@ import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/
 import type * as NodeFs from "node:fs";
 import type * as NodeFsPromises from "node:fs/promises";
 
-const scripted = vi.hoisted(() => ({
+interface AllowlistFixture {
+  suffix: string;
+  text: string | null;
+}
+
+const scripted = vi.hoisted((): AllowlistFixture => ({
   suffix: "docs/ops/document-cutover/allowlist.json",
-  text: null as string | null,
+  text: null,
 }));
 
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A valid allowlist must reach a clean reader census so schema failures stay distinguishable from database outages. No target is provisioned.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
-function isScriptedAllowlist(target: unknown): boolean {
+function allowlistContents(
+  target:
+    | Parameters<typeof import("node:fs").readFileSync>[0]
+    | Parameters<typeof import("node:fs/promises").readFile>[0],
+): string | null {
   if (scripted.text === null) {
-    return false;
+    return null;
   }
 
-  const value = target instanceof URL ? target.pathname : String(target ?? "");
+  if (
+    !isString(target) &&
+    !Buffer.isBuffer(target) &&
+    !(target instanceof URL)
+  ) {
+    return null;
+  }
 
-  return value.replaceAll("\\", "/").endsWith(scripted.suffix);
+  const value = target instanceof URL ? target.pathname : target.toString();
+
+  return value.replaceAll("\\", "/").endsWith(scripted.suffix)
+    ? scripted.text
+    : null;
 }
 
 function encodeAs(
@@ -74,7 +96,7 @@ function encodeAs(
     | null
     | undefined,
 ): string | Buffer {
-  const encoding = typeof options === "string" ? options : options?.encoding;
+  const encoding = isString(options) ? options : options?.encoding;
 
   return encoding ? text : Buffer.from(text, "utf-8");
 }
@@ -85,14 +107,17 @@ vi.mock("node:fs", async (importOriginal) => {
   const wrapped = {
     ...actual,
     existsSync: (target: Parameters<typeof actual.existsSync>[0]) =>
-      isScriptedAllowlist(target) || actual.existsSync(target),
+      allowlistContents(target) !== null || actual.existsSync(target),
     readFileSync: (
       target: Parameters<typeof actual.readFileSync>[0],
       options: Parameters<typeof actual.readFileSync>[1],
-    ) =>
-      isScriptedAllowlist(target)
-        ? encodeAs(scripted.text as string, options)
-        : actual.readFileSync(target, options),
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? actual.readFileSync(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };
@@ -106,10 +131,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     readFile: async (
       target: Parameters<typeof actual.readFile>[0],
       options: Parameters<typeof actual.readFile>[1],
-    ) =>
-      isScriptedAllowlist(target)
-        ? encodeAs(scripted.text as string, options)
-        : await actual.readFile(target, options),
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? await actual.readFile(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };

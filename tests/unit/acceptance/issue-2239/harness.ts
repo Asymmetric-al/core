@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, expect, it } from "vitest";
-
+import { isObject, isString } from "../../helpers/workflow-values";
+import { z } from "zod";
 import type {
   JSONReport,
   JSONReportSpec,
@@ -57,13 +58,13 @@ export type Run = {
 };
 
 /** Runs the real wrapper once; the fake bun writes `report` (raw text) and exits `exit`. */
-export function wrapper(report: unknown, exit: number): Run {
+export function wrapper(data: unknown, exit: number): Run {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "acc-2239-")));
   dirs.push(cwd);
   const fake = path.join(cwd, ".fake-bun");
   const bin = path.join(fake, "bin");
   fs.mkdirSync(bin, { recursive: true });
-  const text = typeof report === "string" ? report : JSON.stringify(report);
+  const text = isString(data) ? data : JSON.stringify(data);
   fs.writeFileSync(
     path.join(fake, "step.json"),
     JSON.stringify({ report: text, exit }),
@@ -97,15 +98,45 @@ export type Summary = {
   artifacts: { reportPath: string; traces?: string[]; videos?: string[] };
 };
 
+const summarySchema = z.looseObject({
+  ok: z.boolean(),
+  failed: z.array(
+    z.looseObject({
+      test: z.string(),
+      message: z.string(),
+      file: z.string(),
+      line: z.number(),
+      tracePath: z.string().optional(),
+      videoPath: z.string().optional(),
+    }),
+  ),
+  artifacts: z.looseObject({
+    reportPath: z.string(),
+    traces: z.array(z.string()).optional(),
+    videos: z.array(z.string()).optional(),
+  }),
+});
+
 /** stdout is exactly one JSON line with exactly the keys ok/failed/artifacts. */
 export function summary(r: Run): Summary {
   const lines = r.stdout.split("\n");
   expect(lines, `stdout=${r.stdout}\nstderr=${r.stderr}`).toHaveLength(2);
   expect(lines[1]).toBe("");
-  const s = JSON.parse(lines[0]!) as Summary;
+  const [line] = lines;
+
+  if (line === undefined) {
+    throw new SyntaxError("Missing summary line");
+  }
+
+  const s: unknown = JSON.parse(line);
+
+  if (!isObject(s)) {
+    throw new TypeError("Expected a report object");
+  }
+
   expect(Object.keys(s).sort()).toEqual(["artifacts", "failed", "ok"]);
 
-  return s;
+  return summarySchema.parse(s);
 }
 
 export const reportPathOf = (r: Run) =>
@@ -189,14 +220,19 @@ export function suite(
     line?: number;
   } = {},
 ): JSONReportSuite {
-  return {
+  const result: JSONReportSuite = {
     title,
     file,
     line: o.line ?? 0,
     column: 0,
     specs: o.specs ?? [],
-    ...(o.suites ? { suites: o.suites } : {}),
   };
+
+  if (o.suites) {
+    result.suites = o.suites;
+  }
+
+  return result;
 }
 
 export type Counters = {

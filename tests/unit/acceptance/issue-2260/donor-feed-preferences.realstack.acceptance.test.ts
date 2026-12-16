@@ -15,6 +15,7 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import { strictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -123,10 +124,11 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       );
 
       // Do not echo stderr: connection failures may contain credentials.
-      expect(
+      strictEqual(
         r.status,
+        0,
         `migration/bootstrap failed: ${file} (${r.error?.name ?? "psql"})`,
-      ).toBe(0);
+      );
     }
 
     await db.connect();

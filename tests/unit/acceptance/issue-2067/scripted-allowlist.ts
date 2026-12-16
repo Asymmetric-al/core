@@ -17,19 +17,40 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-export const scriptedAllowlist = {
+import { isString } from "../../helpers/workflow-values";
+
+interface AllowlistFixture {
+  suffix: string;
+  text: string | null;
+}
+
+export const scriptedAllowlist: AllowlistFixture = {
   suffix: "docs/ops/document-cutover/allowlist.json",
-  text: null as string | null,
+  text: null,
 };
 
-function isScripted(target: unknown): boolean {
+function allowlistContents(
+  target:
+    | Parameters<typeof import("node:fs").readFileSync>[0]
+    | Parameters<typeof import("node:fs/promises").readFile>[0],
+): string | null {
   if (scriptedAllowlist.text === null) {
-    return false;
+    return null;
   }
 
-  const value = target instanceof URL ? target.pathname : String(target ?? "");
+  if (
+    !isString(target) &&
+    !Buffer.isBuffer(target) &&
+    !(target instanceof URL)
+  ) {
+    return null;
+  }
 
-  return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix);
+  const value = target instanceof URL ? target.pathname : target.toString();
+
+  return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix)
+    ? scriptedAllowlist.text
+    : null;
 }
 
 function encodeAs(
@@ -40,7 +61,7 @@ function encodeAs(
     | null
     | undefined,
 ): string | Buffer {
-  const encoding = typeof options === "string" ? options : options?.encoding;
+  const encoding = isString(options) ? options : options?.encoding;
 
   return encoding ? text : Buffer.from(text, "utf-8");
 }
@@ -52,14 +73,17 @@ export function mockFs(actual: typeof import("node:fs")) {
   const wrapped = {
     ...actual,
     existsSync: (target: Parameters<typeof actual.existsSync>[0]) =>
-      isScripted(target) || existsSync(target),
+      allowlistContents(target) !== null || existsSync(target),
     readFileSync: (
       target: Parameters<typeof actual.readFileSync>[0],
       options: Parameters<typeof actual.readFileSync>[1],
-    ) =>
-      isScripted(target)
-        ? encodeAs(scriptedAllowlist.text as string, options)
-        : readFileSync(target, options),
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? readFileSync(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };
@@ -73,10 +97,13 @@ export function mockFsPromises(actual: typeof import("node:fs/promises")) {
     readFile: async (
       target: Parameters<typeof actual.readFile>[0],
       options: Parameters<typeof actual.readFile>[1],
-    ) =>
-      isScripted(target)
-        ? encodeAs(scriptedAllowlist.text as string, options)
-        : await readFile(target, options),
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? await readFile(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };

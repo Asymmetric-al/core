@@ -62,16 +62,19 @@ describe("issue #2068 done criterion 4: any one gate unmet", () => {
     'criterion 4: "`dark` with cause `launch_gate_unmet`" when only %s is unmet',
     async (gate) => {
       for (const unmet of [false, undefined]) {
-        const status: Record<string, boolean> = allMet();
+        const status = new Map(Object.entries(allMet()));
 
         if (unmet === undefined) {
-          delete status[gate];
+          status.delete(gate);
         } else {
-          status[gate] = unmet;
+          status.set(gate, unmet);
         }
 
         const result = await resolvePurposeAvailability(
-          { purpose_id: PURPOSE_ID, context: contextWith(status) },
+          {
+            purpose_id: PURPOSE_ID,
+            context: contextWith(Object.fromEntries(status)),
+          },
           createFailClosedQualificationPort(),
         );
 

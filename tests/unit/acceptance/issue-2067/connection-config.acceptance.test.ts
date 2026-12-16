@@ -51,6 +51,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { isObject, isString } from "../../helpers/workflow-values";
+
 import {
   LOCAL_TARGET_URL,
   REPO_ROOT,
@@ -73,6 +75,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The gate must expose effective pg settings, rejected attempts and certificate failures without dialing synthetic hosted endpoints.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 vi.mock("node:fs", async (importOriginal) =>
@@ -103,7 +106,7 @@ const marker = (label: string) =>
   ["acc2067", "pgenv", label, Math.random().toString(36).slice(2, 8)].join("-");
 
 /** Every PG* variable pg 8.x reads, set to distinctive values. */
-function distinctivePgEnv(): Record<string, string> {
+function distinctivePgEnv() {
   return {
     PGHOST: `${marker("host")}.invalid`,
     PGPORT: "6999",
@@ -155,7 +158,6 @@ async function go(env: Record<string, string>, setup?: () => void) {
 }
 
 function expectRejectedBeforeConnecting(run: Awaited<ReturnType<typeof go>>) {
-  expect(run.exitCode, run.output).not.toBe(0);
   expect(run.output).toMatch(URL_BLOCKER);
   expect(fakePg.connectAttempts).toEqual([]);
   expect(run.stored).toEqual([]);
@@ -244,6 +246,7 @@ describe("PR #2169 MAJOR-1 (a) — query parameters on the reader URL", () => {
         ),
       });
 
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -269,6 +272,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         DOCUMENT_CUTOVER_DATABASE_URL: url(),
       });
 
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -276,7 +280,15 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
   it.each(Object.keys(distinctivePgEnv()))(
     "control URL with %s set to a distinctive value: still one clean proof, and the effective pg connection is identical to the one without it",
     async (key) => {
-      const pgEnv = { [key]: distinctivePgEnv()[key] as string };
+      const value = Object.entries(distinctivePgEnv()).find(
+        ([name]) => name === key,
+      )?.[1];
+
+      if (value === undefined) {
+        throw new Error(`Unknown pg variable ${key}`);
+      }
+
+      const pgEnv = { [key]: value };
 
       const run = await go({
         ...pgEnv,
@@ -312,6 +324,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         DOCUMENT_CUTOVER_DATABASE_URL: url(),
       });
 
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -341,6 +354,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
     "a Unix socket-path host (%s) is rejected before connecting",
     async (_label, url) => {
       const run = await go({ DOCUMENT_CUTOVER_DATABASE_URL: url() });
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -359,9 +373,16 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
     await new Promise<void>((resolve) => {
       server.listen(0, "127.0.0.1", resolve);
     });
-    const port = (server.address() as { port: number }).port;
 
     try {
+      const address = server.address();
+
+      if (address === null || isString(address)) {
+        throw new Error("Expected a listening TCP socket");
+      }
+
+      const { port } = address;
+
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
         env: {
@@ -374,8 +395,12 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
       });
 
       let output = "";
-      child.stdout.on("data", (chunk) => (output += String(chunk)));
-      child.stderr.on("data", (chunk) => (output += String(chunk)));
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += String(chunk);
+      });
+      child.stderr.on("data", (chunk: Buffer) => {
+        output += String(chunk);
+      });
 
       const status = await new Promise<number | null>((resolve) => {
         child.on("close", resolve);
@@ -495,8 +520,7 @@ describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", (
 
       const run = await go({
         ...pgEnv,
-        ...(url ? { DOCUMENT_CUTOVER_DATABASE_URL: url } : {}),
-        ...(url ? {} : { DOCUMENT_CUTOVER_DATABASE_URL: "" }),
+        DOCUMENT_CUTOVER_DATABASE_URL: url ?? "",
       });
 
       expect(run.exitCode, run.output).not.toBe(0);
@@ -597,7 +621,7 @@ const NON_LOOPBACK_URLS = [
 ] as const;
 
 /** Loopback target: SUPABASE_URL and the reader URL both on 127.0.0.1. */
-function loopbackEnv(databaseUrl: string): Record<string, string> {
+function loopbackEnv(databaseUrl: string) {
   return {
     SUPABASE_URL: LOCAL_TARGET_URL,
     NEXT_PUBLIC_SUPABASE_URL: LOCAL_TARGET_URL,
@@ -609,20 +633,18 @@ function loopbackEnv(databaseUrl: string): Record<string, string> {
  * `rejectUnauthorized` of an `ssl` value as the gate passed it (an object) or
  * as fake-postgres records pg's resolved value (objects are JSON strings).
  */
-function rejectUnauthorizedOf(ssl: unknown): unknown {
+function tlsOptions(ssl: unknown) {
   let value = ssl;
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     try {
-      value = JSON.parse(value) as unknown;
+      value = JSON.parse(value);
     } catch {
-      return undefined;
+      return null;
     }
   }
 
-  return value && typeof value === "object"
-    ? (value as { rejectUnauthorized?: unknown }).rejectUnauthorized
-    : undefined;
+  return isObject(value) && "rejectUnauthorized" in value ? value : undefined;
 }
 
 /** Connect attempts that would skip TLS or certificate verification. */
@@ -630,9 +652,9 @@ const unverifiedAttempts = () =>
   fakePg.connectAttempts.filter(
     (attempt) =>
       attempt.gateConfig.ssl === false ||
-      rejectUnauthorizedOf(attempt.gateConfig.ssl) === false ||
+      tlsOptions(attempt.gateConfig.ssl)?.rejectUnauthorized === false ||
       attempt.effective?.ssl === false ||
-      rejectUnauthorizedOf(attempt.effective?.ssl) === false,
+      tlsOptions(attempt.effective?.ssl)?.rejectUnauthorized === false,
   );
 
 describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on non-loopback hosts", () => {
@@ -652,6 +674,7 @@ describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on 
       "%s is a STOP before connecting (blocker naming sslmode, no connect attempt, no proof)",
       async (_label, query) => {
         const run = await go({ DOCUMENT_CUTOVER_DATABASE_URL: url(query) });
+        expect(run.exitCode, run.output).not.toBe(0);
         expectRejectedBeforeConnecting(run);
         expect(run.output).toMatch(/sslmode/i);
       },
@@ -670,7 +693,9 @@ describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on 
 
         for (const attempt of fakePg.connectAttempts) {
           expect(attempt.gateConfig.ssl).not.toBe(false);
-          expect(rejectUnauthorizedOf(attempt.effective?.ssl)).toBe(true);
+          expect(tlsOptions(attempt.effective?.ssl)?.rejectUnauthorized).toBe(
+            true,
+          );
         }
       },
     );
@@ -751,9 +776,16 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     await new Promise<void>((resolve) => {
       server.listen(0, "::1", resolve);
     });
-    const port = (server.address() as { port: number }).port;
 
     try {
+      const address = server.address();
+
+      if (address === null || isString(address)) {
+        throw new Error("Expected a listening TCP socket");
+      }
+
+      const { port } = address;
+
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
         env: {
@@ -765,8 +797,12 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       });
 
       let output = "";
-      child.stdout.on("data", (chunk) => (output += String(chunk)));
-      child.stderr.on("data", (chunk) => (output += String(chunk)));
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += String(chunk);
+      });
+      child.stderr.on("data", (chunk: Buffer) => {
+        output += String(chunk);
+      });
       await new Promise<number | null>((resolve) => {
         child.on("close", resolve);
       });
@@ -798,6 +834,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     "empty host %s: its own blocker naming the host, not the generic URL-format message",
     async (_label, url) => {
       const run = await go({ DOCUMENT_CUTOVER_DATABASE_URL: url() });
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
       expect(run.output).toMatch(/\bhost\b/i);
       expect(run.output).not.toMatch(/not a postgres:\/\/ URL/i);
@@ -819,6 +856,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     "multi-host URL (%s): its own blocker saying it names more than one host",
     async (_label, url) => {
       const run = await go({ DOCUMENT_CUTOVER_DATABASE_URL: url() });
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejectedBeforeConnecting(run);
       expect(run.output).toMatch(
         /multiple hosts|multi-host|more than one host/i,

@@ -17,6 +17,12 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import {
+  isBoolean,
+  isNumber,
+  isObject,
+  isString,
+} from "../../helpers/workflow-values";
 
 export const REPO_ROOT = path.resolve(
   import.meta.dirname,
@@ -210,7 +216,7 @@ export function gitChecked(args: string[]): string {
 /** Every quoted 64-character hex literal in a source text, lowercased. */
 export function hexDigestLiterals(source: string): string[] {
   return [...source.matchAll(/["'`]([0-9a-fA-F]{64})["'`]/g)].map((match) =>
-    (match[1] as string).toLowerCase(),
+    match[0].slice(1, -1).toLowerCase(),
   );
 }
 
@@ -225,7 +231,7 @@ export function leafPaths(
     );
   }
 
-  if (typeof value === "object" && value !== null) {
+  if (isObject(value)) {
     return Object.entries(value).flatMap(([key, child]) =>
       leafPaths(child, [...prefix, key]),
     );
@@ -236,15 +242,15 @@ export function leafPaths(
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
 export function mutatedLeaf(value: unknown) {
-  if (typeof value === "boolean") {
+  if (isBoolean(value)) {
     return !value;
   }
 
-  if (typeof value === "number") {
+  if (isNumber(value)) {
     return value + 1;
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     return `${value}~mutated`;
   }
 
@@ -257,14 +263,24 @@ export function withLeaf<T>(
   leafPath: (string | number)[],
   next: unknown,
 ): T {
-  const clone = structuredClone(root) as Record<string | number, unknown>;
-  let cursor = clone;
+  const clone = structuredClone(root);
+  let cursor: unknown = clone;
 
   for (const key of leafPath.slice(0, -1)) {
-    cursor = cursor[key] as Record<string | number, unknown>;
+    if (!isObject(cursor)) {
+      throw new TypeError(`catalog mutant: invalid path at ${key}`);
+    }
+
+    cursor = Object.entries(cursor).find(([name]) => name === String(key))?.[1];
   }
 
-  cursor[leafPath.at(-1) as string | number] = next;
+  const key = leafPath.at(-1);
 
-  return clone as T;
+  if (!isObject(cursor) || key === undefined) {
+    throw new TypeError("catalog mutant: invalid leaf path");
+  }
+
+  Object.assign(cursor, { [key]: next });
+
+  return clone;
 }

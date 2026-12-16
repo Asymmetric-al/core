@@ -72,33 +72,29 @@ function readResult(state: ChainState, options: ReadOnlyClientOptions) {
   };
 }
 
-export function readOnlySupabaseClient(
-  options: ReadOnlyClientOptions,
-): unknown {
+export function readOnlySupabaseClient(options: ReadOnlyClientOptions) {
   const makeProxy = (
     trail: string,
     state: ChainState,
     lastProp?: string,
   ): (() => void) =>
-    new Proxy(function fakeSupabase() {}, {
+    new Proxy(() => undefined, {
       get(_target, prop) {
         if (prop === "then") {
           return (resolve: (value: unknown) => void) =>
             resolve(readResult(state, options));
         }
 
-        if (!isString(prop)) {
-          return undefined;
-        }
-
-        if (SUPABASE_WRITE_METHODS.has(prop)) {
+        if (isString(prop) && SUPABASE_WRITE_METHODS.has(prop)) {
           return (..._args: unknown[]) => {
             options.onWrite(`${trail}.${prop}`);
             throw new Error(`${options.writeErrorPrefix}: ${trail}.${prop}`);
           };
         }
 
-        return makeProxy(`${trail}.${prop}`, state, prop);
+        return isString(prop)
+          ? makeProxy(`${trail}.${prop}`, state, prop)
+          : undefined;
       },
       apply(_target, _thisArg, args: unknown[]) {
         const name = isString(args[0]) ? args[0] : "";

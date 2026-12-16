@@ -8,7 +8,7 @@
 import { readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-
+import { isObject, isString } from "../../helpers/workflow-values";
 import * as H from "./harness";
 import * as E from "../../helpers/github-expression";
 import * as W from "../../helpers/workflow-yaml";
@@ -21,7 +21,7 @@ const PINNED_IF =
   "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ci-gate.result == 'success' || needs.ci-gate.result == 'failure')";
 
 /** Spec §1: the only contexts a step env may read. */
-const ENV_ALLOWLIST = [
+const ENV_ALLOWLIST = new Set([
   "github.event.pull_request.number",
   "github.event.number",
   "github.event.pull_request.head.sha",
@@ -31,7 +31,7 @@ const ENV_ALLOWLIST = [
   "github.repository",
   "github.server_url",
   "github.token",
-];
+]);
 
 /** ci-gate's needs at a200250f. */
 const BASE_CI_GATE_NEEDS = [
@@ -45,8 +45,25 @@ const BASE_CI_GATE_NEEDS = [
   "acceptance-tests",
 ];
 
-const eventOf = (s: W.EventScenario) =>
-  (s.github as { event_name: string }).event_name;
+const eventOf = (s: W.EventScenario) => {
+  const { github } = s;
+
+  if (!isObject(github) || Array.isArray(github)) {
+    throw new TypeError("Expected a GitHub event context");
+  }
+
+  return github.event_name;
+};
+
+function ciGate() {
+  const gate = H.ciJobs()["ci-gate"];
+
+  if (!gate) {
+    throw new Error("Missing ci-gate");
+  }
+
+  return gate;
+}
 
 const allJobs = () =>
   [H.CI, H.CII].flatMap((file) =>
@@ -56,7 +73,15 @@ const allJobs = () =>
 /** Every `${{ }}` body in a value, as normalized text. */
 const expressionsIn = (value: unknown): string[] =>
   [...JSON.stringify(value ?? null).matchAll(/\$\{\{([\s\S]*?)\}\}/g)].map(
-    (m) => W.normalizeWorkflowExpression(JSON.parse(`"${m[1]!}"`) as string),
+    (m) => {
+      const body: unknown = JSON.parse(`"${m[0].slice(3, -2)}"`);
+
+      if (!isString(body)) {
+        throw new TypeError("Expected a workflow expression");
+      }
+
+      return W.normalizeWorkflowExpression(body);
+    },
   );
 
 const memberPath = (node: E.ExprNode): string | undefined => {
@@ -83,7 +108,12 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
   it("the job if: is exactly the spec §1 contract", () => {
     const job = H.commentJob();
     expect(job.if).toBeTypeOf("string");
-    expect(W.stripExpressionWrapper(job.if as string)).toBe(PINNED_IF);
+
+    if (!isString(job.if)) {
+      throw new TypeError("Expected a job condition");
+    }
+
+    expect(W.stripExpressionWrapper(job.if)).toBe(PINNED_IF);
   });
 
   it("evaluated over EVENT_SCENARIOS x every ci-gate result x cancelled", () => {
@@ -132,7 +162,11 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
         s.fork === fork &&
         eventOf(s) ===
           (_label.startsWith("merge_group") ? "merge_group" : "pull_request"),
-    )!;
+    );
+
+    if (!scenario) {
+      throw new Error(`Missing scenario ${_label}`);
+    }
 
     expect(H.jobRuns(job, scenario.github, result, cancelled)).toBe(false);
   });
@@ -140,7 +174,7 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
 
 describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new job", () => {
   it("ci-gate needs a200250f's jobs", () => {
-    const gate = H.ciJobs()["ci-gate"]!;
+    const gate = ciGate();
     expect(W.needsList(gate)).toEqual(BASE_CI_GATE_NEEDS);
   });
 
@@ -166,11 +200,15 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
 
   it("ci-gate still passes and fails exactly as before for a same-repo PR", () => {
     H.commentJob();
-    const gate = H.ciJobs()["ci-gate"]!;
+    const gate = ciGate();
 
     const pr = W.EVENT_SCENARIOS.find(
       (s) => eventOf(s) === "pull_request" && !s.fork,
-    )!;
+    );
+
+    if (!pr) {
+      throw new Error("Missing same-repo PR scenario");
+    }
 
     const outputs = { "compilation-plan": { requested: "true" } };
     expect(
@@ -204,7 +242,7 @@ describe("#2221 criterion 6: permissions", () => {
   });
 
   it("negative: ci-gate holds no permissions block (no write token in the required check)", () => {
-    expect(H.ciJobs()["ci-gate"]!.permissions).toBeUndefined();
+    expect(ciGate().permissions).toBeUndefined();
     expect(JSON.stringify(H.commentJob())).not.toMatch(
       /issues["']?\s*:\s*["']?write/,
     );
@@ -218,7 +256,12 @@ describe("#2221 criterion 7: no secrets; github.token through GH_TOKEN only", ()
 
   it(`the run step sets GH_TOKEN: \${{ github.token }}`, () => {
     const [step] = H.runSteps(H.commentJob());
-    const value = String(step?.env?.GH_TOKEN ?? "");
+    const value = step?.env?.GH_TOKEN;
+
+    if (!isString(value)) {
+      throw new TypeError("Expected GH_TOKEN expression");
+    }
+
     expect(W.stripExpressionWrapper(value)).toBe("github.token");
     expect(value.trim().startsWith("${{")).toBe(true);
   });
@@ -246,8 +289,14 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
   it("there is exactly one step, an inline run: with no ${{ in its body", () => {
     const steps = W.allSteps(H.commentJob());
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.run).toBeTypeOf("string");
-    expect(steps[0]!.run).not.toContain("${{");
+    const [step] = steps;
+
+    if (!step) {
+      throw new Error("Missing run step");
+    }
+
+    expect(step.run).toBeTypeOf("string");
+    expect(step.run).not.toContain("${{");
   });
 
   it("every expression outside the job if: reads only the allowlisted contexts", () => {
@@ -258,7 +307,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
     const bad = exprs.filter((expr) => {
       const p = memberPath(E.parseExpression(expr));
 
-      return p === undefined || !ENV_ALLOWLIST.includes(p);
+      return p === undefined || !ENV_ALLOWLIST.has(p);
     });
 
     expect(bad).toEqual([]);
@@ -329,7 +378,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
   });
 
   it("negative: the run body executes no repository code", () => {
-    const run = String(H.runSteps(H.commentJob())[0]?.run ?? "");
+    const run = H.runSteps(H.commentJob())[0]?.run ?? "";
     expect(run).not.toMatch(
       /\b(node|bun|bunx|npx|npm|python3?)\b|scripts\/|(^|\s)\.\//m,
     );
@@ -372,9 +421,7 @@ describe("#2221 criterion 11: threat model intact", () => {
 
   it("the new job is hosted, so the self-hosted reachable set is unchanged", () => {
     const job = H.commentJob();
-    expect(W.normalizeRunsOn(job["runs-on"] as string)).toEqual([
-      "ubuntu-latest",
-    ]);
+    expect(W.normalizeRunsOn(job["runs-on"])).toEqual(["ubuntu-latest"]);
 
     const selfHosted = allJobs()
       .filter(([, j]) => W.isSelfHostedJob(j))

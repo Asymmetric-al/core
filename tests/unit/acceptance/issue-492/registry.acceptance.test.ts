@@ -28,11 +28,9 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
   it("criterion 1: every entry has non-empty label, description, domain and source 'code'", async () => {
     const { CAPABILITY_REGISTRY } = await H.loadRegistry();
 
-    for (const [key, meta] of Object.entries<Record<string, unknown>>(
-      CAPABILITY_REGISTRY,
-    )) {
-      for (const f of ["label", "description", "domain"]) {
-        expect(String(meta[f] ?? "").trim(), `${key}.${f}`).not.toBe("");
+    for (const [key, meta] of Object.entries(CAPABILITY_REGISTRY)) {
+      for (const f of ["label", "description", "domain"] as const) {
+        expect((meta[f] ?? "").trim(), `${key}.${f}`).not.toBe("");
       }
 
       expect(meta.source, key).toBe("code");

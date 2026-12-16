@@ -81,14 +81,14 @@ export function grepTracked(pattern: string): GrepHit[] {
     .map((raw) => {
       const match = /^(.*?):(\d+):(.*)$/.exec(raw);
 
-      if (!match) {
+      if (match?.[1] === undefined || match[3] === undefined) {
         throw new Error(`unparseable git grep line: ${raw}`);
       }
 
       return {
-        file: match[1] as string,
+        file: match[1],
         line: Number(match[2]),
-        text: match[3] as string,
+        text: match[3],
       };
     });
 }
@@ -190,8 +190,12 @@ export function markdownSections(
   source.split("\n").forEach((line, index) => {
     if (/^#{1,6}\s/.test(line)) {
       sections.push({ heading: line, startLine: index + 1, body: "" });
-    } else if (sections.length > 0) {
-      (sections.at(-1) as { body: string }).body += `${line}\n`;
+    } else {
+      const section = sections.at(-1);
+
+      if (section) {
+        section.body += `${line}\n`;
+      }
     }
   });
 

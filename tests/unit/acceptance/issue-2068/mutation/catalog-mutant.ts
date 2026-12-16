@@ -34,7 +34,7 @@ function mutate(): typeof REAL_CATALOG {
     .array(z.union([z.string(), z.number()]))
     .parse(JSON.parse(process.env.ACC_2068_MUTANT_PATH ?? "[]"));
 
-  const catalog = structuredClone(REAL_CATALOG) as Record<string, unknown>;
+  const catalog = structuredClone(REAL_CATALOG);
 
   if (!(purposeId in catalog) || leafPath.length === 0) {
     throw new Error(
@@ -42,7 +42,11 @@ function mutate(): typeof REAL_CATALOG {
     );
   }
 
-  let current: unknown = catalog[purposeId];
+  const entry = Object.entries(catalog).find(
+    ([name]) => name === purposeId,
+  )?.[1];
+
+  let current: unknown = entry;
 
   for (const key of leafPath) {
     if (!isObject(current)) {
@@ -54,13 +58,9 @@ function mutate(): typeof REAL_CATALOG {
     )?.[1];
   }
 
-  catalog[purposeId] = withLeaf(
-    catalog[purposeId],
-    leafPath,
-    mutatedLeaf(current),
+  return deepFreeze(
+    withLeaf(catalog, [purposeId, ...leafPath], mutatedLeaf(current)),
   );
-
-  return deepFreeze(catalog) as typeof REAL_CATALOG;
 }
 
 export const DOCUMENT_PURPOSE_CATALOG = mutate();

@@ -43,9 +43,9 @@ function codeUnitCompare(left: string, right: string): number {
   return 0;
 }
 
-function referenceCanonicalize(value: unknown): unknown {
+function referenceCanonicalize<T>(value: T): T | object {
   if (Array.isArray(value)) {
-    return value.map(referenceCanonicalize);
+    return value.map((child: unknown) => referenceCanonicalize(child));
   }
 
   if (!isObject(value)) {

@@ -99,11 +99,14 @@ interface PsqlResult {
 }
 
 function psql(url: string, script: string, password?: string): PsqlResult {
-  const { connection, env } = psqlConnection(url, {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    ...(password === undefined ? {} : { PGPASSWORD: password }),
-  });
+  const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
+
+  const { connection, env } = psqlConnection(
+    url,
+    password === undefined
+      ? environment
+      : { ...environment, PGPASSWORD: password },
+  );
 
   env.PGCONNECT_TIMEOUT = "10";
 
@@ -167,7 +170,12 @@ function readerUrl(adminUrl = ADMIN_URL): string {
   url.search = url.search
     .slice(1)
     .split("&")
-    .filter((pair) => decodeURIComponent(pair.split("=")[0]!) !== "password")
+    .filter(
+      (pair) =>
+        decodeURIComponent(
+          pair.slice(0, pair.includes("=") ? pair.indexOf("=") : pair.length),
+        ) !== "password",
+    )
     .join("&");
 
   if (!url.hostname || url.hostname.startsWith("/")) {
@@ -191,11 +199,11 @@ function listFunctions(): CutoverFunction[] {
     where n.nspname = 'document_cutover'
     order by 1;
   `).map((line) => {
-    const [signature, name, types] = line.split("\t") as [
-      string,
-      string,
-      string,
-    ];
+    const [signature, name, types] = line.split("\t");
+
+    if (signature === undefined || name === undefined) {
+      throw new Error("Missing column in psql catalog result");
+    }
 
     return { signature, name, argTypes: types ? types.split(",") : [] };
   });
@@ -233,12 +241,16 @@ function listResultColumns(): ResultColumn[] {
     where ns.nspname = 'document_cutover' and u.m in ('o', 't', 'b')
     order by 1, 2;
   `).map((line) => {
-    const [fn, name, type, retset] = line.split("\t") as [
-      string,
-      string,
-      string,
-      string,
-    ];
+    const [fn, name, type, retset] = line.split("\t");
+
+    if (
+      fn === undefined ||
+      name === undefined ||
+      type === undefined ||
+      retset === undefined
+    ) {
+      throw new Error("Missing column in psql catalog result");
+    }
 
     return { fn, name, type, retset };
   });
@@ -512,12 +524,15 @@ describe.skipIf(!enabled)(
       expect(rows.length).toBeGreaterThan(0);
 
       const bad = rows.filter((row) => {
-        const [, owner, secdef, config] = row.split("\t") as [
-          string,
-          string,
-          string,
-          string,
-        ];
+        const [, owner, secdef, config] = row.split("\t");
+
+        if (
+          owner === undefined ||
+          secdef === undefined ||
+          config === undefined
+        ) {
+          throw new Error("Missing column in psql catalog result");
+        }
 
         const settings = config.split("|");
 
@@ -719,7 +734,7 @@ describe.skipIf(!enabled)(
           .map((line) => {
             const [tag, ...rest] = line.split("\t");
 
-            return [tag as string, rest];
+            return [tag, rest];
           }),
       );
 
@@ -760,13 +775,13 @@ describe.skipIf(!enabled)(
       // https://github.com/Asymmetric-al/core/pull/2169#issuecomment-6311002194 item 2:
       // pg honours ?user= / ?options=; the session would be the admin with
       // current_user = the reader (SET ROLE via startup options).
-      const admin = new URL(ADMIN_URL);
+      const adminUrl = new URL(ADMIN_URL);
       const url = new URL(readerUrl());
       url.password = password;
-      url.searchParams.set("user", decodeURIComponent(admin.username));
+      url.searchParams.set("user", decodeURIComponent(adminUrl.username));
 
-      if (admin.password) {
-        url.searchParams.set("password", decodeURIComponent(admin.password));
+      if (adminUrl.password) {
+        url.searchParams.set("password", decodeURIComponent(adminUrl.password));
       }
 
       url.searchParams.set("options", `-c role=${READER}`);

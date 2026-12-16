@@ -38,6 +38,8 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { isObject } from "../../helpers/workflow-values";
+
 import { REPO_ROOT } from "./command-harness";
 import {
   DOCUMENT_CUTOVER_FUNCTIONS,
@@ -91,47 +93,52 @@ interface NormalizedFunction {
   columns: { name: string; type: string }[];
 }
 
-const TYPE_ALIASES: Record<string, string> = {
-  int8: "bigint",
-  int4: "integer",
-  int: "integer",
-  int2: "smallint",
-};
+const TYPE_ALIASES = new Map([
+  ["int8", "bigint"],
+  ["int4", "integer"],
+  ["int", "integer"],
+  ["int2", "smallint"],
+]);
 
-const ident = (value: unknown) =>
-  String(value ?? "")
-    .trim()
-    .replaceAll(/\s+/g, " ")
-    .toLowerCase();
+const ident = (value: unknown) => {
+  const text = String(value);
+
+  return value === null || value === undefined
+    ? ""
+    : text.trim().replaceAll(/\s+/g, " ").toLowerCase();
+};
 
 const typeName = (value: unknown) => {
   const type = ident(value);
 
-  return TYPE_ALIASES[type] ?? type;
+  return TYPE_ALIASES.get(type) ?? type;
 };
 
 function normalize(raw: unknown): NormalizedFunction[] {
-  const entries: [string | undefined, unknown][] = Array.isArray(raw)
-    ? raw.map((fn) => [undefined, fn])
-    : raw && typeof raw === "object"
-      ? Object.entries(raw as Record<string, unknown>)
-      : [];
+  const entries: [string | undefined, unknown][] = [];
+
+  if (Array.isArray(raw)) {
+    for (const fn of raw) {
+      entries.push([undefined, fn]);
+    }
+  } else if (isObject(raw)) {
+    entries.push(...Object.entries(raw));
+  }
+
+  const list = (value: unknown) =>
+    (Array.isArray(value) ? value : []).map((item: unknown) => ({
+      name: ident(isObject(item) && "name" in item ? item.name : undefined),
+      type: typeName(isObject(item) && "type" in item ? item.type : undefined),
+    }));
 
   return entries
     .map(([key, fn]) => {
-      const record = (fn ?? {}) as Record<string, unknown>;
-
-      const list = (value: unknown) =>
-        (Array.isArray(value) ? value : []).map((item) => {
-          const entry = (item ?? {}) as Record<string, unknown>;
-
-          return { name: ident(entry.name), type: typeName(entry.type) };
-        });
+      const name = isObject(fn) && "name" in fn ? fn.name : undefined;
 
       return {
-        name: ident(record.name ?? key),
-        args: list(record.args),
-        columns: list(record.columns),
+        name: ident(name ?? key),
+        args: list(isObject(fn) && "args" in fn ? fn.args : undefined),
+        columns: list(isObject(fn) && "columns" in fn ? fn.columns : undefined),
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -155,7 +162,9 @@ function specifiers(source: string): string[] {
 
   for (const pattern of patterns) {
     for (const match of source.matchAll(pattern)) {
-      out.push(match[1] as string);
+      if (match[1] !== undefined) {
+        out.push(match[1]);
+      }
     }
   }
 
@@ -171,7 +180,9 @@ function resolveLocal(fromFile: string, specifier: string): string | undefined {
   // Root-anchored forms (`tests/...`, `/tests/...`, `@/tests/...`, `~/tests/...`).
   const rooted = /^(?:@\/|~\/|\/)?(tests\/.*)$/.exec(specifier);
 
-  return rooted ? path.join(REPO_ROOT, rooted[1] as string) : undefined;
+  return rooted?.[1] === undefined
+    ? undefined
+    : path.join(REPO_ROOT, rooted[1]);
 }
 
 const intoTests = (target: string) =>
@@ -208,7 +219,7 @@ function productionSources(): string[] {
     .split("\0")
     .filter(
       (file) =>
-        file &&
+        file.length > 0 &&
         SOURCE_EXT.test(file) &&
         !isTestSource(file) &&
         existsSync(path.join(REPO_ROOT, file)),
@@ -249,7 +260,11 @@ function transitiveTestImports(entry: string): string[] {
   const queue = [path.join(REPO_ROOT, entry)];
 
   while (queue.length > 0) {
-    const file = queue.shift() as string;
+    const file = queue.shift();
+
+    if (file === undefined) {
+      break;
+    }
 
     if (seen.has(file)) {
       continue;
@@ -291,33 +306,56 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
       `production contract module ${PROD_CONTRACT_MODULE} is missing`,
     ).toBe(true);
 
-    const module = (await import(
+    const module: unknown = await import(
       /* @vite-ignore */ pathToFileURL(modulePath).href
-    )) as Record<string, unknown>;
+    );
+
+    const functions =
+      isObject(module) && PROD_CONTRACT_EXPORT in module
+        ? module[PROD_CONTRACT_EXPORT]
+        : undefined;
 
     expect(
-      module[PROD_CONTRACT_EXPORT],
+      functions,
       `${PROD_CONTRACT_MODULE} does not export ${PROD_CONTRACT_EXPORT}`,
     ).toBeDefined();
-    expect(normalize(module[PROD_CONTRACT_EXPORT])).toEqual(
-      normalize(DOCUMENT_CUTOVER_FUNCTIONS),
-    );
+    expect(normalize(functions)).toEqual(normalize(DOCUMENT_CUTOVER_FUNCTIONS));
   });
 
   it(`(a) ${PROD_CONTRACT_INDEX} re-exports the same ${PROD_CONTRACT_EXPORT}, ${PROD_SCHEMA_EXPORT} and ${PROD_READER_ROLE_EXPORT} objects, with the Acceptance schema and reader-role values`, async () => {
-    const load = async (relative: string) =>
-      (await import(
+    const load = async (relative: string) => {
+      const source: unknown = await import(
         /* @vite-ignore */ pathToFileURL(path.join(REPO_ROOT, relative)).href
-      )) as Record<string, unknown>;
+      );
+
+      if (!isObject(source)) {
+        throw new TypeError(`Invalid module ${relative}`);
+      }
+
+      return {
+        [PROD_CONTRACT_EXPORT]:
+          PROD_CONTRACT_EXPORT in source
+            ? source[PROD_CONTRACT_EXPORT]
+            : undefined,
+        [PROD_SCHEMA_EXPORT]:
+          PROD_SCHEMA_EXPORT in source ? source[PROD_SCHEMA_EXPORT] : undefined,
+        [PROD_READER_ROLE_EXPORT]:
+          PROD_READER_ROLE_EXPORT in source
+            ? source[PROD_READER_ROLE_EXPORT]
+            : undefined,
+      };
+    };
 
     const module = await load(PROD_CONTRACT_MODULE);
     const index = await load(PROD_CONTRACT_INDEX);
 
-    for (const name of [
+    const names: (keyof typeof module)[] = [
       PROD_CONTRACT_EXPORT,
       PROD_SCHEMA_EXPORT,
       PROD_READER_ROLE_EXPORT,
-    ]) {
+    ];
+
+    for (const name of names) {
       expect(
         module[name],
         `${PROD_CONTRACT_MODULE} exports ${name}`,

@@ -37,6 +37,8 @@ import path from "node:path";
 
 import { vi } from "vitest";
 
+import { isObject, isString } from "../../helpers/workflow-values";
+
 import {
   InMemoryDocumentCutoverProofStore,
   assessDocumentCutoverEnvironment,
@@ -133,13 +135,15 @@ function captureConsole() {
 
   const format = (args: unknown[]) =>
     args
-      .map((arg) =>
-        typeof arg === "string"
-          ? arg
-          : arg instanceof Error
-            ? `${arg.message}\n${arg.stack ?? ""}`
-            : JSON.stringify(arg),
-      )
+      .map((arg) => {
+        if (isString(arg)) {
+          return arg;
+        }
+
+        return arg instanceof Error
+          ? `${arg.message}\n${arg.stack ?? ""}`
+          : JSON.stringify(arg);
+      })
       .join(" ");
 
   const spies = [
@@ -212,14 +216,13 @@ export async function loadCommand(): Promise<LoadedCommand> {
   const adapter = module.runDocumentCutoverCommand;
   const main = module.main;
 
-  const entry =
-    typeof adapter === "function"
-      ? { fn: adapter, name: "runDocumentCutoverCommand" as const }
-      : typeof main === "function"
-        ? { fn: main, name: "main" as const }
-        : undefined;
+  let entry: Pick<LoadedCommand, "run" | "exportName">;
 
-  if (!entry) {
+  if (typeof adapter === "function") {
+    entry = { run: adapter, exportName: "runDocumentCutoverCommand" };
+  } else if (typeof main === "function") {
+    entry = { run: main, exportName: "main" };
+  } else {
     throw new Error(
       `#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts ` +
         `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
@@ -230,11 +233,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
     );
   }
 
-  cachedCommand = {
-    run: entry.fn,
-    exportName: entry.name,
-    ranOnImport,
-  };
+  cachedCommand = { ...entry, ranOnImport };
 
   return cachedCommand;
 }
@@ -262,13 +261,13 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
 
   for (const key of Object.keys(process.env)) {
     if (CONTROLLED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
     if (value === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = value;
     }
@@ -289,7 +288,7 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
 
     for (const key of Object.keys(process.env)) {
       if (!(key in savedEnv)) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       }
     }
 
@@ -368,16 +367,17 @@ export async function buildCleanProof(
   environment: DocumentCutoverEnvironmentIdentity,
   options: { now?: Date } = {},
 ): Promise<DocumentCutoverEnvironmentProof> {
-  const now = options.now ? () => options.now as Date : undefined;
+  const fixedTime = options.now;
+  const clock = fixedTime ? { now: () => fixedTime } : undefined;
 
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       resolveEnvironment: async () => environment,
-      ...(now ? { now } : {}),
+      ...clock,
     }),
   );
 
-  return await recordDocumentCutoverApproval({
+  const legacyInput = {
     assessment,
     owner: ACCEPTANCE_OWNER,
     approval: {
@@ -395,8 +395,10 @@ export async function buildCleanProof(
       allowedApproverIds: ["acceptance-approver"],
     },
     store: new InMemoryDocumentCutoverProofStore(),
-    ...(now ? { now } : {}),
-  });
+    ...clock,
+  } as const;
+
+  return await recordDocumentCutoverApproval(legacyInput);
 }
 
 export function serializeProof(proof: DocumentCutoverEnvironmentProof): string {
@@ -442,11 +444,15 @@ export function writeTempProofFile(contents: string): string {
   let name = `acceptance-2066-${randomBytes(8).toString("hex")}.json`;
 
   try {
-    const proofPath = (JSON.parse(contents) as { proofPath?: unknown })
-      .proofPath;
+    const proof: unknown = JSON.parse(contents);
 
-    if (typeof proofPath === "string" && proofPath.endsWith(".json")) {
-      name = path.basename(proofPath);
+    if (
+      isObject(proof) &&
+      "proofPath" in proof &&
+      isString(proof.proofPath) &&
+      proof.proofPath.endsWith(".json")
+    ) {
+      name = path.basename(proof.proofPath);
     }
   } catch {
     // tampered bytes may not parse; keep the unique name

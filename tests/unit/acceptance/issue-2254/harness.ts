@@ -61,13 +61,17 @@ export const INLINE =
 
 /** The migration's inline expression applied to a SQL literal, NULL when blank. */
 export const inlineOf = (literal: string) => {
-  const m = migrationSql().match(INLINE);
+  const m = INLINE.exec(migrationSql());
   expect(
     m,
     "inlined normalization expression in the pre-check (Q1)",
   ).not.toBeNull();
 
-  return `NULLIF(${m![0].replace(m![1]!, literal)}, '')`;
+  if (m?.[1] === undefined) {
+    throw new Error("Missing normalization column");
+  }
+
+  return `NULLIF(${m[0].replace(m[1], literal)}, '')`;
 };
 
 /** Q9 parity fixture: [SQL literal, expected]; expectations follow the rule. */

@@ -250,7 +250,8 @@ export class FakeUnsupported extends Error {
   }
 }
 
-class SkipSignal extends Error {
+class SkipSignalError extends Error {
+  override name = "SkipSignalError";
   reason: string;
   constructor(reason: string) {
     super(`skipped: ${reason}`);
@@ -1978,11 +1979,18 @@ function transpile(src: string, file: string) {
   }).outputText;
 }
 
+function hasProcessMember(
+  target: NodeJS.Process,
+  key: PropertyKey,
+): key is keyof NodeJS.Process {
+  return key in target;
+}
 /**
  * Loads a spec source (default: the real tests/e2e/upload-crop.spec.ts) as if
  * it lived at tests/e2e/upload-crop.spec.ts, with `env` over a CI-free env.
  * Local helpers (./helpers/*) load for real against the fakes.
  */
+
 export function loadSpec(
   opts: { source?: string; env?: Record<string, string | undefined> } = {},
 ): Registry {
@@ -2002,7 +2010,7 @@ export function loadSpec(
         return env;
       }
 
-      const v: unknown = Reflect.get(t, k);
+      const v = hasProcessMember(t, k) ? t[k] : undefined;
 
       if (isMethod(v)) {
         const bound = v.bind(t);
@@ -2107,7 +2115,7 @@ export function loadSpec(
       binding.modifiers.push(kind);
 
       if (kind === "skip" || kind === "fixme") {
-        throw new SkipSignal(reason);
+        throw new SkipSignalError(reason);
       }
     };
 
@@ -2481,7 +2489,7 @@ export async function runTest(
       }),
     ]);
   } catch (error) {
-    if (error instanceof SkipSignal) {
+    if (error instanceof SkipSignalError) {
       res.outcome = "skipped";
       res.skipReason = error.reason;
     } else {

@@ -53,6 +53,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real proof writer must reach its path checks on a clean assessment. The test has no migrated reader database.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 const outsideDir = mkdtempSync(path.join(os.tmpdir(), "acceptance-2067-out-"));
