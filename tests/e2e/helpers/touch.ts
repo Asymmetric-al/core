@@ -10,6 +10,10 @@ export async function expectTouchTarget(control: Locator) {
     return { width, height };
   });
 
-  expect.soft(box.width, `Width of ${control}`).toBeGreaterThanOrEqual(44);
-  expect.soft(box.height, `Height of ${control}`).toBeGreaterThanOrEqual(44);
+  expect
+    .soft(box.width, `Width of ${control.toString()}`)
+    .toBeGreaterThanOrEqual(44);
+  expect
+    .soft(box.height, `Height of ${control.toString()}`)
+    .toBeGreaterThanOrEqual(44);
 }

@@ -2,9 +2,14 @@ import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
 
 import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
 
-import type { FieldHook, RichTextField } from "payload";
+import type { JsonBodyValue } from "../../lib/value-guards";
+import type { FieldHook, RichTextField, TypeWithID } from "payload";
 
-export function richTextForEditor(value: unknown) {
+type EditorValue =
+  | JsonBodyValue
+  | { root: Pick<typeof defaultRichTextValue.root, "children"> };
+
+export function richTextForEditor(value: EditorValue) {
   if (!isJsonBodyRecord(value) || !isJsonBodyRecord(value.root)) {
     return value;
   }
@@ -28,7 +33,7 @@ export function richTextForEditor(value: unknown) {
   };
 }
 
-export const prepareDraftEditor: FieldHook = ({
+export const prepareDraftEditor: FieldHook<TypeWithID, EditorValue> = ({
   draft,
   findMany,
   req,

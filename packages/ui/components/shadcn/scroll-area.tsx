@@ -39,10 +39,16 @@ function ScrollArea({
   className,
   children,
   edgeFade,
+  viewportProps,
+  contentClassName,
+  scrollbars = "vertical",
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   /** Fade the horizontal edges that have hidden, scrollable content. */
   edgeFade?: "x";
+  viewportProps?: ScrollAreaPrimitive.Viewport.Props;
+  contentClassName?: string;
+  scrollbars?: "vertical" | "horizontal" | "both";
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -51,17 +57,25 @@ function ScrollArea({
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
+        {...viewportProps}
         data-slot="scroll-area-viewport"
-        className={cn(
-          "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
-          edgeFade === "x" && "scroll-fade-x",
+        className={mergeBaseUIClassName(
+          cn(
+            "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+            edgeFade === "x" && "scroll-fade-x",
+          ),
+          viewportProps?.className,
         )}
       >
-        <ScrollAreaPrimitive.Content data-slot="scroll-area-content">
+        <ScrollAreaPrimitive.Content
+          data-slot="scroll-area-content"
+          className={contentClassName}
+        >
           {children}
         </ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
-      <ScrollBar />
+      {scrollbars !== "horizontal" && <ScrollBar />}
+      {scrollbars !== "vertical" && <ScrollBar orientation="horizontal" />}
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   );

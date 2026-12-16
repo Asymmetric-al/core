@@ -297,7 +297,7 @@ export default function LocationsPage() {
               <div className="relative h-full">
                 <Map fitContainer zoom={1.5} onClick={handleMapClick}>
                   <MapControls />
-                  {locations?.length ? (
+                  {locations && locations.length > 0 ? (
                     <LocationMarkers
                       locations={locations}
                       onEdit={handleEdit}
