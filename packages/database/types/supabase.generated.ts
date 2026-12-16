@@ -17453,6 +17453,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      mail_delivery_receipt_request_anchored: {
+        Args: {
+          p_dispatch_id: string;
+          p_expected_tenant_id: string;
+          p_failure_code: string;
+          p_source_id: string;
+        };
+        Returns: Json;
+      };
       mail_delivery_repair: {
         Args: {
           p_purpose: string;
@@ -19862,19 +19871,34 @@ export type Database = {
           tenant_id: string;
         }[];
       };
-      staff_receipt_delivery_states: {
-        Args: { p_contribution_ids: string[] };
-        Returns: {
-          attempted_at: string;
-          contribution_id: string;
-          facts_version: number;
-          next_attempt_at: string;
-          reason: string;
-          receipt_number: number;
-          receipt_status: string;
-          state: string;
-        }[];
-      };
+      staff_receipt_delivery_states:
+        | {
+            Args: { p_contribution_ids: string[] };
+            Returns: {
+              attempted_at: string;
+              contribution_id: string;
+              facts_version: number;
+              next_attempt_at: string;
+              reason: string;
+              receipt_number: number;
+              receipt_status: string;
+              state: string;
+            }[];
+          }
+        | {
+            Args: { p_contribution_ids: string[]; p_include_attempts: boolean };
+            Returns: {
+              attempt_id: string;
+              attempted_at: string;
+              contribution_id: string;
+              facts_version: number;
+              next_attempt_at: string;
+              reason: string;
+              receipt_number: number;
+              receipt_status: string;
+              state: string;
+            }[];
+          };
       staff_receipt_file_projection: {
         Args: { p_contribution_id: string };
         Returns: {
