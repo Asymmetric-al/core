@@ -42,7 +42,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     await db.end();
   });
 
-  async function fixture() {
+  async function fixture(anchorDate = new Date().toISOString().slice(0, 10)) {
     const { A, B } = await seedTwoTenants(db);
     const group = randomUUID();
     const cohort = randomUUID();
@@ -58,6 +58,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       `INSERT INTO public.recurring_cohorts (tenant_id,id,group_id,binding_id,provider_account_id,livemode,ctrl_state,cohort_rev)
       VALUES ($1,$2,$3,$4,$5,false,'managed',1)`,
       [A.tenant, cohort, group, A.binding, A.account],
+    );
+    await db.query(
+      `INSERT INTO public.recurring_schedule_epochs
+       (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+       VALUES ($1,$2,1,'monthly','UTC',$3,extract(day FROM $3::date),$3)`,
+      [A.tenant, cohort, anchorDate],
     );
     await db.query(
       `INSERT INTO public.recurring_execution_legs (tenant_id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,is_current)
@@ -174,7 +180,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const site = await website(db, A, true);
-        const key = randomUUID();
+
+        const checkoutKey = {
+          key: randomUUID(),
+          anchorDate: new Date().toISOString().slice(0, 10),
+        };
 
         const disconnect = () =>
           db.query(
@@ -186,7 +196,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           const command = recurringCommand(
             site.host,
             {
-              key,
+              ...checkoutKey,
               mode: "guest",
               surface: "website",
               cadence: "monthly",
@@ -323,8 +333,16 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
   );
 
   async function activeGift(renewalDay = false) {
-    const gift = await fixture();
-    const { A, group, cohort, op, success } = gift;
+    const calendar = await db.query(
+      `SELECT make_date(extract(year FROM today)::int - 1,1,
+         CASE WHEN $1 THEN extract(day FROM today)::int
+              WHEN extract(day FROM today)=1 THEN 2 ELSE 1 END)::text AS anchor
+       FROM (SELECT (now() AT TIME ZONE 'UTC')::date AS today) d`,
+      [renewalDay],
+    );
+
+    const gift = await fixture(calendar.rows[0].anchor);
+    const { A, group, op, success } = gift;
     const owner = await person(db, A, { link: true, donor: true });
     const assignment = await donorAssignment(db, A.tenant, owner.user);
     await claim(op);
@@ -333,19 +351,6 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       `UPDATE public.recurring_groups SET status='active',party_id=$3,donor_id=$4
          WHERE tenant_id=$1 AND id=$2`,
       [A.tenant, group, owner.party, owner.donor],
-    );
-    await db.query(
-      `WITH calendar AS (
-         SELECT (now() AT TIME ZONE 'UTC')::date AS today
-       ), anchor AS (
-         SELECT make_date(extract(year FROM today)::int - 1,1,
-           CASE WHEN $3 THEN extract(day FROM today)::int
-                WHEN extract(day FROM today)=1 THEN 2 ELSE 1 END) AS start_date FROM calendar
-       )
-       INSERT INTO public.recurring_schedule_epochs
-         (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-       SELECT $1,$2,1,'monthly','UTC',start_date,extract(day FROM start_date),start_date FROM anchor`,
-      [A.tenant, cohort, renewalDay],
     );
     const donor = { user: owner.user, tenant: A.tenant, assignment };
 
@@ -430,9 +435,15 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       expect(await report(stop, first.attempt, success)).toMatchObject({
         outcome: "lease_lost",
       });
-      expect(await report(stop, last.attempt, success)).toMatchObject({
+
+      const linked = {
         outcome: "already_linked",
-      });
+        status: "linked",
+        op_id: stop,
+      };
+
+      expect(await report(stop, last.attempt, success)).toEqual(linked);
+      expect(await claim(stop)).toEqual(linked);
     }));
 
   it.each([true, false])(
@@ -519,15 +530,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
   it("holds a clamped 31st renewal across midnight using the term date and the exact leg's invoice", () =>
     inTx(db, async () => {
-      const { A, group, cohort, op, success, lines, queue } = await fixture();
+      const { A, group, cohort, op, success, lines, queue } =
+        await fixture("2024-01-31");
+
       await claim(op);
       await report(op, 1, success);
-      await db.query(
-        `INSERT INTO public.recurring_schedule_epochs
-          (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-         VALUES ($1,$2,1,'monthly','UTC','2024-01-31',31,'2024-01-31')`,
-        [A.tenant, cohort],
-      );
       await db.query(
         `INSERT INTO public.recurring_line_terms
           (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
