@@ -1592,12 +1592,53 @@ BEGIN
     RAISE EXCEPTION 'Allocations must equal the collected amount' USING ERRCODE = '22023';
   END IF;
 
-  -- Staff choose a new allocation. Hold its eligible destinations through
-  -- staging without changing how the ordinary reducer honors sealed terms.
+  -- A closed fund is never a new choice. The stop had to precede closure,
+  -- so a payment before that stop is historical even if reported later.
+  -- The fund's updated_at alone can move when someone edits its details.
   PERFORM f.id FROM public.funds AS f
    WHERE f.tenant_id = p_tenant AND f.legal_entity_id = g.legal_entity_id
      AND f.id = ANY(v_funds) AND f.currency = k.currency
-     AND f.is_active AND f.public_visibility <> 'hidden' AND NOT f.is_reserved_fee_cover
+     AND f.public_visibility <> 'hidden' AND NOT f.is_reserved_fee_cover
+     AND (f.is_active OR (NOT f.is_active AND f.fund_kind = 'organization' AND k.kind = 'amount_mismatch' AND EXISTS (
+       SELECT FROM public.recurring_invoices AS i
+       JOIN public.recurring_groups AS stopped ON stopped.tenant_id = i.tenant_id AND stopped.id = i.group_id
+       JOIN public.recurring_invoice_effects AS fx ON fx.tenant_id = i.tenant_id AND fx.inv_row_id = i.id
+         AND (fx.provider_account_id, fx.livemode, fx.invoice_id) = (i.provider_account_id, i.livemode, i.invoice_id)
+       JOIN public.stripe_connect_events AS e ON e.tenant_id = fx.tenant_id AND e.id = fx.event_id
+       CROSS JOIN LATERAL (
+         SELECT e.raw_payload #> '{data,object,lines,data}' AS items,
+                e.raw_payload #>> '{data,object,status_transitions,paid_at}' AS paid_at
+       ) AS evidence
+       WHERE i.tenant_id = p_tenant AND i.id = inv.id AND i.group_id = g.id AND i.currency = k.currency
+         AND fx.event_id = k.event_id AND fx.effect_kind = 'paid' AND fx.amount_cents = k.paid_cents
+         AND stopped.ended_at <= f.updated_at
+         AND CASE WHEN evidence.paid_at IS NULL THEN fx.provider_at
+                  WHEN evidence.paid_at ~ '^[1-9][0-9]{0,10}$'
+                  THEN pg_catalog.to_timestamp(evidence.paid_at::double precision)
+             END < pg_catalog.date_trunc('second', stopped.ended_at)
+         AND e.raw_payload #> '{data,object,lines,has_more}' = 'false'::jsonb
+         -- Require a bijection between the complete paid items and the
+         -- submitted split, using the destinations sealed for this invoice.
+         AND CASE WHEN pg_catalog.jsonb_typeof(evidence.items) = 'array' THEN (
+           SELECT pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(evidence.items)
+              AND pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_lines)
+             FROM pg_catalog.jsonb_array_elements(evidence.items) AS item
+             JOIN public.recurring_item_bindings AS b
+               ON b.tenant_id = i.tenant_id AND b.leg_id = i.leg_id
+              AND b.item_id = item.value #>> '{parent,subscription_item_details,subscription_item}'
+             JOIN LATERAL (
+               SELECT t.fund_id, t.missionary_id, t.is_fee_cover
+                 FROM public.recurring_line_terms AS t
+                WHERE t.tenant_id = i.tenant_id AND t.group_id = i.group_id
+                  AND t.line_id = b.line_id AND t.term_rev <= i.term_rev
+                ORDER BY t.term_rev DESC LIMIT 1
+             ) AS term ON true
+            WHERE item.value ->> 'currency' = k.currency
+              AND v_lines @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+                'line_id', b.line_id, 'fund_id', term.fund_id, 'missionary_id', term.missionary_id,
+                'is_fee_cover', term.is_fee_cover, 'amount', item.value -> 'amount'))
+         ) END
+     )))
    ORDER BY f.id FOR SHARE;
   GET DIAGNOSTICS v_eligible = ROW_COUNT;
   IF v_eligible <> pg_catalog.cardinality(v_funds) THEN
