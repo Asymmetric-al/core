@@ -472,7 +472,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         const proposal = await change();
         const update = proposal.op_id;
 
-        const invoice = async (id: string, daysAgo: number) =>
+        const invoice = (id: string, daysAgo: number) =>
           db.query(
             `INSERT INTO public.recurring_invoices
                (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,reason,period_start,period_end,due_cents,paid_cents,currency,status)
