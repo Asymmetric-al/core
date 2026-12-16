@@ -100,7 +100,6 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION private.recurring_require_sendable(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION private.recurring_require_sendable(uuid, uuid, uuid) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
