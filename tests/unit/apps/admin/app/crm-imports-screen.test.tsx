@@ -307,6 +307,28 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByLabelText("Reason for importing")).toBeNull();
   });
 
+  it("explains how to recover when the uploaded file is missing", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            cursor: 0,
+            expected: null,
+            problem: "upload_missing",
+          })}
+        />
+      </QueryProvider>,
+    );
+    expect(
+      screen.getByText(/could not find the uploaded file.*start a new import/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Import these records" }),
+    ).toBeNull();
+    expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
+  });
+
   it("counts an unchanged gift as processed without claiming it was written again", () => {
     const repeated = { ...SUMMARY, created: 6, unchanged: 1 };
 

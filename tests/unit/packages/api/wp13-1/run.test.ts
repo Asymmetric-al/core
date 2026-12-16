@@ -159,6 +159,30 @@ describe("import schedule", () => {
     expect(JSON.stringify(result)).not.toContain("Zoë");
   });
 
+  it("reports a missing upload without inventing an input row or losing a lease", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockResolvedValueOnce({
+        ...claim,
+        cursor: 0,
+        byte_offset: 0,
+      });
+    vi.mocked(store.read).mockResolvedValue({ problem: "upload_missing" });
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith({
+      p_batch_id: batch,
+      p_attempt: 2,
+      p_offset: 0,
+      p_next: 0,
+      p_eof: true,
+      p_rows: [{ problem: "upload_missing" }],
+    });
+  });
+
   it("stops on an idle rotation", async () => {
     const { db, store } = ports();
     vi.mocked(db.claim_import_chunk).mockResolvedValue(null);

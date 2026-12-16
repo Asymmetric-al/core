@@ -208,6 +208,47 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     }
   });
 
+  it("ends a missing upload without staging a row, then refuses an expired worker report", async () => {
+    const claim = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
+
+    if (!claim || claim.batch_id !== batch) {
+      throw new Error("Expected a fresh claim for the missing upload");
+    }
+
+    const report = () =>
+      stageImportChunkRpc(db, {
+        p_batch_id: batch,
+        p_attempt: claim.attempt,
+        p_offset: 0,
+        p_next: 0,
+        p_rows: [{ problem: "upload_missing" }],
+        p_eof: true,
+      });
+
+    expect(value(await report())).toEqual({
+      state: "rejected",
+      problem: "upload_missing",
+      cursor: 0,
+    });
+    expect(await stored()).toEqual([]);
+    expect(
+      value(
+        await readImportBatchRpc(db, world.A.admin, {
+          p_batch_id: batch,
+          p_after: 0,
+        }),
+      ),
+    ).toMatchObject({
+      state: "rejected",
+      phase: null,
+      problem: "upload_missing",
+      rejected: 0,
+      cursor: 0,
+      errors: [],
+    });
+    expect((await report()).ok).toBe(false);
+  });
+
   it("yields a late claim without losing progress, forgetting crashes or unfencing an old attempt", async () => {
     const before = await stage([worker], false);
     const tenant = world.A.tenant;

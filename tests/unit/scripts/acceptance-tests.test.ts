@@ -90,6 +90,7 @@ function run(
 describe("acceptance-tests runner invocation", () => {
   it("runs the Vitest CLI with the JSON reporter over the acceptance suite", () => {
     vi.stubEnv("GITHUB_ACTIONS", undefined);
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", undefined);
     onTestFinished(() => vi.unstubAllEnvs());
     const invocation = buildVitestInvocation("/r/report.json", "/x/vitest.mjs");
     expect(invocation).toEqual({
@@ -104,6 +105,14 @@ describe("acceptance-tests runner invocation", () => {
         "--no-fsModuleCache",
       ],
     });
+  });
+
+  it("serializes suites when sharing the import queue on a real database", () => {
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", "disposable");
+    onTestFinished(() => vi.unstubAllEnvs());
+    expect(buildVitestInvocation("/r/report.json").args).toContain(
+      "--no-file-parallelism",
+    );
   });
 
   it("spawns the CLI from the repository root without a shell", () => {

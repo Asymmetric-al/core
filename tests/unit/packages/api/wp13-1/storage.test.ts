@@ -146,6 +146,44 @@ describe("private import files", () => {
     },
   );
 
+  it("recognizes a missing upload on the first read and leaves transport errors retryable", async () => {
+    const first = { ...claim, cursor: 0, byte_offset: 0 };
+
+    const missing = {
+      data: null,
+      error: { statusCode: "404", message: "Object not found" },
+    };
+
+    bucket.createSignedUrl.mockResolvedValueOnce(missing);
+    await expect(importStore.read(first, 10)).resolves.toEqual({
+      problem: "upload_missing",
+    });
+    bucket.createSignedUrl.mockResolvedValueOnce(missing);
+    await expect(importStore.read(claim, 10)).rejects.toThrow();
+    bucket.createSignedUrl.mockResolvedValueOnce({
+      data: null,
+      error: { statusCode: "503", message: "Service unavailable" },
+    });
+    await expect(importStore.read(first, 10)).rejects.toThrow();
+    bucket.createSignedUrl.mockResolvedValueOnce({
+      data: null,
+      error: { statusCode: "404", message: "Bucket not found" },
+    });
+    await expect(importStore.read(first, 10)).rejects.toThrow();
+  });
+
+  it("recognizes an object that disappears between signing and the first download", async () => {
+    bucket.createSignedUrl.mockResolvedValue({ data: { signedUrl: "read" } });
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+
+    await expect(
+      importStore.read({ ...claim, cursor: 0, byte_offset: 0 }, 10),
+    ).resolves.toEqual({
+      problem: "upload_missing",
+    });
+    await expect(importStore.read(claim, 10)).rejects.toThrow();
+  });
+
   it("recognizes empty objects only at the initial offset", async () => {
     bucket.createSignedUrl.mockResolvedValue({ data: { signedUrl: "read" } });
     vi.stubGlobal(

@@ -855,6 +855,25 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcomesBeforeResume.rows[0]!.n).toBe(1);
 
+        const disabled = await callAsActor(
+          db,
+          w.A.secondAdmin,
+          "SELECT public.resume_import($1, 'apply', 'Try during rollback')",
+          [batchId],
+          undefined,
+          async () => {
+            await db.query(`CREATE OR REPLACE FUNCTION tenant_guard.import_enabled()
+              RETURNS BOOLEAN LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER
+              SET search_path = '' AS $$ SELECT FALSE; $$`);
+          },
+        );
+
+        expect(disabled).toMatchObject({
+          ok: false,
+          code: "0A000",
+          message: "imports_disabled",
+        });
+
         const resumed = await resumeImportRpc(db, w.A.secondAdmin, {
           p_batch_id: batchId,
           p_phase: "apply",
