@@ -9,9 +9,11 @@ import { z } from "zod";
 async function checkService() {
   const root = await mkdtemp(path.join(tmpdir(), "eve-config-"));
   const project = path.join(root, ".vercel");
-  const output = path.join(project, "output");
+  const output = path.join(root, "output");
 
   try {
+    await mkdir(output);
+    await writeFile(path.join(output, "builds.json"), "[]");
     await mkdir(project);
     await writeFile(path.join(project, "project.json"), "{}");
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -35,7 +37,10 @@ async function checkService() {
         JSON.parse(await readFile(path.join(output, "config.json"), "utf-8")),
       );
 
-    return config.services.eve.buildCommand.split(" && ").at(-1);
+    return config.services.eve.buildCommand.replace(
+      /^cd '(?:[^']|'\\'')+' && export EVE_INTERNAL_BUILD_OUTPUT_DIRECTORY='(?:[^']|'\\'')+' && export EVE_INTERNAL_HOST_BUILD_OUTPUT_DIRECTORY='(?:[^']|'\\'')+' && /u,
+      "",
+    );
   } finally {
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
