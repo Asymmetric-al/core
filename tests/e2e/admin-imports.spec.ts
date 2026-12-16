@@ -489,6 +489,12 @@ test("A check that failed to start starts again without storing the file twice",
     page,
     [
       status({
+        state: "uploading",
+        cursor: 0,
+        digest: null,
+        expected: null,
+      }),
+      status({
         state: "validating",
         phase: "validate",
         cursor: 0,
@@ -549,6 +555,51 @@ test("A check that failed to start starts again without storing the file twice",
     "start_import_dry_run",
     "start_import_dry_run",
   ]);
+});
+
+test("A retry opens the finished check if its first response went missing", async ({
+  page,
+}) => {
+  const seen = await serveImports(page, [status()], {
+    issue_import_upload: { batch_id: BATCH_ID, signedUrl: STORAGE_URL },
+    start_import_dry_run: { refused: 503, error: "Import unavailable." },
+  });
+
+  const stored: string[] = [];
+
+  await page.route(
+    "**/storage/v1/object/upload/sign/core-imports/**",
+    async (route) => {
+      stored.push(route.request().method());
+      await route.fulfill({ status: 200, json: { Key: "input.ndjson" } });
+    },
+  );
+
+  await page.goto(imports.toString());
+  await page.getByLabel("Source system").fill("old-crm");
+  await page.getByLabel("Import file").setInputFiles({
+    name: "history.ndjson",
+    mimeType: "application/x-ndjson",
+    buffer: Buffer.from(
+      '{"kind":"donor","source":"old-crm","external_id":"d1","name":"Ada"}\n',
+    ),
+  });
+
+  const submit = page.getByRole("button", { name: "Upload and check" });
+  await submit.click();
+  await expect(page.getByText("Import unavailable.")).toBeVisible();
+  await submit.click();
+  await expect(page).toHaveURL(new RegExp(`batch=${BATCH_ID}`));
+  await expect(
+    page.getByRole("button", { name: "Import these records" }),
+  ).toBeVisible();
+
+  expect(stored).toEqual(["PUT"]);
+  expect(
+    seen
+      .filter((r) => r.method === "POST")
+      .map((r) => (r.body as { method: string }).method),
+  ).toEqual(["issue_import_upload", "start_import_dry_run"]);
 });
 
 test("A batch stuck while importing stops with a reason", async ({ page }) => {
