@@ -529,4 +529,70 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         );
       }
     }));
+
+  it("lets a cancellation past an unsent change that waits behind a parked one, and drops that change", () =>
+    inTx(db, async () => {
+      const { op, success, queue } = await fixture();
+
+      await claim(op);
+      await report(op, 1, success);
+      const parked = await queue(2, "set_payment_method", { pm_id: "pm_A" });
+      const waiting = await queue(3, "update_item_amount", { term_rev: 2 });
+      const stop = await queue(4, "cancel_subscription");
+
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET status='parked',park_reason='outcome_unknown',parked_at=now(),unknown_out=true,attempts=1,sent_at=now() WHERE id=$1",
+        [parked],
+      );
+
+      expect(await claim(waiting)).toMatchObject({ outcome: "blocked" });
+      expect(await claim(stop)).toMatchObject({
+        outcome: "claimed",
+        request: { sub_id: "sub_A" },
+      });
+      expect(
+        (
+          await db.query(
+            "SELECT id, status FROM public.recurring_provider_ops WHERE id = ANY($1::uuid[]) ORDER BY cohort_seq",
+            [[parked, waiting]],
+          )
+        ).rows,
+      ).toEqual([
+        { id: parked, status: "parked" },
+        { id: waiting, status: "abandoned" },
+      ]);
+    }));
+
+  it("sends a card change with the gift's own customer and the stored setup, and a refused one never blocks the next operation", () =>
+    inTx(db, async () => {
+      const { op, success, queue } = await fixture();
+
+      await claim(op);
+      await report(op, 1, success);
+
+      const card = await queue(2, "set_payment_method", {
+        pm_id: "pm_A",
+        setup_intent_id: "seti_A",
+        customer_id: "cus_Caller",
+      });
+
+      const stop = await queue(3, "cancel_subscription");
+
+      expect(await claim(card)).toMatchObject({
+        outcome: "claimed",
+        request: {
+          sub_id: "sub_A",
+          customer_id: "cus_A",
+          setup_intent_id: "seti_A",
+          pm_id: "pm_A",
+        },
+      });
+      expect(
+        await report(card, 1, {
+          result: "refused",
+          errorCode: "setup_unverified",
+        }),
+      ).toMatchObject({ status: "refused" });
+      expect(await claim(stop)).toMatchObject({ outcome: "claimed" });
+    }));
 });

@@ -608,4 +608,97 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       }),
     60_000,
   );
+
+  it(
+    "sends a dead cancellation again when staff stop the gift again, and refuses when nothing can send it",
+    () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const donor = await existingDonor(db, A, { name: "Stopping partner" });
+        const c = await commitment(db, A, { donor });
+
+        const first = rowsOf(
+          await cancelAsStaff(
+            db,
+            finance,
+            c.group,
+            "Donor phoned the office",
+            3,
+            randomUUID(),
+          ),
+        ) as unknown as Record<string, unknown>;
+
+        const stopAgain = () =>
+          cancelAsStaff(
+            db,
+            finance,
+            c.group,
+            "Donor phoned again",
+            4,
+            randomUUID(),
+          );
+
+        const opState = async () => {
+          await role(db, null);
+
+          return (
+            await db.query(
+              "SELECT status, attempts, send_deadline, park_reason FROM public.recurring_provider_ops WHERE id=$1",
+              [first.op_id],
+            )
+          ).rows[0];
+        };
+
+        for (const dead of [
+          "status='dead_letter',park_reason='dead_letter',attempts=8",
+          "status='refused',park_reason=NULL,attempts=1",
+          "status='parked',park_reason='outcome_unknown',unknown_out=true,attempts=8",
+        ]) {
+          await role(db, null);
+          await db.query(
+            `UPDATE public.recurring_provider_ops SET ${dead},parked_at=now(),sent_at=now()-interval '1 day',send_deadline=now()-interval '1 hour',next_at=now()+interval '1 day' WHERE id=$1`,
+            [first.op_id],
+          );
+          expect(rowsOf(await stopAgain())).toMatchObject({
+            outcome: "already_stopping",
+            status: "stop_pending",
+            op_id: first.op_id,
+          });
+          expect(await opState()).toEqual({
+            status: "queued",
+            attempts: 0,
+            send_deadline: null,
+            park_reason: null,
+          });
+        }
+
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status='dead_letter',park_reason='dead_letter' WHERE id=$1",
+          [first.op_id],
+        );
+        await db.query(
+          "UPDATE public.recurring_cohorts SET ctrl_state='control_lost' WHERE id=$1",
+          [c.cohort],
+        );
+        expect(await stopAgain()).toMatchObject({ ok: false, code: "55000" });
+
+        const orphan = await commitment(db, A, {
+          donor,
+          status: "stop_pending",
+        });
+
+        expect(
+          await cancelAsStaff(
+            db,
+            finance,
+            orphan.group,
+            "Donor asked",
+            3,
+            randomUUID(),
+          ),
+        ).toMatchObject({ ok: false, code: "55000" });
+      }),
+    60_000,
+  );
 });

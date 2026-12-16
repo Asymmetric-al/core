@@ -1,3 +1,4 @@
+import Stripe from "../../../../../../packages/api/node_modules/stripe";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -70,6 +71,21 @@ const subscription = {
 };
 
 const adapter = createStripeRecurringAdapter({ secretKey: "" });
+
+const cardChange = {
+  sub_id: "sub_1",
+  pm_id: "pm_1",
+  setup_intent_id: "seti_1",
+  customer_id: "cus_1",
+};
+
+const verifiedSetup = {
+  id: "seti_1",
+  livemode: false,
+  status: "succeeded",
+  customer: "cus_1",
+  payment_method: { id: "pm_1", customer: "cus_1" },
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -215,18 +231,71 @@ it("changes only the named item without proration, then saves a card without bil
     },
     options,
   );
+  stripe.setupIntents.retrieve.mockResolvedValue(verifiedSetup);
   expect(
-    await adapter.setPaymentMethod({
-      ...request,
-      params: { sub_id: "sub_1", pm_id: "pm_1" },
-    }),
+    await adapter.setPaymentMethod({ ...request, params: cardChange }),
   ).toMatchObject({ result: "succeeded" });
+  expect(stripe.setupIntents.retrieve).toHaveBeenCalledWith(
+    "seti_1",
+    { expand: ["payment_method"] },
+    expect.not.objectContaining({ idempotencyKey: expect.anything() }),
+  );
   expect(stripe.subscriptions.update).toHaveBeenLastCalledWith(
     "sub_1",
     { proration_behavior: "none", default_payment_method: "pm_1" },
     options,
   );
   expect(stripe.invoices.update).not.toHaveBeenCalled();
+});
+
+it("refuses a card change at once unless the stored setup succeeded for the gift's own customer and names the same card", async () => {
+  const cases: [Record<string, unknown>, unknown][] = [
+    [cardChange, { ...verifiedSetup, status: "requires_payment_method" }],
+    [cardChange, { ...verifiedSetup, customer: "cus_other" }],
+    [
+      cardChange,
+      {
+        ...verifiedSetup,
+        payment_method: { id: "pm_1", customer: "cus_other" },
+      },
+    ],
+    [cardChange, { ...verifiedSetup, payment_method: "pm_1" }],
+    [{ ...cardChange, pm_id: "pm_caller" }, verifiedSetup],
+    [{ ...cardChange, setup_intent_id: undefined }, verifiedSetup],
+    [
+      cardChange,
+      new Stripe.errors.StripeInvalidRequestError({
+        message: "No such setupintent",
+        type: "invalid_request_error",
+        code: "resource_missing",
+        statusCode: 404,
+      }),
+    ],
+  ];
+
+  for (const [params, setup] of cases) {
+    stripe.setupIntents.retrieve.mockReset();
+
+    if (setup instanceof Error) {
+      stripe.setupIntents.retrieve.mockRejectedValue(setup);
+    } else {
+      stripe.setupIntents.retrieve.mockResolvedValue(setup);
+    }
+
+    expect(await adapter.setPaymentMethod({ ...request, params })).toEqual({
+      result: "refused",
+      errorCode: "setup_unverified",
+    });
+  }
+
+  expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+
+  stripe.setupIntents.retrieve.mockReset();
+  stripe.setupIntents.retrieve.mockRejectedValue(new Error("network"));
+  expect(
+    await adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).toMatchObject({ result: "unknown" });
+  expect(stripe.subscriptions.update).not.toHaveBeenCalled();
 });
 
 it("turns off automatic collection and cancels without a final invoice", async () => {
