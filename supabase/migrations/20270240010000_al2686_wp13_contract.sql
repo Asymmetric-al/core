@@ -2016,6 +2016,10 @@ BEGIN
       v_payload := NULL;
       v_row_hash := v_raw_hash;
       v_code := v_parse_code;
+
+      IF v_parse_code = 'row_too_large_remaining_rows_unchecked' THEN
+        v_problem := v_parse_code;
+      END IF;
     ELSE
       IF v_row_input IS NULL OR pg_catalog.jsonb_typeof(v_row_input) <> 'object' THEN
         RAISE EXCEPTION 'Missing parsed row object' USING ERRCODE = '22023';
@@ -2102,7 +2106,6 @@ BEGIN
       v_next_state := 'rejected';
       v_next_phase := NULL;
       v_next_at := NULL;
-      v_problem := NULL;
     ELSE
       v_next_state := 'ready';
       v_next_phase := NULL;
