@@ -20,13 +20,11 @@ async function measureWebVitals(page: Page) {
         let lcp: number | null = null;
         let fcp: number | null = null;
         let ttfb: number | null = null;
-        let cls: number | null = 0;
+        let cls = 0;
 
-        const navEntry = performance.getEntriesByType(
-          "navigation",
-        )[0] as PerformanceNavigationTiming;
+        const navEntry = performance.getEntriesByType("navigation")[0];
 
-        if (navEntry) {
+        if (navEntry instanceof PerformanceNavigationTiming) {
           ttfb = navEntry.responseStart - navEntry.requestStart;
         }
 
@@ -48,15 +46,21 @@ async function measureWebVitals(page: Page) {
           }
         }).observe({ type: "largest-contentful-paint", buffered: true });
 
+        const isLayoutShift = (
+          entry: PerformanceEntry,
+        ): entry is PerformanceEntry & {
+          hadRecentInput: boolean;
+          value: number;
+        } =>
+          "hadRecentInput" in entry &&
+          typeof entry.hadRecentInput === "boolean" &&
+          "value" in entry &&
+          typeof entry.value === "number";
+
         new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            const layoutShift = entry as PerformanceEntry & {
-              hadRecentInput: boolean;
-              value: number;
-            };
-
-            if (!layoutShift.hadRecentInput) {
-              cls = (cls || 0) + layoutShift.value;
+            if (isLayoutShift(entry) && !entry.hadRecentInput) {
+              cls = (Number.isNaN(cls) ? 0 : cls) + entry.value;
             }
           }
         }).observe({ type: "layout-shift", buffered: true });
