@@ -10,6 +10,9 @@
 -- nullable and carry no default. No delivery, receipt or dispatch is rewritten.
 -- Locks: the metadata-only additions take a short exclusive lock on the
 -- private queue. Reserve and open take the existing posted-gift lock.
+-- A busy dispatch table can stop the final policy change. On lock timeout
+-- this transaction rolls back. Retry the migration in a quiet window.
+-- LOCK-REVIEWED: issue=AL-2681 The dynamic function definitions name posted_gifts, email_send_logs and workflow_dispatch_requests without running their bodies. Only the final policy change locks workflow_dispatch_requests exclusively, with a 5s lock timeout. No table scan or row rewrite follows before commit.
 -- EXPAND-EXCEPTION: Revoke only this transaction's temporary schema CREATE grant to tenant_guard. issue=AL-2681
 --
 -- Read-only check:
@@ -329,33 +332,6 @@ END $$;
 ALTER FUNCTION private.reserve_receipt_request(tenant_guard.command_context,uuid,uuid,uuid,uuid,jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.reserve_receipt_request(tenant_guard.command_context,uuid,uuid,uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.reserve_receipt_request(tenant_guard.command_context,uuid,uuid,uuid,uuid,jsonb) TO tenant_guard;
-
-DO $allowlist$
-DECLARE
-  rule text;
-  original text := $old$(context = jsonb_build_object('donationId', (context ->> 'donationId'::text), 'resendOf', (context -> 'resendOf'::text), 'requestedBy', (context ->> 'requestedBy'::text)))$old$;
-  extended text := $new$(
-    context = jsonb_build_object('donationId',context->>'donationId','resendOf',context->'resendOf','requestedBy',context->>'requestedBy',
-      'factsId',context->>'factsId','factsVersion',context->'factsVersion','donorId',context->>'donorId',
-      'intent',context->>'intent','receiptReason',context->>'receiptReason','requestHash',context->>'requestHash')
-    AND (context->>'factsId') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-    AND (context->>'donorId') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-    AND jsonb_typeof(context->'factsVersion')='number' AND (context->>'factsVersion') ~ '^[1-9][0-9]{0,9}$'
-    AND (context->>'requestHash') ~ '^[0-9a-f]{64}$'
-    AND context->>'intent' IN ('primary','copy','reconcile','resolve')
-    AND context->>'receiptReason' IN ('first','money','label','source_correction')
-    AND (context->>'intent'='primary') = (context->>'resendOf' IS NULL)
-  )$new$;
-BEGIN
-  SELECT pg_catalog.pg_get_expr(polwithcheck,polrelid) INTO STRICT rule
-    FROM pg_catalog.pg_policy WHERE polrelid='public.workflow_dispatch_requests'::regclass
-     AND polname='tenant_guard_dispatch_insert_allowlist';
-  IF pg_catalog.cardinality(pg_catalog.string_to_array(rule,original)) <> 2 THEN
-    RAISE EXCEPTION 'Unexpected receipt dispatch policy';
-  END IF;
-  EXECUTE 'ALTER POLICY tenant_guard_dispatch_insert_allowlist ON public.workflow_dispatch_requests WITH CHECK (' ||
-    pg_catalog.replace(rule,original,'('||original||' OR '||extended||')') || ')';
-END $allowlist$;
 
 CREATE OR REPLACE FUNCTION private.queue_receipt_resend(
   p_ctx tenant_guard.command_context, p_donation_id uuid, p_staged_gift_id uuid,
@@ -1018,6 +994,33 @@ BEGIN
   EXECUTE body;
 END
 $patch$;
+
+DO $allowlist$
+DECLARE
+  rule text;
+  original text := $old$(context = jsonb_build_object('donationId', (context ->> 'donationId'::text), 'resendOf', (context -> 'resendOf'::text), 'requestedBy', (context ->> 'requestedBy'::text)))$old$;
+  extended text := $new$(
+    context = jsonb_build_object('donationId',context->>'donationId','resendOf',context->'resendOf','requestedBy',context->>'requestedBy',
+      'factsId',context->>'factsId','factsVersion',context->'factsVersion','donorId',context->>'donorId',
+      'intent',context->>'intent','receiptReason',context->>'receiptReason','requestHash',context->>'requestHash')
+    AND (context->>'factsId') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+    AND (context->>'donorId') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+    AND jsonb_typeof(context->'factsVersion')='number' AND (context->>'factsVersion') ~ '^[1-9][0-9]{0,9}$'
+    AND (context->>'requestHash') ~ '^[0-9a-f]{64}$'
+    AND context->>'intent' IN ('primary','copy','reconcile','resolve')
+    AND context->>'receiptReason' IN ('first','money','label','source_correction')
+    AND (context->>'intent'='primary') = (context->>'resendOf' IS NULL)
+  )$new$;
+BEGIN
+  SELECT pg_catalog.pg_get_expr(polwithcheck,polrelid) INTO STRICT rule
+    FROM pg_catalog.pg_policy WHERE polrelid='public.workflow_dispatch_requests'::regclass
+     AND polname='tenant_guard_dispatch_insert_allowlist';
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(rule,original)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected receipt dispatch policy';
+  END IF;
+  EXECUTE 'ALTER POLICY tenant_guard_dispatch_insert_allowlist ON public.workflow_dispatch_requests WITH CHECK (' ||
+    pg_catalog.replace(rule,original,'('||original||' OR '||extended||')') || ')';
+END $allowlist$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
