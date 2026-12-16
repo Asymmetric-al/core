@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { AgentsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/AgentsReport";
 
@@ -43,7 +51,8 @@ const conversation: SupportConversation = {
 };
 
 function mountReport() {
-  const { client, wrapper } = supportQueries();
+  const { client, wrapper, fetchSupport } = supportQueries();
+  onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
 
   const conversations = Array.from({ length: 9 }, (_, index) => {
     const row = { ...conversation, id: `conversation-${index}` };
@@ -81,23 +90,6 @@ function mountReport() {
     { wrapper },
   );
 }
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
-  () => ({
-    ReportBarChart: ({
-      series: chartSeries,
-    }: {
-      series: { buckets: { label: string }[] };
-    }) => (
-      <ul aria-label="Chart bars">
-        {chartSeries.buckets.map((bucket) => (
-          <li key={bucket.label}>{bucket.label}</li>
-        ))}
-      </ul>
-    ),
-  }),
-);
 
 beforeEach(() => {
   // The report table sits on the shared data grid, which reads the
@@ -140,9 +132,13 @@ describe("Agents report", () => {
 
   it("ranks agents only, and counts unassigned conversations apart", () => {
     mountReport();
-    const bars = screen.getByRole("list", { name: "Chart bars" });
-    expect(within(bars).queryByText("Unassigned")).toBeNull();
-    expect(within(bars).getByText("Dana Reyes")).toBeTruthy();
+
+    const bars = screen.getByRole("figure", {
+      name: "Conversations per agent",
+    });
+
+    expect(bars.textContent).not.toContain("Unassigned");
+    expect(bars.textContent).toContain("Dana Reyes: 3");
     const table = screen.getByRole("table");
     expect(within(table).queryByText("Unassigned")).toBeNull();
     expect(screen.getByText("4 conversations have no agent yet")).toBeTruthy();

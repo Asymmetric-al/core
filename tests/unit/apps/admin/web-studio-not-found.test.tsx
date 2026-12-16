@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   canAccessAdmin: true,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery view chooses between Payload’s anonymous fallback and the Studio shell using Payload admin access and preference providers.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -18,24 +19,26 @@ vi.mock(
       user: fixture.user,
       permissions: { canAccessAdmin: fixture.canAccessAdmin },
     }),
+    usePreferences: () => ({
+      getPreference: readPreference,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({ serverFunction: recentDocs }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { admin: "/web-studio" },
+      },
+    }),
+    Link: ({ children, ...props }: React.ComponentProps<"a">) => (
+      <a {...props}>{children}</a>
+    ),
     NotFoundClient: () => <p>Payload unavailable page</p>,
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a {...props}>{children}</a>
-  ),
-}));
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main data-testid="studio-shell">{children}</main>
-    ),
-  }),
-);
+const readPreference = vi.fn(async () => undefined);
+const recentDocs = vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 }));
 
 afterEach(() => {
   cleanup();
@@ -45,7 +48,7 @@ afterEach(() => {
 
 test("renders one native Studio shell with both recovery exits", () => {
   render(<WebStudioNotFoundView />);
-  expect(screen.getAllByTestId("studio-shell")).toHaveLength(1);
+  expect(screen.getAllByTestId("web-studio-native-shell")).toHaveLength(1);
   expect(
     screen.getByRole("heading", { level: 1, name: "This page isn’t here" }),
   ).toBeTruthy();
@@ -81,6 +84,6 @@ test.each(["anonymous", "denied"])(
 
     render(<WebStudioNotFoundView />);
     expect(screen.getByText("Payload unavailable page")).toBeTruthy();
-    expect(screen.queryByTestId("studio-shell")).toBeNull();
+    expect(screen.queryByTestId("web-studio-native-shell")).toBeNull();
   },
 );

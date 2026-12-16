@@ -1,24 +1,91 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
+import {
+  beforeEach,
+  onTestFinished,
+  afterEach,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 import { NativeCollectionListView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView";
 
-import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-interface DrawerFixture {
-  isInDrawer: boolean;
-  gridProps: NativeCollectionGridProps | null;
-  hasRecord: boolean;
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  bfcacheId: "studio",
+};
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  onTestFinished(() => client.clear());
+
+  return renderView(
+    <QueryClientProvider client={client}>
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/web-studio/collections/media">
+          {ui}
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
+    </QueryClientProvider>,
+  );
 }
 
-const fixture = vi.hoisted((): DrawerFixture => ({
+const request = vi
+  .fn<typeof fetch>()
+  .mockRejectedValue(new Error("Unexpected Studio request"));
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", request);
+
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+const fixture = vi.hoisted(() => ({
   isInDrawer: false,
-  gridProps: null,
   hasRecord: false,
+  selected: false,
+  preference: vi.fn(async () => null),
+  recent: vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 })),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload supplies drawer mode, column and selection state and owns the bulk dialogs, which need its running admin form and server actions.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -36,11 +103,11 @@ vi.mock(
     ),
     useAuth: () => ({ user: { email: "editor@example.test" } }),
     usePreferences: () => ({
-      getPreference: async () => null,
+      getPreference: fixture.preference,
       setPreference: vi.fn(),
     }),
     useServerFunctions: () => ({
-      serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
+      serverFunction: fixture.recent,
     }),
     useConfig: () => ({
       config: {
@@ -48,6 +115,7 @@ vi.mock(
         routes: { admin: "/web-studio" },
       },
       getEntityConfig: () => ({
+        slug: "media",
         admin: { useAsTitle: "title" },
         fields: [],
         labels: { plural: "Media" },
@@ -59,34 +127,39 @@ vi.mock(
       children,
     SelectionProvider: ({ children }: { children: React.ReactNode }) =>
       children,
-    useListQuery: () => ({ data: { docs: [], totalDocs: 0 } }),
-  }),
-);
+    useRouteTransition: () => ({ isTransitioning: false }),
+    useTableColumns: () => ({ columns: [] }),
+    useSelection: () => ({
+      count: fixture.selected ? 1 : 0,
+      selected: new Map([["record", fixture.selected]]),
+      selectedIDs: fixture.selected ? ["record"] : [],
+    }),
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid",
-  () => ({
-    NativeCollectionGrid: (gridProps: NativeCollectionGridProps) => {
-      fixture.gridProps = gridProps;
-
-      return (
-        <div data-testid="studio-grid">
-          {fixture.hasRecord ? (
-            <a href="/record" data-grid-row-primary="">
-              First record
-            </a>
-          ) : null}
-        </div>
-      );
-    },
+    useListQuery: () => ({
+      data: fixture.hasRecord
+        ? { docs: [{ id: "record", title: "First record" }], totalDocs: 1 }
+        : { docs: [], totalDocs: 0 },
+    }),
+    EditMany: () => <button type="button">Edit selection</button>,
+    DeleteMany: ({ hasDeletePermission }: { hasDeletePermission: boolean }) => (
+      <button type="button" disabled={!hasDeletePermission}>
+        Delete selection
+      </button>
+    ),
   }),
 );
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+
+  if (request.mock.calls.length > 0) {
+    throw new Error("Unexpected Studio request");
+  }
+
   fixture.isInDrawer = false;
-  fixture.gridProps = null;
   fixture.hasRecord = false;
+  fixture.selected = false;
 });
 
 const props = {
@@ -100,6 +173,7 @@ const props = {
 test.each([["navigation", "Navigation", "New navigation"]] as const)(
   "uses the shared records grid for %s, a collection without drafts (D-18: WP6 part 2b retires the cms-users and tenants lists)",
   (collectionSlug, title, createLabel) => {
+    fixture.hasRecord = true;
     render(
       <NativeCollectionListView
         {...props}
@@ -111,11 +185,11 @@ test.each([["navigation", "Navigation", "New navigation"]] as const)(
     expect(
       screen.getByRole("link", { name: createLabel }).getAttribute("href"),
     ).toBe(`/web-studio/collections/${collectionSlug}/create`);
-    expect(fixture.gridProps).toMatchObject({
-      title,
-      hasDrafts: false,
-      listPath: `/web-studio/collections/${collectionSlug}`,
-    });
+    expect(screen.getByRole("region", { name: title })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: /status/i })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "First record" }).getAttribute("href"),
+    ).toBe(`/web-studio/collections/${collectionSlug}/record`);
     expect(screen.getByRole("link", { name: "Skip to records" })).toBeTruthy();
   },
 );
@@ -123,7 +197,7 @@ test.each([["navigation", "Navigation", "New navigation"]] as const)(
 test("renders the Studio list page on its own route", () => {
   render(<NativeCollectionListView {...props} />);
   expect(screen.getByTestId("web-studio-native-shell")).toBeTruthy();
-  expect(screen.getByTestId("studio-grid")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Media" })).toBeTruthy();
   expect(screen.queryByTestId("payload-list")).toBeNull();
 });
 
@@ -132,7 +206,9 @@ test("skips list controls and focuses the records", () => {
   const skip = screen.getByRole("link", { name: "Skip to records" });
   const targetId = skip.getAttribute("href")?.slice(1);
   const target = targetId ? document.querySelector(`[id="${targetId}"]`) : null;
-  expect(target?.contains(screen.getByTestId("studio-grid"))).toBe(true);
+  expect(target?.contains(screen.getByRole("region", { name: "Media" }))).toBe(
+    true,
+  );
   expect(target?.getAttribute("tabindex")).toBe("-1");
   fireEvent.click(skip);
   expect(document.activeElement).toBe(target);
@@ -157,8 +233,11 @@ test("hands Payload's list drawers its stock list, so rows select instead of nav
 });
 
 test("offers Payload's bulk actions only where its list allows row selection", () => {
+  fixture.hasRecord = true;
+  fixture.selected = true;
   const view = render(<NativeCollectionListView {...props} />);
-  expect(fixture.gridProps?.bulk).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /First record/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete selection" })).toBeNull();
   view.unmount();
   render(
     <NativeCollectionListView
@@ -168,8 +247,9 @@ test("offers Payload's bulk actions only where its list allows row selection", (
       hasDeletePermission
     />,
   );
-  expect(fixture.gridProps?.bulk).toMatchObject({
-    disableBulkEdit: true,
-    hasDeletePermission: true,
-  });
+  expect(screen.getByRole("checkbox", { name: /First record/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Edit selection" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Delete selection" }),
+  ).toHaveProperty("disabled", false);
 });

@@ -1,3 +1,5 @@
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import {
   afterEach,
   assert,
@@ -38,14 +40,22 @@ const state = vi.hoisted((): AccessState => ({
   set: [],
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The assignment reader calls Next connection outside a rendering request while testing verified-name selection.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser and action need mutable Next request cookies and verified-name headers across multiple organizations without a server.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () => [
+      {
+        name: "__Host-sb-admin-auth-token",
+        value: JSON.stringify({
+          access_token: "fixture",
+          refresh_token: "offline",
+          expires_at: 4_102_444_800,
+        }),
+      },
+    ],
     get: (name: string) =>
       name === WEB_STUDIO_TENANT_COOKIE && state.cookie !== undefined
         ? { name, value: state.cookie }
@@ -53,26 +63,6 @@ vi.mock("next/headers", () => ({
     set: (cookie: AccessState["set"][number]) => state.set.push(cookie),
   }),
   headers: async () => state.headers,
-}));
-
-class RedirectError extends Error {
-  readonly target: string;
-
-  constructor(target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-    this.name = "RedirectError";
-    this.target = target;
-  }
-}
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  permanentRedirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  unstable_rethrow: () => undefined,
 }));
 
 const { requireWebStudioAccess, readWebStudioSelection } =
@@ -111,7 +101,7 @@ const Q_CARE = assignment(0x8_11, TA, "staff", "member_care");
 const Q = [Q_CARE];
 const R = [assignment(0x8_21, TA), assignment(0x8_22, TB)];
 
-function signedIn(assignments: unknown[]) {
+function signedIn(assignments: ReturnType<typeof assignment>[]) {
   return {
     kind: "signed_in",
     userId: USER,
@@ -148,8 +138,8 @@ async function redirectOf<T>(run: () => Promise<T>) {
   try {
     await run();
   } catch (error) {
-    if (error instanceof RedirectError) {
-      return error.target;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
     }
 
     throw error;
@@ -167,8 +157,58 @@ function choose(tenantId: string, assignmentId: string) {
   return chooseWebStudioOrganization(form);
 }
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://admin.invalid");
+  unexpected.length = 0;
+
+  const offline: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const key = `${request.method} ${url.pathname}`;
+
+    if (
+      url.origin === "https://admin.invalid" &&
+      request.headers.get("authorization") === "Bearer fixture" &&
+      !url.search
+    ) {
+      const { userId, assignments, organizationNames } = state.signedIn;
+
+      if (key === "GET /auth/v1/user") {
+        return Response.json({ id: userId });
+      }
+
+      if (key === "POST /rest/v1/rpc/current_user_assignments") {
+        return Response.json(
+          assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          })),
+        );
+      }
+
+      if (key === "POST /rest/v1/rpc/current_user_organizations") {
+        return Response.json(
+          Array.from(organizationNames, ([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        );
+      }
+    }
+
+    unexpected.push(key);
+    throw new Error(`Unexpected Web Studio request ${key}`);
+  };
+
+  vi.stubGlobal("fetch", offline);
   state.signedIn = signedIn(P);
   state.cookie = undefined;
   state.headers = new Headers();
@@ -177,6 +217,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected assignment requests ${unexpected.join(", ")}`);
+  }
 });
 
 describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the name's fixture carries its generation, 7)", () => {
@@ -358,8 +403,8 @@ describe.each([
       try {
         return await requireWebStudioAccess("/web-studio");
       } catch (error) {
-        if (error instanceof RedirectError) {
-          return error.target;
+        if (isRedirectError(error)) {
+          return getURLFromRedirectError(error);
         }
 
         throw error;
@@ -412,6 +457,7 @@ describe("on: Web Studio's scope carries the name's generation", () => {
       assignmentId: Q2.assignmentId,
       addressPrefix: "",
       generation: 7,
+      sessionSignal: null,
     });
   });
 

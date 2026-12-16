@@ -19,26 +19,14 @@ import {
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-const mocks = vi.hoisted(() => ({
-  fetch: vi.fn(),
+import { toast } from "../../../../../../../packages/ui/node_modules/sonner/dist/index.js";
+
+let historyStart = 0;
+
+const mocks = {
+  fetch: vi.fn<typeof fetch>(),
   loadDocument: vi.fn(),
-  toastError: vi.fn(),
-  toastSuccess: vi.fn(),
-}));
-
-vi.mock("@asym/database/document-reload", async (original) => ({
-  ...(await original<typeof import("@asym/database/document-reload")>()),
-  loadDocument: mocks.loadDocument,
-}));
-
-vi.mock("sonner", () => ({
-  toast: {
-    error: mocks.toastError,
-    success: mocks.toastSuccess,
-    info: vi.fn(),
-    warning: vi.fn(),
-  },
-}));
+};
 
 const entityA = {
   id: "00000000-0000-0000-0000-000000000010",
@@ -51,8 +39,36 @@ const entityA = {
   bindings: [],
 };
 
+const readAccounts = "GET /api/admin/payment-accounts";
+const onboard = "POST /api/admin/payment-accounts";
+const taxId = "PATCH /api/admin/payment-accounts/tax-id";
+const requests: string[] = [];
+const unexpected: string[] = [];
+
 beforeEach(() => {
-  vi.stubGlobal("fetch", mocks.fetch);
+  historyStart = toast.getHistory().length;
+  unexpected.length = 0;
+  requests.length = 0;
+  requests.push(readAccounts);
+  vi.stubGlobal("location", {
+    protocol: document.location.protocol,
+    host: document.location.host,
+    get search() {
+      return document.location.search;
+    },
+    assign: mocks.loadDocument,
+  });
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const expected = requests.shift();
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (request !== expected) {
+      unexpected.push(request);
+      throw new Error(`Unexpected payment request: ${request}`);
+    }
+
+    return mocks.fetch(path, init);
+  });
   vi.clearAllMocks();
   mocks.fetch.mockReset();
   window.history.replaceState({}, "", "/settings/payments");
@@ -75,10 +91,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   forgetUnconfirmedWrites();
+
+  if (unexpected.length || requests.length) {
+    throw new Error(
+      `Unexpected payment requests [${unexpected.join(", ")}], missing [${requests.join(", ")}]`,
+    );
+  }
 });
 
 describe("Mission Control payment accounts screen", () => {
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
+    requests.push(onboard);
     mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
@@ -127,9 +150,13 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /start stripe onboarding/i }),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Reason required",
-      expect.anything(),
+    expect(toast.getHistory().slice(historyStart)).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        title: "Reason required",
+        description:
+          "Enter a brief audit reason before starting Stripe onboarding.",
+      }),
     );
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
@@ -172,6 +199,7 @@ describe("Mission Control payment accounts screen", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
 
+    requests.push(onboard, readAccounts);
     mocks.fetch
       .mockResolvedValueOnce(accounts())
       .mockResolvedValueOnce(
@@ -210,9 +238,13 @@ describe("Mission Control payment accounts screen", () => {
     );
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "Stripe onboarding may have started",
-        expect.anything(),
+      expect(toast.getHistory().slice(historyStart)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Stripe onboarding may have started",
+          description:
+            "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.",
+        }),
       ),
     );
     expect(mocks.loadDocument).not.toHaveBeenCalled();
@@ -305,6 +337,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
+    requests.push(taxId, readAccounts);
     mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
@@ -396,9 +429,13 @@ describe("Mission Control payment accounts screen", () => {
       );
     });
     await waitFor(() => {
-      expect(mocks.toastSuccess).toHaveBeenCalledWith(
-        "Tax identifier saved",
-        expect.anything(),
+      expect(toast.getHistory().slice(historyStart)).toContainEqual(
+        expect.objectContaining({
+          type: "success",
+          title: "Tax identifier saved",
+          description:
+            "Updated receipt tax identifier for GiveHope Organization.",
+        }),
       );
     });
     expect(taxIdInput.value).toBe("12-3456789");
@@ -406,6 +443,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
+    requests.push(taxId);
     mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
@@ -445,9 +483,10 @@ describe("Mission Control payment accounts screen", () => {
         "Forbidden: missing payments.manage_account",
       );
     });
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Unable to save tax identifier",
+    expect(toast.getHistory().slice(historyStart)).toContainEqual(
       expect.objectContaining({
+        type: "error",
+        title: "Unable to save tax identifier",
         description: "Forbidden: missing payments.manage_account",
       }),
     );

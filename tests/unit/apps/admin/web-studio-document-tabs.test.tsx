@@ -12,9 +12,16 @@ import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import { STUDIO_DOCUMENT_TAB_COMPONENT } from "../../../../apps/admin/src/cms-ui/web-studio/shell/document-tabs";
 import { StudioDocumentTab } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-document-tab";
 
+import { postgresAdapter } from "../../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
+import {
+  BasePayload,
+  buildConfig,
+  createPayloadRequest,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { DocumentTabServerProps } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ReactNode } from "react";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload tab links and version counts read the active editor route and versions provider, absent from this server tab render.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -48,18 +55,39 @@ const COLLECTIONS = [
   ["pages", Pages],
 ] satisfies [string, typeof Pages][];
 
-const t = (key: string) =>
-  ({ "general:edit": "Edit", "version:versions": "Versions" })[key] ?? key;
+const payload = new BasePayload();
+
+payload.config = await buildConfig({
+  secret: "",
+  db: postgresAdapter({ pool: {} }),
+  telemetry: false,
+  routes: { admin: "/web-studio" },
+});
+
+const req = await createPayloadRequest({ payload, user: null });
+
+function unexpected(): never {
+  throw new Error("Unexpected server operation while rendering a Studio tab");
+}
 
 function tabProps(viewPath: string): DocumentTabServerProps {
   return {
     path: viewPath,
     permissions: {},
-    req: {
-      i18n: { t },
-      payload: { config: { routes: { admin: "/web-studio" } } },
+    req,
+    i18n: req.i18n,
+    payload: req.payload,
+    server: {
+      forbidden: unexpected,
+      getCookies: unexpected,
+      getHeaders: () => req.headers,
+      notFound: unexpected,
+      permanentRedirect: unexpected,
+      redirect: unexpected,
+      setCookie: unexpected,
+      unauthorized: unexpected,
     },
-  } as unknown as DocumentTabServerProps;
+  };
 }
 
 function renderInTabList(viewPath: string) {

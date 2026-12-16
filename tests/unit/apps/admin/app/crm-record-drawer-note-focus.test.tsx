@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
-import { QueryProvider } from "@asym/database/providers";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
 import {
   act,
   cleanup,
@@ -12,6 +16,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  onTestFinished,
   afterEach,
   beforeAll,
   beforeEach,
@@ -38,42 +43,6 @@ type DrawerProps = {
   onClose: () => void;
   onOpenGift: (donationId: string) => void;
 };
-
-const note = vi.hoisted(() => ({
-  isPending: false,
-  mutateAsync: vi.fn(),
-}));
-
-function mutation() {
-  return { isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() };
-}
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  useAdminCrmRecordDetail: () => ({
-    data: undefined,
-    isError: false,
-    isLoading: true,
-    isFetching: true,
-    refetch: vi.fn(),
-  }),
-  useCreateLinkedCrmNote: () => ({
-    isPending: note.isPending,
-    mutateAsync: note.mutateAsync,
-  }),
-  useCrmTablePreferences: () => ({ data: undefined }),
-  useCrmNamedViews: () => ({ data: undefined }),
-  useSaveCrmRowActionPin: mutation,
-  useSaveCrmViewSettings: mutation,
-  useSaveCrmTenantDefault: mutation,
-  useCreateCrmNamedView: mutation,
-  useUpdateCrmNamedView: mutation,
-  useDeleteCrmNamedView: mutation,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
 
 const contact: CrmRecord = {
   id: "donor-theodore",
@@ -104,12 +73,6 @@ const contact: CrmRecord = {
 
 let DetailDrawer: ComponentType<DrawerProps>;
 
-function deferred() {
-  const { promise, resolve, reject } = Promise.withResolvers<undefined>();
-
-  return { promise, resolve: () => resolve(undefined), reject };
-}
-
 function expectFocusKept() {
   const active = document.activeElement;
   expect(active).not.toBe(document.body);
@@ -117,23 +80,68 @@ function expectFocusKept() {
 }
 
 async function startSave() {
-  const request = deferred();
-  note.mutateAsync.mockReturnValue(request.promise);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const request = Promise.withResolvers<Response>();
+  const loading = Promise.withResolvers<undefined>();
+
+  const reads = new Set([
+    "/api/admin/crm/records/donor-theodore",
+    "/api/admin/crm/table-preferences?tableId=crm.giftHistory",
+    "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory",
+  ]);
+
+  const notes: unknown[] = [];
+  const unexpected: string[] = [];
+  let resetPending: (() => void) | undefined;
+
+  const unsubscribe = client.getMutationCache().subscribe((event) => {
+    if (event.type === "observerAdded") {
+      resetPending = () => event.observer.reset();
+    }
+  });
+
+  vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+    if ((init.method ?? "GET") === "GET" && reads.delete(path)) {
+      return loading.promise.then(() =>
+        Response.json({ error: "Record unavailable" }, { status: 404 }),
+      );
+    }
+
+    if (
+      path === "/api/admin/crm/notes" &&
+      init.method === "POST" &&
+      notes.length === 0
+    ) {
+      const note: unknown = JSON.parse(z.string().parse(init.body));
+      notes.push(note);
+
+      return request.promise;
+    }
+
+    unexpected.push(path);
+    throw new Error(`Unexpected CRM request ${path}`);
+  });
+  onTestFinished(() => {
+    unsubscribe();
+    client.clear();
+    vi.unstubAllGlobals();
+    expect(unexpected, unexpected.join(",")).toEqual([]);
+  });
   const onClose = vi.fn<() => void>();
   const onOpenGift = vi.fn<() => void>();
 
-  // A new element each time, so a rerender reads the mocked pending state.
-  const tree = () => (
-    <QueryProvider>
+  render(
+    <QueryClientProvider client={client}>
       <DetailDrawer
         contact={contact}
         onClose={onClose}
         onOpenGift={onOpenGift}
       />
-    </QueryProvider>
+    </QueryClientProvider>,
   );
-
-  const view = render(tree());
   const dialog = screen.getByRole("dialog", { name: "Theodore Lindqvist" });
   // Let the sheet place its initial focus before the press.
   await waitFor(() =>
@@ -154,19 +162,30 @@ async function startSave() {
   save.focus();
   fireEvent.click(save);
   await waitFor(() =>
-    expect(note.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ body: "Called to thank him." }),
-    ),
+    expect(notes).toEqual([
+      expect.objectContaining({
+        body: "Called to thank him.",
+        linkedRecordId: contact.id,
+        linkedRecordType: "donor_profile",
+      }),
+    ]),
   );
+  await waitFor(() => expect(form.getAttribute("aria-busy")).toBe("true"));
 
-  const setPending = (isPending: boolean) => {
-    note.isPending = isPending;
-    view.rerender(tree());
-  };
+  function reset() {
+    if (!resetPending) {
+      throw new Error("Missing pending note");
+    }
 
-  setPending(true);
+    resetPending();
+  }
 
-  return { field, form, request, save, setPending };
+  function resolve() {
+    request.resolve(Response.json({}));
+    loading.resolve(undefined);
+  }
+
+  return { field, form, request, save, reset, resolve };
 }
 
 describe("CRM record drawer note focus", () => {
@@ -178,8 +197,6 @@ describe("CRM record drawer note focus", () => {
   }, 120_000);
 
   beforeEach(() => {
-    note.isPending = false;
-    note.mutateAsync.mockReset();
     vi.stubGlobal(
       "matchMedia",
       vi.fn().mockImplementation((media: string) => ({
@@ -223,43 +240,40 @@ describe("CRM record drawer note focus", () => {
   });
 
   it("returns focus to Save note when the save fails", async () => {
-    const { form, request, save, setPending } = await startSave();
+    const { form, request, save } = await startSave();
     expect(document.activeElement).toBe(form);
 
     await act(async () => {
       request.reject(new Error("Network down"));
     });
-    setPending(false);
-
-    expect(save.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
     expect(document.activeElement).toBe(save);
     expect(form.getAttribute("aria-busy")).not.toBe("true");
   });
 
   it("moves focus to the emptied note box after a save", async () => {
-    const { field, form, request, setPending } = await startSave();
+    const { field, form, resolve } = await startSave();
     expect(document.activeElement).toBe(form);
 
     await act(async () => {
-      request.resolve();
+      resolve();
     });
-    expect(field.value).toBe("");
-    setPending(false);
+    await waitFor(() => expect(field.value).toBe(""));
 
     expect(document.activeElement).toBe(field);
   });
 
   it("moves focus to the note box when the save settles before the box clears", async () => {
-    const { field, form, request, save, setPending } = await startSave();
+    const { field, form, resolve, save, reset } = await startSave();
     expect(document.activeElement).toBe(form);
 
-    setPending(false);
-    expect(document.activeElement).toBe(save);
+    act(reset);
+    await waitFor(() => expect(document.activeElement).toBe(save));
     await act(async () => {
-      request.resolve();
+      resolve();
     });
 
-    expect(field.value).toBe("");
+    await waitFor(() => expect(field.value).toBe(""));
     expect(document.activeElement).toBe(field);
   });
 });

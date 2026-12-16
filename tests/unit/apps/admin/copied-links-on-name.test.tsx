@@ -13,6 +13,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import {
+  onTestFinished,
   afterEach,
   assert,
   beforeEach,
@@ -26,65 +27,29 @@ import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-
-vi.mock("sonner", () => ({ toast: toasts }));
-
-const hooks = vi.hoisted(() => ({ views: [] as unknown[] }));
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      data: hooks.views,
-      access: { agentId: "agent-david", canManageAll: false },
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useDeleteSupportSavedView: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: [],
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }),
-);
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 async function load() {
   vi.resetModules();
 
-  const [{ DocumentScopeProvider }, columns, savedViews] = await Promise.all([
+  const [
+    { DocumentScopeProvider },
+    columns,
+    savedViews,
+    { ConfirmProvider },
+    { supportQueries },
+  ] = await Promise.all([
     import("../../../../packages/database/document-scope"),
     import("../../../../apps/admin/app/(app)/contributions/columns"),
     import("../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList"),
+    import("../../../../apps/admin/features/support-hub/components/workspace/confirm-provider"),
+    import("./features/support-hub/support-fixture"),
   ]);
 
   return {
     DocumentScopeProvider,
+    ConfirmProvider,
+    supportQueries,
     getContributionColumns: columns.getContributionColumns,
     SavedViewsList: savedViews.SavedViewsList,
   };
@@ -200,9 +165,19 @@ function inDocument(
   addressPrefix: string,
   children: ReactNode,
 ) {
+  const { client, wrapper: Queries, fetchSupport } = mod.supportQueries();
+  client.setQueryData(keys.savedViews, {
+    savedViews: views,
+    access: { agentId: "agent-david", canManageAll: false },
+  });
+  client.setQueryData(keys.agents, []);
+  onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
+
   return (
     <mod.DocumentScopeProvider scope={scope(addressPrefix)}>
-      {children}
+      <Queries>
+        <mod.ConfirmProvider>{children}</mod.ConfirmProvider>
+      </Queries>
     </mod.DocumentScopeProvider>
   );
 }
@@ -215,27 +190,28 @@ beforeEach(() => {
     configurable: true,
     value: { writeText },
   });
-  hooks.views = [
-    {
-      id: "mine",
-      tenantId: TA,
-      name: "My open",
-      slug: "mine",
-      scope: "personal",
-      ownerAgentId: "agent-david",
-      filter: {
-        view: "mine",
-        layout: "table",
-        status: "open",
-        q: "",
-        labelSlugs: [],
-        assignee: "",
-      },
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    },
-  ];
 });
+
+const views = [
+  {
+    id: "mine",
+    tenantId: TA,
+    name: "My open",
+    slug: "mine",
+    scope: "personal",
+    ownerAgentId: "agent-david",
+    filter: {
+      view: "mine",
+      layout: "table",
+      status: "open",
+      q: "",
+      labelSlugs: [],
+      assignee: "",
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
 
 afterEach(() => {
   cleanup();

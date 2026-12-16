@@ -13,23 +13,11 @@ const signalOf = (person: string) => `session-of-${person}`;
  * refusal the platform's wrappers give, made in the browser.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
 
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-reload")
-      >();
-
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument: vi.fn(),
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 const PERSON_A = "00000000-0000-4000-8000-0000000000c1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000c2";
@@ -48,7 +36,10 @@ const SCOPE = {
 const SIGNAL = "asym-session";
 
 function signInBrowserAs(userId: string) {
-  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `${SIGNAL}=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 const sent: string[] = [];
@@ -59,18 +50,24 @@ const underlyingFetch = vi.fn(async (input: RequestInfo | URL) => {
   return new Response("{}", { status: 200 });
 });
 
-const originalFetch = window.fetch;
-
 beforeAll(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch;
+  vi.stubGlobal("location", {
+    protocol: document.location.protocol,
+    host: document.location.host,
+    origin: document.location.origin,
+    href: document.location.href,
+    pathname: document.location.pathname,
+    reload: reloadDocument,
+  });
+  vi.stubGlobal("fetch", underlyingFetch);
   window.sessionStorage.clear();
 });
 
 afterAll(() => {
   cleanup();
-  window.fetch = originalFetch;
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+  vi.unstubAllGlobals();
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
 });
 
 test("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {

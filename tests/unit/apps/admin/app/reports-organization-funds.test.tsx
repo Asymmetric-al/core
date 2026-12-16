@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  onTestFinished,
   afterEach,
   assert,
   beforeEach,
@@ -30,42 +31,18 @@ import ReportsPage, {
   ReportsPageView,
 } from "../../../../../apps/admin/app/(app)/reports/page-client";
 
-const mocks = vi.hoisted(() => ({
-  useAdminCrmReport: vi.fn(),
-  useOrganizationFundsSummary: vi.fn(),
-  ownApiDownload: vi.fn(async () => undefined),
-}));
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: mocks.ownApiDownload,
-  ownApiFetch: vi.fn(),
-}));
+const reportPath = "/api/admin/crm/reports?slice=funds";
+const filteredPath = "/api/admin/crm/reports?slice=funds&fundKind=organization";
+const missionaryPath = "/api/admin/crm/reports?slice=missionaries";
+const summaryPath = "/api/admin/organization-funds/summary";
 
-vi.mock("@asym/database/hooks", async () => ({
-  ...(await vi.importActual(
-    "../../../../../packages/database/hooks/admin-crm-report",
-  )),
-  useAdminCrmReport: mocks.useAdminCrmReport,
-  useOrganizationFundsSummary: mocks.useOrganizationFundsSummary,
-}));
-
-function renderWithUrl(
-  ui: ReactElement,
-  searchParams = "",
-  onUrlUpdate?: OnUrlUpdateFunction,
-) {
-  return render(ui, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <NuqsTestingAdapter
-        hasMemory
-        searchParams={searchParams}
-        onUrlUpdate={onUrlUpdate}
-      >
-        {children}
-      </NuqsTestingAdapter>
-    ),
-  });
-}
+const exportPath =
+  "/api/admin/crm/reports/export?slice=funds&fundKind=organization";
 
 function fundReport(
   fundKind: "organization" | null = null,
@@ -131,6 +108,72 @@ const summary: OrganizationFundsSummaryResponse = {
   ],
 };
 
+function renderWithUrl(
+  reports: string[],
+  ui: ReactElement,
+  searchParams = "",
+  onUrlUpdate?: OnUrlUpdateFunction,
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const expected = [summaryPath, ...reports];
+  const unexpected: string[] = [];
+
+  const requests = vi.fn(async (path: string, init: RequestInit) => {
+    const index = expected.indexOf(path);
+
+    if (index === -1 || (init.method ?? "GET") !== "GET") {
+      unexpected.push(path);
+      throw new Error(`Unexpected report request ${path}`);
+    }
+
+    expected.splice(index, 1);
+
+    if (path === summaryPath) {
+      return Response.json(summary);
+    }
+
+    if (path === exportPath) {
+      return new Response("gift,amount", {
+        headers: { "content-disposition": 'attachment; filename="giving.csv"' },
+      });
+    }
+
+    if (path === missionaryPath) {
+      return Response.json({ ...fundReport(), slice: "missionaries" });
+    }
+
+    return Response.json(
+      fundReport(path === filteredPath ? "organization" : null),
+    );
+  });
+
+  vi.stubGlobal("fetch", requests);
+  onTestFinished(() => {
+    client.clear();
+    expect(unexpected).toEqual([]);
+    expect(expected).toEqual([]);
+  });
+
+  const view = render(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={searchParams}
+          onUrlUpdate={onUrlUpdate}
+        >
+          {children}
+        </NuqsTestingAdapter>
+      </QueryClientProvider>
+    ),
+  });
+
+  return { ...view, requests, client };
+}
+
 beforeEach(() => {
   document.body.replaceChildren();
   globalThis.ResizeObserver = class {
@@ -151,39 +194,48 @@ beforeEach(() => {
       dispatchEvent: vi.fn(),
     })),
   });
-  mocks.useOrganizationFundsSummary.mockReturnValue({
-    summary,
-    isError: false,
-    isLoading: false,
-  });
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
   it("offers All funds and Organization funds, keeps the choice in the URL and asks for organization funds only", async () => {
-    mocks.useAdminCrmReport.mockReturnValue({
-      report: fundReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
     const onUrlUpdate = vi.fn<() => void>();
-    const view = renderWithUrl(<ReportsPage />, "", onUrlUpdate);
+
+    const view = renderWithUrl(
+      [reportPath, filteredPath],
+      <ReportsPage />,
+      "",
+      onUrlUpdate,
+    );
 
     const filter = view.getByRole("group", { name: "Funds shown" });
     fireEvent.click(
       within(filter).getByRole("button", { name: "Organization funds" }),
     );
 
-    expect(mocks.useAdminCrmReport).toHaveBeenLastCalledWith("funds", {
-      dateFrom: null,
-      dateTo: null,
-      fundKind: "organization",
-    });
+    expect(
+      view.client.getQueryState([
+        "admin",
+        "crm",
+        "report",
+        {
+          slice: "funds",
+          dateFrom: null,
+          dateTo: null,
+          fundKind: "organization",
+        },
+      ]),
+    ).toBeDefined();
+    expect(view.requests).toHaveBeenCalledWith(
+      filteredPath,
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
     await waitFor(() =>
       expect(onUrlUpdate).toHaveBeenLastCalledWith(
         expect.objectContaining({ queryString: "?funds=organization" }),
@@ -191,57 +243,95 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     );
   });
 
-  it("opens the organization-funds filter named in the URL and exports what the server applied", () => {
-    mocks.useAdminCrmReport.mockReturnValue({
-      report: fundReport("organization"),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />, "?funds=organization");
+  it("opens the organization-funds filter named in the URL and exports what the server applied", async () => {
+    const downloads: string[] = [];
 
-    expect(mocks.useAdminCrmReport).toHaveBeenLastCalledWith("funds", {
-      dateFrom: null,
-      dateTo: null,
-      fundKind: "organization",
-    });
-    fireEvent.click(view.getByRole("button", { name: "Export CSV" }));
-    expect(mocks.ownApiDownload).toHaveBeenCalledWith(
-      "/api/admin/crm/reports/export?slice=funds&fundKind=organization",
-      {},
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function captureDownload(this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+
+    const view = renderWithUrl(
+      [filteredPath, exportPath],
+      <ReportsPage />,
+      "?funds=organization",
     );
+
+    expect(
+      view.client.getQueryState([
+        "admin",
+        "crm",
+        "report",
+        {
+          slice: "funds",
+          dateFrom: null,
+          dateTo: null,
+          fundKind: "organization",
+        },
+      ]),
+    ).toBeDefined();
+    expect(view.requests).toHaveBeenCalledWith(
+      filteredPath,
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+    await view.findByText("General Fund");
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "Export CSV" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Export CSV" }));
+    expect(view.requests).toHaveBeenCalledWith(
+      exportPath,
+      expect.objectContaining({ signal: undefined }),
+    );
+    await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    expect(downloads).toEqual(["giving.csv"]);
   });
 
   it("offers no fund filter when grouping by missionary", () => {
-    mocks.useAdminCrmReport.mockReturnValue({
-      report: { ...fundReport(), slice: "missionaries" },
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />, "?group=missionaries");
+    const view = renderWithUrl(
+      [missionaryPath],
+      <ReportsPage />,
+      "?group=missionaries",
+    );
 
     expect(view.queryByRole("group", { name: "Funds shown" })).toBeNull();
-    expect(mocks.useAdminCrmReport).toHaveBeenLastCalledWith("missionaries", {
-      dateFrom: null,
-      dateTo: null,
-    });
+    expect(
+      view.client.getQueryState([
+        "admin",
+        "crm",
+        "report",
+        { slice: "missionaries", dateFrom: null, dateTo: null, fundKind: null },
+      ]),
+    ).toBeDefined();
+    expect(view.requests).toHaveBeenCalledWith(
+      missionaryPath,
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
   });
 
-  it("shows pinned organization funds for the same period as the report", () => {
-    mocks.useAdminCrmReport.mockReturnValue({
-      report: fundReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />);
+  it("shows pinned organization funds for the same period as the report", async () => {
+    const view = renderWithUrl([reportPath], <ReportsPage />);
 
-    expect(mocks.useOrganizationFundsSummary.mock.lastCall?.[0]).toEqual({
-      dateFrom: null,
-      dateTo: null,
+    expect(
+      view.client.getQueryState([
+        "admin",
+        "organization-funds",
+        "summary",
+        {
+          dateFrom: null,
+          dateTo: null,
+        },
+      ]),
+    ).toBeDefined();
+
+    const strip = await view.findByRole("region", {
+      name: "Organization funds",
     });
-    const strip = view.getByRole("region", { name: "Organization funds" });
+
     expect(within(strip).getByText("General Fund")).toBeTruthy();
   });
 

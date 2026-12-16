@@ -13,14 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
-const session = vi.hoisted(() => ({
-  signOut: vi.fn(() => Promise.resolve({ ok: true, redirected: true })),
-}));
-
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOut,
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The account menu reads Payload user and route configuration outside its admin provider while Core handles the actual sign-out.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -44,7 +37,7 @@ vi.mock(
 
 afterEach(() => {
   cleanup();
-  session.signOut.mockReset();
+
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
@@ -112,18 +105,18 @@ test("names the organization Web Studio works in in the bar itself, and leads ba
     addressPrefix: "",
   };
 
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn<typeof fetch>()
-      .mockRejectedValue(new Error("Unexpected Web Studio request")),
-  );
+  const request = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new Error("Unexpected Web Studio request"));
+
+  vi.stubGlobal("fetch", request);
   window.history.replaceState(null, "", "/web-studio/collections/pages");
   render(
     <WebStudioDocument organization={organization} scope={scope}>
       <StudioTopBar sectionLabel="Pages" />
     </WebStudioDocument>,
   );
+  expect(request).not.toHaveBeenCalled();
   const bar = screen.getByRole("banner");
   // The account menu is closed: its content is not in the page.
   expect(screen.queryByRole("menu")).toBeNull();
@@ -147,9 +140,32 @@ test("logs out through Mission Control's sign-out, not Payload's logout page", a
   const logOut = await screen.findByRole("menuitem", { name: "Log out" });
   expect(logOut.getAttribute("href")).toBeNull();
   expect(logOut.closest("a")).toBeNull();
+  const assign = vi.fn();
+  vi.stubGlobal("location", {
+    protocol: document.location.protocol,
+    host: document.location.host,
+    origin: document.location.origin,
+    href: document.location.href,
+    pathname: document.location.pathname,
+    assign,
+  });
+
+  const request = vi.fn(async (path: string, init: RequestInit) => {
+    if (path !== "/api/auth/signout" || init.method !== "POST") {
+      throw new Error(`Unexpected sign-out request ${path}`);
+    }
+
+    return Response.json({ ok: true });
+  });
+
+  vi.stubGlobal("fetch", request);
   fireEvent.click(logOut);
-  await waitFor(() => expect(session.signOut).toHaveBeenCalledOnce());
+  await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith("/login"));
   // Its default: the server's sign-out first, then the login page as a
   // document.
-  expect(session.signOut).toHaveBeenCalledWith();
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "/api/auth/signout",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(request).toHaveBeenCalledBefore(assign);
 });
