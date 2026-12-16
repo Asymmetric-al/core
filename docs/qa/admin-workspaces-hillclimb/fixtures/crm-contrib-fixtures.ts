@@ -6,7 +6,7 @@
  * (donors, donations, staged gifts, allocations, corrections, pledges, ...) and
  * runs them through the SAME pure read-model builders the route handlers use
  * (`buildContributionGridRow`, `buildCrmGiftHistoryRow`, `buildContributionDetail`,
- * `projectContributionDetailForViewer`, `mapLocalCrmRelationshipRows`, ...).
+ * `projectContributionDetailForViewer`, ...).
  * Every assembled response body is then checked with `satisfies <RealType>` so
  * `tsc` proves the contract against the exported server/client types.
  *
@@ -32,11 +32,6 @@ import { buildContributionGridRow } from "../../../../packages/api/src/admin/con
 import { buildCrmGiftHistoryRow } from "../../../../packages/api/src/admin/crm/detail/gift-history";
 import { buildCrmGridRow } from "../../../../packages/api/src/admin/crm/model";
 import { mapCrmNoteRow } from "../../../../packages/api/src/admin/crm/notes/model";
-import {
-  buildCrmRelationshipReport,
-  mapLocalCrmRelationshipRows,
-  sortCrmRelationships,
-} from "../../../../packages/api/src/admin/crm/relationships/model";
 import {
   buildNeedsAttentionGroups,
   mapNeedsAttentionRow,
@@ -69,6 +64,7 @@ import type {
   CrmNamedView,
   CrmNamedViewsResponse,
   CrmNoteRow,
+  CrmRelationshipReport,
   CrmRelationshipRow,
   CrmTablePreferencesResponse,
   CrmTimelineEntry,
@@ -1234,7 +1230,7 @@ function donorPhone(spec: DonorSpec, index: number): string | null {
 interface DonorRecord {
   id: string;
   profile_id: string | null;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   name: string;
   email: string | null;
   phone: string | null;
@@ -1258,7 +1254,7 @@ interface DonorRecord {
 const DONORS: DonorRecord[] = DONOR_SPECS.map((spec, index) => ({
   id: donorId(spec.key),
   profile_id: spec.portal ? fixtureUuid(`donor-profile:${spec.key}`) : null,
-  missionary_id: spec.missionary ? missionaryProfileId(spec.missionary) : null,
+  ministry_assignment_id: spec.missionary ? missionaryId(spec.missionary) : null,
   name: spec.name,
   email: donorEmail(spec, index),
   phone: donorPhone(spec, index),
@@ -3048,7 +3044,6 @@ function buildContributionDetailBody(
     FIXTURE_VIEWER_CAPABILITIES,
     {
       approvalPolicy: APPROVAL_POLICY,
-      providerDashboardTestMode: true,
     },
   );
   return {
@@ -3062,14 +3057,12 @@ function buildContributionDetailBody(
 // ---------------------------------------------------------------------------
 
 function missionaryNameForDonor(donor: DonorRecord): string | null {
-  if (!donor.missionary_id) return null;
-  const key = (Object.keys(MISSIONARIES) as MissionaryKey[]).find(
-    (candidate) => missionaryProfileId(candidate) === donor.missionary_id,
-  );
-  return key ? MISSIONARIES[key].displayName : null;
+  return donor.ministry_assignment_id
+    ? MISSIONARY_NAME_BY_ID.get(donor.ministry_assignment_id) ?? null
+    : null;
 }
 
-function compareCrmDefault(left: CrmGridRow, right: CrmGridRow) {
+function compareCrmDefault(left: Pick<CrmGridRow, "updatedAt" | "id">, right: Pick<CrmGridRow, "updatedAt" | "id">) {
   // Server default: updated_at desc, then id desc.
   const byUpdated = right.updatedAt.localeCompare(left.updatedAt);
   return byUpdated !== 0 ? byUpdated : right.id.localeCompare(left.id);
@@ -3080,7 +3073,7 @@ const CRM_ROWS: CrmGridRow[] = DONORS.map((donor) =>
     {
       id: donor.id,
       profile_id: donor.profile_id,
-      missionary_id: donor.missionary_id,
+      ministry_assignment_id: donor.ministry_assignment_id,
       name: donor.name,
       email: donor.email,
       phone: donor.phone,
@@ -3098,6 +3091,7 @@ const CRM_ROWS: CrmGridRow[] = DONORS.map((donor) =>
       updated_at: donor.updated_at,
     },
     missionaryNameForDonor(donor),
+    donor.ministry_assignment_id,
   ),
 ).sort(compareCrmDefault);
 
@@ -3359,7 +3353,8 @@ function buildCrmDetailBody(
       email: donor.email,
       id: donor.id,
       location: donor.location,
-      missionaryId: donor.missionary_id,
+      ownerAssignmentId: donor.ministry_assignment_id,
+      missionaryName: missionaryNameForDonor(donor),
       name: donor.name,
       notesPreview: previewDonorNotes(donor.notes),
       organization: donor.organization,
@@ -3733,7 +3728,7 @@ const NOTES_ROLLBACK = { existingCrmPath: "/crm" } as const;
 // CRM relationships (GET /api/admin/crm/relationships)
 // ---------------------------------------------------------------------------
 
-const MEMBER_CARE_ACTIVITY_SPECS = [
+const PUBLIC_ACTIVITY = [
   {
     type: "site_visit",
     title: "Site visit: Kibera borehole",
@@ -3807,7 +3802,9 @@ const MEMBER_CARE_ACTIVITY_SPECS = [
     description: "Sent to 1,228 partners; 44% open rate.",
     daysAgo: 45,
   },
-  // Care-sensitive rows: excluded from relationships and counted in the report.
+];
+
+const CARE_ONLY_ACTIVITY = [
   {
     type: "pastoral_note",
     title: "Pastoral check-in",
@@ -3828,50 +3825,122 @@ const MEMBER_CARE_ACTIVITY_SPECS = [
   },
 ];
 
-const RELATIONSHIP_INPUT = mapLocalCrmRelationshipRows({
-  tenantId: FIXTURE_TENANT_ID,
-  now: REFERENCE_DATE,
-  donors: DONORS.map((donor) => ({ ...donor })),
-  missionaries: (Object.keys(MISSIONARIES) as MissionaryKey[]).map(
-    (key, index) => ({
-      id: missionaryId(key),
-      profile_id: missionaryProfileId(key),
-      status: "active",
-      location: MISSIONARIES[key].location,
-      created_at: at(1500 + index * 200, 12),
-      updated_at: at(5 + index * 9, 12),
-    }),
-  ),
-  profiles: (Object.keys(MISSIONARIES) as MissionaryKey[]).map((key) => ({
-    id: missionaryProfileId(key),
-    first_name: MISSIONARIES[key].firstName,
-    last_name: MISSIONARIES[key].lastName,
-    display_name: MISSIONARIES[key].displayName,
-  })),
-  pledges: PLEDGES.map((pledge) => ({ ...pledge })),
-  activities: MEMBER_CARE_ACTIVITY_SPECS.map((activity, index) => ({
-    id: fixtureUuid(`member-care-activity:${index}`),
-    type: activity.type,
-    title: activity.title,
-    description: activity.description,
-    occurred_at: at(activity.daysAgo, 18),
-    created_at: at(activity.daysAgo, 18),
-  })),
-});
+type Relationship = CrmRelationshipRow;
 
-const RELATIONSHIP_ROWS: CrmRelationshipRow[] = sortCrmRelationships(
-  RELATIONSHIP_INPUT.rows,
-  {
-    field: "updatedAt",
-    direction: "desc",
-  },
-);
-const RELATIONSHIP_REPORT = {
-  ...buildCrmRelationshipReport(RELATIONSHIP_INPUT.rows, {
-    excludedCareActivityCount: RELATIONSHIP_INPUT.excludedCareActivityCount,
+function relationship(
+  recordKind: Relationship["recordKind"],
+  domain: Relationship["domain"],
+  recordId: string,
+  displayName: string,
+  createdAt: string,
+  updatedAt: string,
+  fields: Partial<Relationship>,
+): Relationship {
+  return {
+    id: `${recordKind}:${recordId}`,
+    recordId, recordKind, domain, displayName, createdAt, updatedAt,
+    donorId: null,
+    tenantId: FIXTURE_TENANT_ID,
+    secondaryLabel: null,
+    primaryContactName: null,
+    location: null,
+    relationshipKind: recordKind,
+    status: null,
+    sourceSystem: "Asym CRM",
+    authorityScope: "crm_relationship",
+    authorityLabel: "Asym CRM",
+    memberCount: null,
+    commitmentAmountCents: null,
+    commitmentCurrency: null,
+    commitmentFrequency: null,
+    lastActivityAt: updatedAt,
+    dedupeKey: null,
+    ...fields,
+  };
+}
+
+const RELATIONSHIP_ROWS: Relationship[] = [
+  ...DONORS.flatMap((donor) => {
+    const kind = donor.type === "Church" ? "church" : donor.type === "Organization" ? "organization" : "person";
+    const domain = kind === "church" ? "churches" : kind === "organization" ? "organizations" : "people";
+    const fields = {
+      donorId: donor.id,
+      location: donor.location,
+      status: donor.status,
+      primaryContactName: donor.spouse,
+      secondaryLabel: donor.spouse,
+    };
+    const row = relationship(kind, domain, donor.id, donor.name, donor.created_at, donor.updated_at, fields);
+    if (!donor.spouse) return [row];
+    return [row, relationship("household", "households", donor.id, `${donor.name} Household`, donor.created_at, donor.updated_at, { ...fields, memberCount: 2 })];
   }),
-  generatedAt: REFERENCE_DATE,
-};
+  ...(Object.keys(MISSIONARIES) as MissionaryKey[]).map((key, index) =>
+    relationship("missionary", "people", missionaryId(key), MISSIONARIES[key].displayName,
+      at(1500 + index * 200, 12), at(5 + index * 9, 12), {
+        location: MISSIONARIES[key].location,
+        secondaryLabel: "Missionary",
+      }),
+  ),
+  ...PLEDGES.map((pledge) => {
+    const donor = DONOR_BY_ID.get(pledge.donor_id);
+    if (!donor) throw new Error("Fixture pledge has no donor");
+    return relationship("commitment", "pledges", pledge.id, `${donor.name} pledge`, pledge.created_at, pledge.start_date, {
+      donorId: donor.id,
+      primaryContactName: donor.name,
+      secondaryLabel: pledge.frequency,
+      relationshipKind: pledge.frequency,
+      status: pledge.status,
+      authorityLabel: "Asym finance summary",
+      sourceSystem: "Asym finance summary",
+      authorityScope: "finance_summary",
+      commitmentAmountCents: pledge.amount,
+      commitmentCurrency: pledge.currency,
+      commitmentFrequency: pledge.frequency,
+    });
+  }),
+  ...PUBLIC_ACTIVITY.map((activity, index) => {
+    const date = at(activity.daysAgo, 18);
+    return relationship("activity", "activity", fixtureUuid(`member-care-activity:${index}`), activity.title, date, date, {
+      relationshipKind: activity.type,
+      secondaryLabel: activity.description,
+      authorityLabel: "Asym member care",
+      sourceSystem: "Asym member care",
+      authorityScope: "member_care",
+    });
+  }),
+].sort(compareCrmDefault);
+
+function relationshipReport(rows: Relationship[]): CrmRelationshipReport {
+  const domainCounts = {people: 0, churches: 0, organizations: 0, households: 0, pledges: 0, activity: 0};
+  for (const row of rows) domainCounts[row.domain]++;
+  const active = rows.filter((row) => row.domain === "pledges" && row.status === "active");
+  const monthlyCents = Math.round(active.reduce((sum, row) => {
+    if (row.commitmentCurrency !== "usd" || row.commitmentAmountCents === null ||
+      (row.commitmentFrequency !== "monthly" && row.commitmentFrequency !== "quarterly")) {
+      throw new Error("Unexpected commitment in CRM fixture");
+    }
+    return sum + row.commitmentAmountCents / (row.commitmentFrequency === "quarterly" ? 3 : 1);
+  }, 0));
+
+  return {
+    generatedAt: REFERENCE_DATE,
+    sourceSystems: {auth: "Mission Control session", crm: "Asym CRM", finance: "Asym finance summary", care: "Asym member care"},
+    totalRows: rows.length,
+    domainCounts,
+    householdCount: domainCounts.households,
+    recentActivityCount: domainCounts.activity,
+    excludedCareActivityCount: rows.length ? CARE_ONLY_ACTIVITY.length : 0,
+    duplicateCompanyCandidates: 0,
+    duplicatePersonCandidates: 0,
+    activeCommitments: {
+      pledgeCount: active.length,
+      monthlyByCurrency: active.length ? [{currency: "USD", monthlyCents, pledgeCount: active.length}] : [],
+      unknownFrequencyCount: 0,
+    },
+  };
+}
+
+const RELATIONSHIP_REPORT = relationshipReport(RELATIONSHIP_ROWS);
 
 // ---------------------------------------------------------------------------
 // Mission Control needs attention
@@ -4049,6 +4118,7 @@ export function buildPopulatedBodies() {
     configured: true,
     missing: [],
     rows: NOTE_ROWS.slice(0, 50),
+    totalCount: NOTE_ROWS.length,
     nextCursor: NOTE_ROWS.length > 50 ? noteCursor(50) : null,
     hasMore: NOTE_ROWS.length > 50,
     limit: 50,
@@ -4062,6 +4132,7 @@ export function buildPopulatedBodies() {
     configured: true,
     missing: [],
     rows: RELATIONSHIP_ROWS.slice(0, 50),
+    totalCount: RELATIONSHIP_ROWS.length,
     nextCursor: RELATIONSHIP_ROWS.length > 50 ? noteCursor(50) : null,
     hasMore: RELATIONSHIP_ROWS.length > 50,
     limit: 50,
@@ -4166,10 +4237,7 @@ export function buildPopulatedBodies() {
 }
 
 export function buildEmptyBodies() {
-  const emptyReport = {
-    ...buildCrmRelationshipReport([], { excludedCareActivityCount: 0 }),
-    generatedAt: REFERENCE_DATE,
-  };
+  const emptyReport = relationshipReport([]);
   return {
     "GET /api/admin/crm/records": {
       rows: [],
@@ -4189,6 +4257,7 @@ export function buildEmptyBodies() {
       configured: true,
       missing: [],
       rows: [],
+      totalCount: 0,
       nextCursor: null,
       hasMore: false,
       limit: 50,
@@ -4201,6 +4270,7 @@ export function buildEmptyBodies() {
       configured: true,
       missing: [],
       rows: [],
+      totalCount: 0,
       nextCursor: null,
       hasMore: false,
       limit: 50,
@@ -4364,7 +4434,6 @@ export function buildFixtureBundle() {
       crmFirstNoteTitle: NOTE_ROWS[0]!.title,
       crmFirstRelationshipName: RELATIONSHIP_ROWS[0]!.displayName,
       contributionFirstDonor: HUB_ROWS[0]!.donorName,
-      // Card gift with a 2-line split and an available refund.
       contributionSheetId: fixtureDonationId("nikhil-1"),
       contributionSheetDonor: DONOR_SPEC_BY_KEY.get("nikhil")!.name,
       // Pending amount correction the viewer can approve.

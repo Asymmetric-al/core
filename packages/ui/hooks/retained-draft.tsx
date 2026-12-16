@@ -287,6 +287,12 @@ class DraftStore {
 
 const DraftContext = createContext<DraftStore | null>(null);
 
+const SessionPendingContext = createContext(false);
+
+export function useRetainedDraftSessionPending() {
+  return useContext(SessionPendingContext);
+}
+
 function OwnedDraftProvider({
   children,
   store,
@@ -406,7 +412,9 @@ export function SessionRetainedDraftProvider({
       : null;
 
   return (
-    <RetainedDraftProvider owner={owner}>{children}</RetainedDraftProvider>
+    <SessionPendingContext value={loading}>
+      <RetainedDraftProvider owner={owner}>{children}</RetainedDraftProvider>
+    </SessionPendingContext>
   );
 }
 

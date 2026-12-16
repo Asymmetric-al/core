@@ -30,6 +30,43 @@ async function requireDonorDemoSession(page: Page) {
   return session;
 }
 
+test.describe("Checkout by touch", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 640 },
+  });
+
+  test("the amount and fee choice have full tap targets and the label changes the choice", async ({
+    page,
+  }) => {
+    const session = await requireDonorDemoSession(page);
+    test.skip(!session.synthetic, "This check uses the local sign-in prompt.");
+    await page.goto(
+      "/checkout?amount=100&missionary_id=20000000-0000-0000-0000-000000000001",
+    );
+    const amount = page.getByRole("textbox", { name: "Amount (USD)" });
+    const fee = page.getByRole("checkbox", { name: /Add the card fee/ });
+
+    const label = page.getByText(
+      "Add the card fee so the full amount reaches the ministry",
+      { exact: true },
+    );
+
+    await expect(amount).toHaveValue("100.00");
+    await expect(fee).toBeVisible();
+    expect
+      .soft((await amount.boundingBox())?.height)
+      .toBeGreaterThanOrEqual(44);
+    expect.soft((await label.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await label.tap();
+    await expect(fee).toBeChecked();
+    await label.tap();
+    await expect(fee).not.toBeChecked();
+    await expect(amount).toHaveValue("100.00");
+  });
+});
+
 test.describe("Donation flow", () => {
   test("signed-out checkout goes to sign-in, keeps the gift, and never reaches payment UI or API", async ({
     page,

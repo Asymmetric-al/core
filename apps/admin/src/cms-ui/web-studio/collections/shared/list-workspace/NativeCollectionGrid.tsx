@@ -31,7 +31,6 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import {
   Item,
-  ItemActions,
   ItemContent,
   ItemMedia,
   ItemTitle,
@@ -43,7 +42,6 @@ import {
   useTableColumns,
 } from "@payloadcms/ui";
 import { FileSearch, ListFilter, Plus, SearchX, Trash2 } from "lucide-react";
-import Image from "next/image";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
@@ -56,6 +54,7 @@ import {
   isPlainObject,
   isString,
 } from "../../../../../../lib/value-guards";
+import { CollectionImage } from "../collection-image";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { GridBulkActions } from "./grid-bulk-actions";
 import type { GridBulkOptions } from "./grid-bulk-actions";
@@ -215,20 +214,7 @@ function DocumentStatusBadge({ doc }: { doc: JsonBodyObject }) {
 function DocumentThumbnail({ doc }: { doc: JsonBodyObject }) {
   const src = useContext(DocumentThumbnailSource)(doc);
 
-  if (!src) {
-    return null;
-  }
-
-  return (
-    <Image
-      alt=""
-      src={src}
-      width={32}
-      height={32}
-      unoptimized
-      className="size-8 shrink-0 rounded-md border object-cover"
-    />
-  );
+  return src ? <CollectionImage key={src} src={src} size={32} /> : null;
 }
 
 /**
@@ -268,9 +254,11 @@ function PayloadCell({
   column,
   row,
   relationshipOptions,
+  card = false,
 }: {
   column: PayloadListColumn;
   row: GridRow;
+  card?: boolean;
   /**
    * Loaded labels by column: related documents Payload did not render, and
    * the missionary or fund behind a reference ID.
@@ -288,7 +276,11 @@ function PayloadCell({
         <ViewerDate
           value={iso}
           options={LIST_DATE_OPTIONS}
-          className="whitespace-nowrap tabular-nums"
+          className={
+            card
+              ? "text-balance tabular-nums"
+              : "whitespace-nowrap tabular-nums"
+          }
         />
       );
     }
@@ -327,14 +319,19 @@ function PayloadCell({
   const rendered =
     named === null && row.index >= 0 ? column.renderedCells?.[row.index] : null;
 
+  const cellClass =
+    card || column.accessor === "slug"
+      ? "block max-w-60 wrap-anywhere whitespace-normal"
+      : "block max-w-60 truncate";
+
   if (rendered !== undefined && rendered !== null) {
-    return <span className="block max-w-60 truncate">{rendered}</span>;
+    return <span className={cellClass}>{rendered}</span>;
   }
 
   const plain = named ?? plainCellValue(value);
 
   return plain ? (
-    <span title={plain} className="block max-w-60 truncate">
+    <span title={plain} className={cellClass}>
       {plain}
     </span>
   ) : (
@@ -405,7 +402,10 @@ function useGridColumns({
     cell: ({ row }) => (
       <DataGridRowPrimary
         render={
-          <Link href={`${listPath}/${encodeURIComponent(row.original.id)}`} />
+          <Link
+            aria-label={documentTitle(row.original.doc, useAsTitle)}
+            href={`${listPath}/${encodeURIComponent(row.original.id)}`}
+          />
         }
       >
         <DocumentThumbnail doc={row.original.doc} />
@@ -543,15 +543,17 @@ function MobileRow({
   return (
     <Item variant="outline" size="sm" render={<div />}>
       {selectable ? (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(value)}
-          aria-label={`Select ${documentTitle(doc, useAsTitle)}`}
-        />
+        <label className="-my-2 -ms-3.5 -me-2.5 grid size-11 shrink-0 cursor-pointer place-items-center">
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(value)}
+            aria-label={`Select ${documentTitle(doc, useAsTitle)}`}
+          />
+        </label>
       ) : null}
       {thumbnail ? (
         <ItemMedia variant="image">
-          <Image alt="" src={thumbnail} width={40} height={40} unoptimized />
+          <CollectionImage key={thumbnail} src={thumbnail} size={40} />
         </ItemMedia>
       ) : null}
       <ItemContent className="min-w-0">
@@ -567,13 +569,12 @@ function MobileRow({
         </ItemTitle>
         {secondary ? (
           <CardLine>
-            <span className="block truncate">
-              <PayloadCell
-                column={secondary}
-                row={row.original}
-                relationshipOptions={relationshipOptions}
-              />
-            </span>
+            <PayloadCell
+              card
+              column={secondary}
+              row={row.original}
+              relationshipOptions={relationshipOptions}
+            />
           </CardLine>
         ) : null}
         {meta.map((column) => {
@@ -599,6 +600,7 @@ function MobileRow({
                 >
                   {label ?? (
                     <PayloadCell
+                      card
                       column={column}
                       row={row.original}
                       relationshipOptions={relationshipOptions}
@@ -609,10 +611,8 @@ function MobileRow({
             </CardLine>
           );
         })}
-      </ItemContent>
-      <ItemActions>
         <DocumentStatusBadge doc={doc} />
-      </ItemActions>
+      </ItemContent>
     </Item>
   );
 }

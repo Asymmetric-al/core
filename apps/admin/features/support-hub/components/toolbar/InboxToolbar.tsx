@@ -7,7 +7,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@asym/ui/components/shadcn/input-group";
-import { Search, X } from "lucide-react";
+import { RotateCcw, Search, X } from "lucide-react";
 import * as React from "react";
 
 import { AssigneeFilter } from "./AssigneeFilter";
@@ -71,45 +71,65 @@ export function InboxToolbar({
   );
 
   return (
-    // One wrapping row: search grows, filters keep together on the right.
-    // On phones search shares its row with the layout toggle and the three
-    // filters take the next row, so the board starts two rows sooner.
     <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-0 flex-1 sm:min-w-64 sm:max-w-md">
-        <InputGroup className="w-full">
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            ref={searchRef}
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            placeholder="Donor, subject or email…"
-            aria-label="Search conversations"
-          />
-          {searchDraft.length > 0 ? (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Clear search"
-                onClick={() => {
-                  // The button goes with the text; the search box keeps focus.
-                  searchRef.current?.focus();
-                  setSearchDraft("");
-                }}
-              >
-                <X aria-hidden="true" />
-              </InputGroupButton>
+      <div className="flex min-w-0 grow basis-full items-center gap-2 sm:basis-80 sm:max-w-md">
+        <div className="min-w-0 flex-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <Search aria-hidden="true" />
             </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+            <InputGroupInput
+              ref={searchRef}
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              placeholder="Donor, subject or email…"
+              aria-label="Search conversations"
+            />
+            {searchDraft.length > 0 ? (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    // The button goes with the text; the search box keeps focus.
+                    searchRef.current?.focus();
+                    setSearchDraft("");
+                  }}
+                >
+                  <X aria-hidden="true" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+        </div>
+        <div
+          className="shrink-0 max-sm:w-11 aria-hidden:invisible"
+          aria-hidden={!hasActiveFilters || undefined}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title="Reset filters"
+            className="w-full"
+            disabled={!hasActiveFilters}
+            onClick={() => {
+              searchRef.current?.focus();
+              setSearchDraft("");
+              setSentQueries((sent) => [...sent, ""]);
+              setState({ q: "", status: "all", labelSlugs: [], assignee: "" });
+            }}
+          >
+            <RotateCcw aria-hidden="true" className="sm:hidden" />
+            <span className="sr-only sm:not-sr-only">Reset filters</span>
+          </Button>
+        </div>
       </div>
 
-      <div className="order-last flex w-full items-center gap-2 sm:order-none sm:w-auto sm:flex-wrap lg:ml-auto">
-        {/* On phones Status and Assignee share what Labels leaves. */}
-        <div className="min-w-0 flex-1 sm:flex-none">
+      <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2 lg:ml-auto">
+        <div className="min-w-0 grow basis-36 sm:flex-none">
           <StatusFilter
             value={state.status}
             onValueChange={(next) => setState({ status: next })}
@@ -119,31 +139,12 @@ export function InboxToolbar({
           value={state.labelSlugs}
           onValueChange={(next) => setState({ labelSlugs: next })}
         />
-        <div className="min-w-0 flex-1 sm:flex-none">
+        <div className="min-w-0 grow basis-40 sm:flex-none">
           <AssigneeFilter
             value={state.assignee}
             onValueChange={(next) => setState({ assignee: next })}
           />
         </div>
-      </div>
-      <div
-        className={hasActiveFilters ? "flex" : "hidden lg:flex lg:invisible"}
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-hidden={!hasActiveFilters || undefined}
-          disabled={!hasActiveFilters}
-          onClick={() => {
-            searchRef.current?.focus();
-            setSearchDraft("");
-            setSentQueries((sent) => [...sent, ""]);
-            setState({ q: "", status: "all", labelSlugs: [], assignee: "" });
-          }}
-        >
-          Reset filters
-        </Button>
       </div>
       <LayoutToggle
         value={state.layout}

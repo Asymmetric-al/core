@@ -53,6 +53,7 @@ type SearchableSelectProps = Pick<
     labelClassName?: string;
     placeholder?: ReactNode;
     contentClassName?: string;
+    contentWidth?: "trigger" | "wide";
     searchLabel?: string;
     renderOption?: (option: SearchableSelectOption) => ReactNode;
   };
@@ -63,6 +64,7 @@ function SearchableSelect({
   labelClassName,
   placeholder = "Select...",
   contentClassName,
+  contentWidth = "trigger",
   searchLabel,
   renderOption,
   className,
@@ -114,20 +116,23 @@ function SearchableSelect({
       </ComboboxTrigger>
       <ComboboxContent
         aria-label={controlName ? `${controlName} options` : "Choose an option"}
+        width={contentWidth}
         className={contentClassName}
       >
-        <InputGroup className="m-2 mb-1 w-auto">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <ComboboxInput
-            aria-label={
-              searchLabel ??
-              (controlName ? `Search ${controlName}` : "Search options")
-            }
-            placeholder="Search..."
-          />
-        </InputGroup>
+        <div className="p-2 pb-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <ComboboxInput
+              aria-label={
+                searchLabel ??
+                (controlName ? `Search ${controlName}` : "Search options")
+              }
+              placeholder="Search..."
+            />
+          </InputGroup>
+        </div>
         <ComboboxEmpty>No options found.</ComboboxEmpty>
         <ComboboxList>
           {(option: SearchableSelectOption) => (

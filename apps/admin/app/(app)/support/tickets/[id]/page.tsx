@@ -87,7 +87,7 @@ function SupportTicketMetrics({
   generatedAt: string;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 @xl/thread:grid-cols-4">
       {[
         [
           "Status",
@@ -106,10 +106,11 @@ function SupportTicketMetrics({
             : "Not scheduled",
         ],
       ].map(([label, value]) => (
-        <div className="rounded-2xl bg-muted p-3" key={label}>
-          <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-            {label}
-          </p>
+        <div
+          className="min-w-0 rounded-2xl bg-muted p-3 wrap-anywhere"
+          key={label}
+        >
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           <p className="mt-1 font-semibold">{value}</p>
         </div>
       ))}
@@ -124,8 +125,11 @@ function SupportTicketContactCard({
   contact: SupportContact | undefined;
   ticket: SupportTicket;
 }) {
+  const email =
+    contact?.email ?? ticket.contactEmail ?? ticket.contactEmailSnapshot;
+
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
         <CardTitle>Contact context</CardTitle>
         <CardDescription>
@@ -140,18 +144,16 @@ function SupportTicketContactCard({
             "Unknown contact"}
         </p>
         <p>
-          <a
-            href={`mailto:${
-              contact?.email ??
-              ticket.contactEmail ??
-              ticket.contactEmailSnapshot ??
-              ""
-            }`}
-          >
-            {contact?.email ??
-              ticket.contactEmail ??
-              ticket.contactEmailSnapshot}
-          </a>
+          {email ? (
+            <a
+              className="inline-flex max-w-full items-center underline underline-offset-4"
+              href={`mailto:${email}`}
+            >
+              {email}
+            </a>
+          ) : (
+            "No email recorded"
+          )}
         </p>
         <p>{contact?.organization}</p>
         <p>{contact?.givingSummary}</p>
@@ -225,32 +227,36 @@ export default async function SupportTicketDetailPage({
         </AlertDescription>
       </Alert>
       <SupportSubNav section="tickets" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className="rounded-3xl">
+      <div className="mt-6 grid grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]">
+        <Card className="min-w-0 rounded-3xl">
           <CardHeader>
             <CardTitle>Thread summary</CardTitle>
             <CardDescription>{ticket.summary}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <SupportTicketMetrics
-              ticket={ticket}
-              queue={queue}
-              generatedAt={model.generatedAt}
-            />
+            <div className="@container/thread">
+              <SupportTicketMetrics
+                ticket={ticket}
+                queue={queue}
+                generatedAt={model.generatedAt}
+              />
+            </div>
 
             <div className="rounded-2xl border border-border p-4">
               <p className="text-sm font-bold">Latest activity</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                {ticket.assignedToName ??
-                  (ticket.assignedTo ? "Name unavailable" : "Unassigned")}{" "}
-                is responsible for the next response. Tags:{" "}
-                {ticket.tags.join(", ") || "none"}.
+                {ticket.assignedToName
+                  ? `${ticket.assignedToName} is responsible for the next response.`
+                  : ticket.assignedTo
+                    ? "A teammate is assigned. Name unavailable."
+                    : "No one is assigned to respond."}{" "}
+                Tags: {ticket.tags.join(", ") || "none"}.
               </p>
             </div>
           </CardContent>
         </Card>
 
-        <aside className="space-y-4 lg:w-90 lg:shrink-0">
+        <aside className="min-w-0 space-y-4">
           <SupportTicketContactCard contact={contact} ticket={ticket} />
         </aside>
       </div>

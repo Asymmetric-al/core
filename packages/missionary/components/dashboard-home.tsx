@@ -95,6 +95,7 @@ function HomeFrame({
       <PageHeader
         title={title}
         description={notSetUp ? undefined : description}
+        className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
         {notSetUp ? null : <HomeActions />}
       </PageHeader>
@@ -120,7 +121,7 @@ function GivingTrendCard({
         <CardTitle>
           <h2 id={titleId}>Giving by month</h2>
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="col-span-full">
           The last 13 months.{" "}
           {metrics.currency &&
           metrics.currency === committedCurrency &&

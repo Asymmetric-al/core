@@ -194,7 +194,7 @@ function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-footer"
       className={cn(
-        "flex basis-full items-center justify-between gap-2",
+        "flex min-w-0 basis-full flex-wrap items-center justify-between gap-2",
         className,
       )}
       {...props}

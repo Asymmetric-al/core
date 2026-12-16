@@ -45,7 +45,7 @@ export function NativeDocumentSubtitle({
         {reference}
       </span>
       {slug ? (
-        <SubtitleNote className="truncate font-mono text-xs">
+        <SubtitleNote className="min-w-0 font-mono text-xs wrap-anywhere">
           {slug}
         </SubtitleNote>
       ) : null}
