@@ -352,6 +352,47 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByLabelText("Reason for importing")).toBeNull();
   });
 
+  it("explains a gift total limit before posting without inventing a rejected row", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            problem: "gift_total_overflow",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    const alert = screen.getByText(/nothing was posted/i);
+    expect(alert.textContent).toMatch(/donor.*monthly giving/i);
+    expect(alert.textContent).toMatch(/check.*amounts.*existing gifts/i);
+    expect(alert.textContent).toMatch(/check the file again/i);
+    expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /import|resume/i })).toBeNull();
+  });
+
+  it("warns that earlier gifts stay posted if a total reaches its limit during import", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "paused",
+            phase: "apply",
+            problem: "gift_total_overflow",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    const alert = screen.getByText(/already posted/i);
+    expect(alert.textContent).toMatch(/limit/i);
+    expect(alert.textContent).toMatch(/existing gifts.*resume or stop/i);
+    expect(screen.queryByText(/nothing was posted/i)).toBeNull();
+    expect(screen.getByLabelText("Reason for resuming")).toBeTruthy();
+    expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
+  });
+
   it("tells staff that rows after an oversized line were not checked", () => {
     render(
       <QueryProvider>

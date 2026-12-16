@@ -378,6 +378,43 @@ test("A clean dry run imports with a reason and the sealed digest and counts", a
   ]);
 });
 
+for (const state of ["rejected", "paused"] as const) {
+  test(`Gift total limit in a ${state} batch explains what was posted`, async ({
+    page,
+  }) => {
+    const paused = state === "paused";
+
+    const seen = await serveImports(page, [
+      status({
+        state,
+        phase: paused ? "apply" : null,
+        problem: "gift_total_overflow",
+      }),
+    ]);
+
+    await page.goto(batchPage.toString());
+
+    const message = page.getByText(
+      paused ? /already posted/i : /nothing was posted/i,
+    );
+
+    await expect(message).toBeVisible();
+    await expect(message).toContainText(
+      paused ? /resume or stop/i : /check the file again/i,
+    );
+    await expect(
+      page.getByRole("table", { name: "Rejected rows" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Import these records" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Resume" })).toHaveCount(
+      paused ? 1 : 0,
+    );
+    expect(seen.filter((request) => request.method === "POST")).toEqual([]);
+  });
+}
+
 test("A paused batch resumes in its phase with a reason", async ({ page }) => {
   const seen = await serveImports(
     page,
