@@ -59,10 +59,10 @@ import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake"
 import type {
   ProviderOperationRpc,
   ProviderOperationRpcArgs,
-  ProviderOperationRpcName,
   RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { readInteger, readRow, readText } from "./postgres-result";
+import type { Json } from "@asym/database/types";
 
 const TEST_KEY = "sk_test_provider_fake";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -183,30 +183,34 @@ describe.skipIf(!ADMIN_URL)(
       hooks: { beforeReport?: () => Promise<void> } = {},
     ): ProviderOperationRpc {
       return async (
-        fn: ProviderOperationRpcName,
-        args: ProviderOperationRpcArgs[ProviderOperationRpcName],
+        ...[fn, args]:
+          | ["claim_provider_operation", ClaimArgs]
+          | ["record_provider_operation_result", ReportArgs]
       ) => {
         if (fn === "claim_provider_operation") {
-          const a = args as ClaimArgs;
-
           return answerOf(
-            await tryClaim(client, a.p_operation_id, a.p_lease_seconds),
+            await tryClaim(client, args.p_operation_id, args.p_lease_seconds),
           );
         }
 
-        const a = args as ReportArgs;
         await hooks.beforeReport?.();
 
         return answerOf(
-          await tryReport(client, a.p_operation_id, a.p_attempt, a.p_result),
+          await tryReport(
+            client,
+            args.p_operation_id,
+            args.p_attempt,
+            args.p_result,
+          ),
         );
       };
     }
 
     function rpcCommitted(s: Client): ProviderOperationRpc {
       return async (
-        fn: ProviderOperationRpcName,
-        args: ProviderOperationRpcArgs[ProviderOperationRpcName],
+        ...[fn, args]:
+          | ["claim_provider_operation", ClaimArgs]
+          | ["record_provider_operation_result", ReportArgs]
       ) => {
         await s.query("BEGIN");
 
@@ -218,19 +222,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const r =
             fn === "claim_provider_operation"
-              ? await s.query(
+              ? await s.query<{ r: Json }>(
                   "SELECT public.claim_provider_operation($1::uuid, $2::integer) AS r",
-                  [
-                    (args as ClaimArgs).p_operation_id,
-                    (args as ClaimArgs).p_lease_seconds,
-                  ],
+                  [args.p_operation_id, args.p_lease_seconds],
                 )
-              : await s.query(
+              : await s.query<{ r: Json }>(
                   "SELECT public.record_provider_operation_result($1::uuid, $2::integer, $3::jsonb) AS r",
                   [
-                    (args as ReportArgs).p_operation_id,
-                    (args as ReportArgs).p_attempt,
-                    JSON.stringify((args as ReportArgs).p_result),
+                    args.p_operation_id,
+                    args.p_attempt,
+                    JSON.stringify(args.p_result),
                   ],
                 );
 
@@ -276,11 +277,11 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{ stripe_payment_intent_id: string | null }>(
           "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
           [donationId],
         )
-      ).rows[0]?.stripe_payment_intent_id as string | null;
+      ).rows[0]?.stripe_payment_intent_id;
     };
 
     const storedParams = async (operationId: string) => {
@@ -391,7 +392,7 @@ describe.skipIf(!ADMIN_URL)(
           sent: false,
           claim: { error: null, data: { outcome: "parked" } },
         });
-        const caseId = (second.claim.data as { case_id: string }).case_id;
+        const caseId = readText(readRow(second.claim.data).case_id);
         const row = await rowOf(db, intake.operationId);
         expect([row.status, row.outcome_unknown, row.lease_expires_at]).toEqual(
           ["parked", true, null],
@@ -467,14 +468,14 @@ describe.skipIf(!ADMIN_URL)(
         fake.script(succeed());
         let reached!: () => void;
 
-        const atReport = new Promise<void>((done) => {
-          reached = done;
+        const atReport = new Promise<void>((resolve) => {
+          reached = resolve;
         });
 
         let release!: () => void;
 
-        const gate = new Promise<void>((done) => {
-          release = done;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
         });
 
         const log = vi.fn<(entry: unknown) => void>();
@@ -682,8 +683,11 @@ describe.skipIf(!ADMIN_URL)(
           report: { error: null, data: { outcome: "parked", attempt: 2 } },
         });
 
-        const { case_id: caseId } = (second as { report: RpcResponse }).report
-          .data as { case_id: string };
+        if (!("report" in second)) {
+          throw new TypeError("Missing provider report");
+        }
+
+        const caseId = readText(readRow(second.report.data).case_id);
 
         expect(
           (await auditOf(db, intake.operationId))[0]?.details,
@@ -733,7 +737,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (let n = 1; n <= 3; n += 1) {
           const run = await work(intake, fake);
-          outcomes.push((run as { report?: RpcResponse }).report?.data);
+          outcomes.push("report" in run ? run.report.data : undefined);
           await makeDue(db, intake.operationId);
         }
 
@@ -774,14 +778,19 @@ describe.skipIf(!ADMIN_URL)(
           for (let n = 1; n <= 2; n += 1) {
             const run = await work(intake, fake);
 
-            const r = run as {
-              answer?: { result: string; errorCode?: string };
-              report?: RpcResponse;
-            };
+            const answer = "answer" in run ? run.answer : undefined;
 
-            results.push(
-              `${r.answer?.result} ${r.answer?.errorCode} ${(r.report?.data as { outcome?: string })?.outcome}`,
-            );
+            const errorCode =
+              answer && "errorCode" in answer ? answer.errorCode : undefined;
+
+            const data = "report" in run ? run.report.data : undefined;
+
+            const outcome =
+              data === null || data === undefined
+                ? undefined
+                : readRow(data).outcome;
+
+            results.push(`${answer?.result} ${errorCode} ${String(outcome)}`);
             await makeDue(db, intake.operationId);
           }
 
@@ -1029,7 +1038,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(prose).toContain(COMMITTED_CHECK);
         expect(
-          Object.values((await db.query(COMMITTED_CHECK)).rows[0] ?? {}),
+          Object.values(
+            (await db.query<{ exists: boolean }>(COMMITTED_CHECK)).rows[0] ??
+              {},
+          ),
         ).toEqual([true]);
         await expect(grantsRow()).resolves.toEqual({
           grants: "tenant_guard:SELECT",

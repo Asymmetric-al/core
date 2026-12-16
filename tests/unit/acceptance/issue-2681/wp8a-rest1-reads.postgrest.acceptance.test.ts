@@ -36,7 +36,21 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
-import { readRowId, readStagedGift } from "./postgres-result";
+import {
+  readRow,
+  readText,
+  readRowId,
+  readStagedGift,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -98,7 +112,7 @@ describe.skipIf(!ready)(
     const db = new Client({ connectionString: database });
 
     const admin = () =>
-      createClient(url!, service!, {
+      createClient(must(url), must(service), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -139,7 +153,7 @@ describe.skipIf(!ready)(
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
-          apikey: service!,
+          apikey: must(service),
           Authorization: `Bearer ${service}`,
           "content-type": "application/json",
         },
@@ -150,12 +164,12 @@ describe.skipIf(!ready)(
         throw new Error(`auth user ${label}: ${created.status}`);
       }
 
-      const id = ((await created.json()) as { id: string }).id;
+      const id = readRowId(await created.json());
       createdUsers.push(id);
 
       const login = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
-        headers: { apikey: anon!, "content-type": "application/json" },
+        headers: { apikey: must(anon), "content-type": "application/json" },
         body: JSON.stringify(credentials),
       });
 
@@ -163,8 +177,7 @@ describe.skipIf(!ready)(
         throw new Error(`sign-in ${label}: ${login.status}`);
       }
 
-      const token = ((await login.json()) as { access_token: string })
-        .access_token;
+      const token = readText(readRow(await login.json()).access_token);
 
       return { id, email: credentials.email, token };
     }
@@ -537,11 +550,11 @@ describe.skipIf(!ready)(
 
     const financeFor = (tenant: string): AuthContext =>
       ({
-        userId: logins.finance!.id,
+        userId: must(logins.finance).id,
         email: null,
         tenantId: tenant,
         role: "staff",
-        profileId: logins.finance!.id,
+        profileId: must(logins.finance).id,
         isAuthenticated: true,
         memberships: [
           {
@@ -554,7 +567,7 @@ describe.skipIf(!ready)(
         ],
         assignment: {
           assignmentId: assignments.finance!,
-          userId: logins.finance!.id,
+          userId: must(logins.finance).id,
           tenantId: tenant,
           revision: "1",
           membershipRole: "staff",
@@ -572,14 +585,14 @@ describe.skipIf(!ready)(
         new Request("http://localhost/api/donor/portal", {
           headers: {
             "x-asym-tenant": tenant,
-            authorization: `Bearer ${logins[who]!.token}`,
+            authorization: `Bearer ${must(logins[who]).token}`,
           },
         }) as never,
       );
 
       return {
         status: response.status,
-        body: (await response.json()) as Record<string, unknown>,
+        body: readRow(await response.json()),
       };
     }
 
@@ -589,11 +602,11 @@ describe.skipIf(!ready)(
         .sort();
 
     const asUser = (who: string, tenant = fx.A.tenant) =>
-      createClient(url!, anon!, {
+      createClient(must(url), must(anon), {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
-            Authorization: `Bearer ${logins[who]!.token}`,
+            Authorization: `Bearer ${must(logins[who]).token}`,
             "x-asym-tenant": tenant,
             "x-asym-assignment": assignments[who]!,
           },
@@ -630,8 +643,8 @@ describe.skipIf(!ready)(
         status: "Received",
         designation: { type: "missionary", name: "Field partner" },
       });
-      expect(byId[ids.declined!]!.status).toBe("Failed");
-      expect(byId[ids.retried!]!.status).toBe("Received");
+      expect(must(byId[ids.declined!]).status).toBe("Failed");
+      expect(must(byId[ids.retried!]).status).toBe("Received");
       expect(byId[ids.legacy!]).toMatchObject({
         status: "Paid",
         designation: { type: "fund" },
@@ -703,7 +716,7 @@ describe.skipIf(!ready)(
           "actor_email",
           "actor_email_confirmed",
         ]) {
-          expect(star.data![0]).not.toHaveProperty(key);
+          expect(must(star.data)[0]).not.toHaveProperty(key);
         }
 
         const contacts = await client
@@ -862,7 +875,12 @@ describe.skipIf(!ready)(
     it("F7: finance reviews a fee-covered line-based gift through POST /api/admin/contributions/review (D-18 WP8b 2b: legacy staged-gifts PATCH retired): keeping the fee-cover line as stored is admitted, its fund named in any letter case (issue 2857 item 10); changing it or leaving it out is refused 409 with no allocation, metadata or audit event written (item 12)", async () => {
       const allocationsOf = async () =>
         (
-          await db.query(
+          await db.query<
+            Pick<
+              Tables<"staged_gift_allocations">,
+              "fund_id" | "missionary_id" | "memo" | "is_fee_cover"
+            > & { amount: number }
+          >(
             `SELECT fund_id, amount::int AS amount, missionary_id, memo, is_fee_cover
                FROM public.staged_gift_allocations
               WHERE staged_gift_id = $1 ORDER BY is_fee_cover, line_number`,
@@ -871,23 +889,25 @@ describe.skipIf(!ready)(
         ).rows;
 
       const giftState = async () =>
-        (
-          await db.query(
-            `SELECT g.status, g.review_reason, g.updated_at::text AS updated_at_text,
+        must(
+          (
+            await db.query<{
+              status: string;
+              review_reason: string | null;
+              updated_at_text: string;
+              commands: number;
+              audits: number;
+            }>(
+              `SELECT g.status, g.review_reason, g.updated_at::text AS updated_at_text,
                     (SELECT count(*)::int FROM public.crm_command_logs AS c
                       WHERE c.resource_id = g.id::text) AS commands,
                     (SELECT count(*)::int FROM public.audit_logs AS a
                       WHERE a.resource_id = g.id::text) AS audits
                FROM public.staged_gifts AS g WHERE g.id = $1`,
-            [ids.feeGift],
-          )
-        ).rows[0] as {
-          status: string;
-          review_reason: string | null;
-          updated_at_text: string;
-          commands: number;
-          audits: number;
-        };
+              [ids.feeGift],
+            )
+          ).rows[0],
+        );
 
       const before = await allocationsOf();
       const stateBefore = await giftState();
@@ -915,7 +935,7 @@ describe.skipIf(!ready)(
 
         return {
           status: response.status,
-          body: (await response.json()) as Record<string, unknown>,
+          body: readRow(await response.json()),
         };
       };
 
@@ -940,7 +960,7 @@ describe.skipIf(!ready)(
         (
           await review([
             { fund_id: fx.A.fund, amount: 10_000, memo: "reviewed" },
-            { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
+            { fund_id: must(ids.feeFund).toUpperCase(), amount: 300 },
           ])
         ).status,
       ).toBe(200);

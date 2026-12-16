@@ -38,6 +38,14 @@ import {
   readText,
 } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -264,12 +272,16 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const snap = (
-            await db.query(
-              "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-              [postedFactId],
-            )
-          ).rows[0].lines_snapshot as Record<string, unknown>[];
+          const snap = readRows(
+            must(
+              (
+                await db.query<{ lines_snapshot: unknown[] }>(
+                  "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+                  [postedFactId],
+                )
+              ).rows[0],
+            ).lines_snapshot,
+          );
 
           expect(snap[0]).toMatchObject({
             fund_id: fundB,
@@ -959,12 +971,16 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
 
-        const snap = (
-          await db.query(
-            "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-            [postedFactId],
-          )
-        ).rows[0].lines_snapshot as Record<string, unknown>[];
+        const snap = readRows(
+          must(
+            (
+              await db.query<{ lines_snapshot: unknown[] }>(
+                "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+                [postedFactId],
+              )
+            ).rows[0],
+          ).lines_snapshot,
+        );
 
         expect(snap).toHaveLength(1);
         expect(snap[0]).toMatchObject({

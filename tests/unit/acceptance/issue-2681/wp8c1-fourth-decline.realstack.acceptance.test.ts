@@ -34,7 +34,22 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { attempt, claim, report } from "./wp8a-p2r1a-harness";
-import { readCommand, readInteger, readRow, readText } from "./postgres-result";
+import {
+  readRowId,
+  readCommand,
+  readInteger,
+  readRow,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -79,30 +94,32 @@ describe.skipIf(!ADMIN_URL)(
     async function intakeState(client: Client, donationId: string) {
       await role(client, null);
 
-      return (
-        await client.query(
-          "SELECT status, abandoned_by FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as { status: string; abandoned_by: string | null };
+      return must(
+        (
+          await client.query<{ status: string; abandoned_by: string | null }>(
+            "SELECT status, abandoned_by FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     }
 
     async function cancels(client: Client, donationId: string) {
       await role(client, null);
 
       return (
-        await client.query(
+        await client.query<
+          Pick<
+            Tables<"donation_saga_outbox">,
+            "id" | "idempotency_key" | "status" | "request_params"
+          >
+        >(
           `SELECT id, idempotency_key, status, request_params
              FROM public.donation_saga_outbox
             WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
           [donationId],
         )
-      ).rows as {
-        id: string;
-        idempotency_key: string;
-        status: string;
-        request_params: Record<string, unknown>;
-      }[];
+      ).rows;
     }
 
     async function stagedCount(client: Client, donationId: string) {
@@ -167,12 +184,12 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const audits = (
-          await db.query(
+          await db.query<Pick<Tables<"audit_logs">, "details">>(
             `SELECT details FROM public.audit_logs
               WHERE resource_id = $1 AND action = 'donation_abandoned'`,
             [gift.donationId],
           )
-        ).rows.map((r) => r.details as Record<string, unknown>);
+        ).rows.map((r) => r.details);
 
         expect(audits).toEqual([
           expect.objectContaining({
@@ -182,12 +199,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
 
-        const replay = begun(await begin(db, gift.request)) as {
-          outcome: string;
-          gift_state?: string;
-        };
+        const repeatedIntake = begun(await begin(db, gift.request));
 
-        expect(replay).toMatchObject({
+        expect(repeatedIntake).toMatchObject({
           outcome: "replayed",
           gift_state: "unconfirmed",
         });
@@ -542,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(
                         AND record_id = $2
                         AND relationship = 'disconnected_binding') AS d ON true
               WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
-            [cancel[0].id, w.A.binding],
+            [readRowId(cancel[0]), w.A.binding],
           )
         ).rows;
 
@@ -571,14 +585,21 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("COMMIT");
 
           const [a, b] = winner === "first session" ? [s1, s2] : [s2, s1];
-          const claim = "SELECT public.claim_provider_event($1::uuid, 60) AS r";
+
+          const claimEventSql =
+            "SELECT public.claim_provider_event($1::uuid, 60) AS r";
+
           const pidB = await pidOf(b);
           await a.query("BEGIN");
           await a.query("SET LOCAL ROLE service_role");
-          const won = readCommand((await a.query(claim, [event.id])).rows[0]);
+
+          const won = readCommand(
+            (await a.query(claimEventSql, [event.id])).rows[0],
+          );
+
           await b.query("BEGIN");
           await b.query("SET LOCAL ROLE service_role");
-          const racing = launch(b, claim, [event.id]);
+          const racing = launch(b, claimEventSql, [event.id]);
           const waited = await blockedBy(db, pidB);
           await a.query("COMMIT");
           const lost = await racing;
@@ -596,8 +617,9 @@ describe.skipIf(!ADMIN_URL)(
             [event.id, Number(won.attempt)],
           );
 
-          const after = (await db.query(claim, [event.id])).rows[0]
-            .r as Outcome;
+          const after = readCommand(
+            (await db.query(claimEventSql, [event.id])).rows[0],
+          );
 
           await role(db, null);
           expect(after).toMatchObject({ claimed: false, terminal: true });
@@ -731,13 +753,6 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    type Replayed = {
-      outcome: string;
-      donation_id: string;
-      gift_state: string;
-      payment_intent: string | null;
-    };
-
     async function replay(client: Client, request: GiftRequest) {
       const a = await begin(client, request);
 
@@ -745,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`replay refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Replayed;
+      return readCommand(a.rows[0]);
     }
 
     async function replayIn(client: Client, request: GiftRequest) {
@@ -765,17 +780,19 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(client, null);
 
-      return (
-        await client.query(
-          `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
+      return must(
+        (
+          await client.query<{ keyed: number; creates: number }>(
+            `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
                     WHERE key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
                             'guest:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($1, 'UTF8')), 'hex'),
                             'UTF8')), 'hex')) AS keyed,
                   (SELECT count(*)::int FROM public.donation_saga_outbox
                     WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates`,
-          [request.key, donationId],
-        )
-      ).rows[0] as { keyed: number; creates: number };
+            [request.key, donationId],
+          )
+        ).rows[0],
+      );
     }
 
     it("second addendum A10: after the fourth decline, while its cancel is unconfirmed, the key's replay answers unconfirmed and begins nothing more; a cancel the provider confirms, or a cancelled event, then answers closed", () =>

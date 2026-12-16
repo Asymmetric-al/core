@@ -17,8 +17,16 @@ import {
   seedTwoTenants,
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
-import type { Fixture, Outcome } from "./wp8a-p2r1a-harness";
+import type { Fixture } from "./wp8a-p2r1a-harness";
 import { readCommand, readInteger, readRow } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -92,9 +100,9 @@ describe.skipIf(!ADMIN_URL)(
       return readCommand((await s.query(sql, params)).rows[0]);
     }
 
-    async function race(
-      first: (s: Client) => Promise<Outcome>,
-      second: (s: Client) => Promise<Outcome>,
+    async function race<A, B>(
+      first: (s: Client) => Promise<A>,
+      second: (s: Client) => Promise<B>,
     ) {
       const [s1, s2, watcher] = [
         await openSession(),
@@ -109,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("BEGIN");
       const out1 = await first(s1);
       await s2.query("BEGIN");
-      const early: { settled?: { value: Outcome } | { error: unknown } } = {};
+      const early: { settled?: { value: B } | { error: unknown } } = {};
 
       const pending = second(s2).then(
         (value) => ({ value }),
@@ -133,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const r = await watcher.query(
+        const r = await watcher.query<{ wait_event_type: string | null }>(
           "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
           [pid2],
         );
@@ -146,8 +154,8 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error("the second session never waited on the row lock");
         }
 
-        await new Promise((done) => {
-          setTimeout(done, 50);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
         });
       }
 
@@ -184,7 +192,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const count = async (sql: string) =>
-        (await db.query(sql, [fx.A.tenant])).rows[0].n as number;
+        readInteger(readRow((await db.query(sql, [fx.A.tenant])).rows[0]).n);
 
       return {
         tasks: await count(
@@ -201,25 +209,23 @@ describe.skipIf(!ADMIN_URL)(
 
     it("T6 (bot round): race() stops at once when the second session finishes before it waits on the lock: an early rejection fails with its own SQL error, an early success fails explicitly", async () => {
       const quick = async (s: Client) =>
-        (await s.query("SELECT 1 AS r")).rows[0].r as Outcome;
+        readInteger(readRow((await s.query("SELECT 1 AS r")).rows[0]).r);
 
       const started = Date.now();
 
       try {
-        const rejected = await race(
-          quick,
-          async (s) =>
-            (await s.query("SELECT 1 / 0 AS r")).rows[0].r as Outcome,
+        const rejected = await race(quick, async (s) =>
+          readInteger(readRow((await s.query("SELECT 1 / 0 AS r")).rows[0]).r),
         ).then(
           () => "no error",
-          (error: { code?: string }) => error.code,
+          (error: unknown) => readRow(error).code,
         );
 
         expect(rejected).toBe("22012");
 
         const succeededEarly = await race(quick, quick).then(
           () => "no error",
-          (error: Error) => error.message,
+          (error: unknown) => readRow(error).message,
         );
 
         expect(succeededEarly).toBe(
@@ -355,12 +361,18 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRow = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return must(
+        (
+          await db.query<{
+            ctid: string;
+            stripe_payment_intent_id: string | null;
+            updated_at: Date | null;
+          }>(
+            "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     it("F2: the report locks the intake row after the request row: while another session holds the intake, the report waits (55P03 under a short lock_timeout); when that session commits another payment reference, the report is 23514 intake_names_another_object", async () => {
@@ -400,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (error: { code?: string }) => error.code,
+            (error: unknown) => readRow(error).code,
           );
 
         await reporter.query("ROLLBACK");
@@ -419,12 +431,15 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
+            (error: unknown) => {
+              const { code, message } = readRow(error);
+
+              return `${String(code)} ${String(message)}`;
+            },
           );
 
         for (let i = 0; i < 200; i += 1) {
-          const r = await watcher.query(
+          const r = await watcher.query<{ wait_event_type: string | null }>(
             "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
             [pid],
           );
@@ -437,8 +452,8 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("the report never waited on the intake");
           }
 
-          await new Promise((done) => {
-            setTimeout(done, 50);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
           });
         }
 
@@ -449,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "no error",
-            (error: { code?: string }) => error.code,
+            (error: unknown) => readRow(error).code,
           );
 
         expect(requestRowLock).toBe("55P03");

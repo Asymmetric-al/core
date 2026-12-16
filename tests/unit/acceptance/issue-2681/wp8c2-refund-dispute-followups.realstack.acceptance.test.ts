@@ -1,5 +1,6 @@
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
 import type {
+  DonorPortalDonorRow,
   DonorPortalDonationRow,
   DonorPostedGiftLine,
 } from "../../../../packages/api/src/donor-portal/model";
@@ -30,6 +31,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
 import {
+  readInteger,
   readCommand,
   readRow,
   readRowId,
@@ -37,6 +39,14 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -240,6 +250,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     return login;
   }
 
+  function postedLines(row: unknown) {
+    const { posted_lines: lines } = readRow(row);
+
+    if (!Array.isArray(lines)) {
+      throw new TypeError("Expected posted gift lines");
+    }
+
+    return readRows(lines);
+  }
+
   async function portal(
     tenant: string,
     donor: string,
@@ -247,10 +267,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     after = "",
     limit = 100,
   ) {
-    return await machine(
+    const result = await machine(
       "select coalesce(jsonb_agg(to_jsonb(p) order by gift_key),'[]') r from public.donor_portal_gift_page($1,$2,$3,$4,$5) p",
       [tenant, donor, login, after, limit],
     );
+
+    if (!Array.isArray(result)) {
+      throw new TypeError("Expected a donor portal page");
+    }
+
+    return readRows(result);
   }
 
   it("reads current staged ownership, allocation and attribution holds together", () =>
@@ -313,8 +339,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       });
 
       const ids = async (tenant: string, donor: string, user: string) =>
-        (await portal(tenant, donor, user)).map(
-          (r: { donation: { id: string } | null }) => r.donation?.id,
+        (await portal(tenant, donor, user)).map((r) =>
+          r.donation === null ? undefined : readRowId(r.donation),
         );
 
       await expect(ids(f.A.tenant, f.donor, login)).resolves.toContain(
@@ -394,8 +420,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).resolves.toHaveLength(1);
 
       const idsOf = async (donorId: string, userId: string) =>
-        (await portal(f.A.tenant, donorId, userId)).map(
-          (r: { donation: { id: string } | null }) => r.donation?.id,
+        (await portal(f.A.tenant, donorId, userId)).map((r) =>
+          r.donation === null ? undefined : readRowId(r.donation),
         );
 
       await expect(idsOf(alice, aliceLogin)).resolves.toEqual(
@@ -436,12 +462,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         posted_lines: DonorPostedGiftLine[];
       }[];
 
-      const donor = (
-        await db.query(
-          "select * from public.donors where tenant_id=$1 and id=$2",
-          [f.A.tenant, f.donor],
-        )
-      ).rows[0];
+      const donor = must(
+        (
+          await db.query<DonorPortalDonorRow>(
+            "select * from public.donors where tenant_id=$1 and id=$2",
+            [f.A.tenant, f.donor],
+          )
+        ).rows[0],
+      );
 
       const snapshot = buildDonorPortalSnapshot({
         profile: {
@@ -513,8 +541,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           },
         ]);
         expect(
-          Number(rows[0].donation.refund_amount ?? 0) +
-            rows[0].posted_lines[0].effective_amount_cents,
+          Number(readRow(readRow(rows[0]).donation).refund_amount ?? 0) +
+            readInteger(
+              readRow(postedLines(rows[0])[0]).effective_amount_cents,
+            ),
         ).toBe(10_000);
       };
 
@@ -598,11 +628,18 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).toBe(1);
       const before = await portal(f.A.tenant, f.donor, login, `i:${first}`, 1);
       expect(
-        before[0].posted_lines
-          .map(
-            (l: { effective_amount_cents: number }) => l.effective_amount_cents,
-          )
-          .sort(),
+        postedLines(before[0])
+          .map((l) => readInteger(l.effective_amount_cents))
+          .sort((a, b) => {
+            const left = String(a);
+            const right = String(b);
+
+            if (left === right) {
+              return 0;
+            }
+
+            return left < right ? -1 : 1;
+          }),
       ).toEqual([4000, 6000]);
       const page = await portal(f.A.tenant, f.donor, login, "", 1);
       expect(page).toMatchObject([{ gift_key: `i:${first}` }]);
@@ -621,7 +658,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         f.A.tenant,
         f.donor,
         login,
-        page[0].gift_key,
+        readText(readRow(page[0]).gift_key),
         1,
       );
 
@@ -635,7 +672,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         },
       ]);
       await expect(
-        portal(f.A.tenant, f.donor, login, next[0].gift_key, 1),
+        portal(
+          f.A.tenant,
+          f.donor,
+          login,
+          readText(readRow(next[0]).gift_key),
+          1,
+        ),
       ).resolves.toEqual([]);
     }));
 
@@ -664,12 +707,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           ).rowCount,
         ).toBe(1);
 
-        const donor = (
-          await db.query(
-            "select * from public.donors where tenant_id=$1 and id=$2",
-            [f.A.tenant, f.donor],
-          )
-        ).rows[0];
+        const donor = must(
+          (
+            await db.query<DonorPortalDonorRow>(
+              "select * from public.donors where tenant_id=$1 and id=$2",
+              [f.A.tenant, f.donor],
+            )
+          ).rows[0],
+        );
 
         const expected = hidden ? "Missionary support" : "Field partner";
 
@@ -786,7 +831,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         expect(approval.ok, approval.message).toBe(true);
 
         const corrected = (await portal(f.A.tenant, f.donor, login)).find(
-          (row: { gift_key: string }) => row.gift_key === `i:${f.id}`,
+          (row) => row.gift_key === `i:${f.id}`,
         );
 
         expect(corrected).toMatchObject({
@@ -827,7 +872,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await db.query("set constraints all immediate");
       const first = await portal(A.tenant, donor, login);
       expect(first).toHaveLength(100);
-      const after = first[99].gift_key;
+      const after = readText(readRow(first[99]).gift_key);
       const last = await portal(A.tenant, donor, login, after);
       expect(last).toHaveLength(3);
 
@@ -872,12 +917,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           }`,
       );
 
-      const plan = (
-        await db.query(
-          `explain (analyze,verbose,format json,costs off) ${query}`,
-          [A.tenant, donor, login, after, 100],
-        )
-      ).rows[0]["QUERY PLAN"][0].Plan;
+      const plan = must(
+        must(
+          (
+            await db.query<{ "QUERY PLAN": { Plan: Plan }[] }>(
+              `explain (analyze,verbose,format json,costs off) ${query}`,
+              [A.tenant, donor, login, after, 100],
+            )
+          ).rows[0],
+        )["QUERY PLAN"][0],
+      ).Plan;
 
       type Plan = {
         "Function Name"?: string;
@@ -1224,7 +1273,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         const booked = async () =>
           (
-            await db.query(
+            await db.query<{ gifts: number; entries: number; delta: number }>(
               "select count(distinct g.id)::int gifts,count(e.id)::int entries,coalesce(sum(e.amount_delta_cents),0)::int delta from public.posted_gifts g left join public.posted_gift_entries e on e.tenant_id=g.tenant_id and e.posted_gift_id=g.id and e.entry_kind='refund_reversal' where g.tenant_id=$1 and g.donation_id=$2",
               [f.A.tenant, f.id],
             )
@@ -1409,7 +1458,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         const readCash = async () =>
           (
-            await db.query(
+            await db.query<{ cents: number | null }>(
               "select refund_amount::int cents from public.donations where tenant_id=$1 and id=$2",
               [f.A.tenant, f.id],
             )

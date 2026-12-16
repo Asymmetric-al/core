@@ -195,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(waited).toBe(true);
           expect(followRes.ok).toBe(false);
-          expect(followRes.code).toBe("23514");
+          expect(followRes.ok ? undefined : followRes.code).toBe("23514");
 
           const counts = readInteger(
             readRow(
@@ -372,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await s1.query("ROLLBACK");
             expect(blocked.ok).toBe(false);
-            expect(blocked.code).toBe("23514");
+            expect(blocked.ok ? undefined : blocked.code).toBe("23514");
 
             await prepareCallerTx(s2, financeA);
             await s2.query("SELECT public.resolve_gift_hold($1, $2, $3) AS r", [
@@ -509,7 +509,7 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query("ROLLBACK");
             expect(waited).toBe(true);
             expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("23514");
+            expect(res2.ok ? undefined : res2.code).toBe("23514");
 
             const deferredStatus = readRow(
               (
@@ -556,7 +556,9 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query("COMMIT");
             expect(waited).toBe(true);
             expect(res2.ok).toBe(true);
-            expect(readCommand(res2.rows[0]).outcome).toBe("deferred");
+            expect(
+              readCommand(res2.ok ? res2.rows[0] : undefined).outcome,
+            ).toBe("deferred");
           }
         }),
     );
@@ -615,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r2.ok).toBe(true);
           expect([
             r1.receipt_number,
-            readCommand(r2.rows[0]).receipt_number,
+            readCommand(r2.ok ? r2.rows[0] : undefined).receipt_number,
           ]).toEqual([1, 2]);
         }),
     );
@@ -698,7 +700,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(waited).toBe(true);
           expect(res.ok).toBe(false);
-          expect(res.code).toBe("42501");
+          expect(res.ok ? undefined : res.code).toBe("42501");
         }),
     );
 
@@ -779,8 +781,10 @@ describe.skipIf(!ADMIN_URL)(
 
             await s2.query("ROLLBACK");
             expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("23514");
-            expect(res2.message).toBe("staged_gift_deferred_event");
+            expect(res2.ok ? undefined : res2.code).toBe("23514");
+            expect(res2.ok ? undefined : res2.message).toBe(
+              "staged_gift_deferred_event",
+            );
 
             const postedCount = readInteger(
               readRow(

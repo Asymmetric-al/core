@@ -26,6 +26,14 @@ import {
   readRowId,
 } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 const MIGRATION =
   "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
 
@@ -92,10 +100,8 @@ const upBody = () => {
 };
 
 const downBody = () =>
-  migration()
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration())?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Plan = {
@@ -478,8 +484,8 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0],
       );
 
-      const donor = giver.donor!;
-      const worker = field.worker!;
+      const donor = must(giver.donor);
+      const worker = must(field.worker);
       const fund = side.fund;
 
       const ordinary = await post(
@@ -904,8 +910,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           refundable
             .filter((r) => r.posted_gift_id === a.gifts.split.id)
-            .map((r) => [Number(r.line_number), Number(r.cents)])
-            .sort((x, y) => x[0]! - y[0]!),
+            .map((r): [number, number] => [
+              Number(r.line_number),
+              Number(r.cents),
+            ])
+            .sort((x, y) => x[0] - y[0]),
         ).toEqual([
           [1, 5000],
           [2, 4000],
@@ -985,7 +994,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ordinary = await post(
           A,
-          plain.donor!,
+          must(plain.donor),
           [{ amount: 5000 }],
           "linked",
           1,
@@ -993,10 +1002,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const split = await post(
           A,
-          plain.donor!,
+          must(plain.donor),
           [
             { amount: 6000 },
-            { worker: field.worker!, amount: 4000 },
+            { worker: must(field.worker), amount: 4000 },
             { fund: fee, fee: true, amount: 300 },
           ],
           "linked",
@@ -1005,7 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await entry(A, split.id, split.lines[0]!, -1000);
         await entry(A, split.id, split.lines[2]!, -100);
-        const marked = await history(A, others.donor!, finance);
+        const marked = await history(A, must(others.donor), finance);
 
         const readers = {
           lifetime: () =>
@@ -1044,19 +1053,19 @@ describe.skipIf(!ADMIN_URL)(
           detail: await checked("detail", readers.detail, 4),
         });
 
-        await noise(A, others.donor!, 1024);
+        await noise(A, must(others.donor), 1024);
         const first = await stage();
 
         expect(first.lifetime).toEqual([
           { given_cents: "14200", gift_count: "2" },
         ]);
-        expect(
-          first.refundable.map((r) => Number((r as { cents: string }).cents)),
-        ).toEqual([5000, 4000, 200]);
+        expect(first.refundable.map((r) => Number(readRow(r).cents))).toEqual([
+          5000, 4000, 200,
+        ]);
         expect(first.detail).toHaveLength(4);
 
-        await history(A, others.donor!, finance);
-        await noise(A, others.donor!, 9216);
+        await history(A, must(others.donor), finance);
+        await noise(A, must(others.donor), 9216);
         await expect(stage()).resolves.toEqual(first);
 
         const balances =
@@ -1069,9 +1078,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(control.rows).toEqual(
           await matchesPredecessor(guard(A), balances, [A.tenant, marked.id]),
         );
-        expect(
-          control.rows.map((r) => Number((r as { cents: string }).cents)),
-        ).toEqual([2375, 825]);
+        expect(control.rows.map((r) => Number(readRow(r).cents))).toEqual([
+          2375, 825,
+        ]);
         expect(control.replays).toBeGreaterThan(0);
         expect(control.replays).toBeLessThanOrEqual(2);
         expect(control.unkeyed).toEqual([]);
@@ -1087,7 +1096,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const replay = async (excluded?: string[]) =>
           (
-            await db.query(
+            await db.query<{ line_id: string; cents: number }>(
               excluded
                 ? "SELECT line_id, cents::int FROM private.historic_designated_balances($1,$2,$3) ORDER BY line_id"
                 : "SELECT line_id, cents::int FROM private.historic_designated_balances($1,$2) ORDER BY line_id",
@@ -1137,18 +1146,26 @@ describe.skipIf(!ADMIN_URL)(
     it("restores the predecessor definitions, owners and grants on Down and reapplies Up", () =>
       inTx(db, async () => {
         const state = async () =>
-          (
-            await db.query(
-              `SELECT pg_get_viewdef($1::regclass) AS view,
+          must(
+            (
+              await db.query<{
+                view: string;
+                excluding: boolean;
+                view_acl: string | null;
+                view_owner: string;
+                functions: string[];
+              }>(
+                `SELECT pg_get_viewdef($1::regclass) AS view,
                  (SELECT relacl::text FROM pg_class WHERE oid=$1::regclass) AS view_acl,
                  (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=$1::regclass) AS view_owner,
                  ARRAY(SELECT pg_get_functiondef(p.oid) || pg_get_userbyid(p.proowner) || COALESCE(p.proacl::text,'')
                    FROM pg_proc p WHERE p.oid = ANY(ARRAY[$2::regprocedure,$3::regprocedure,$4::regprocedure])
                    ORDER BY p.oid::regprocedure::text) AS functions,
                  to_regprocedure($5) IS NOT NULL AS excluding`,
-              [VIEW, REPLAY, LINES, REFUNDABLE, REPLAY_EXCLUDING],
-            )
-          ).rows[0];
+                [VIEW, REPLAY, LINES, REFUNDABLE, REPLAY_EXCLUDING],
+              )
+            ).rows[0],
+          );
 
         await role(db, null);
         const live = await state();
@@ -1161,7 +1178,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const down = downBody();
         expect(down).toBeTruthy();
-        await db.query(down!);
+        await db.query(must(down));
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());

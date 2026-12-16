@@ -20,6 +20,7 @@ import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
 import {
+  readBoolean,
   readBlockingPids,
   readInteger,
   readPostedLines,
@@ -27,6 +28,14 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const MONTHS =
   "supabase/migrations/20270211010000_al2681_giving_month_upkeep.sql";
@@ -97,11 +106,10 @@ const upOf = (file: string) => {
 };
 
 const downOf = (file: string) => {
-  const body = read(file)
-    .match(
-      /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m,
-    )?.[1]
-    ?.replaceAll(/^-- ?/gm, "");
+  const body =
+    /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m
+      .exec(read(file))?.[1]
+      ?.replaceAll(/^-- ?/gm, "");
 
   if (!body) {
     throw new Error(`${file} has no Down block`);
@@ -113,8 +121,8 @@ const downOf = (file: string) => {
 const shardOf = (id: string) => Number.parseInt(id.slice(0, 2), 16) % 16;
 
 const idOn = (shard: number) =>
-  ((Math.floor(Math.random() * 16) * 16 + shard).toString(16).padStart(2, "0") +
-    randomUUID().slice(2)) as string;
+  (Math.floor(Math.random() * 16) * 16 + shard).toString(16).padStart(2, "0") +
+  randomUUID().slice(2);
 
 type Books = { entity: string; currency: string; fund: string; fee: string };
 
@@ -197,14 +205,17 @@ describe.skipIf(!ADMIN_URL)(
     async function coverage(tenant: string, q = db) {
       await role(q, null);
 
-      const row = (
-        await q.query("SELECT * FROM private.check_giving_month_coverage($1)", [
-          tenant,
-        ])
-      ).rows[0];
+      const row = readRow(
+        (
+          await q.query(
+            "SELECT * FROM private.check_giving_month_coverage($1)",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
       return {
-        complete: row.complete as boolean,
+        complete: readBoolean(row.complete),
         expected: Number(row.expected_buckets),
         stored: Number(row.stored_buckets),
         missing: Number(row.missing_buckets),
@@ -217,7 +228,11 @@ describe.skipIf(!ADMIN_URL)(
     async function law(tenants: string[], q = db) {
       await role(q, null);
 
-      return (await q.query(LAW, [tenants])).rows;
+      return (
+        await q.query<{ side: "missing" | "extra"; month: string }>(LAW, [
+          tenants,
+        ])
+      ).rows;
     }
 
     async function holds(tenants: string[], q = db) {
@@ -242,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
     async function bucketsOf(tenant: string, q = db) {
       await role(q, null);
 
-      return (await q.query(BUCKETS, [tenant])).rows as Bucket[];
+      return (await q.query<Bucket>(BUCKETS, [tenant])).rows;
     }
 
     async function bucket(
@@ -268,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (let i = 0; i < 200; i += 1) {
         const next = (
-          await q.query(
+          await q.query<{ currency: string; month: string; shard: number }>(
             "SELECT currency, month_start::text AS month, shard::int AS shard FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 16)",
             [tenant, ...cursor],
           )
@@ -285,12 +300,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function giftMonth(gift: string) {
-      return (
-        await db.query(
-          "SELECT to_char(gift_date, 'YYYY-MM') || '-01' AS month, donor_id::text AS donor FROM public.posted_gifts WHERE id = $1",
-          [gift],
-        )
-      ).rows[0] as { month: string; donor: string };
+      return must(
+        (
+          await db.query<{ month: string; donor: string }>(
+            "SELECT to_char(gift_date, 'YYYY-MM') || '-01' AS month, donor_id::text AS donor FROM public.posted_gifts WHERE id = $1",
+            [gift],
+          )
+        ).rows[0],
+      );
     }
 
     async function usd(side: Side, q = db): Promise<Books> {
@@ -1337,11 +1354,11 @@ describe.skipIf(!ADMIN_URL)(
           cursor: [string | null, string | null, number | null],
         ) =>
           (
-            await db.query(
+            await db.query<{ currency: string; month: string; shard: number }>(
               "SELECT currency, month_start::text AS month, shard::int AS shard FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 1)",
               [w.A.tenant, ...cursor],
             )
-          ).rows as { currency: string; month: string; shard: number }[];
+          ).rows;
 
         const walked: [string, string, number][] = [];
 
@@ -1468,9 +1485,10 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+          must(
+            (
+              await db.query<{ objects: string[] | null }>(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'class ' || c.oid::regclass::text || ' ' || c.relkind::text || ' ' || pg_get_userbyid(c.relowner)
                         || ' ' || COALESCE(c.relacl::text, '') || ' ' || c.relrowsecurity::text || c.relforcerowsecurity::text
                    FROM pg_class c WHERE c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
@@ -1490,15 +1508,16 @@ describe.skipIf(!ADMIN_URL)(
                  SELECT 'type ' || t.oid::regtype::text || ' ' || pg_get_userbyid(t.typowner) FROM pg_type t
                   WHERE t.typnamespace IN ('public'::regnamespace, 'private'::regnamespace)
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
 
-        const ours = /giving_month/;
-        const maintainer = /^proc private\.maintain_donor_giving\(/;
-        const live = await catalog();
-        expect(live.filter((x) => ours.test(x)).length).toBeGreaterThanOrEqual(
-          17,
-        );
+        const ours = "giving_month";
+        const maintainer = "proc private.maintain_donor_giving(";
+        const live = must(await catalog());
+        expect(
+          live.filter((x) => x.includes(ours)).length,
+        ).toBeGreaterThanOrEqual(17);
 
         await db.query("SAVEPOINT original_body");
         const upkeep = read(UPKEEP);
@@ -1514,22 +1533,24 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(original);
 
         const restoredBody = live
-          .filter((x) => !maintainer.test(x))
-          .concat((await catalog()).filter((x) => maintainer.test(x)))
+          .filter((x) => !x.startsWith(maintainer))
+          .concat(must(await catalog()).filter((x) => x.startsWith(maintainer)))
           .sort();
 
         await db.query("ROLLBACK TO SAVEPOINT original_body");
 
         await db.query(downOf(MONTHS));
-        const down = await catalog();
+        const down = must(await catalog());
         expect(
           down,
           "the Down leaves every other object as it was and the maintainer exactly as 20270187010000 created it",
         ).toEqual(
-          restoredBody.filter((x) => !ours.test(x) || maintainer.test(x)),
+          restoredBody.filter(
+            (x) => !x.includes(ours) || x.startsWith(maintainer),
+          ),
         );
-        expect(down.filter((x) => maintainer.test(x))).not.toEqual(
-          live.filter((x) => maintainer.test(x)),
+        expect(down.filter((x) => x.startsWith(maintainer))).not.toEqual(
+          live.filter((x) => x.startsWith(maintainer)),
         );
 
         await db.query(upOf(MONTHS));
@@ -1696,11 +1717,11 @@ describe.skipIf(!ADMIN_URL)(
         await removeTwoTenants(db, fx);
 
         const kept = (
-          await db.query(
+          await db.query<{ id: string }>(
             "SELECT id::text AS id FROM public.tenants WHERE id = ANY($1::uuid[]) ORDER BY 1",
             [tenants],
           )
-        ).rows as { id: string }[];
+        ).rows;
 
         for (const { id } of kept) {
           await expect(
@@ -1755,8 +1776,8 @@ describe.skipIf(!ADMIN_URL)(
             return true;
           }
 
-          await new Promise((r) => {
-            setTimeout(r, 25);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
           });
         }
 
@@ -1789,7 +1810,12 @@ describe.skipIf(!ADMIN_URL)(
           const { fx, books } = await committedWorld();
           seeded = fx;
           const [one, two, watch] = await open(3, clients);
-          const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+
+          if (!one || !two || !watch) {
+            throw new Error("Expected 3 open database sessions");
+          }
+
+          const [c1, c2, watcher] = [one.c, two.c, watch.c];
           const d1 = await donor(fx.A, 4);
           const d2 = await donor(fx.A, 4);
           const d3 = await donor(fx.A, 11);
@@ -1800,7 +1826,7 @@ describe.skipIf(!ADMIN_URL)(
           const pending = give(c2, fx.A, books, d2, "2026-08-04", 2000);
           pending.catch(() => undefined);
           await expect(
-            waitsOn(watcher, two!.pid, one!.pid),
+            waitsOn(watcher, two.pid, one.pid),
             "the second donor of the shard waits on the first's bucket",
           ).resolves.toBe(true);
           await c1.query("COMMIT");
@@ -1824,7 +1850,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const donorRow = async () =>
             (
-              await db.query(
+              await db.query<{ d: string; n: string }>(
                 "SELECT designated_cents::text AS d, gift_count::text AS n FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2 AND currency = 'usd'",
                 [fx.A.tenant, d2],
               )
@@ -1867,7 +1893,12 @@ describe.skipIf(!ADMIN_URL)(
           const { fx, books } = await committedWorld();
           seeded = fx;
           const [one, two, watch] = await open(3, clients);
-          const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+
+          if (!one || !two || !watch) {
+            throw new Error("Expected 3 open database sessions");
+          }
+
+          const [c1, c2, watcher] = [one.c, two.c, watch.c];
           const d = await donor(fx.A, 6);
           await committed(() =>
             post(fx.A, books, d, "2026-10-02", [{ amount: 1000 }]),
@@ -1878,9 +1909,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const rebuilt = c2.query(rebuildSql, [fx.A.tenant]);
           rebuilt.catch(() => undefined);
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await rebuilt;
           await c2.query("COMMIT");
@@ -1897,9 +1926,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const posting = give(c2, fx.A, books, d, "2026-10-11", 300);
           posting.catch(() => undefined);
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await posting;
           await c2.query("COMMIT");
@@ -1923,7 +1950,12 @@ describe.skipIf(!ADMIN_URL)(
           const { fx, books } = await committedWorld();
           seeded = fx;
           const [one, two] = await open(2, clients);
-          const [c1, c2] = [one!.c, two!.c];
+
+          if (!one || !two) {
+            throw new Error("Expected 2 open database sessions");
+          }
+
+          const [c1, c2] = [one.c, two.c];
           const d = await donor(fx.A, 1);
           const e = await donor(fx.A, 14);
           await committed(async () => {
@@ -2033,14 +2065,16 @@ describe.skipIf(!ADMIN_URL)(
         let seeded: Fixture | undefined;
         const clients: Client[] = [];
 
-        const shape = async () =>
-          (
-            await db.query(
-              `SELECT to_regclass('private.giving_month') IS NOT NULL AS months,
+        const monthCatalog = async () =>
+          must(
+            (
+              await db.query<{ months: boolean; maintainer: string }>(
+                `SELECT to_regclass('private.giving_month') IS NOT NULL AS months,
                       md5(pg_get_functiondef($1::regprocedure)) AS maintainer`,
-              [MAINTAIN],
-            )
-          ).rows[0] as { months: boolean; maintainer: string };
+                [MAINTAIN],
+              )
+            ).rows[0],
+          );
 
         try {
           const { fx, books } = await committedWorld();
@@ -2054,17 +2088,19 @@ describe.skipIf(!ADMIN_URL)(
           const a = writing.c;
           const d = await donor(fx.A, 2);
           await role(db, null);
-          const applied = await shape();
+          const applied = await monthCatalog();
 
           const writerLocks = async () =>
-            (
-              await db.query(
-                `SELECT array_agg(DISTINCT c.relname::text ORDER BY c.relname::text) AS names
+            must(
+              (
+                await db.query<{ names: string[] | null }>(
+                  `SELECT array_agg(DISTINCT c.relname::text ORDER BY c.relname::text) AS names
                    FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
                   WHERE l.pid = $1 AND c.relname IN ('donor_giving', 'posted_gifts', 'tenants')`,
-                [writing.pid],
-              )
-            ).rows[0].names as string[] | null;
+                  [writing.pid],
+                )
+              ).rows[0],
+            ).names;
 
           await begin(a);
           const gift = await header(fx.A, books, d, "2027-03-03", 600, {}, a);
@@ -2075,7 +2111,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query("BEGIN");
           const down = await attempt(db, downOf(MONTHS));
-          const afterDown = await shape();
+          const afterDown = await monthCatalog();
           await db.query("ROLLBACK");
           expect(
             down,
@@ -2111,9 +2147,9 @@ describe.skipIf(!ADMIN_URL)(
               )
               .replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
           );
-          const removed = await shape();
+          const removed = await monthCatalog();
           const up = await attempt(db, upOf(MONTHS));
-          const afterUp = await shape();
+          const afterUp = await monthCatalog();
           await db.query("ROLLBACK");
           expect(
             removed,
@@ -2138,7 +2174,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK");
           expect(downAgain).toMatchObject({ ok: true });
           expect(upAgain).toMatchObject({ ok: true });
-          await expect(shape()).resolves.toEqual(applied);
+          await expect(monthCatalog()).resolves.toEqual(applied);
           await holds([fx.A.tenant, fx.B.tenant]);
         } finally {
           await cleanup(seeded, clients);

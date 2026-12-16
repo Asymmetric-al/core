@@ -37,19 +37,19 @@ const DEMO_TENANT_A = "00000000-0000-0000-0000-000000000001";
 const DEMO_TENANT_B = "00000000-0000-0000-0000-000000000002";
 
 const readJson = (relativePath: string) =>
-  JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf-8"));
+  readRow(
+    JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf-8")),
+  );
 
 const sleep = (ms: number) =>
-  new Promise((done) => {
-    setTimeout(done, ms);
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
   });
 
 const account = () => `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 const stripeEventId = () => `evt_${randomUUID().replaceAll("-", "")}`;
 
-type Row = Record<string, unknown>;
-
-type Outcome = Record<string, unknown>;
+type Outcome = ReturnType<typeof readRow>;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -424,10 +424,10 @@ describe.skipIf(!ADMIN_URL)(
       )[0];
 
       if (!opts.tenantId) {
-        created.tenantlessConnectEvents.push(readText(row.id));
+        created.tenantlessConnectEvents.push(readRowId(row));
       }
 
-      return { id: readText(row.id), stripeEventId: id };
+      return { id: readRowId(row), stripeEventId: id };
     }
 
     const claim = (eventId: string, lease = 120, client = db) =>
@@ -593,10 +593,10 @@ describe.skipIf(!ADMIN_URL)(
         .slice(start, end)
         .replaceAll("public.", `${schema}.`);
 
-      const tenantName = {
-        [DEMO_TENANT_A]: "Demo A",
-        [DEMO_TENANT_B]: "Demo B",
-      };
+      const tenantName = new Map([
+        [DEMO_TENANT_A, "Demo A"],
+        [DEMO_TENANT_B, "Demo B"],
+      ]);
 
       const seedId = (tenant: string) =>
         createHash("md5").update(`${tenant}:legal`).digest("hex");
@@ -624,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const tenant of tenants) {
             await db.query(
               `INSERT INTO ${schema}.tenants(id, name) VALUES ($1, $2)`,
-              [tenant, tenantName[tenant] ?? "Other"],
+              [tenant, tenantName.get(tenant) ?? "Other"],
             );
           }
 
@@ -634,7 +634,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 e.id ?? null,
                 e.tenant,
-                e.name ?? tenantName[e.tenant] ?? "Other",
+                e.name ?? tenantName.get(e.tenant) ?? "Other",
                 e.created ?? null,
               ],
             );
@@ -802,13 +802,15 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).rejects.toMatchObject({ code: "42501" });
 
-        const listed = (
-          await adminA(
-            fx,
-            "SELECT public.list_payment_legal_entities($1) AS res",
-            [fx.tenantA],
-          )
-        ).rows[0].res as Row[];
+        const listed = readRow(
+          (
+            await adminA(
+              fx,
+              "SELECT public.list_payment_legal_entities($1) AS res",
+              [fx.tenantA],
+            )
+          ).rows[0],
+        ).res;
 
         expect(listed).toEqual([
           expect.objectContaining({
@@ -1095,13 +1097,17 @@ describe.skipIf(!ADMIN_URL)(
       "R32: a command that waited behind $name re-checks authority under its locks and refuses with 42501",
       ({ holder, holderArg, restore }) =>
         withTwoTenants(async (fx) => {
-          const code = (
-            await adminA(
-              fx,
-              "SELECT public.create_giving_source_code($1, 'contention', 'Contention', 'Seed a target') AS res",
-              [fx.tenantA],
-            )
-          ).rows[0].res as Outcome;
+          const code = readRow(
+            readRow(
+              (
+                await adminA(
+                  fx,
+                  "SELECT public.create_giving_source_code($1, 'contention', 'Contention', 'Seed a target') AS res",
+                  [fx.tenantA],
+                )
+              ).rows[0],
+            ).res,
+          );
 
           const commands: [string, string, unknown[]][] = [
             [
@@ -1213,7 +1219,7 @@ describe.skipIf(!ADMIN_URL)(
     const svcCode = (sql: string, params: unknown[] = []) =>
       svc(sql, params).then(
         () => "ok",
-        (error: { code?: string }) => error.code ?? "?",
+        (error: unknown) => readRow(error).code ?? "?",
       );
 
     it("R30 (finding 2): the deployed legacy insert carrying a provider account and a resolved tenant is refused, mapped or not, and stores nothing (D-18, AL-2681 WP8b: stripe_raw_events is sealed read-only, 42501 for service_role; at the base it succeeded)", () =>
@@ -1465,7 +1471,7 @@ describe.skipIf(!ADMIN_URL)(
         await svc(
           `INSERT INTO public.mission_control_task_links(tenant_id, task_id, record_type, record_id)
            VALUES ($1, $2, 'donation', $3)`,
-          [fx.tenantA, legacyTask[0].id, randomUUID()],
+          [fx.tenantA, readRowId(legacyTask[0]), randomUUID()],
         );
       }));
 
@@ -1891,13 +1897,17 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).rejects.toMatchObject({ code: "22023" });
 
-        const createdCode = (
-          await adminA(
-            fx,
-            "SELECT public.create_giving_source_code($1, '  Spring_2026  ', 'Spring Appeal', 'Launch campaign') AS res",
-            [fx.tenantA],
-          )
-        ).rows[0].res as Outcome;
+        const createdCode = readRow(
+          readRow(
+            (
+              await adminA(
+                fx,
+                "SELECT public.create_giving_source_code($1, '  Spring_2026  ', 'Spring Appeal', 'Launch campaign') AS res",
+                [fx.tenantA],
+              )
+            ).rows[0],
+          ).res,
+        );
 
         expect(createdCode).toMatchObject({
           tenant_id: fx.tenantA,
@@ -1913,13 +1923,17 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).rejects.toMatchObject({ code: "23505" });
 
-        const createdB = (
-          await adminB(
-            fx,
-            "SELECT public.create_giving_source_code($1, 'spring_2026', 'Beta Spring', 'Same code in tenant B') AS res",
-            [fx.tenantB],
-          )
-        ).rows[0].res as Outcome;
+        const createdB = readRow(
+          readRow(
+            (
+              await adminB(
+                fx,
+                "SELECT public.create_giving_source_code($1, 'spring_2026', 'Beta Spring', 'Same code in tenant B') AS res",
+                [fx.tenantB],
+              )
+            ).rows[0],
+          ).res,
+        );
 
         expect(createdB.code).toBe("spring_2026");
         expect(
@@ -2042,9 +2056,20 @@ describe.skipIf(!ADMIN_URL)(
           `DECLARE v_tenant uuid; BEGIN ${stored} PERFORM public.acc2681_rebuild(p_event_id); RETURN tenant_guard.apply_account_event(v_tenant, p_event_id, 1, NULL); END`,
         );
 
-        const snap = JSON.parse(
-          (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-        );
+        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const catalogRows = readRow(catalog).rows;
+
+        if (!Array.isArray(catalogRows)) {
+          throw new TypeError("Expected PostgreSQL catalog rows");
+        }
+
+        const firstRow: unknown = catalogRows[0];
+
+        if (!Array.isArray(firstRow)) {
+          throw new TypeError("Expected a PostgreSQL catalog row");
+        }
+
+        const snap = readRow(JSON.parse(readText(firstRow[0])));
 
         const evaluated = evaluateTenantRlsCatalog(
           snap,
@@ -2060,7 +2085,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const planted = evaluated.failures
           .filter((f: { function?: string }) =>
-            String(f.function ?? "").includes(suffix),
+            (f.function ?? "").includes(suffix),
           )
           .map(
             (f: { code: string; function?: string }) =>

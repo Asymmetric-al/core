@@ -50,6 +50,15 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -96,6 +105,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       id,
       limit,
     ]);
+
+  function parkedItems(row: unknown) {
+    const { items } = readCommand(row);
+
+    if (!Array.isArray(items)) {
+      throw new TypeError("Expected parked provider items");
+    }
+
+    return readRows(items);
+  }
 
   const resolve = (
     c: Client,
@@ -580,11 +599,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           outcome: unknown ? "parked" : "dead_letter",
         });
 
-        const item = (await read(db, f)).rows[0].r.items.find(
-          (v: { id: string }) => v.id === op.id,
+        const item = parkedItems((await read(db, f)).rows[0]).find(
+          (v) => v.id === op.id,
         );
 
-        expect(item.generation).toBe(2);
+        const generation = readInteger(readRow(item).generation);
+        expect(generation).toBe(2);
 
         const proof = unknown
           ? (
@@ -603,7 +623,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         const done = await resolve(db, f, op.id, "abandon", {
           proof,
-          generation: item.generation,
+          generation,
         });
 
         expect(done.ok, done.message).toBe(true);
@@ -687,7 +707,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0],
       );
 
-      const comparisons = await db.query(
+      const comparisons = await db.query<
+        Pick<Tables<"payment_event_cases">, "id" | "payment_object_id">
+      >(
         "insert into public.payment_event_cases(tenant_id,kind,provenance,provider_account_ref,livemode,payment_object_id,provider_object) select $1,'unmatched_payment','reconciliation',$2,false,id,jsonb_build_object('id',id,'status','succeeded','amount_received',7800,'currency','usd') from unnest($3::text[]) id returning id,payment_object_id",
         [A.tenant, A.account, [pi, paymentIntent()]],
       );
@@ -853,7 +875,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect((await resolve(db, f, op.id, "adopt", args)).ok).toBe(true);
       expect(
-        (await resolve(db, f, op.id, "adopt", args)).rows[0]?.r.replayed,
+        readCommand((await resolve(db, f, op.id, "adopt", args)).rows[0])
+          .replayed,
       ).toBe(true);
 
       for (const destination of [w, "invalid-uuid"]) {
@@ -899,25 +922,27 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       const first = await read(db, finance, 1);
       expect(first.ok, first.message).toBe(true);
-      const page = readRow(first.rows[0]).r;
+      const page = readCommand(first.rows[0]);
+      const cursor = readRow(page.next);
       expect(page.items).toHaveLength(1);
 
       const second = await read(
         db,
         finance,
         1,
-        page.next.createdAt,
-        page.next.id,
+        readText(cursor.createdAt),
+        readRowId(cursor),
       );
 
       expect(second.ok).toBe(true);
-      expect(new Set([page.items[0].id, second.rows[0].r.items[0].id])).toEqual(
-        new Set([a.id, a2.id]),
-      );
       expect(
-        (await read(db, foreign)).rows[0].r.items.map(
-          (r: { id: string }) => r.id,
-        ),
+        new Set([
+          readRowId(parkedItems(first.rows[0])[0]),
+          readRowId(parkedItems(second.rows[0])[0]),
+        ]),
+      ).toEqual(new Set([a.id, a2.id]));
+      expect(
+        parkedItems((await read(db, foreign)).rows[0]).map(readRowId),
       ).toEqual([b.id]);
       expect((await read(db, limited)).code).toBe("42501");
       expect((await resolve(db, foreign, a.id, "abandon")).code).toBe("P0002");
@@ -941,7 +966,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         .replaceAll(/\bp_id\b/g, "$3::uuid")
         .replaceAll(/\bp_limit\b/g, "$4::integer");
 
-      const explained = await db.query(
+      const explained = await db.query<{ "QUERY PLAN": { Plan: Plan }[] }>(
         `explain (analyze,format json) ${statement}`,
         [A.tenant, null, null, 1],
       );
@@ -959,7 +984,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ...(plan.Plans ?? []).flatMap(nodes),
       ];
 
-      const tree = nodes(explained.rows[0]["QUERY PLAN"][0].Plan);
+      const tree = nodes(must(must(explained.rows[0])["QUERY PLAN"][0]).Plan);
 
       const candidates = tree.find(
         (node) => node["Subplan Name"] === "CTE candidates",
@@ -1043,10 +1068,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).ok,
       ).toBe(false);
       const paid = await evidence(A, op.id, pi);
-      const claim = await claimEvent(db, paid.id);
-      expect((await apply(db, paid.id, Number(claim.attempt))).outcome).toBe(
-        "case_evidence",
-      );
+      const paidClaim = await claimEvent(db, paid.id);
+      expect(
+        (await apply(db, paid.id, Number(paidClaim.attempt))).outcome,
+      ).toBe("case_evidence");
       const result = await resolve(db, f, op.id, "adopt", { proof: paid.id });
       expect(result.ok, result.message).toBe(true);
       expect(readCommand(result.rows[0]).outcome).toBe("adopted");
@@ -1209,8 +1234,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
       await role(db, null);
 
-      const item = (await read(db, f)).rows[0].r.items.find(
-        (row: { id: string }) => row.id === op.id,
+      const item = parkedItems((await read(db, f)).rows[0]).find(
+        (row) => row.id === op.id,
       );
 
       expect(item).toMatchObject({

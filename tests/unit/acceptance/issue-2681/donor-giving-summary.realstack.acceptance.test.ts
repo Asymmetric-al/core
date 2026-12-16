@@ -18,11 +18,20 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
+  readText,
   readInteger,
   readPostedLines,
   readRow,
   readRowId,
 } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const MIGRATION =
   "supabase/migrations/20270183010000_al2681_donor_giving_summary.sql";
@@ -63,10 +72,8 @@ const upBody = (file = MIGRATION) => {
 };
 
 const downBody = (file = MIGRATION) =>
-  readFileSync(file, "utf-8")
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(readFileSync(file, "utf-8"))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Books = { entity: string; currency: string; fund: string; fee: string };
@@ -472,12 +479,12 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ last: string | null }>(
         "SELECT private.rebuild_donor_giving($1::uuid, $2::uuid, $3::integer)::text AS last",
         [tenant, after, size],
       );
 
-      return rows[0].last as string | null;
+      return must(rows[0]).last;
     }
 
     async function rebuildAll(tenant: string, size = 200) {
@@ -496,18 +503,18 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<Summary>(
           `SELECT ${COLUMNS} FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
           [tenant],
         )
-      ).rows as Summary[];
+      ).rows;
     }
 
     async function stamped(tenant: string) {
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<Summary & { updated_at: string }>(
           `SELECT ${COLUMNS}, updated_at::text FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
           [tenant],
         )
@@ -987,10 +994,10 @@ describe.skipIf(!ADMIN_URL)(
           keys.slice(0, 2),
         );
 
-        await expect(rebuild(A.tenant, keys[1]!, 2)).resolves.toBe(keys[3]);
-        await expect(rebuild(A.tenant, keys[3]!, 2)).resolves.toBe(keys[4]);
-        await expect(rebuild(A.tenant, keys[4]!, 2)).resolves.toBeNull();
-        await expect(rebuild(A.tenant, keys[4]!, 1000)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, keys[1], 2)).resolves.toBe(keys[3]);
+        await expect(rebuild(A.tenant, keys[3], 2)).resolves.toBe(keys[4]);
+        await expect(rebuild(A.tenant, keys[4], 2)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, keys[4], 1000)).resolves.toBeNull();
 
         const once = await summaries(A.tenant);
         expect(once).toEqual(keys.map((key) => zero(key, "usd")));
@@ -1228,10 +1235,13 @@ describe.skipIf(!ADMIN_URL)(
 
         const collect = ({ message }: { message?: string }) => {
           if (message?.includes('"Query Text"')) {
-            const parsed = JSON.parse(message.slice(message.indexOf("{")));
+            const parsed = readRow(
+              JSON.parse(message.slice(message.indexOf("{"))),
+            );
+
             const nodes = flat(parsed.Plan as Node);
             logged.push({
-              text: parsed["Query Text"] as string,
+              text: readText(parsed["Query Text"]),
               relations: nodes
                 .map((n) => n["Relation Name"])
                 .filter((n): n is string => Boolean(n)),
@@ -1363,10 +1373,11 @@ describe.skipIf(!ADMIN_URL)(
           let waiting = false;
 
           for (let tries = 0; tries < 200 && !waiting; tries += 1) {
-            const { rows } = await watcher.query(
-              "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
-              [pid],
-            );
+            const { rows } = await watcher.query<{
+              wait_event_type: string | null;
+            }>("SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1", [
+              pid,
+            ]);
 
             waiting = rows[0]?.wait_event_type === "Lock";
           }
@@ -1403,9 +1414,10 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+          must(
+            (
+              await db.query<{ objects: string[] | null }>(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'class ' || c.oid::regclass::text || ' ' || c.relkind::text || ' ' || pg_get_userbyid(c.relowner)
                         || ' ' || COALESCE(c.relacl::text, '') || ' ' || c.relrowsecurity::text || c.relforcerowsecurity::text
                    FROM pg_class c WHERE c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
@@ -1429,24 +1441,25 @@ describe.skipIf(!ADMIN_URL)(
                  UNION ALL
                  SELECT 'policy ' || pol.polrelid::regclass::text || ' ' || pol.polname FROM pg_policy pol
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
 
-        const maintainer = /^proc private\.maintain_donor_giving\(/;
-        const withMonths = await catalog();
+        const maintainer = "proc private.maintain_donor_giving(";
+        const withMonths = must(await catalog());
         const monthsDown = downBody(MONTHS);
         expect(monthsDown).toBeTruthy();
-        await db.query(monthsDown!);
-        const live = await catalog();
+        await db.query(must(monthsDown));
+        const live = must(await catalog());
         expect(
-          live.filter((x) => !maintainer.test(x)),
+          live.filter((x) => !x.startsWith(maintainer)),
           "the giving month Down removes only its own objects and gives the upkeep's maintainer back",
         ).toEqual(
           withMonths.filter(
-            (x) => !/giving_month/.test(x) && !maintainer.test(x),
+            (x) => !x.includes("giving_month") && !x.startsWith(maintainer),
           ),
         );
-        const ours = live.filter((x) => /donor_giving/.test(x));
+        const ours = live.filter((x) => x.includes("donor_giving"));
 
         expect(ours.length).toBeGreaterThanOrEqual(10);
         expect(ours.some((x) => /^trigger (public\.)?donors /.test(x))).toBe(
@@ -1461,13 +1474,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(backfillDown).toBeTruthy();
         expect(upkeepDown).toBeTruthy();
         expect(down).toBeTruthy();
-        await db.query(zeroRowsDown!);
-        await db.query(backfillDown!);
-        await db.query(upkeepDown!);
-        await db.query(down!);
+        await db.query(must(zeroRowsDown));
+        await db.query(must(backfillDown));
+        await db.query(must(upkeepDown));
+        await db.query(must(down));
 
         await expect(catalog()).resolves.toEqual(
-          live.filter((x) => !/donor_giving/.test(x)),
+          live.filter((x) => !x.includes("donor_giving")),
         );
 
         const gone = await db.query(

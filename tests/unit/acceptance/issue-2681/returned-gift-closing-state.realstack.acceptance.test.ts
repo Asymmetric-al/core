@@ -30,6 +30,7 @@ import {
   closeReturnedGiftArgs,
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
 import {
+  readCommand,
   readBoolean,
   readInteger,
   readRow,
@@ -37,6 +38,15 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -109,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`${r.code} ${r.message}`);
       }
 
-      return r.rows[0].r as Record<string, unknown>;
+      return readCommand(r.rows[0]);
     }
 
     async function stage(side: Side, surname: string, autoPost = false) {
@@ -212,23 +222,25 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function state(s: Stage) {
-      const { rows } = await db.query(
+      const { rows } = await db.query<{
+        status: string;
+        review_reason: string | null;
+        refund_amount: number | null;
+        payment: string;
+      }>(
         `select g.status, g.review_reason, d.refund_amount::int refund_amount, d.status payment
            from public.staged_gifts g join public.donations d on d.tenant_id=g.tenant_id and d.id=g.donation_id
           where g.tenant_id=$1 and g.id=$2`,
         [s.side.tenant, s.stageId],
       );
 
-      return rows[0] as {
-        status: string;
-        review_reason: string | null;
-        refund_amount: number;
-        payment: string;
-      };
+      return must(rows[0]);
     }
 
     async function history(s: Stage) {
-      const { rows } = await db.query(
+      const { rows } = await db.query<
+        Pick<Tables<"audit_logs">, "action" | "user_id" | "details">
+      >(
         `select action, user_id, details from public.audit_logs
           where tenant_id=$1 and resource_type='staged_gift' and resource_id=$2
             and action in ('staged_gift_closed_returned','staged_gift_reopened_after_reversal')
@@ -236,11 +248,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.side.tenant, s.stageId],
       );
 
-      return rows as {
-        action: string;
-        user_id: string | null;
-        details: Record<string, unknown>;
-      }[];
+      return rows;
     }
 
     async function twin(side: Side, stuck: boolean) {
@@ -291,11 +299,11 @@ describe.skipIf(!ADMIN_URL)(
 
     async function openHolds(s: Stage) {
       return (
-        await db.query(
+        await db.query<{ id: string; reason: string }>(
           "select id, reason from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
           [s.side.tenant, s.stageId],
         )
-      ).rows as { id: string; reason: string }[];
+      ).rows;
     }
 
     async function approve(s: Stage) {
@@ -344,17 +352,15 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rollbackRows(tenant: string) {
       return (
-        await db.query(
+        await db.query<
+          Pick<Tables<"audit_logs">, "resource_id" | "user_id" | "details">
+        >(
           `select resource_id, user_id, details from public.audit_logs
             where tenant_id=$1 and action='staged_gift_reopened_after_reversal'
               and details->>'trigger'='rollback'`,
           [tenant],
         )
-      ).rows as {
-        resource_id: string;
-        user_id: string | null;
-        details: Record<string, unknown>;
-      }[];
+      ).rows;
     }
 
     const resolveHold = (s: Stage, hold: string) =>
@@ -551,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await role(db, null);
-        const dueIds = due.rows.map((r) => r.id as string);
+        const dueIds = due.rows.map((r) => readRowId(r));
 
         for (const s of [c1, c2, c3, c4]) {
           expect(dueIds).not.toContain(s.stageId);
@@ -565,7 +571,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(summary.rows).toEqual([{ pending_amount: 0, pending_count: 0 }]);
 
-        const resend = (s: Stage, donation = s.donation, gift = s.stageId) =>
+        const resend = (
+          s: Stage,
+          donation: string = s.donation,
+          gift: string = s.stageId,
+        ) =>
           asCaller(
             db,
             s.finance,
@@ -593,12 +603,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("savepoint resend_controls");
 
         const donorOf = async (gift: string) =>
-          (
-            await db.query(
-              "select donor_id from public.staged_gifts where tenant_id=$1 and id=$2",
-              [A.tenant, gift],
-            )
-          ).rows[0].donor_id as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "select donor_id from public.staged_gifts where tenant_id=$1 and id=$2",
+                  [A.tenant, gift],
+                )
+              ).rows[0],
+            ).donor_id,
+          );
 
         await db.query(
           `insert into public.email_send_logs (
@@ -729,7 +743,7 @@ describe.skipIf(!ADMIN_URL)(
             "staged_gift_closed_returned",
             "staged_gift_reopened_after_reversal",
           ]);
-          expect(entries[1]!.details).toMatchObject({
+          expect(must(entries[1]).details).toMatchObject({
             previous_status: previous,
             status: "needs_review",
             trigger,
@@ -799,11 +813,13 @@ describe.skipIf(!ADMIN_URL)(
         await change(closed, "dispute", 10_000, "lost");
         const [hold] = await openHolds(closed);
         expect(hold?.reason).toBe("dispute_review");
-        await expect(resolveHold(closed, hold!.id)).resolves.toMatchObject({
-          ok: false,
-          code: "23514",
-          message: CLOSED,
-        });
+        await expect(resolveHold(closed, must(hold).id)).resolves.toMatchObject(
+          {
+            ok: false,
+            code: "23514",
+            message: CLOSED,
+          },
+        );
         await expect(approve(closed)).resolves.toMatchObject({
           ok: false,
           code: "23514",
@@ -838,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
         await bTwin.untouched();
         expect(
           (await history(unheld)).find(
-            (e) => e.details.trigger === "auto_post",
+            (e) => readRow(e.details).trigger === "auto_post",
           ),
         ).toMatchObject({
           action: "staged_gift_closed_returned",
@@ -854,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, held.stageId],
         );
         const [heldHold] = await openHolds(held);
-        outcomeOf(await resolveHold(held, heldHold!.id));
+        outcomeOf(await resolveHold(held, must(heldHold).id));
         await expect(state(held)).resolves.toMatchObject({
           status: "voided",
           review_reason: REASON.both,
@@ -862,7 +878,7 @@ describe.skipIf(!ADMIN_URL)(
         await bTwin.untouched();
         expect(
           (await history(held)).find(
-            (e) => e.details.trigger === "hold_resolved",
+            (e) => readRow(e.details).trigger === "hold_resolved",
           ),
         ).toMatchObject({
           action: "staged_gift_closed_returned",
@@ -894,7 +910,11 @@ describe.skipIf(!ADMIN_URL)(
           "dispute_review",
           "large_gift",
         ]);
-        const dispute = holds.find((h) => h.reason === "dispute_review")!.id;
+
+        const dispute = must(
+          holds.find((h) => h.reason === "dispute_review"),
+        ).id;
+
         const closesBefore = (await history(stuck)).length;
 
         expect(outcomeOf(await resolveHold(stuck, large))).toMatchObject({
@@ -918,7 +938,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(
           (await history(stuck)).find(
-            (e) => e.details.trigger === "hold_resolved",
+            (e) => readRow(e.details).trigger === "hold_resolved",
           ),
         ).toMatchObject({
           action: "staged_gift_closed_returned",
@@ -947,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [s, hold] of [
           [refunded, late],
-          [disputed, disputeHold!.id],
+          [disputed, must(disputeHold).id],
         ] as const) {
           await expect(resolveHold(s, hold)).resolves.toMatchObject({
             ok: false,
@@ -1027,7 +1047,7 @@ describe.skipIf(!ADMIN_URL)(
         const entries = await history(stuck);
         expect(entries).toHaveLength(before + 1);
         expect(
-          entries.find((e) => e.details.trigger === "staff_close"),
+          entries.find((e) => readRow(e.details).trigger === "staff_close"),
         ).toMatchObject({
           action: "staged_gift_closed_returned",
           user_id: stuck.finance.user,
@@ -1184,7 +1204,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(may(fn, "tenant_guard")).resolves.toBe(true);
         }
 
-        await expect(may(NEW_FUNCTIONS[3]!, "tenant_guard")).resolves.toBe(
+        await expect(may(must(NEW_FUNCTIONS[3]), "tenant_guard")).resolves.toBe(
           false,
         );
 
@@ -1196,13 +1216,18 @@ describe.skipIf(!ADMIN_URL)(
 
         const catalog = async () =>
           (
-            await db.query(
+            await db.query<{
+              fn: string;
+              def: string;
+              acl: string;
+              owner: string;
+            }>(
               `select p.oid::regprocedure::text fn, md5(pg_get_functiondef(p.oid)) def, p.proacl::text acl,
                       p.proowner::regrole::text owner
                  from pg_proc p where p.oid = any($1::regprocedure[]) order by 1`,
               [Object.keys(BASE_DEFINITIONS)],
             )
-          ).rows as { fn: string; def: string; acl: string; owner: string }[];
+          ).rows;
 
         const forward = await catalog();
         expect(forward.map((r) => r.def)).not.toEqual(

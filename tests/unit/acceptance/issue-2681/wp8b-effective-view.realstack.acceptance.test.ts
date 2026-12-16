@@ -50,6 +50,15 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import type { Tables, Json } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const mail = vi.hoisted(() => vi.fn());
 
@@ -204,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const cols = (
-          await db.query(
+          await db.query<{ column_name: string }>(
             `SELECT column_name
                FROM information_schema.columns
               WHERE table_schema = 'public'
@@ -1312,11 +1321,11 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const rows = (
-          await db.query(
+          await db.query<{ donor_id: string; donor_total_given: string }>(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, assignmentId],
           )
-        ).rows as { donor_id: string; donor_total_given: string }[];
+        ).rows;
 
         await role(db, null);
 
@@ -1483,18 +1492,18 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const rowsA = (
-          await db.query(
+          await db.query<{ donor_id: string; donor_total_given: string }>(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerA.assignmentId],
           )
-        ).rows as { donor_id: string; donor_total_given: string }[];
+        ).rows;
 
         const rowsB = (
-          await db.query(
+          await db.query<{ donor_id: string; donor_total_given: string }>(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerB.assignmentId],
           )
-        ).rows as { donor_id: string; donor_total_given: string }[];
+        ).rows;
 
         await role(db, null);
 
@@ -1752,7 +1761,7 @@ describe.skipIf(!ADMIN_URL)(
     function sessionCommands(client: Client) {
       async function run(sql: string, params: unknown[], fallback: string) {
         try {
-          const res = await client.query(sql, params);
+          const res = await client.query<{ r: Json }>(sql, params);
 
           return res.rows[0]?.r ?? null;
         } catch (error) {
@@ -2179,7 +2188,7 @@ describe.skipIf(!ADMIN_URL)(
       kind: "email" | "pdf",
       allowResend = true,
     ): Promise<ClaimRow> {
-      const res = await client.query(
+      const res = await client.query<ClaimRow>(
         `SELECT outcome, snapshot_id, last_send_status, is_superseded
            FROM public.claim_correction_receipt_snapshot($1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb, $6::boolean, 300000)`,
         [
@@ -2192,7 +2201,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return res.rows[0] as ClaimRow;
+      return must(res.rows[0]);
     }
 
     for (const order of ["s1_first", "s2_first"] as const) {
@@ -2252,21 +2261,22 @@ describe.skipIf(!ADMIN_URL)(
           expect(newerRes.snapshot_id).toBeTruthy();
 
           const snaps = (
-            await db.query(
+            await db.query<
+              Pick<Tables<"contribution_receipt_snapshots">, "adjustment_id">
+            >(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as { adjustment_id: string }[];
+          ).rows;
 
           expect(snaps).toEqual([{ adjustment_id: adjNewer }]);
         }));
 
       it(`equal-timestamp adjustments (${order}): strict (created_at, id) tie-break lets exactly one proceed`, () =>
         withTwoSessions(async (s1, s2, fx, donationId) => {
-          const [adjLow, adjHigh] = [randomUUID(), randomUUID()].sort() as [
-            string,
-            string,
-          ];
+          const adjustments: [string, string] = [randomUUID(), randomUUID()];
+          adjustments.sort();
+          const [adjLow, adjHigh] = adjustments;
 
           await db.query(
             `INSERT INTO public.contribution_adjustments
@@ -2320,11 +2330,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(highRes.snapshot_id).toBeTruthy();
 
           const snaps = (
-            await db.query(
+            await db.query<
+              Pick<Tables<"contribution_receipt_snapshots">, "adjustment_id">
+            >(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as { adjustment_id: string }[];
+          ).rows;
 
           expect(snaps).toEqual([{ adjustment_id: adjHigh }]);
         }));
@@ -3368,18 +3380,18 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         return (
-          await db.query(
+          await db.query<{
+            donations_tbl: boolean;
+            lines_tbl: boolean;
+            contacts_tbl: boolean;
+            outbox_col: boolean;
+          }>(
             `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations_tbl,
                     has_table_privilege('tenant_guard', 'public.donation_intake_lines', 'INSERT') AS lines_tbl,
                     has_table_privilege('tenant_guard', 'public.donation_intake_contacts', 'INSERT') AS contacts_tbl,
                     has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'max_attempts', 'INSERT') AS outbox_col`,
           )
-        ).rows[0] as {
-          donations_tbl: boolean;
-          lines_tbl: boolean;
-          contacts_tbl: boolean;
-          outbox_col: boolean;
-        };
+        ).rows[0];
       };
 
       const clean = {
@@ -3670,10 +3682,12 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          for (const [age, expected] of [
+          const ages: [number, number][] = [
             [minutes * 60 - 30, 0],
             [minutes * 60 + 1, 1],
-          ]) {
+          ];
+
+          for (const [age, expected] of ages) {
             const revision = readRow(
               (
                 await db.query(
@@ -3690,7 +3704,7 @@ describe.skipIf(!ADMIN_URL)(
                   [fx.A.tenant, id, revision],
                 )
               ).rows,
-            ).toHaveLength(expected!);
+            ).toHaveLength(expected);
           }
         }),
     );
@@ -3764,12 +3778,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(readRow((await note()).rows[0]).saved).toBe(true);
           expect(readRow((await note()).rows[0]).saved).toBe(false);
 
-          const aged = (
-            await db.query(
-              "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '2 hours' WHERE id=$1 RETURNING updated_at::text AS token,recovery_context",
-              [id],
-            )
-          ).rows[0]!;
+          const aged = must(
+            (
+              await db.query<{ token: string; recovery_context: Json }>(
+                "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '2 hours' WHERE id=$1 RETURNING updated_at::text AS token,recovery_context",
+                [id],
+              )
+            ).rows[0],
+          );
 
           expect(aged.recovery_context).toMatchObject({
             needsPerson: true,
@@ -3827,19 +3843,21 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const claim = () =>
-            db.query(
+            db.query<{ id: string }>(
               "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,4000,$3,$4,NULL,'approved')",
               [fx.A.tenant, donationId, key, requestId],
             );
 
-          const { id } = (await claim()).rows[0]!;
+          const { id } = must((await claim()).rows[0]);
 
-          const { token } = (
-            await db.query(
-              "UPDATE public.contribution_refund_attempts SET claimed_at=now()-interval '20 minutes',updated_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token",
-              [id],
-            )
-          ).rows[0]!;
+          const { token } = must(
+            (
+              await db.query<{ token: string }>(
+                "UPDATE public.contribution_refund_attempts SET claimed_at=now()-interval '20 minutes',updated_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token",
+                [id],
+              )
+            ).rows[0],
+          );
 
           const parameters = {
             payment_intent: "pi_fixture",
@@ -4291,7 +4309,7 @@ describe.skipIf(!ADMIN_URL)(
             ? String(readRow(initialClaim.rows[0]).snapshot_id)
             : "";
 
-          const decided = await db.query(
+          const decided = await db.query<{ choice: Json }>(
             "SELECT payload->'confirmedReceiptDelivery' AS choice FROM public.contribution_correction_requests WHERE id = $1",
             [requestId],
           );
@@ -4347,8 +4365,8 @@ describe.skipIf(!ADMIN_URL)(
             status: "in_progress",
           });
           expect(state.emailSendLogs).toHaveLength(1);
-          expect(state.emailSendLogs[0]!.status).toBe("submitting");
-          state.emailSendLogs[0]!.claimed_at = new Date(
+          expect(must(state.emailSendLogs[0]).status).toBe("submitting");
+          must(state.emailSendLogs[0]).claimed_at = new Date(
             Date.now() - 11 * 60_000,
           ).toISOString();
           await db.query(
@@ -4481,23 +4499,24 @@ describe.skipIf(!ADMIN_URL)(
     const receiptBody = (file: string, name: string) => {
       const source = readFileSync(resolve(process.cwd(), file), "utf-8");
 
-      const declaration = source.match(
-        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
-      );
+      const declaration = new RegExp(
+        `^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`,
+        "m",
+      ).exec(source);
 
       if (!declaration || declaration.index === undefined) {
         throw new Error(`Missing ${name} in ${file}`);
       }
 
-      const body = source
-        .slice(declaration.index)
-        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
+      const body = /AS \$fn\$([\s\S]*?)\$fn\$;/.exec(
+        source.slice(declaration.index),
+      );
 
       if (!body) {
         throw new Error(`Missing body for ${name} in ${file}`);
       }
 
-      return body[1]!;
+      return must(body[1]);
     };
 
     const upBody = () => {
@@ -4537,7 +4556,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(sourceVersions).toContain(MIGRATION_VERSION);
       expect(
-        sourceVersions.some((version) => version.includes("rollback")),
+        sourceVersions.some((version) =>
+          readText(version).includes("rollback"),
+        ),
       ).toBe(false);
 
       const migrationHeader = readFileSync(migrationPath(), "utf-8").slice(
@@ -4625,7 +4646,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const fnState = async (sig: string) =>
           (
-            await db.query(
+            await db.query<{
+              definition: string;
+              owner: string;
+              acl: string[];
+            }>(
               `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                       pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                       ARRAY(
@@ -4766,7 +4791,7 @@ describe.skipIf(!ADMIN_URL)(
           ...state,
           replaced: state.replaced.map((fn, i) =>
             i === approveAt && fn
-              ? { ...fn, definition: String(fn.definition).replace(body, "") }
+              ? { ...fn, definition: fn.definition.replace(body, "") }
               : fn,
           ),
         });
@@ -4795,17 +4820,16 @@ describe.skipIf(!ADMIN_URL)(
           const start = sql.indexOf(`\n${declaration}`);
           expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
 
-          return sql
-            .slice(start)
-            .split("\nAS $function$")[1]!
-            .split("$function$;")[0]!;
+          const body = must(sql.slice(start).split("\nAS $function$")[1]);
+
+          return must(body.split("$function$;")[0]);
         };
 
         const tenantLines = "public.posted_gift_effective_lines_for_tenant";
         const lifetime = "public.donor_portal_login_lifetime";
 
         const expectedReaders = new Map(
-          readers.map(([, name, body]) => [name!, body!] as const),
+          readers.map(([, name, body]) => [must(name), must(body)] as const),
         );
 
         const refundLines = laterBody(REFUND_FILE, tenantLines);
@@ -4820,15 +4844,15 @@ describe.skipIf(!ADMIN_URL)(
           laterBody(STAFF_ACTIONS_FILE, lineReader),
         );
 
-        const reissueDown = readFileSync(
-          resolve(
-            process.cwd(),
-            "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
-          ),
-          "utf-8",
-        )
-          .split("\n-- COMMIT;")[0]!
-          .replaceAll(/^-- /gm, "");
+        const reissueDown = must(
+          readFileSync(
+            resolve(
+              process.cwd(),
+              "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
+            ),
+            "utf-8",
+          ).split("\n-- COMMIT;")[0],
+        ).replaceAll(/^-- /gm, "");
 
         const claimCheckDown = Array.from(
           reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
@@ -4841,16 +4865,17 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         expect(claimCheckDown).toHaveLength(1);
-        await db.query(claimCheckDown[0]!);
+        await db.query(must(claimCheckDown[0]));
 
-        const staffLedgerPagesDown = readFileSync(
-          resolve(process.cwd(), STAFF_LEDGER_PAGES_FILE),
-          "utf-8",
-        )
-          .match(
-            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-          )?.[1]
-          ?.replaceAll(/^-- ?/gm, "");
+        const staffLedgerPagesDown =
+          /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+            .exec(
+              readFileSync(
+                resolve(process.cwd(), STAFF_LEDGER_PAGES_FILE),
+                "utf-8",
+              ),
+            )?.[1]
+            ?.replaceAll(/^-- ?/gm, "");
 
         expect(staffLedgerPagesDown).toBeTruthy();
 
@@ -4858,7 +4883,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)",
         );
 
-        expect(liveStaffLines.definition).toContain(
+        expect(must(liveStaffLines).definition).toContain(
           laterBody(
             STAFF_LEDGER_PAGES_FILE,
             "public.posted_gift_effective_lines_for_staff",
@@ -4869,19 +4894,20 @@ describe.skipIf(!ADMIN_URL)(
           "public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)",
         );
 
-        expect(liveTenantLines.definition).toContain(
+        expect(must(liveTenantLines).definition).toContain(
           laterBody(STAFF_LEDGER_PAGES_FILE, tenantLines),
         );
-        await db.query(staffLedgerPagesDown!);
+        await db.query(must(staffLedgerPagesDown));
 
-        const effectiveReadersDown = readFileSync(
-          resolve(process.cwd(), EFFECTIVE_READERS_FILE),
-          "utf-8",
-        )
-          .match(
-            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-          )?.[1]
-          ?.replaceAll(/^-- ?/gm, "");
+        const effectiveReadersDown =
+          /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+            .exec(
+              readFileSync(
+                resolve(process.cwd(), EFFECTIVE_READERS_FILE),
+                "utf-8",
+              ),
+            )?.[1]
+            ?.replaceAll(/^-- ?/gm, "");
 
         expect(effectiveReadersDown).toBeTruthy();
 
@@ -4889,10 +4915,10 @@ describe.skipIf(!ADMIN_URL)(
           "public.line_based_gift_lines(uuid,uuid[])",
         );
 
-        expect(liveLineReader.definition).toContain(
+        expect(must(liveLineReader).definition).toContain(
           laterBody(EFFECTIVE_READERS_FILE, lineReader),
         );
-        await db.query(effectiveReadersDown!);
+        await db.query(must(effectiveReadersDown));
         const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
 
         for (const [qualifiedName, expectedBody] of expectedReaders) {
@@ -4902,7 +4928,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(signature).toBeDefined();
 
-          const catalog = await db.query(
+          const catalog = await db.query<{ prosrc: string }>(
             "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
             [signature],
           );
@@ -4919,11 +4945,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(original).toBeGreaterThanOrEqual(0);
 
-          const declaration = upBody()
-            .split("\n")
-            .slice(original)
-            .join("\n")
-            .split("\n$fn$;")[0];
+          const declaration = must(
+            upBody().split("\n").slice(original).join("\n").split("\n$fn$;")[0],
+          );
 
           await db.query(
             `${declaration.replace(
@@ -4935,18 +4959,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf-8");
 
-        const g1Down = g1
-          .match(
-            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-          )?.[1]
-          ?.replaceAll(/^-- ?/gm, "");
+        const g1Down =
+          /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+            .exec(g1)?.[1]
+            ?.replaceAll(/^-- ?/gm, "");
 
         expect(g1Down).toBeTruthy();
         const liveSearch = await fnState("public.search_crm_donors(uuid,text)");
-        expect(liveSearch.definition).toContain(
+        expect(must(liveSearch).definition).toContain(
           laterBody(G1_FILE, "public.search_crm_donors"),
         );
-        await db.query(g1Down!);
+        await db.query(must(g1Down));
 
         for (const qualifiedName of [
           "public.crm_donors_list",
@@ -4958,7 +4981,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(signature).toBeDefined();
 
-          const catalog = await db.query(
+          const catalog = await db.query<{ prosrc: string }>(
             "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
             [signature],
           );
@@ -4995,7 +5018,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(claimCheckAt).toBeGreaterThanOrEqual(0);
-        const claimCheck = expectedAfterUp.added[claimCheckAt];
+        const claimCheck = must(expectedAfterUp.added[claimCheckAt]);
         const laterMailWorkerGrant = "tenant_guard:EXECUTE:false:postgres";
         expect(claimCheck.acl).toContain(laterMailWorkerGrant);
         claimCheck.acl = claimCheck.acl.filter(
@@ -5017,7 +5040,7 @@ describe.skipIf(!ADMIN_URL)(
             name,
           );
 
-          const definition = before.added[position].definition;
+          const definition = must(before.added[position]).definition;
 
           const liveBody =
             name === "claim_correction_receipt_snapshot"
@@ -5028,7 +5051,7 @@ describe.skipIf(!ADMIN_URL)(
               : latest;
 
           expect(definition).toContain(liveBody);
-          expectedAfterUp.added[position].definition = definition.replace(
+          must(expectedAfterUp.added[position]).definition = definition.replace(
             liveBody,
             () => receiptBody(MIGRATION_FILE, name),
           );
@@ -5117,13 +5140,16 @@ describe.skipIf(!ADMIN_URL)(
         for (const item of restored) {
           const state = await fnState(item.sig);
           expect(state, `${item.sig} must exist after Down`).not.toBeNull();
-          expect(state!.owner, `${item.sig} owner`).toBe(item.owner);
-          expect(state!.acl, `${item.sig} acl`).toEqual(item.acl);
-          expect(state!.definition).not.toContain(
+          const restoredFunction = must(state);
+          expect(restoredFunction.owner, `${item.sig} owner`).toBe(item.owner);
+          expect(restoredFunction.acl, `${item.sig} acl`).toEqual(item.acl);
+          expect(restoredFunction.definition).not.toContain(
             "posted_gift_effective_lines",
           );
-          expect(state!.definition).not.toContain("crm_donors_list");
-          expect(state!.definition).not.toContain("crm_donor_posted_summaries");
+          expect(restoredFunction.definition).not.toContain("crm_donors_list");
+          expect(restoredFunction.definition).not.toContain(
+            "crm_donor_posted_summaries",
+          );
         }
 
         const applied = (

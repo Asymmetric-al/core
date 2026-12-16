@@ -36,6 +36,15 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -352,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
             const [posted, ...more] = await postedOf(gift.id);
             expect(more).toEqual([]);
             expect(posted).toMatchObject({ posted_by_mode: "auto" });
-            expect(posted!.donor_id).not.toBe(target);
+            expect(must(posted).donor_id).not.toBe(target);
           } else {
             const { waited, followed } = await race(
               s1,
@@ -582,7 +591,11 @@ describe.skipIf(!ADMIN_URL)(
             await role(db, null);
 
             return (
-              await db.query(
+              await db.query<
+                Pick<Tables<"posted_gift_lines">, "missionary_id"> & {
+                  amount: number;
+                }
+              >(
                 `SELECT l.amount::int AS amount, l.missionary_id
                    FROM public.posted_gift_lines AS l
                    JOIN public.posted_gifts AS p ON p.id = l.posted_gift_id

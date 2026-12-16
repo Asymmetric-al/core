@@ -774,10 +774,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const recorder = provider();
 
-        const deliver = (tenantId: string, id: string) =>
+        const deliver = (tenantId: string, sourceId: string) =>
           deliverMail(
             { rpc },
-            { ...submission, tenantId, source: { kind, id } },
+            { ...submission, tenantId, source: { kind, id: sourceId } },
             {
               readSender: async (tenant) => {
                 expect(tenant).toBe(tenantId);
@@ -861,8 +861,12 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toMatchObject(denied);
 
         if (stableKeys[purpose]) {
-          const prior = await call("mail_delivery_open", [a.tenant, req]);
-          expect(prior).toMatchObject({
+          const pendingDelivery = await call("mail_delivery_open", [
+            a.tenant,
+            req,
+          ]);
+
+          expect(pendingDelivery).toMatchObject({
             created: true,
             status: "pending",
             submission_key: req.submission_key,
@@ -874,10 +878,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           expect(replay).toMatchObject({
-            id: prior.id,
+            id: pendingDelivery.id,
             created: false,
             status: "pending",
-            submission_key: prior.submission_key,
+            submission_key: pendingDelivery.submission_key,
           });
 
           if (purpose === "receipt") {
@@ -885,16 +889,16 @@ describe.skipIf(!ADMIN_URL)(
               source,
               {
                 ...req,
-                submission_key: prior.submission_key,
+                submission_key: pendingDelivery.submission_key,
                 follow_up: false,
                 resend_of: null,
               },
             ]);
 
             expect(recovered).toMatchObject({
-              id: prior.id,
+              id: pendingDelivery.id,
               created: false,
-              submission_key: prior.submission_key,
+              submission_key: pendingDelivery.submission_key,
             });
           }
         } else {
@@ -1293,7 +1297,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             (r) => readRow(r.rows[0]).result,
-            (error: Error) => error,
+            (error: unknown) => error,
           );
         await vi.waitFor(
           async () => {

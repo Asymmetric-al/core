@@ -27,6 +27,14 @@ import { removeRest2aTenants } from "./wp8a-rest2a-harness";
 import { postingKit } from "./donor-giving-posting-harness";
 import { readPostedLines, readRow, readText } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 const SCRIPT = "scripts/db/backfill-donor-giving.mjs";
 
 const MIGRATION =
@@ -89,11 +97,10 @@ const upOf = (file: string) => {
 };
 
 const downOf = (file: string) => {
-  const body = read(file)
-    .match(
-      /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m,
-    )?.[1]
-    ?.replaceAll(/^-- ?/gm, "");
+  const body =
+    /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m
+      .exec(read(file))?.[1]
+      ?.replaceAll(/^-- ?/gm, "");
 
   if (!body) {
     throw new Error(`${file} has no Down block`);
@@ -283,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
     async function coverage(tenant: string): Promise<Coverage> {
       await role(db, null);
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<Coverage>(
         `SELECT complete, expected_keys::int, stored_keys::int, missing_keys::int, extra_keys::int,
                 unready_keys::int, mismatched_keys::int
            FROM private.check_donor_giving_coverage($1)`,
@@ -292,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows).toHaveLength(1);
 
-      return rows[0] as Coverage;
+      return must(rows[0]);
     }
 
     const gaps = (c: Coverage) => ({
@@ -306,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{ donor_id: string }>(
           `SELECT ${FIGURES} FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
           [tenant],
         )
@@ -318,12 +325,14 @@ describe.skipIf(!ADMIN_URL)(
       let after: string | null = null;
 
       do {
-        after = (
-          await db.query(
-            "SELECT private.rebuild_donor_giving($1, $2, 2)::text AS last",
-            [tenant, after],
-          )
-        ).rows[0].last as string | null;
+        after = must(
+          (
+            await db.query<{ last: string | null }>(
+              "SELECT private.rebuild_donor_giving($1, $2, 2)::text AS last",
+              [tenant, after],
+            )
+          ).rows[0],
+        ).last;
       } while (after !== null);
     }
 
@@ -441,18 +450,24 @@ describe.skipIf(!ADMIN_URL)(
     async function previousRelease() {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT (SELECT count(*)::int FROM pg_trigger
+      return must(
+        (
+          await db.query<{
+            finishers: number;
+            bodies: string | null;
+            schema_acl: string | null;
+          }>(
+            `SELECT (SELECT count(*)::int FROM pg_trigger
                     WHERE tgrelid = 'public.staged_gifts'::regclass AND tgname = ANY($1)) AS finishers,
                   (SELECT string_agg(pg_get_functiondef(p.oid) || COALESCE(p.proacl::text, ''), E'\n' ORDER BY p.proname)
                      FROM pg_proc AS p
                     WHERE p.pronamespace = 'tenant_guard'::regnamespace
                       AND p.proname IN ('auto_post_staged_gift', 'approve_and_post_staged_gift')) AS bodies,
                   (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl`,
-          [FINISHERS],
-        )
-      ).rows[0] as { finishers: number; bodies: string; schema_acl: string };
+            [FINISHERS],
+          )
+        ).rows[0],
+      );
     }
 
     async function cleanup(fx: Fixture | undefined) {
@@ -565,7 +580,8 @@ describe.skipIf(!ADMIN_URL)(
         for (const org of [w.A, w.B]) {
           const t = org.side.tenant;
           const late = await lateDonor(org.side, behind());
-          expect(late < org.donors[1]!).toBe(true);
+          const secondDonor = must(org.donors[1]);
+          expect(late < secondDonor).toBe(true);
           expect(gaps(await coverage(t))).toEqual({
             missing: 2,
             extra: 0,
@@ -577,7 +593,7 @@ describe.skipIf(!ADMIN_URL)(
             "--tenant-id",
             t,
             "--after-donor",
-            org.donors[1]!,
+            secondDonor,
             "--batch-size",
             "2",
           ]);
@@ -622,13 +638,14 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         });
 
-        expect(gifted < stopped.cursor! && empty < stopped.cursor!).toBe(true);
+        const cursor = must(stopped.cursor);
+        expect(gifted < cursor && empty < cursor).toBe(true);
 
         const finished = await backfill([
           "--tenant-id",
           t,
           "--after-donor",
-          stopped.cursor!,
+          cursor,
           "--batch-size",
           "2",
         ]);
@@ -675,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
             expected_keys: 16,
             missing_keys: 8,
           });
-          await expect(coverage(w!.B.side.tenant)).resolves.toMatchObject({
+          await expect(coverage(must(w).B.side.tenant)).resolves.toMatchObject({
             complete: true,
           });
 
@@ -771,21 +788,24 @@ describe.skipIf(!ADMIN_URL)(
       expect(current.finishers).toBe(0);
 
       const { w, s, auto } = await committed(async () => {
-        const w = await kit.world();
-        const A = await organization(w.A);
-        await organization(w.B);
-        const s = await kit.stage(w.A, w.admin);
-        await kit.event(s, "refund", "succeeded", 3000);
-        const auto = await kit.stage(w.A, w.admin, { giver: s.giver });
+        const fixture = await kit.world();
+        const A = await organization(fixture.A);
+        await organization(fixture.B);
+        const manualStage = await kit.stage(fixture.A, fixture.admin);
+        await kit.event(manualStage, "refund", "succeeded", 3000);
+
+        const autoStage = await kit.stage(fixture.A, fixture.admin, {
+          giver: manualStage.giver,
+        });
 
         const unfilled = await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = ANY($2::uuid[])",
-          [w.A.tenant, A.donors],
+          [fixture.A.tenant, A.donors],
         );
 
         expect(unfilled.rowCount).toBe(6);
 
-        return { w, s, auto };
+        return { w: fixture, s: manualStage, auto: autoStage };
       });
 
       let followUpDowned = false;
@@ -884,17 +904,21 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, A } = w;
 
         const { first, ahead, aheadGift, admin } = await committed(async () => {
-          const first = await donor(fx.A, behind());
-          const ahead = A.donors.at(-1)!;
+          const firstDonor = await donor(fx.A, behind());
+          const aheadDonor = must(A.donors.at(-1));
 
-          const aheadGift = await post(fx.A, A.books, ahead, "2026-05-01", [
-            { amount: 4000 },
-          ]);
+          const futureGift = await post(
+            fx.A,
+            A.books,
+            aheadDonor,
+            "2026-05-01",
+            [{ amount: 4000 }],
+          );
 
           return {
-            first,
-            ahead,
-            aheadGift,
+            first: firstDonor,
+            ahead: aheadDonor,
+            aheadGift: futureGift,
             admin: await staff(db, fx.A, "admin"),
           };
         });
@@ -951,7 +975,7 @@ describe.skipIf(!ADMIN_URL)(
                     -1500,
                   );
                   await kit.directCorrections(admin);
-                  await kit.correct(admin, held!.id, "amount_correction", {
+                  await kit.correct(admin, must(held).id, "amount_correction", {
                     amountCents: 600,
                   });
                   await kit.correct(
@@ -1263,7 +1287,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const usage = async () =>
           (
-            await db.query(
+            await db.query<{ role: string; usage: boolean }>(
               `SELECT r AS role, has_type_privilege(r, $1::regtype, 'USAGE') AS usage
                  FROM unnest($2::text[]) r ORDER BY r`,
               [TYPE, ["public", ...REQUEST_ROLES]],
@@ -1285,9 +1309,10 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ owner: "postgres" }]);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+          must(
+            (
+              await db.query<{ objects: string[] | null }>(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'proc ' || p.oid::regprocedure::text || ' ' || pg_get_userbyid(p.proowner) || ' '
                         || COALESCE(p.proacl::text, '') || ' ' || md5(pg_get_functiondef(p.oid))
                    FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.prokind = 'f'
@@ -1295,12 +1320,13 @@ describe.skipIf(!ADMIN_URL)(
                  SELECT 'type ' || t.oid::regtype::text || ' ' || pg_get_userbyid(t.typowner)
                    FROM pg_type t WHERE t.typnamespace IN ('public'::regnamespace, 'private'::regnamespace)
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
 
-        const full = await catalog();
+        const full = must(await catalog());
         await db.query(downOf(ZERO_ROWS));
-        const live = await catalog();
+        const live = must(await catalog());
         expect(live).toEqual(
           full.filter(
             (x) =>

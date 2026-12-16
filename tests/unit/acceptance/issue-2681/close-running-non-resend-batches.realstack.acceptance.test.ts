@@ -12,6 +12,17 @@ import {
   legacySagaGift,
   role,
 } from "./wp8a-rest1-harness";
+import { readRowId } from "./postgres-result";
+import type { Row } from "./wp8a-rest2a-harness";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,
@@ -106,9 +117,10 @@ async function batch(
     const donation = (await legacySagaGift(db, owner.tenant)).donation_id;
     const final = itemStatus !== "pending" && itemStatus !== "running";
 
-    const item = (
-      await db.query(
-        `INSERT INTO public.contribution_operation_batch_items
+    const item = readRowId(
+      (
+        await db.query(
+          `INSERT INTO public.contribution_operation_batch_items
            (batch_id, tenant_id, record_index, resource_type, resource_id, donation_id,
             status, error_message, payload, result, processed_at)
          VALUES ($1, $2, $3, 'donation', $4, $4, $5::text,
@@ -116,9 +128,10 @@ async function batch(
                  '{"amount":2500}'::jsonb, '{}'::jsonb,
                  CASE WHEN $6::boolean THEN now() - interval '55 minutes' END)
          RETURNING id`,
-        [id, owner.tenant, index, donation, itemStatus, final],
-      )
-    ).rows[0].id as string;
+          [id, owner.tenant, index, donation, itemStatus, final],
+        )
+      ).rows[0],
+    );
 
     items.push({ id: item, donation, status: itemStatus });
   }
@@ -140,7 +153,7 @@ async function snapshot(db: Client, tenant: string) {
 
   for (const table of tables) {
     rows[table] = (
-      await db.query(
+      await db.query<{ row: unknown }>(
         `SELECT to_jsonb(t) AS row FROM public.${table} AS t
           WHERE tenant_id = $1 ORDER BY id`,
         [tenant],
@@ -153,11 +166,11 @@ async function snapshot(db: Client, tenant: string) {
 
 async function rowOf(db: Client, table: string, id: string) {
   return (
-    await db.query(
+    await db.query<{ row: Row }>(
       `SELECT to_jsonb(t) AS row FROM public.${table} AS t WHERE id = $1`,
       [id],
     )
-  ).rows[0]?.row as Record<string, unknown> | undefined;
+  ).rows[0]?.row;
 }
 
 async function taskOf(db: Client, itemId: string) {
@@ -204,7 +217,12 @@ async function taskOf(db: Client, itemId: string) {
 
 async function itemRow(db: Client, itemId: string) {
   return (
-    await db.query(
+    await db.query<
+      Pick<
+        Tables<"contribution_operation_batch_items">,
+        "status" | "error_code" | "error_message" | "skip_reason"
+      > & { has_task: boolean; processed: boolean }
+    >(
       `SELECT status, error_code, error_message, skip_reason,
               task_id IS NOT NULL AS has_task, processed_at IS NOT NULL AS processed
          FROM public.contribution_operation_batch_items WHERE id = $1`,
@@ -215,7 +233,19 @@ async function itemRow(db: Client, itemId: string) {
 
 async function batchRow(db: Client, batchId: string) {
   return (
-    await db.query(
+    await db.query<
+      Pick<
+        Tables<"contribution_operation_batches">,
+        | "status"
+        | "created_by_profile_id"
+        | "total_count"
+        | "processed_count"
+        | "succeeded_count"
+        | "skipped_count"
+        | "failed_count"
+        | "follow_up_task_count"
+      > & { finished: boolean; cancelled: boolean }
+    >(
       `SELECT status, created_by_profile_id, total_count, processed_count,
               succeeded_count, skipped_count, failed_count, follow_up_task_count,
               finished_at IS NOT NULL AS finished,
@@ -230,7 +260,7 @@ async function rowsOf(
   db: Client,
   keys: readonly (readonly [string, string])[],
 ) {
-  const rows: (Record<string, unknown> | undefined)[] = [];
+  const rows: (Row | undefined)[] = [];
 
   for (const [table, id] of keys) {
     rows.push(await rowOf(db, table, id));
@@ -240,9 +270,16 @@ async function rowsOf(
 }
 
 async function tally(db: Client, batchId: string) {
-  return (
-    await db.query(
-      `SELECT count(*) FILTER (WHERE status IN ('succeeded', 'skipped', 'failed'))::int AS processed_count,
+  return must(
+    (
+      await db.query<{
+        processed_count: number;
+        succeeded_count: number;
+        skipped_count: number;
+        failed_count: number;
+        follow_up_task_count: number;
+      }>(
+        `SELECT count(*) FILTER (WHERE status IN ('succeeded', 'skipped', 'failed'))::int AS processed_count,
               count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded_count,
               count(*) FILTER (WHERE status = 'skipped')::int AS skipped_count,
               count(*) FILTER (WHERE status = 'failed')::int AS failed_count,
@@ -250,9 +287,10 @@ async function tally(db: Client, batchId: string) {
                                  AND task_id IS NOT NULL)::int AS follow_up_task_count
          FROM public.contribution_operation_batch_items
         WHERE batch_id = $1`,
-      [batchId],
-    )
-  ).rows[0] as Record<string, number>;
+        [batchId],
+      )
+    ).rows[0],
+  );
 }
 
 describe("AL-2681: close running non-resend batches migration contract", () => {
@@ -343,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id)
            VALUES ($1, $2, 'contribution', $3)`,
-          [B.tenant, taskB, finishedB.items[0]!.donation],
+          [B.tenant, taskB, must(finishedB.items[0]).donation],
         );
         await db.query(
           `INSERT INTO public.mission_control_task_events (tenant_id, task_id, actor_profile_id, event_type)
@@ -352,18 +390,18 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(
           "UPDATE public.contribution_operation_batch_items SET task_id = $1 WHERE id = $2",
-          [taskB, finishedB.items[0]!.id],
+          [taskB, must(finishedB.items[0]).id],
         );
 
         const untouched = [
-          ["contribution_operation_batch_items", refundA.items[2]!.id],
+          ["contribution_operation_batch_items", must(refundA.items[2]).id],
           ["contribution_operation_batches", resendA.id],
-          ...resendA.items.map((item) => [
+          ...resendA.items.map((item): [string, string] => [
             "contribution_operation_batch_items",
             item.id,
           ]),
           ["contribution_operation_batches", finishedA.id],
-          ...finishedA.items.map((item) => [
+          ...finishedA.items.map((item): [string, string] => [
             "contribution_operation_batch_items",
             item.id,
           ]),
@@ -375,17 +413,19 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(before.B.contribution_operation_batches).toHaveLength(2);
 
-        const expected = (
-          await db.query(
-            `SELECT count(DISTINCT b.id)::int AS batches,
+        const expected = must(
+          (
+            await db.query<{ batches: number; items: number; tasks: number }>(
+              `SELECT count(DISTINCT b.id)::int AS batches,
                     count(i.id) FILTER (WHERE i.status IN ('pending', 'running'))::int AS items,
                     count(i.id) FILTER (WHERE i.status = 'running')::int AS tasks
                FROM public.contribution_operation_batches AS b
                LEFT JOIN public.contribution_operation_batch_items AS i
                  ON i.tenant_id = b.tenant_id AND i.batch_id = b.id
               WHERE b.status = 'running' AND b.operation <> 'resend_receipt'`,
-          )
-        ).rows[0] as { batches: number; items: number; tasks: number };
+            )
+          ).rows[0],
+        );
 
         expect(expected.batches).toBeGreaterThanOrEqual(2);
 
@@ -414,7 +454,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(row).toMatchObject(await tally(db, closed.id));
           }
 
-          for (const pending of [refundA.items[0]!, correctionA.items[0]!]) {
+          for (const pending of [
+            must(refundA.items[0]),
+            must(correctionA.items[0]),
+          ]) {
             await expect(
               rowOf(db, "contribution_operation_batch_items", pending.id),
             ).resolves.toMatchObject({
@@ -427,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
           const running = await rowOf(
             db,
             "contribution_operation_batch_items",
-            refundA.items[1]!.id,
+            must(refundA.items[1]).id,
           );
 
           expect(running).toMatchObject({
@@ -437,14 +480,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(running?.task_id).toEqual(expect.any(String));
 
           const tasksA = (
-            await db.query(
+            await db.query<{ row: Row }>(
               "SELECT to_jsonb(t) AS row FROM public.mission_control_tasks AS t WHERE tenant_id = $1",
               [A.tenant],
             )
-          ).rows.map((row) => row.row as Record<string, unknown>);
+          ).rows.map((row) => row.row);
 
           const queueA = (
-            await db.query(
+            await db.query<
+              Pick<Tables<"mission_control_queues">, "id" | "name">
+            >(
               "SELECT id, name FROM public.mission_control_queues WHERE tenant_id = $1 AND key = 'finance_operations'",
               [A.tenant],
             )
@@ -464,7 +509,7 @@ describe.skipIf(!ADMIN_URL)(
               source_module: "contribution_operations",
               issue_type: "provider_failed",
               assignee_profile_id: A.profile,
-              queue_id: queueA[0]!.id,
+              queue_id: must(queueA[0]).id,
               due_at: null,
               created_by_profile_id: A.profile,
               created_by_kind: "human",
@@ -483,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
             {
               tenant_id: A.tenant,
               record_type: "contribution",
-              record_id: refundA.items[1]!.donation,
+              record_id: must(refundA.items[1]).donation,
               relationship: null,
               metadata: {},
             },
@@ -574,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
           finished: true,
           cancelled: true,
         });
-        await expect(itemRow(db, relink.items[0]!.id)).resolves.toEqual({
+        await expect(itemRow(db, must(relink.items[0]).id)).resolves.toEqual({
           status: "failed",
           error_code: "outcome_unknown",
           error_message: UNKNOWN_OUTCOME_TEXT,
@@ -582,7 +627,7 @@ describe.skipIf(!ADMIN_URL)(
           has_task: true,
           processed: true,
         });
-        await expect(itemRow(db, relink.items[1]!.id)).resolves.toEqual({
+        await expect(itemRow(db, must(relink.items[1]).id)).resolves.toEqual({
           status: "skipped",
           error_code: null,
           error_message: null,
@@ -590,7 +635,7 @@ describe.skipIf(!ADMIN_URL)(
           has_task: false,
           processed: true,
         });
-        await expect(taskOf(db, relink.items[0]!.id)).resolves.toEqual({
+        await expect(taskOf(db, must(relink.items[0]).id)).resolves.toEqual({
           task: [
             {
               tenant_id: C.tenant,
@@ -611,7 +656,7 @@ describe.skipIf(!ADMIN_URL)(
           links: [
             {
               record_type: "contribution",
-              record_id: relink.items[0]!.donation,
+              record_id: must(relink.items[0]).donation,
               relationship: null,
               metadata: {},
             },
@@ -645,22 +690,22 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           "UPDATE public.contribution_operation_batch_items SET donation_id = NULL WHERE id = $1",
-          [resourceOnly!.id],
+          [must(resourceOnly).id],
         );
         await db.query(
           "UPDATE public.contribution_operation_batch_items SET donation_id = NULL, resource_id = NULL WHERE id = $1",
-          [neither!.id],
+          [must(neither).id],
         );
 
         await db.query(bodySql);
 
-        const resourceLinks = (await taskOf(db, resourceOnly!.id)).links;
-        const neitherLinks = (await taskOf(db, neither!.id)).links;
+        const resourceLinks = (await taskOf(db, must(resourceOnly).id)).links;
+        const neitherLinks = (await taskOf(db, must(neither).id)).links;
 
         expect(resourceLinks).toEqual([
           {
             record_type: "contribution",
-            record_id: resourceOnly!.donation,
+            record_id: must(resourceOnly).donation,
             relationship: null,
             metadata: {},
           },

@@ -40,6 +40,15 @@ import { executeContributionAction } from "../../../../packages/api/src/admin/co
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { readInteger, readRow, readRowId, readText } from "./postgres-result";
+import type { Tables, Json } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -125,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
       p.calls.filter((c) =>
-        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+        (c.options.idempotencyKey ?? "").includes(s.tenant),
       );
 
     const firstReceipts = async (s: MailSide) =>
@@ -141,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
       const [record] = await firstReceipts(s);
       expect(record?.status).toBe("submitting");
 
-      return record!;
+      return must(record);
     };
 
     const age = async (
@@ -192,8 +201,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       return (
-        (await c.query(`SELECT public.${name}(${args}) AS res`, values)).rows[0]
-          ?.res ?? null
+        (
+          await c.query<{ res: Json }>(
+            `SELECT public.${name}(${args}) AS res`,
+            values,
+          )
+        ).rows[0]?.res ?? null
       );
     };
 
@@ -307,12 +320,14 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const storedContent = async (snapshotId: string) =>
-      (
-        await db.query(
-          "SELECT content FROM public.contribution_receipt_snapshots WHERE id = $1",
-          [snapshotId],
-        )
-      ).rows[0].content as LegacyReceiptSnapshotFixtureContent;
+      must(
+        (
+          await db.query<{ content: LegacyReceiptSnapshotFixtureContent }>(
+            "SELECT content FROM public.contribution_receipt_snapshots WHERE id = $1",
+            [snapshotId],
+          )
+        ).rows[0],
+      ).content;
 
     const sendCorrected = async (
       s: MailSide,
@@ -387,8 +402,8 @@ describe.skipIf(!ADMIN_URL)(
           return n;
         }
 
-        await new Promise((r) => {
-          setTimeout(r, 50);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
         });
       }
 
@@ -425,10 +440,10 @@ describe.skipIf(!ADMIN_URL)(
       await age(record.id, "submitting", 12);
       expect((await currentSend(gift, mail)).status).toBe("sent");
       expect(recorder.calls).toHaveLength(1);
-      expect(recorder.calls[0]!.options.idempotencyKey).toBe(
+      expect(must(recorder.calls[0]).options.idempotencyKey).toBe(
         record.idempotency_key,
       );
-      expect(recorder.calls[0]!.options.attachments).toBeUndefined();
+      expect(must(recorder.calls[0]).options.attachments).toBeUndefined();
     });
 
     it("replays a corrected gift with the retired receipt boundary without claiming legacy snapshots or sending mail", async () => {
@@ -536,15 +551,17 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(successor.status).toBe("sent");
 
-      const log = (await recordsOf(db, s.tenant)).find(
-        (row) => row.resend_of === first.sendLogId,
-      )!;
+      const log = must(
+        (await recordsOf(db, s.tenant)).find(
+          (row) => row.resend_of === first.sendLogId,
+        ),
+      );
 
       expect(log.id).toBe(successor.sendLogId);
       await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
         JSON.stringify({
           type: "email.bounced",
-          event_id: `bounce-${log.id}`,
+          event_id: `bounce-${readRowId(log)}`,
           message_id: log.resend_message_id,
         }),
       ]);
@@ -591,11 +608,11 @@ describe.skipIf(!ADMIN_URL)(
       const { answer, calls } = await correctedMail(s, corrected);
       expect(answer.status).toBe("sent");
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.text).toContain("$20.00");
-      expect(calls[0]!.options.text).toContain(
+      expect(must(calls[0]).options.text).toContain("$20.00");
+      expect(must(calls[0]).options.text).toContain(
         "This updated receipt replaces any earlier receipt for this gift.",
       );
-      expect(calls[0]!.options.html).toContain(
+      expect(must(calls[0]).options.html).toContain(
         "This updated receipt replaces any earlier receipt for this gift.",
       );
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
@@ -619,7 +636,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const { calls } = await correctedMail(s, corrected);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.text).toContain("$18.00");
+      expect(must(calls[0]).options.text).toContain("$18.00");
     });
 
     it("no record yet: after a correction the staff send of the first receipt answers 409 with no call, and the corrected receipt is the donor's one mail", async () => {
@@ -656,7 +673,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(again.calls).toHaveLength(0);
       const { calls } = await correctedMail(s, corrected);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.text).toContain("$22.00");
+      expect(must(calls[0]).options.text).toContain("$22.00");
     });
 
     it.each(["mail_delivery_open_anchored", "mail_delivery_claim_anchored"])(
@@ -861,7 +878,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const {
           rows: [saved],
-        } = await db.query(
+        } = await db.query<
+          Pick<Tables<"contribution_receipt_snapshots">, "id">
+        >(
           "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind,content) VALUES($1,$2,'email',$3) RETURNING id",
           [s.tenant, s.donation, content],
         );
@@ -927,7 +946,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(first.calls[0]?.options.subject).toContain("$17.00");
-      await age(row.recordId!, "pending", null);
+      await age(row.recordId, "pending", null);
       const blocked = provider();
       expect(
         (await mailPart(mailDeps(replay.url, blocked.send))).listed,
@@ -985,10 +1004,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(attempt.status).toBe("in_progress");
       const [record] = await firstReceipts(s);
-      expect(first.calls[0]!.options.subject).toBe(
+      expect(must(first.calls[0]).options.subject).toBe(
         "Your donation receipt for $21.00",
       );
-      await age(record!.id, "pending", null);
+      await age(must(record).id, "pending", null);
       await correctAt(1700, stamp("123600"));
       const blocked = provider();
       await mailPart(mailDeps(replay.url, blocked.send));
@@ -1005,7 +1024,7 @@ describe.skipIf(!ADMIN_URL)(
         mailClient(serviceClient(replay.url)),
         {
           ...rebuilt.submission!,
-          submissionKey: String(record!.idempotency_key),
+          submissionKey: String(must(record).idempotency_key),
           receiptPayload: undefined,
           followUp: false,
           takeUp: true,
@@ -1019,10 +1038,10 @@ describe.skipIf(!ADMIN_URL)(
           c.options.idempotencyKey,
         ]),
       ).toEqual([
-        ["Your donation receipt for $21.00", record!.idempotency_key],
+        ["Your donation receipt for $21.00", must(record).idempotency_key],
       ]);
       await expect(firstReceipts(s)).resolves.toMatchObject([
-        { id: record!.id, status: "sent" },
+        { id: must(record).id, status: "sent" },
       ]);
     });
 
@@ -1353,12 +1372,12 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ id: gift.gift }]);
 
-      const replay = await db.query(
+      const replayedClaim = await db.query(
         "SELECT outcome, last_send_status, snapshot_id FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
         [gift.tenant, gift.donation, adjustment],
       );
 
-      expect(replay.rows).toEqual([
+      expect(replayedClaim.rows).toEqual([
         {
           outcome: "existing_not_sent",
           last_send_status: "withheld",
@@ -1562,7 +1581,7 @@ describe.skipIf(!ADMIN_URL)(
             : { outcome: "existing_unrecognized", last_send_status: "unknown" },
         ]);
         expect(recorder.calls).toHaveLength(1);
-        expect((await recordsOf(db, gift.tenant))[0]!.status).toBe(
+        expect(must((await recordsOf(db, gift.tenant))[0]).status).toBe(
           outcome === "accepted" ? "sent" : "submitting",
         );
       },
@@ -1641,9 +1660,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.status).toBe("sent");
       const calls = callsFor(staff, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.text).toContain("$19.00");
-      expect(calls[0]!.options.text).not.toContain("$25.00");
-      expect(calls[0]!.options.subject).toBe(
+      expect(must(calls[0]).options.text).toContain("$19.00");
+      expect(must(calls[0]).options.text).not.toContain("$25.00");
+      expect(must(calls[0]).options.subject).toBe(
         "Your donation receipt for $19.00",
       );
     });
@@ -1679,7 +1698,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.status).toBe("sent");
       const calls = callsFor(staff, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.subject).toBe(
+      expect(must(calls[0]).options.subject).toBe(
         "Your donation receipt for $18.00",
       );
       expect((await firstReceipts(s))[0]).toMatchObject({
@@ -1754,7 +1773,7 @@ describe.skipIf(!ADMIN_URL)(
           await correcting;
           await expect(waitersOn(correction)).resolves.toBeGreaterThan(0);
           expect(callsFor(p, s)).toHaveLength(1);
-          expect(callsFor(p, s)[0]!.options.subject).toBe(
+          expect(must(callsFor(p, s)[0]).options.subject).toBe(
             "Your donation receipt for $25.00",
           );
           expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
@@ -1804,7 +1823,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(olderMail).toMatchObject({ status: "submitting" });
 
         if (left === "pending") {
-          await age(olderMail!.id, "pending", null);
+          await age(must(olderMail).id, "pending", null);
         }
 
         const newer = await correctWithReceipt(s, 1500);
@@ -1844,7 +1863,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(acceptedMails).toHaveLength(1);
 
         const shown = /\$(\d+\.\d{2})/.exec(
-          String(acceptedMails[0]!.options.subject),
+          must(acceptedMails[0]).options.subject,
         )?.[1];
 
         expect(Math.round(Number(shown) * 100)).toBe(1500);
@@ -1853,7 +1872,7 @@ describe.skipIf(!ADMIN_URL)(
           (await storedContent(newer.snapshotId)).effective.amountCents,
         ).toBe(1500);
         await expect(correctedAmount(older.adjustment)).resolves.toBe(2100);
-        expect(acceptedMails[0]!.options.text).toContain(
+        expect(must(acceptedMails[0]).options.text).toContain(
           "This updated receipt replaces any earlier receipt for this gift.",
         );
         expect((await firstReceipts(s))[0]).toMatchObject({
@@ -1893,8 +1912,8 @@ describe.skipIf(!ADMIN_URL)(
       await mailPart(mailDeps(replay.url, later.send));
       const all = [...callsFor(part, s), ...calls, ...staff.calls];
       expect([...all, ...callsFor(later, s)]).toHaveLength(1);
-      expect(calls[0]!.options.text).toContain("$15.00");
-      expect(calls[0]!.options.text).not.toContain("$21.00");
+      expect(must(calls[0]).options.text).toContain("$15.00");
+      expect(must(calls[0]).options.text).not.toContain("$21.00");
       expect((await firstReceipts(s))[0]).toMatchObject({
         id: first.id,
         status: "not_sent",
@@ -1939,7 +1958,7 @@ describe.skipIf(!ADMIN_URL)(
         const { answer, calls } = await correctedMail(s, corrected);
         expect(answer.status).toBe("sent");
         expect(calls).toHaveLength(1);
-        expect(calls[0]!.options.text).toContain("$20.00");
+        expect(must(calls[0]).options.text).toContain("$20.00");
       });
     });
 
@@ -2135,11 +2154,11 @@ describe.skipIf(!ADMIN_URL)(
             const gift = await giftReceipt(db, s.gift);
             expect(gift).toMatchObject({
               receipt_status: sent ? "sent" : "pending",
-              receipt_send_log_id: sent ? logs[0]!.id : null,
+              receipt_send_log_id: sent ? must(logs[0]).id : null,
             });
 
             if (!sent) {
-              await age(logs[0]!.id, "submitting", 30);
+              await age(must(logs[0]).id, "submitting", 30);
             }
 
             await mailPart(mailDeps(replay.url, p.send));
@@ -2192,7 +2211,7 @@ describe.skipIf(!ADMIN_URL)(
             const [record] = await firstReceipts(s);
             await db.query(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-              [record!.id],
+              [must(record).id],
             );
             await mailPart(mailDeps(replay.url, taken.send), observed.client);
 
@@ -2246,7 +2265,7 @@ describe.skipIf(!ADMIN_URL)(
           const older = provider([
             async () => {
               const [record] = await firstReceipts(s);
-              await age(record!.id, "submitting", 30);
+              await age(must(record).id, "submitting", 30);
               takeUp = mailPart(
                 mailDeps(replay.url, newer.send),
                 observed.client,
@@ -2279,7 +2298,7 @@ describe.skipIf(!ADMIN_URL)(
             ]);
             expect(gift).toMatchObject({
               receipt_status: "sent",
-              receipt_send_log_id: delivery[0]!.id,
+              receipt_send_log_id: must(delivery[0]).id,
             });
             release.resolve(
               reply === "refusal"
@@ -2314,7 +2333,7 @@ describe.skipIf(!ADMIN_URL)(
         const late = provider([
           async () => {
             const [record] = await firstReceipts(s);
-            await age(record!.id, "submitting", 30);
+            await age(must(record).id, "submitting", 30);
             await mailPart(mailDeps(replay.url, taken.send), observed.client);
 
             return accepted();
@@ -2350,7 +2369,7 @@ describe.skipIf(!ADMIN_URL)(
             const [record] = await firstReceipts(s);
             await db.query(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-              [record!.id],
+              [must(record).id],
             );
             await mailPart(mailDeps(replay.url, taken.send), observed.client);
 

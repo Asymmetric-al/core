@@ -32,6 +32,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Line, Row, Side } from "./wp8a-rest2a-harness";
 import { readInteger, readRow } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -65,14 +66,14 @@ type Claimed = {
   attempt: number;
   stored: boolean;
   replaces_prior?: boolean;
-  facts: Record<string, unknown>;
-  lines: Record<string, unknown>[];
+  facts: Row;
+  lines: Row[];
 };
 
 const asClaimed = (value: unknown): Claimed[] =>
   (value as { rows: Claimed[] }).rows;
 
-function record(value: unknown): Record<string, unknown> {
+function record(value: unknown): Row {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Expected a JSON object");
   }
@@ -215,7 +216,16 @@ const CATALOG_FUNCTIONS = `
 
 async function catalogOf(client: Client) {
   return (
-    await client.query(
+    await client.query<{
+      sig: string;
+      def: string;
+      owner: string;
+      volatile: string;
+      parallel: string;
+      secdef: boolean;
+      config: string[] | null;
+      acl: string[] | null;
+    }>(
       `select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' sig, pg_get_userbyid(p.proowner) owner,
               p.provolatile volatile, p.proparallel parallel, p.prosecdef secdef,
               p.proconfig config, p.proacl::text[] acl, pg_get_functiondef(p.oid) def
@@ -360,7 +370,7 @@ function kit(c: Client) {
   }
 
   async function resolveHolds(s: Stage) {
-    const { rows } = await c.query(
+    const { rows } = await c.query<Pick<Tables<"staged_gift_holds">, "id">>(
       "select id from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
       [s.side.tenant, s.stageId],
     );
@@ -399,7 +409,7 @@ function kit(c: Client) {
   async function safeLines(g: Gift, version: number) {
     return at(
       (
-        await c.query<{ l: Record<string, unknown>[] }>(
+        await c.query<{ l: Row[] }>(
           `select private.publication_safe_receipt_lines(f.tenant_id, f.lines_snapshot) l
              from public.gift_receipt_facts f
             where f.tenant_id=$1 and f.posted_gift_id=$2 and f.facts_version=$3`,
@@ -465,13 +475,13 @@ function kit(c: Client) {
 
   async function facts(g: Gift) {
     return (
-      await c.query(
+      await c.query<{ id: string; v: number; reason: string; total: number }>(
         `select id, facts_version v, fact_reason reason, total_amount_cents::int total
            from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2
           order by facts_version`,
         [g.side.tenant, g.gift],
       )
-    ).rows as { id: string; v: number; reason: string; total: number }[];
+    ).rows;
   }
 
   async function head(g: Gift) {
@@ -623,7 +633,7 @@ function kit(c: Client) {
   }
 
   async function tenantState(tenant: string) {
-    const q = async (sql: string) => (await c.query(sql, [tenant])).rows;
+    const q = async (sql: string) => (await c.query<Row>(sql, [tenant])).rows;
 
     return {
       facts: await q(
@@ -803,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
     async function calls() {
       return Object.fromEntries(
         (
-          await db.query(
+          await db.query<{ funcname: string; calls: number }>(
             `select funcname, calls::int from pg_stat_xact_user_functions
               where schemaname='private' and funcname in ('receipt_file_admitted','current_receipt_source')`,
           )
@@ -860,14 +870,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const svc = { callers: ["service_role"], public_call: false };
         const none = { callers: [], public_call: false };
-        const path = ['search_path=""'];
+        const searchPath = ['search_path=""'];
 
         expect(fns).toEqual([
           {
             sig: "gift_receipt_file_claim(integer)",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...svc,
           },
@@ -875,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "gift_receipt_file_claim(integer,integer)",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...svc,
           },
@@ -883,7 +893,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "gift_receipt_file_fail(uuid,uuid,text)",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...svc,
           },
@@ -891,7 +901,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "gift_receipt_file_finish(uuid,uuid,text,bigint)",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...svc,
           },
@@ -899,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "gift_receipt_file_hold()",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...svc,
           },
@@ -907,7 +917,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "private.gift_receipt_files_ready_frozen()",
             definer: true,
             v: "v",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...none,
           },
@@ -915,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "private.gift_receipt_files_seed()",
             definer: true,
             v: "v",
-            config: [...path, "lock_timeout=1s"],
+            config: [...searchPath, "lock_timeout=1s"],
             owner: "postgres",
             ...none,
           },
@@ -923,7 +933,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "private.receipt_file_admitted(gift_receipt_files)",
             definer: false,
             v: "s",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...none,
           },
@@ -931,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "private.receipt_file_template(integer)",
             definer: false,
             v: "i",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...none,
           },
@@ -939,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(
             sig: "private.receipt_prior_delivery_event(uuid,uuid)",
             definer: false,
             v: "s",
-            config: path,
+            config: searchPath,
             owner: "postgres",
             ...none,
           },
@@ -1798,7 +1808,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(k.decision(unsafe)).resolves.toBe("unsafe_projection");
 
-        const shape = async (g: Parameters<typeof k.files>[0]) =>
+        const fileStates = async (g: Parameters<typeof k.files>[0]) =>
           (await k.files(g)).map((r) => [
             r.v,
             r.t,
@@ -1817,7 +1827,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const g of waiting) {
           await expect(k.decision(g)).resolves.toBe("pending_reissue");
-          await expect(shape(g)).resolves.toEqual([
+          await expect(fileStates(g)).resolves.toEqual([
             [1, 1, "ready", null, 1, null],
             [2, 2, "pending", "awaiting_render", 0, null],
           ]);
@@ -1839,17 +1849,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toHaveLength(1);
 
         const stillWaiting = (
-          await db.query(
+          await db.query<{ posted_gift_id: string }>(
             `select posted_gift_id from private.receipt_reissues
               where tenant_id=$1 and completed_at is null and previous_facts_id is not null`,
             [A.tenant],
           )
-        ).rows.map((r) => String(r.posted_gift_id));
+        ).rows.map((r) => r.posted_gift_id);
 
         expect(stillWaiting).toHaveLength(1);
         const left = must(waiting.find((g) => g.gift === at(stillWaiting, 0)));
         await expect(k.decision(left)).resolves.toBe("pending_reissue");
-        await expect(shape(left)).resolves.toEqual([
+        await expect(fileStates(left)).resolves.toEqual([
           [1, 1, "ready", null, 1, null],
           [2, 2, "pending", "awaiting_render", 0, null],
         ]);
@@ -1945,7 +1955,7 @@ describe.skipIf(!ADMIN_URL)(
     }, 600_000);
 
     it("on a replay: the migration seeds nothing beside a ready template-1 file of a later version, refuses an in-flight old claim at finish with its object untouched, never claims a void row, leaves the other organization and all mail unchanged; its rollback restores the previous catalog with template_version = 1 added to the claim pick, drops the check, leaves pending and stale rendering template-2 rows untouched while the previous claim makes a later template-1 receipt, parks an exhausted stale rendering template-2 row, and applying the migration again restores and validates the check so the two-argument claim takes both template-2 rows", async () => {
-      const replay = await openReplay(String(ADMIN_URL), MIGRATION);
+      const replay = await openReplay(ADMIN_URL, MIGRATION);
       const c = new Client({ connectionString: replay.url });
 
       try {
@@ -2023,7 +2033,7 @@ describe.skipIf(!ADMIN_URL)(
         try {
           const check = async () =>
             (
-              await c.query(
+              await c.query<{ convalidated: boolean }>(
                 "select convalidated from pg_constraint where conrelid='public.gift_receipt_files'::regclass and conname='gift_receipt_files_prior_delivery_check'",
               )
             ).rows;
@@ -2196,7 +2206,7 @@ describe.skipIf(!ADMIN_URL)(
             }
 
             matchedClaim = true;
-            const def = String(row.def);
+            const def = row.def;
             const anchor = "     WHERE r.status <> 'ready'\n";
             const parts = def.split(anchor);
             expect(parts).toHaveLength(2);

@@ -46,6 +46,14 @@ import {
   readText,
 } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
@@ -153,14 +161,16 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     await Promise.all([send(), send()]);
     expect(sink.calls).toHaveLength(1);
-    const attachment = sink.calls[0]!.options.attachments?.[0];
+    const attachment = must(sink.calls[0]).options.attachments?.[0];
     expect(attachment?.contentType).toBe("application/pdf");
     const download = await currentDownload(a);
     const downloaded = new Uint8Array(await download.arrayBuffer());
-    expect(sha(attachment!.content)).toBe(sha(downloaded));
-    expect(download.headers.get("etag")).toBe(`"${sha(attachment!.content)}"`);
+    expect(sha(must(attachment).content)).toBe(sha(downloaded));
+    expect(download.headers.get("etag")).toBe(
+      `"${sha(must(attachment).content)}"`,
+    );
     expect(sha(downloaded)).not.toBe(
-      sha(files.objects.get(`gift-files/${b.key}`)!),
+      sha(must(files.objects.get(`gift-files/${b.key}`))),
     );
     expect(
       (
@@ -199,7 +209,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     });
     files.projections.delete(gift.key);
     const objectKey = `gift-files/${gift.key}`;
-    const originalBytes = files.objects.get(objectKey)!;
+    const originalBytes = must(files.objects.get(objectKey));
     const changedBytes = originalBytes.slice();
     const firstByte = changedBytes.at(0);
 
@@ -247,7 +257,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await send();
     expect(first.status).toBe("in_progress");
-    expect(sink.calls[0]!.options.attachments).toHaveLength(1);
+    expect(must(sink.calls[0]).options.attachments).toHaveLength(1);
     expect(
       (
         await db.query(
@@ -295,7 +305,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       failures: 0,
     });
     expect(sink.calls).toHaveLength(2);
-    expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
+    expect(must(sink.calls[1]).options).toEqual(must(sink.calls[0]).options);
   });
 
   it.each(["staff", "schedule"])(
@@ -311,13 +321,13 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       });
 
       expect(submission).not.toBeNull();
-      const original = submission!;
+      const original = must(submission);
       const retained = new Map<string, string>();
 
       const record =
         (send: typeof deps.sendEmail): typeof deps.sendEmail =>
         async (sender, options) => {
-          const key = options.idempotencyKey!;
+          const key = options.idempotencyKey;
           const bytes = JSON.stringify(options);
           const previous = retained.get(key);
 
@@ -352,7 +362,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       );
 
       expect(opened.status).toBe("submitting");
-      expect(sink.calls[0]!.options.attachments).toBeUndefined();
+      expect(must(sink.calls[0]).options.attachments).toBeUndefined();
       expect(
         (
           await db.query(
@@ -667,9 +677,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       }
 
       expect(sink.calls).toHaveLength(2);
-      expect(
-        sha(sink.calls[1]!.options.attachments![0]!.content as Uint8Array),
-      ).toBe(sha(new Uint8Array(await download.arrayBuffer())));
+      const attachments = must(sink.calls[1]).options.attachments;
+      const copy = must(attachments?.[0]);
+      expect(sha(copy.content)).toBe(
+        sha(new Uint8Array(await download.arrayBuffer())),
+      );
     },
   );
 
@@ -990,7 +1002,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
             takeUp: true,
             followUp: false,
             receiptPayload: async () => ({
-              existingKey: x.submission!.submissionKey,
+              existingKey: must(x.submission).submissionKey,
               loadClaimedAttachment: async () => {
                 throw new Error("Private object missing");
               },
@@ -1047,12 +1059,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       throw error;
     }
 
-    let accepted = false;
+    let wasAccepted = false;
 
     const interleaved = {
       ...store,
       rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "mail_delivery_claim_anchored" && !accepted) {
+        if (name === "mail_delivery_claim_anchored" && !wasAccepted) {
           await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
             JSON.stringify({
               event_id: randomUUID(),
@@ -1061,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
               occurred_at: new Date().toISOString(),
             }),
           ]);
-          accepted = true;
+          wasAccepted = true;
         }
 
         return await store.rpc(name, args);
@@ -1075,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       resendOf: old.sendLogId!,
     });
 
-    expect(accepted).toBe(true);
+    expect(wasAccepted).toBe(true);
     expect(sink.calls).toHaveLength(1);
     expect(
       (
@@ -1199,7 +1211,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       });
 
     const first = await send();
-    const key = String(sink.calls[0]!.options.idempotencyKey);
+    const key = must(sink.calls[0]).options.idempotencyKey;
     expect(
       (
         await db.query(
@@ -1388,7 +1400,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
         const errors = outcomes.flatMap((result) =>
           result.status === "rejected"
-            ? [result.reason.code ?? result.reason.message]
+            ? [readRow(result.reason).code ?? readRow(result.reason).message]
             : [],
         );
 
@@ -1430,7 +1442,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
           if (name === "mail_delivery_open_anchored") {
-            request = args.p_request as Record<string, unknown>;
+            request = readRow(args.p_request);
           }
 
           return await store.rpc(name, args);
@@ -1615,14 +1627,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ]);
 
     expect(sink.calls).toHaveLength(2);
-    const copyPdf = sink.calls[1]!.options.attachments?.[0];
+    const copyPdf = must(sink.calls[1]).options.attachments?.[0];
     expect(copyPdf?.contentType).toBe("application/pdf");
-    expect(sha(copyPdf!.content)).toBe(
+    expect(sha(must(copyPdf).content)).toBe(
       sha(new Uint8Array(await (await currentDownload(gift)).arrayBuffer())),
     );
-    expect(sink.calls[1]!.options.to).toMatchObject({ email: address });
-    expect(sink.calls[1]!.options.idempotencyKey).toBe(
-      `${sink.calls[0]!.options.idempotencyKey}/resend/${first.sendLogId}`,
+    expect(must(sink.calls[1]).options.to).toMatchObject({ email: address });
+    expect(must(sink.calls[1]).options.idempotencyKey).toBe(
+      `${must(sink.calls[0]).options.idempotencyKey}/resend/${first.sendLogId}`,
     );
     expect(
       (
@@ -1703,14 +1715,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).rejects.toMatchObject({ code: "receipt_sender_missing" });
     expect(sink.calls).toHaveLength(before);
 
-    const refused = (
+    const deniedSend = (
       await db.query(
         "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND resend_of=$2 AND status='not_sent'",
         [other.tenantId, newer.sendLogId],
       )
     ).rows;
 
-    expect(refused).toHaveLength(1);
+    expect(deniedSend).toHaveLength(1);
     expect(
       (
         await db.query(
@@ -1719,7 +1731,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
-    expect((await bSend(readRowId(refused[0]))).status).toBe("suppressed");
+    expect((await bSend(readRowId(deniedSend[0]))).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(before);
   });
 
@@ -1854,6 +1866,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       ).rows,
     ).toEqual([{ child_id: child }]);
     expect(sink.calls).toHaveLength(2);
-    expect(sink.calls[1]!.options.html).toEqual(sink.calls[0]!.options.html);
+    expect(must(sink.calls[1]).options.html).toEqual(
+      must(sink.calls[0]).options.html,
+    );
   });
 });

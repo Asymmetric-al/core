@@ -55,6 +55,15 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const {
   authContextMock,
@@ -248,14 +257,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       /\nCOMMIT;\s*SELECT (?:pg_catalog\.)?pg_notify\('pgrst', 'reload schema'\);$/,
     );
 
-    const probe = source.match(
-      /^-- Recovery:[^\n]*\n((?:-- (?:SELECT|  )[^\n]*\n)+)/m,
+    const probe = /^-- Recovery:[^\n]*\n((?:-- (?:SELECT|  )[^\n]*\n)+)/m.exec(
+      source,
     )?.[1];
 
     expect(probe).toBeTruthy();
-    expect((await db.query(probe!.replaceAll(/^-- /gm, ""))).rows).toEqual([
-      { installed: true },
-    ]);
+    expect((await db.query(must(probe).replaceAll(/^-- /gm, ""))).rows).toEqual(
+      [{ installed: true }],
+    );
   });
 
   it("AL-2681 E2: an administrator reads only the inbound proof for their own connection (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator with an active assignment)", async () => {
@@ -269,7 +278,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       );
 
       expect(response.status).toBe(200);
-      const answer = await response.json();
+      const answer = readRow(await response.json());
       expect(answer.connected).toBe(true);
       expect(JSON.stringify(answer)).not.toContain(otherDomain);
       expect(answer).not.toHaveProperty("resend_api_key_encrypted");
@@ -382,7 +391,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         }) as never,
       );
 
-      const answer = await response.json();
+      const answer = readRow(await response.json());
       expect(response.status).toBe(200);
       expect(answer.inboundProof).toMatchObject({
         status: "proved",
@@ -402,7 +411,12 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
 
     const rows = async () =>
       (
-        await db.query(
+        await db.query<
+          Pick<
+            Tables<"email_inbound_messages">,
+            "resend_email_id" | "tenant_id"
+          >
+        >(
           "SELECT resend_email_id, tenant_id FROM public.email_inbound_messages WHERE resend_email_id = ANY($1) ORDER BY tenant_id",
           [[mine, theirs, old, separate]],
         )
@@ -420,7 +434,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           {
             resend_email_id: mine,
             event_id: randomUUID(),
-            cc_recipients: shared[0]!.cc,
+            cc_recipients: must(shared[0]).cc,
           },
         ],
       );
@@ -434,7 +448,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         p_message: expect.objectContaining({
           resend_email_id: mine,
           to_recipients: [],
-          cc_recipients: shared[0]!.cc,
+          cc_recipients: must(shared[0]).cc,
         }),
       });
       expect(listReceivedMock).toHaveBeenCalledWith(
@@ -468,7 +482,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           {
             event_id: randomUUID(),
             resend_email_id: staleId,
-            cc_recipients: shared[0]!.cc,
+            cc_recipients: must(shared[0]).cc,
             recovery_tenant_id: owner,
             recovery_verified_at: "2001-01-01T00:00:00Z",
           },
@@ -510,11 +524,13 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       await connect(owner, domain, "fixture-shared");
       await signInAdministrator(owner);
 
-      const incomplete = await (
-        await readConnection(
-          new Request("https://example.test/api/email/connect") as never,
-        )
-      ).json();
+      const incomplete = readRow(
+        await (
+          await readConnection(
+            new Request("https://example.test/api/email/connect") as never,
+          )
+        ).json(),
+      );
 
       expect(incomplete.warnings).toContainEqual(
         expect.objectContaining({ code: "INBOUND_RECOVERY_INCOMPLETE" }),
@@ -531,7 +547,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       const unrelated = row(randomUUID(), otherDomain);
       listReceivedMock.mockImplementationOnce(
         async (_key: string, limit: number) => [
-          ...Array(limit).fill(unrelated),
+          ...Array.from({ length: limit }, () => unrelated),
           row(afterLimit, domain),
         ],
       );
@@ -656,7 +672,7 @@ test.runIf(ADMIN_URL)(
           p_message: {
             event_id: randomUUID(),
             resend_email_id: id,
-            [fields[i % 3]!]: [raw],
+            [must(fields[i % 3])]: [raw],
             payload: { received_for: `reply@${otherDomain}` },
           },
         });
@@ -749,12 +765,20 @@ test.runIf(ADMIN_URL)(
       ) => {
         const {
           rows: [answer],
-        } = await db.query(
+        } = await db.query<{
+          candidate: boolean;
+          matched: boolean;
+          rewritten: string | null;
+        }>(
           `SELECT pg_temp.legacy_candidate($1, $2) AS candidate,
                   pg_temp.legacy_match($1, $2) AS matched,
                   public.mail_suppression_key($1) AS rewritten`,
           [stored, address],
         );
+
+        if (!answer) {
+          throw new TypeError("Missing suppression key comparison");
+        }
 
         if (address.includes("*")) {
           const sameAddress =
@@ -806,7 +830,7 @@ test.runIf(ADMIN_URL)(
           const key = await suppressionKey(reader as never, address);
           expect.soft(before.rewritten, label).toBe(key);
           await expect(
-            compare(before.rewritten, address, label),
+            compare(readText(before.rewritten), address, label),
           ).resolves.toMatchObject({
             matched: true,
             rewritten: key,
@@ -885,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         status: response.status,
-        body: (await response.json()) as Row,
+        body: readRow(await response.json()),
       };
     };
 
@@ -985,13 +1009,14 @@ describe.skipIf(!ADMIN_URL)(
       let total = 0;
 
       for (let call = 0; call < maxCalls; call++) {
-        const { data, error } = await c.rpc("mail_delivery_sweep", {
+        const sweep = await c.rpc("mail_delivery_sweep", {
           p_limit: 0,
           p_purpose: "receipt",
           p_source_kind: "staged_gift",
         });
 
-        expect(error).toBeNull();
+        expect(sweep.error).toBeNull();
+        const data = readRow(sweep.data);
         expect(data.rows).toEqual([]);
         const purged = Number(data.purged);
 
@@ -1107,8 +1132,8 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => readRow(readRow(r).row));
 
     const dispatched = () =>
-      dispatchMock.mock.calls.map(
-        ([, request]) => (request as { tenantId: string }).tenantId,
+      dispatchMock.mock.calls.map(([, request]) =>
+        readText(readRow(request).tenantId),
       );
 
     const dirtyEvents = async (
@@ -2191,7 +2216,7 @@ describe.skipIf(!ADMIN_URL)(
               event_id: eventId(),
               resend_email_id: id,
               [field]: [address],
-              [fields[(i + 1) % 3]!]: null,
+              [must(fields[(i + 1) % 3])]: null,
             },
           },
         );
@@ -2348,7 +2373,9 @@ describe.skipIf(!ADMIN_URL)(
       await expect(holdsOf("message_id", mail.emailId)).resolves.toEqual([]);
       expect(dispatched()).toEqual([owner.tenant, owner.tenant]);
       expect(
-        dispatchMock.mock.calls.map(([, request]) => request.idempotencyKey),
+        dispatchMock.mock.calls.map(
+          ([, request]) => readRow(request).idempotencyKey,
+        ),
       ).toEqual(Array(2).fill(`inbound-email/${mail.emailId}`));
     });
 
@@ -2367,7 +2394,7 @@ describe.skipIf(!ADMIN_URL)(
       const store = async () => {
         const email = message();
 
-        const { data, error } = await serviceClient(ADMIN_URL).rpc(
+        const stored = await serviceClient(ADMIN_URL).rpc(
           "mail_inbound_store",
           {
             p_message: {
@@ -2379,7 +2406,8 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        expect(error).toBeNull();
+        expect(stored.error).toBeNull();
+        const data = readRow(stored.data);
 
         if (data.held === true) {
           expect(data.cause).toBe("inbound_no_organization");
@@ -2396,7 +2424,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({ tenant_id: data.tenant_id }),
         ]);
 
-        return data.tenant_id;
+        return readText(data.tenant_id);
       };
 
       await db.query("BEGIN");

@@ -26,6 +26,15 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const UPKEEP =
   "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
@@ -97,11 +106,10 @@ const upOf = (file: string) => {
 };
 
 const downOf = (file: string) => {
-  const body = read(file)
-    .match(
-      /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m,
-    )?.[1]
-    ?.replaceAll(/^-- ?/gm, "");
+  const body =
+    /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m
+      .exec(read(file))?.[1]
+      ?.replaceAll(/^-- ?/gm, "");
 
   if (!body) {
     throw new Error(`${file} has no Down block`);
@@ -190,7 +198,12 @@ describe.skipIf(!ADMIN_URL)(
     async function law(tenants: string[], zeros = true, q = db) {
       await role(q, null);
 
-      return (await q.query(LAW, [tenants, zeros])).rows;
+      return (
+        await q.query<{ side: "missing" | "extra"; donor_id: string }>(LAW, [
+          tenants,
+          zeros,
+        ])
+      ).rows;
     }
 
     async function holds(tenants: string[], zeros = true, q = db) {
@@ -203,10 +216,9 @@ describe.skipIf(!ADMIN_URL)(
     async function rowsOf(tenant: string, q = db) {
       await role(q, null);
 
-      return (await q.query(ROWS, [tenant])).rows as Record<
-        string,
-        string | boolean | null
-      >[];
+      return (
+        await q.query<Record<string, string | boolean | null>>(ROWS, [tenant])
+      ).rows;
     }
 
     async function rowOf(tenant: string, donorId: string, currency = "usd") {
@@ -675,7 +687,9 @@ describe.skipIf(!ADMIN_URL)(
         const laterGift = await autoPost(later);
         await holds([w.A.tenant, w.B.tenant]);
 
-        const winner = [gift, laterGift].sort()[1]!;
+        const ordered: [string, string] = [gift, laterGift];
+        ordered.sort();
+        const winner = ordered[1];
         const loser = winner === gift ? laterGift : gift;
         const loserStage = winner === gift ? later : s;
         const winnerStage = winner === gift ? s : later;
@@ -950,12 +964,19 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world();
         const books = await usd(w.A);
         const d = await donor(w.A);
-        const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
+
+        const ids: [string, string, string] = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ];
+
+        ids.sort();
         const day = "2026-06-01";
 
         const gifts: Record<string, Gift> = {};
 
-        for (const id of [ids[1]!, ids[2]!, ids[0]!]) {
+        for (const id of [ids[1], ids[2], ids[0]]) {
           gifts[id] = await post(
             w.A,
             books,
@@ -969,7 +990,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect((await rowOf(w.A.tenant, d))?.last_gift_id).toBe(ids[2]);
 
-        await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[0]!, -400);
+        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[0]!, -400);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           last_gift_id: ids[2],
@@ -977,11 +998,11 @@ describe.skipIf(!ADMIN_URL)(
           last_fee_cover_cents: "50",
         });
 
-        await entry(w.A, books, ids[0]!, gifts[ids[0]!]!.lines[0]!, -1);
+        await entry(w.A, books, ids[0], must(gifts[ids[0]]).lines[0]!, -1);
         await holds([w.A.tenant, w.B.tenant]);
 
-        await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[0]!, -600);
-        await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[1]!, -50);
+        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[0]!, -600);
+        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[1]!, -50);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "2",
@@ -1002,10 +1023,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const secondGift = (await approve(second)).posted_gift_id;
-        const [low, high] = [firstGift, secondGift].sort();
+        const pair: [string, string] = [firstGift, secondGift];
+        pair.sort();
+        const [low, high] = pair;
 
         await directCorrections(w.admin);
-        await correct(w.admin, high!, "anonymity_correction", {
+        await correct(w.admin, high, "anonymity_correction", {
           anonymous: true,
         });
         await holds([w.A.tenant, w.B.tenant]);
@@ -1016,7 +1039,7 @@ describe.skipIf(!ADMIN_URL)(
           named_gift_count: "1",
         });
 
-        await correct(w.admin, high!, "anonymity_correction", {
+        await correct(w.admin, high, "anonymity_correction", {
           anonymous: false,
         });
         await holds([w.A.tenant, w.B.tenant]);
@@ -1044,7 +1067,7 @@ describe.skipIf(!ADMIN_URL)(
           from: string,
           anonymous: boolean,
         ) => {
-          const { rows } = await db.query(
+          const { rows } = await db.query<Pick<Tables<"posted_gifts">, "id">>(
             `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
                amount,fee_cover_amount_cents,currency,gift_date,is_anonymous,recorded_outside_asym,import_batch_id,
                receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
@@ -1055,7 +1078,7 @@ describe.skipIf(!ADMIN_URL)(
             [w.A.tenant, d, books.entity, count, from, anonymous],
           );
 
-          const ids = rows.map((r) => r.id as string);
+          const ids = rows.map((r) => r.id);
           await db.query(
             `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
              SELECT $1,g,$2,'usd',1,$3,500 FROM unnest($4::uuid[]) g`,
@@ -1184,9 +1207,9 @@ describe.skipIf(!ADMIN_URL)(
         await replayProbe();
 
         const broken = await law([w.A.tenant]);
-        expect(
-          [...new Set(broken.map((r) => r.donor_id as string))].sort(),
-        ).toEqual([...donors].sort());
+        expect([...new Set(broken.map((r) => r.donor_id))].sort()).toEqual(
+          [...donors].sort(),
+        );
         expect(new Set(broken.map((r) => r.side))).toEqual(
           new Set(["missing", "extra"]),
         );
@@ -1497,9 +1520,10 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+          must(
+            (
+              await db.query<{ objects: string[] | null }>(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'class ' || c.oid::regclass::text || ' ' || c.relkind::text || ' ' || pg_get_userbyid(c.relowner)
                         || ' ' || COALESCE(c.relacl::text, '')
                    FROM pg_class c WHERE c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
@@ -1516,26 +1540,29 @@ describe.skipIf(!ADMIN_URL)(
                  SELECT 'type ' || t.oid::regtype::text || ' ' || pg_get_userbyid(t.typowner) FROM pg_type t
                   WHERE t.typnamespace IN ('public'::regnamespace, 'private'::regnamespace)
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
 
         const reducer =
           /^proc private\.(compute_donor_giving_snapshot|rebuild_donor_giving)\(/;
 
-        const months = /giving_month/;
-        const maintainer = /^proc private\.maintain_donor_giving\(/;
-        const withMonths = await catalog();
+        const months = "giving_month";
+        const maintainer = "proc private.maintain_donor_giving(";
+        const withMonths = must(await catalog());
         await db.query(downOf(MONTHS));
-        const full = await catalog();
+        const full = must(await catalog());
         expect(
-          full.filter((x) => !maintainer.test(x)),
+          full.filter((x) => !x.startsWith(maintainer)),
           "the giving month Down removes only its own objects and gives the maintainer back",
         ).toEqual(
-          withMonths.filter((x) => !months.test(x) && !maintainer.test(x)),
+          withMonths.filter(
+            (x) => !x.includes(months) && !x.startsWith(maintainer),
+          ),
         );
-        expect(full.filter((x) => maintainer.test(x))).toHaveLength(1);
-        expect(full.filter((x) => maintainer.test(x))).not.toEqual(
-          withMonths.filter((x) => maintainer.test(x)),
+        expect(full.filter((x) => x.startsWith(maintainer))).toHaveLength(1);
+        expect(full.filter((x) => x.startsWith(maintainer))).not.toEqual(
+          withMonths.filter((x) => x.startsWith(maintainer)),
         );
 
         const zeroRows = [
@@ -1549,7 +1576,7 @@ describe.skipIf(!ADMIN_URL)(
           zeroRows.map((p) => full.filter((x) => x.startsWith(p)).length),
         ).toEqual([1, 1, 1, 1]);
         await db.query(downOf(ZERO_ROWS));
-        const live = await catalog();
+        const live = must(await catalog());
         expect(live).toEqual(
           full.filter((x) => !zeroRows.some((p) => x.startsWith(p))),
         );
@@ -1559,14 +1586,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(ours.filter((x) => x.startsWith("type "))).toHaveLength(2);
 
         await db.query(downOf(BACKFILL));
-        const unwound = await catalog();
+        const unwound = must(await catalog());
         expect(unwound).toEqual(
           live.filter(
             (x) => !x.startsWith("proc private.check_donor_giving_coverage("),
           ),
         );
         await db.query(downOf(UPKEEP));
-        const down = await catalog();
+        const down = must(await catalog());
 
         expect(down.filter((x) => !reducer.test(x))).toEqual(
           unwound.filter((x) => !OURS.test(x) && !reducer.test(x)),
@@ -1596,7 +1623,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const present = async () =>
           (
-            await db.query(
+            await db.query<{
+              maintainer: boolean;
+              change: boolean;
+              months: boolean;
+            }>(
               `SELECT to_regprocedure($1) IS NOT NULL AS maintainer,
                       to_regtype('private.donor_giving_change') IS NOT NULL AS change,
                       to_regclass('private.giving_month') IS NOT NULL AS months`,
@@ -1624,7 +1655,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const months = read(MONTHS);
 
-        const header = months
+        const monthHeader = months
           .slice(0, months.indexOf("-- Down begins"))
           .replaceAll(/\n-- ?/g, " ");
 
@@ -1633,7 +1664,7 @@ describe.skipIf(!ADMIN_URL)(
           "apply them again in the order 20270187010000, then this file",
           "2BP01",
         ]) {
-          expect(header, "the header names the rollback order").toContain(
+          expect(monthHeader, "the header names the rollback order").toContain(
             sentence,
           );
         }
@@ -1711,8 +1742,8 @@ describe.skipIf(!ADMIN_URL)(
             return true;
           }
 
-          await new Promise((r) => {
-            setTimeout(r, 25);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
           });
         }
 
@@ -1743,15 +1774,23 @@ describe.skipIf(!ADMIN_URL)(
       it("makes an Up wait for a rebuild left open across it and fail with 55P03 at its own lock wait, leaving no trigger, so the row that rebuild made ready is marked not ready by the Up that follows and a later full refund of a write made in the break is recorded and filled from the whole ledger (D-18, AL-2681: the giving month migration is unwound before the backfill and its Up is restored in finally after the backfill's, newest outermost, then the month table is rebuilt for every organization with posted gifts and its coverage is complete for the fixture)", async () => {
         const { fx, books } = await committedWorld();
         const [open1] = await open(1);
-        const a = open1!.c;
+
+        if (!open1) {
+          throw new Error("Expected 1 open database sessions");
+        }
+
+        const a = open1.c;
         const fixture = [fx.A.tenant, fx.B.tenant];
         let monthsDown = false;
         let backfillDown = false;
         let upkeepDown = false;
-        let found: Record<string, unknown>[] = [];
+
+        let found: { tenant_id: string; donor_id: string; currency: string }[] =
+          [];
+
         let passed = false;
         let restoreError: unknown;
-        let monthCoverage: Record<string, unknown>[] = [];
+        let monthCoverage: { tenant: string; complete: boolean }[] = [];
 
         try {
           const d = await committed(async () => {
@@ -1766,7 +1805,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           found = (
-            await db.query(
+            await db.query<(typeof found)[number]>(
               "SELECT tenant_id, donor_id, currency FROM private.donor_giving WHERE ready AND NOT tenant_id = ANY($1::uuid[])",
               [fixture],
             )
@@ -1866,10 +1905,10 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await committed(async () => {
               const tenants = (
-                await db.query(
+                await db.query<{ id: string }>(
                   "SELECT DISTINCT tenant_id::text AS id FROM public.posted_gifts ORDER BY 1",
                 )
-              ).rows as { id: string }[];
+              ).rows;
 
               for (const { id } of tenants) {
                 let cursor: [string | null, string | null, number | null] = [
@@ -1882,7 +1921,11 @@ describe.skipIf(!ADMIN_URL)(
 
                 for (let i = 0; i < 1000 && !ended; i += 1) {
                   const next = (
-                    await db.query(
+                    await db.query<{
+                      currency: string;
+                      month: string;
+                      shard: number;
+                    }>(
                       "SELECT currency, month_start::text AS month, shard::int AS shard FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 16)",
                       [id, ...cursor],
                     )
@@ -1901,7 +1944,7 @@ describe.skipIf(!ADMIN_URL)(
               }
             });
             monthCoverage = (
-              await db.query(
+              await db.query<(typeof monthCoverage)[number]>(
                 'SELECT t.id::text AS tenant, c.complete FROM unnest($1::uuid[]) AS t(id), private.check_giving_month_coverage(t.id) AS c ORDER BY t.id::text COLLATE "C"',
                 [fixture],
               )
@@ -1936,7 +1979,12 @@ describe.skipIf(!ADMIN_URL)(
       it("serializes two gifts of one donor without a lost update, lets an unrelated donor pass, and survives a failed first transaction (D-18, AL-2681: the unrelated donor is on another month shard than the first, so the same-month month bucket row cannot make it wait)", async () => {
         const { fx, books } = await committedWorld();
         const [one, two, watch] = await open(3);
-        const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+
+        if (!one || !two || !watch) {
+          throw new Error("Expected 3 open database sessions");
+        }
+
+        const [c1, c2, watcher] = [one.c, two.c, watch.c];
 
         try {
           const d = await donor(fx.A);
@@ -1957,9 +2005,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const g2 = await give(c2, fx.A, books, d, "2026-04-02", 2000);
           const second = g2.lines();
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await second;
           await c2.query("COMMIT");
@@ -1986,9 +2032,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const g6 = await give(c2, fx.A, books, fresh, "2026-04-05", 600);
           const waiting = g6.lines();
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("ROLLBACK");
           await waiting;
           await c2.query("COMMIT");
@@ -2005,13 +2049,18 @@ describe.skipIf(!ADMIN_URL)(
 
       it("counts one gift once when two clients run the same posting command", async () => {
         const { w, s } = await committed(async () => {
-          const w = await world();
+          const fixture = await world();
 
-          return { w, s: await stage(w.A, w.admin) };
+          return { w: fixture, s: await stage(fixture.A, fixture.admin) };
         });
 
         const [one, two, watch] = await open(3);
-        const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+
+        if (!one || !two || !watch) {
+          throw new Error("Expected 3 open database sessions");
+        }
+
+        const [c1, c2, watcher] = [one.c, two.c, watch.c];
 
         try {
           const key = randomUUID();
@@ -2019,9 +2068,7 @@ describe.skipIf(!ADMIN_URL)(
           const first = await approve(s, key, c1);
           await begin(c2);
           const again = approve(s, key, c2);
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await expect(again).resolves.toMatchObject({
             posted_gift_id: first.posted_gift_id,
@@ -2044,12 +2091,14 @@ describe.skipIf(!ADMIN_URL)(
 
         do {
           last = after;
-          after = (
-            await c.query(
-              "SELECT private.rebuild_donor_giving($1, $2, 200)::text AS last",
-              [tenant, after],
-            )
-          ).rows[0].last as string | null;
+          after = must(
+            (
+              await c.query<{ last: string | null }>(
+                "SELECT private.rebuild_donor_giving($1, $2, 200)::text AS last",
+                [tenant, after],
+              )
+            ).rows[0],
+          ).last;
         } while (after !== null);
 
         return last;
@@ -2058,7 +2107,12 @@ describe.skipIf(!ADMIN_URL)(
       it("runs a rebuild and a posting in either order without a lost update or a deadlock", async () => {
         const { fx, books } = await committedWorld();
         const [one, two, watch] = await open(3);
-        const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+
+        if (!one || !two || !watch) {
+          throw new Error("Expected 3 open database sessions");
+        }
+
+        const [c1, c2, watcher] = [one.c, two.c, watch.c];
 
         try {
           const d = await donor(fx.A);
@@ -2074,9 +2128,7 @@ describe.skipIf(!ADMIN_URL)(
             await give(c2, fx.A, books, d, "2026-04-02", 700)
           ).lines();
 
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await posting;
           await c2.query("COMMIT");
@@ -2086,9 +2138,7 @@ describe.skipIf(!ADMIN_URL)(
           await (await give(c1, fx.A, books, d, "2026-04-03", 800)).lines();
           await begin(c2);
           const rebuilding = rebuild(c2, fx.A.tenant);
-          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
-            true,
-          );
+          await expect(waitsOn(watcher, two.pid, one.pid)).resolves.toBe(true);
           await c1.query("COMMIT");
           await rebuilding;
           await c2.query("COMMIT");
@@ -2106,32 +2156,42 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, books } = await committedWorld();
         const [hold, build, write, watch] = await open(4);
 
+        if (!hold || !build || !write || !watch) {
+          throw new Error("Expected 4 open database sessions");
+        }
+
         const [holder, rebuilder, writer, watcher] = [
-          hold!.c,
-          build!.c,
-          write!.c,
-          watch!.c,
+          hold.c,
+          build.c,
+          write.c,
+          watch.c,
         ];
 
         await role(db, null);
 
         const check = (
-          await db.query(
+          await db.query<{ def: string }>(
             `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
               WHERE conrelid = 'public.legal_entities'::regclass AND conname = 'legal_entities_currency_check'`,
           )
-        ).rows[0]?.def as string | undefined;
+        ).rows[0]?.def;
 
         expect(check).toBeTruthy();
         let entity: string | undefined;
 
         try {
-          const [d, d2] = [await donor(fx.A), await donor(fx.A)].sort();
+          const sortedDonors: [string, string] = [
+            await donor(fx.A),
+            await donor(fx.A),
+          ];
+
+          sortedDonors.sort();
+          const [d, d2] = sortedDonors;
           await committed(() =>
-            post(fx.A, books, d!, "2026-04-01", [{ amount: 1000 }]),
+            post(fx.A, books, d, "2026-04-01", [{ amount: 1000 }]),
           );
           await committed(() =>
-            post(fx.A, books, d2!, "2026-04-01", [{ amount: 2000 }]),
+            post(fx.A, books, d2, "2026-04-01", [{ amount: 2000 }]),
           );
           await holds([fx.A.tenant, fx.B.tenant]);
 
@@ -2152,14 +2212,14 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          await expect(waitsOn(watcher, build!.pid, hold!.pid)).resolves.toBe(
+          await expect(waitsOn(watcher, build.pid, hold.pid)).resolves.toBe(
             true,
           );
 
           const loonies = await committed(() => cad(fx.A, db, false));
           entity = loonies.entity;
           await committed(() =>
-            post(fx.A, loonies, d!, "2026-04-02", [
+            post(fx.A, loonies, d, "2026-04-02", [
               { amount: 3000 },
               { amount: 30, fee: true },
             ]),
@@ -2171,7 +2231,7 @@ describe.skipIf(!ADMIN_URL)(
             writer,
             fx.A,
             loonies,
-            d!,
+            d,
             "2026-04-03",
             4000,
           );
@@ -2179,7 +2239,7 @@ describe.skipIf(!ADMIN_URL)(
           await later.lines();
 
           await holder.query("COMMIT");
-          await expect(waitsOn(watcher, build!.pid, write!.pid)).resolves.toBe(
+          await expect(waitsOn(watcher, build.pid, write.pid)).resolves.toBe(
             true,
           );
           await writer.query("COMMIT");
@@ -2187,7 +2247,7 @@ describe.skipIf(!ADMIN_URL)(
           await rebuilder.query("COMMIT");
 
           await holds([fx.A.tenant, fx.B.tenant], true);
-          await expect(rowOf(fx.A.tenant, d!, "cad")).resolves.toMatchObject({
+          await expect(rowOf(fx.A.tenant, d, "cad")).resolves.toMatchObject({
             designated_cents: "7000",
             fee_cover_cents: "30",
             gift_count: "2",
@@ -2231,12 +2291,14 @@ describe.skipIf(!ADMIN_URL)(
               ]) {
                 const guard = `${table.split(".")[1]}_no_mutate`;
 
-                const mode = (
-                  await db.query(
-                    "SELECT tgenabled::text AS mode FROM pg_trigger WHERE tgrelid = $1::regclass AND tgname = $2",
-                    [table, guard],
-                  )
-                ).rows[0].mode as string;
+                const mode = must(
+                  (
+                    await db.query<{ mode: string }>(
+                      "SELECT tgenabled::text AS mode FROM pg_trigger WHERE tgrelid = $1::regclass AND tgname = $2",
+                      [table, guard],
+                    )
+                  ).rows[0],
+                ).mode;
 
                 expect(mode).toBe("A");
                 await db.query(`ALTER TABLE ${table} DISABLE TRIGGER ${guard}`);
@@ -2285,7 +2347,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
 
           const text = (
-            await db.query(
+            await db.query<{ x: string | null }>(
               `SELECT 'fact ' || (to_jsonb(f) - ARRAY['id','created_at','issued_at'])::text AS x
                  FROM public.gift_receipt_facts f WHERE f.tenant_id = ANY($1::uuid[])
                UNION ALL
@@ -2299,24 +2361,29 @@ describe.skipIf(!ADMIN_URL)(
                ORDER BY 1`,
               [[w.A.tenant, w.B.tenant]],
             )
-          ).rows.map((r) => r.x as string);
+          ).rows.map((r) => r.x);
 
           const names = new Map<string, string>();
-          const supplied = new Set([amountKey, anonymityKey]);
+          const supplied = new Set<string>([amountKey, anonymityKey]);
 
           return text.map((x) =>
-            x.replaceAll(
+            must(x).replaceAll(
               /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
               (id) => {
                 if (supplied.has(id)) {
                   return id;
                 }
 
-                if (!names.has(id)) {
-                  names.set(id, `id${names.size}`);
+                const known = names.get(id);
+
+                if (known !== undefined) {
+                  return known;
                 }
 
-                return names.get(id)!;
+                const name = `id${names.size}`;
+                names.set(id, name);
+
+                return name;
               },
             ),
           );
@@ -2357,10 +2424,10 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(
-          found.on!.filter((x) => x.startsWith("fact ")).length,
+          must(found.on).filter((x) => x.startsWith("fact ")).length,
         ).toBeGreaterThan(0);
         expect(
-          found.on!.filter((x) => x.startsWith("entry ")).length,
+          must(found.on).filter((x) => x.startsWith("entry ")).length,
         ).toBeGreaterThan(0);
         const booked = found.on;
 
@@ -2374,7 +2441,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(successors).toHaveLength(2);
         expect(
-          successors.map((x) => x.match(/"command_id": "([^"]+)"/)?.[1]),
+          successors.map((x) => /"command_id": "([^"]+)"/.exec(x)?.[1]),
           "the command ids the test supplies stay literal, so a successor booked under another command id fails",
         ).toEqual([amountKey, anonymityKey]);
 
@@ -2511,7 +2578,10 @@ describe.skipIf(!ADMIN_URL)(
         const refunded = await stage(w.A, w.admin);
         await approve(refunded);
 
-        type Logged = { "Query Text": string; Plan: Record<string, unknown> };
+        type Logged = {
+          "Query Text": string;
+          Plan: ReturnType<typeof readRow>;
+        };
 
         const COMMANDS = [
           "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
@@ -2523,7 +2593,14 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              logged.push(JSON.parse(message.slice(message.indexOf("{"))));
+              const notice = readRow(
+                JSON.parse(message.slice(message.indexOf("{"))),
+              );
+
+              logged.push({
+                "Query Text": readText(notice["Query Text"]),
+                Plan: readRow(notice.Plan),
+              });
             }
           };
 
@@ -2551,12 +2628,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(command).toBeGreaterThanOrEqual(0);
 
           const nested = logged.slice(0, command);
-          const plan = logged[command]!.Plan;
+          const plan = must(logged[command]).Plan;
 
           return {
             statements: nested.length + 1,
             ledgerTriggerStatements: nested.filter((l) =>
-              /donor_giving/.test(l["Query Text"]),
+              l["Query Text"].includes("donor_giving"),
             ).length,
             sharedHit: Number(plan["Shared Hit Blocks"] ?? 0),
             sharedRead: Number(plan["Shared Read Blocks"] ?? 0),
@@ -2593,8 +2670,8 @@ describe.skipIf(!ADMIN_URL)(
         console.info(`donor giving upkeep cost ${JSON.stringify(results)}`);
 
         for (const label of ["posting", "refund"]) {
-          const on = results[`${label} on`]!;
-          const off = results[`${label} off`]!;
+          const on = must(results[`${label} on`]);
+          const off = must(results[`${label} off`]);
           expect(on.statements, label).toBeGreaterThan(off.statements);
           expect(on.ledgerTriggerStatements, label).toBeGreaterThan(0);
           expect(off.ledgerTriggerStatements, label).toBe(0);

@@ -41,6 +41,14 @@ import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
 import { readRow, readRows, readText } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -610,7 +618,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.outcome).toBe("applied");
           expect((await read(who)).items).toMatchObject([
             {
-              id: item!.id,
+              id: must(item).id,
               taskId: refund.task,
               contributionId: gift.donationId,
               issueLabel: "Payment dispute",

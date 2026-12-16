@@ -40,7 +40,7 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest1-harness";
-import type { Fixture, Outcome } from "./wp8a-rest1-harness";
+import type { Fixture } from "./wp8a-rest1-harness";
 import {
   readBoolean,
   readCommand,
@@ -118,8 +118,8 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((done) => {
-          setTimeout(done, 25);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
         });
       }
 
@@ -288,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const done = await second;
         await s2.query("COMMIT");
-        expect("value" in done && (done.value as Outcome).donor_id).toBe(
+        expect("value" in done && readRow(done.value).donor_id).toBe(
           first.donor_id,
         );
         const rows = await identityRows(db, fx.A.tenant);
@@ -327,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const done = await second;
         await s2.query("COMMIT");
-        expect("value" in done && (done.value as Outcome).donor_id).toBe(
+        expect("value" in done && readRow(done.value).donor_id).toBe(
           first.donor_id,
         );
         const rows = await identityRows(db, fx.A.tenant);
@@ -469,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const done = await second;
         await s2.query("COMMIT");
-        expect("value" in done && (done.value as Outcome).donor_id).toBe(
+        expect("value" in done && readRow(done.value).donor_id).toBe(
           first.donor_id,
         );
         await role(db, null);
@@ -635,7 +635,7 @@ describe.skipIf(!ADMIN_URL)(
         const s1 = await openSession();
         const s2 = await openSession();
 
-        const sweepIn = async (s: Client) => {
+        const claimSweep = async (s: Client) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE service_role");
 
@@ -648,8 +648,8 @@ describe.skipIf(!ADMIN_URL)(
           );
         };
 
-        const first = await sweepIn(s1);
-        const second = settle(sweepIn(s2));
+        const first = await claimSweep(s1);
+        const second = settle(claimSweep(s2));
         await waitsOn(await pid(s2), await pid(s1));
         await s1.query("COMMIT");
         const done = await second;
@@ -1161,7 +1161,7 @@ describe.skipIf(!ADMIN_URL)(
               readRows(res.rows)[0]?.id === intake.donationId
                 ? "free"
                 : "no row",
-            (error: { code?: string }) => error.code,
+            (error: unknown) => readRow(error).code,
           );
 
         await prober.query("ROLLBACK");

@@ -27,12 +27,21 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 import {
+  readCommand,
   readInteger,
   readPostedLines,
   readRow,
   readRowId,
   readText,
 } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const BASE_MIGRATION =
   "supabase/migrations/20270189010000_al2681_giving_report_aggregate.sql";
@@ -68,10 +77,8 @@ const MARCH = ["2026-03-01", "2026-04-01"] as const;
 const migrationText = (file: string) => readFileSync(file, "utf-8");
 
 const downBody = (file: string) =>
-  migrationText(file)
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migrationText(file))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 const upBody = (file: string) =>
@@ -190,7 +197,7 @@ function numbersIn(value: unknown): number[] {
     return [value];
   }
 
-  if (value && typeof value === "object") {
+  if (value !== null && typeof value === "object") {
     return Object.values(value).flatMap(numbersIn);
   }
 
@@ -274,8 +281,8 @@ function planProblems(
     const t = scanText(s);
 
     return (
-      /gift_date >= '2026-03-10'::date/.test(t) &&
-      /gift_date < '2026-03-11'::date/.test(t)
+      t.includes("gift_date >= '2026-03-10'::date") &&
+      t.includes("gift_date < '2026-03-11'::date")
     );
   };
 
@@ -286,7 +293,7 @@ function planProblems(
   for (const s of scans) {
     const t = scanText(s);
 
-    if (/gift_date/.test(t) && /\$\d/.test(t)) {
+    if (t.includes("gift_date") && /\$\d/.test(t)) {
       problems.push(
         `${label}: generic date parameter (${s["Node Type"]}): ${t}`,
       );
@@ -320,8 +327,8 @@ function planProblems(
       (s) =>
         indexNodes(s).length > 0 &&
         /\btenant_id\b/.test(indexCond(s)) &&
-        /gift_date >= '2026-03-10'::date/.test(indexCond(s)) &&
-        /gift_date < '2026-03-11'::date/.test(indexCond(s)) &&
+        indexCond(s).includes("gift_date >= '2026-03-10'::date") &&
+        indexCond(s).includes("gift_date < '2026-03-11'::date") &&
         dated(s),
     )
   ) {
@@ -353,8 +360,8 @@ function planProblems(
       (s) =>
         hasIndex(s, ["posted_gifts_tenant_gift_date_idx"]) &&
         /\btenant_id\b/.test(indexCond(s)) &&
-        /gift_date >= '2026-03-10'::date/.test(indexCond(s)) &&
-        /gift_date < '2026-03-11'::date/.test(indexCond(s)) &&
+        indexCond(s).includes("gift_date >= '2026-03-10'::date") &&
+        indexCond(s).includes("gift_date < '2026-03-11'::date") &&
         dated(s),
     )
   ) {
@@ -470,7 +477,7 @@ describe.skipIf(!ADMIN_URL)(
       const result = await call(who, slice, period, filters, after, take);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows[0]!.e as Envelope;
+      return must(result.rows[0]).e as Envelope;
     }
 
     async function donor(
@@ -764,7 +771,15 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fnState(signature: string) {
       return (
-        await db.query(
+        await db.query<{
+          definition: string;
+          provolatile: string;
+          proparallel: string;
+          prosecdef: boolean;
+          proconfig: string[] | null;
+          owner: string;
+          acl: string | null;
+        }>(
           `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                   p.provolatile, p.proparallel, p.prosecdef, p.proconfig,
                   pg_catalog.pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl
@@ -909,9 +924,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(result.ok, result.message).toBe(true);
-      expect((result.rows[0] as { r: { status: string } }).r.status).toBe(
-        "applied",
-      );
+      expect(readCommand(result.rows[0]).status).toBe("applied");
     }
 
     async function postThroughIntake(
@@ -935,7 +948,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = must(await giftOf(db, intake.donationId));
       await role(db, null);
 
       const revision = readText(
@@ -958,17 +971,22 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(posted.ok, posted.message).toBe(true);
 
-      const id = (posted.rows[0] as { r: { posted_gift_id: string } }).r
-        .posted_gift_id;
+      const id = readText(readCommand(posted.rows[0]).posted_gift_id);
 
       await role(db, null);
 
-      const head = (
-        await db.query(
-          "SELECT gift_date::text AS date, donation_id, donor_id FROM public.posted_gifts WHERE id = $1",
-          [id],
-        )
-      ).rows[0] as { date: string; donation_id: string; donor_id: string };
+      const head = must(
+        (
+          await db.query<{
+            date: string;
+            donation_id: string;
+            donor_id: string;
+          }>(
+            "SELECT gift_date::text AS date, donation_id, donor_id FROM public.posted_gifts WHERE id = $1",
+            [id],
+          )
+        ).rows[0],
+      );
 
       const lineIds = (
         await db.query(
@@ -1004,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
         [actor.user, name],
       );
 
-      return actor.worker as string;
+      return readText(actor.worker);
     }
 
     async function serviceRpc(sql: string, params: unknown[]) {
@@ -1017,7 +1035,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows[0]!.r as Record<string, unknown>;
+      return readCommand(result.rows[0]);
     }
 
     async function refundThroughProduct(
@@ -1054,10 +1072,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(queued.ok, queued.message).toBe(true);
-      const queuedResult = queued.rows[0]!.r as { id: string; status: string };
+      const queuedResult = readCommand(queued.rows[0]);
       expect(queuedResult.status).toBe("queued");
 
-      const claimedOp = await claim(db, queuedResult.id, 900);
+      const claimedOp = await claim(db, readText(queuedResult.id), 900);
       expect(claimedOp.outcome).toBe("claimed");
 
       const refundId = `re_${randomUUID().replaceAll("-", "")}`;
@@ -1427,7 +1445,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(figures(env)).toEqual([
           [giver, "usd", 600_320, 0, 600_320, 3, 1],
         ]);
-        expect(env.rows[0]!.last_gift_at).toBe("2026-03-30T23:59:00.000Z");
+        expect(must(env.rows[0]).last_gift_at).toBe("2026-03-30T23:59:00.000Z");
       }));
 
     it("keys every figure by currency and keeps an unsupported currency in its own bucket", () =>
@@ -1621,13 +1639,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const summary = (
-          await db.query(
+          await db.query<{ currency: string; d: number; f: number; n: number }>(
             `SELECT currency, designated_cents::int AS d, fee_cover_cents::int AS f, gift_count::int AS n
                FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2 AND gift_count > 0
               ORDER BY currency`,
             [A.tenant, giver],
           )
-        ).rows as { currency: string; d: number; f: number; n: number }[];
+        ).rows;
 
         expect(summary).toEqual([
           { currency: "eur", d: 7000, f: 200, n: 1 },
@@ -1686,8 +1704,8 @@ describe.skipIf(!ADMIN_URL)(
           [plain, "usd", 1600, 0, 1600, 1, 1],
           [prefPosted, "usd", 1500, 0, 1500, 1, 1],
         ]);
-        expect(shown.rows[0]!.label).toBe("Anonymous donor");
-        expect(shown.totals.slice[0]!.distinct_donor_count).toBe(2);
+        expect(must(shown.rows[0]).label).toBe("Anonymous donor");
+        expect(must(shown.totals.slice[0]).distinct_donor_count).toBe(2);
 
         for (const id of hidden) {
           expect(JSON.stringify(shown)).not.toContain(id);
@@ -1707,20 +1725,22 @@ describe.skipIf(!ADMIN_URL)(
         expect(figures(anonymous)).toEqual([
           ["unassigned", "usd", 5000, 0, 5000, 4, 0],
         ]);
-        expect(anonymous.totals.slice[0]!.distinct_donor_count).toBe(0);
+        expect(must(anonymous.totals.slice[0]).distinct_donor_count).toBe(0);
 
         const restrictedFund = await report(restricted, "funds");
-        expect(restrictedFund.rows[0]!.donor_count).toBe(5);
+        expect(must(restrictedFund.rows[0]).donor_count).toBe(5);
         expect(JSON.stringify(restrictedFund)).not.toContain(hiddenPosted);
 
         for (const who of [finance, admin]) {
           const all = await report(who, "donors");
           expect(all.rows).toHaveLength(6);
-          expect(all.totals.slice[0]!.distinct_donor_count).toBe(6);
+          expect(must(all.totals.slice[0]).distinct_donor_count).toBe(6);
           expect(
             (await report(who, "donors", MARCH, { search: "hidden" })).rows,
           ).toHaveLength(4);
-          expect((await report(who, "funds")).rows[0]!.donor_count).toBe(6);
+          expect(must((await report(who, "funds")).rows[0]).donor_count).toBe(
+            6,
+          );
         }
       }));
 
@@ -1837,7 +1857,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const firstPage = await report(finance, "donors", MARCH, {}, null, 1);
-        const key = JSON.parse(firstPage.next_key!) as Record<string, unknown>;
+        const key = readRow(JSON.parse(readText(firstPage.next_key)));
         const { group: _group, ...partial } = key;
 
         for (const [label, slice, period, filters, after, take] of [
@@ -1903,7 +1923,7 @@ describe.skipIf(!ADMIN_URL)(
             finance,
             slice,
             period,
-            filters as Record<string, unknown>,
+            filters,
             after,
             take,
           );
@@ -1971,7 +1991,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(whole.rows.map((r) => r.currency)).toEqual([
           "eur",
           "eur",
-          ...Array(8).fill("usd"),
+          ...Array.from({ length: 8 }, () => "usd"),
         ]);
 
         for (let take = 1; take <= whole.rows.length; take += 1) {
@@ -2029,9 +2049,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const result = await call(finance, "donors", MARCH, {}, null, 1);
         expect(result.ok, result.message).toBe(true);
-        const env = result.rows[0]!.e as Record<string, unknown>;
+        const env = readRow(readRow(result.rows[0]).e);
 
-        const typed = (value: Record<string, unknown>) =>
+        const typed = (value: ReturnType<typeof readRow>) =>
           Object.fromEntries(
             Object.entries(value)
               .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -2049,7 +2069,15 @@ describe.skipIf(!ADMIN_URL)(
           totals: "object",
         });
 
-        const row = (env.rows as Record<string, unknown>[])[0]!;
+        function firstRow(value: unknown) {
+          if (!Array.isArray(value)) {
+            throw new TypeError("Expected report rows");
+          }
+
+          return readRow(value[0]);
+        }
+
+        const row = firstRow(env.rows);
         expect(typed(row)).toEqual({
           amount_cents: "number",
           currency: "string",
@@ -2067,27 +2095,27 @@ describe.skipIf(!ADMIN_URL)(
           status: "string",
         });
 
-        const totals = env.totals as Record<string, Record<string, unknown>[]>;
+        const totals = readRow(env.totals);
         expect(Object.keys(totals).sort()).toEqual(["organization", "slice"]);
-        expect(typed(totals.slice![0]!)).toEqual({
+        expect(typed(firstRow(totals.slice))).toEqual({
           amount_cents: "number",
           currency: "string",
           distinct_donor_count: "number",
           distinct_gift_count: "number",
         });
-        expect(typed(totals.organization![0]!)).toEqual({
+        expect(typed(firstRow(totals.organization))).toEqual({
           currency: "string",
           designated_cents: "number",
           fee_cover_cents: "number",
           gift_count: "number",
           given_cents: "number",
         });
-        expect(typed(env.completeness as Record<string, unknown>)).toEqual({
+        expect(typed(readRow(env.completeness))).toEqual({
           complete: "boolean",
           population_gift_count: "number",
           unresolved_reference_count: "number",
         });
-        expect(typed(JSON.parse(env.next_key as string))).toEqual({
+        expect(typed(readRow(JSON.parse(readText(env.next_key))))).toEqual({
           amount: "number",
           currency: "string",
           group: "string",
@@ -2099,7 +2127,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const exported = await exportReport(finance, "donors");
         expect(exported.purpose).toBe("export");
-        expect(Object.keys(exported.rows[0]!).sort()).toEqual(
+        expect(Object.keys(must(exported.rows[0])).sort()).toEqual(
           [...Object.keys(row), "identity_withheld"].sort(),
         );
       }));
@@ -2206,7 +2234,9 @@ describe.skipIf(!ADMIN_URL)(
             r.identity_withheld,
           ]);
 
-        const [first, second] = [legacyAnonymous, preferring].sort();
+        const ordered: [string, string] = [legacyAnonymous, preferring];
+        ordered.sort();
+        const [first, second] = ordered;
 
         const labelOf = (id: string) =>
           id === legacyAnonymous ? "Legacy Anonymous" : "Preferring Donor";
@@ -2223,16 +2253,16 @@ describe.skipIf(!ADMIN_URL)(
           [legacyAnonymous, "eur", "Legacy Anonymous", 900, true],
           [named, "usd", "Posted Named", 1400, false],
           ["unassigned", "usd", "Anonymous donor", 1300, false],
-          [first!, "usd", labelOf(first!), 1200, true],
-          [second!, "usd", labelOf(second!), 1200, true],
+          [first, "usd", labelOf(first), 1200, true],
+          [second, "usd", labelOf(second), 1200, true],
         ];
 
         const financeCells: Cell[] = [
           [legacyAnonymous, "eur", "Legacy Anonymous", 900, true],
           [named, "usd", "Posted Named", 1400, false],
           [postedAnonymous, "usd", "Posted Anonymous", 1300, true],
-          [first!, "usd", labelOf(first!), 1200, true],
-          [second!, "usd", labelOf(second!), 1200, true],
+          [first, "usd", labelOf(first), 1200, true],
+          [second, "usd", labelOf(second), 1200, true],
         ];
 
         const restrictedExport = await exportReport(restricted, "donors");
@@ -2387,7 +2417,7 @@ describe.skipIf(!ADMIN_URL)(
         await legacy(A, plain, 1100);
         await legacy(B, donorB, 2200);
 
-        const shape = (env: ExportEnvelope) =>
+        const exportCells = (env: ExportEnvelope) =>
           env.rows.map((r) => [
             r.group_id,
             r.currency,
@@ -2398,7 +2428,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
         const restrictedExport = await exportReport(restricted, "donors");
-        expect(shape(restrictedExport)).toEqual([
+        expect(exportCells(restrictedExport)).toEqual([
           [null, "usd", null, null, 1700, true],
           [plain, "usd", "Plain Export Donor", "active", 1100, false],
         ]);
@@ -2418,19 +2448,19 @@ describe.skipIf(!ADMIN_URL)(
           { grantTo: settings.assignment },
           async () => {
             const env = await exportReport(settings, "donors");
-            expect(shape(env)).toEqual(visibleExpected);
+            expect(exportCells(env)).toEqual(visibleExpected);
             expect(JSON.stringify(env)).not.toContain(donorB);
           },
         );
 
         for (const who of [finance, admin]) {
           const env = await exportReport(who, "donors");
-          expect(shape(env)).toEqual(visibleExpected);
+          expect(exportCells(env)).toEqual(visibleExpected);
           expect(JSON.stringify(env)).not.toContain(donorB);
         }
 
         const otherExport = await exportReport(financeB, "donors");
-        expect(shape(otherExport)).toEqual([
+        expect(exportCells(otherExport)).toEqual([
           [donorB, "usd", "Other Organization Donor", "active", 2200, false],
         ]);
         expect(JSON.stringify(otherExport)).not.toContain(publicPref);
@@ -2476,7 +2506,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
         });
 
-        const shape = (env: ExportEnvelope) =>
+        const exportCells = (env: ExportEnvelope) =>
           env.rows.map((r) => [
             r.group_id,
             r.currency,
@@ -2487,7 +2517,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
         const restrictedExport = await exportReport(restricted, "donors");
-        expect(shape(restrictedExport)).toEqual([
+        expect(exportCells(restrictedExport)).toEqual([
           [null, "usd", null, null, 2200, true],
           [null, "usd", null, null, 1900, true],
           [plainPosted, "usd", "Posted Plain Donor", "active", 1500, false],
@@ -2556,19 +2586,19 @@ describe.skipIf(!ADMIN_URL)(
           { grantTo: settings.assignment },
           async () => {
             const env = await exportReport(settings, "donors");
-            expect(shape(env)).toEqual(visibleExpected);
+            expect(exportCells(env)).toEqual(visibleExpected);
             expect(JSON.stringify(env)).not.toContain(donorB);
           },
         );
 
         for (const who of [finance, admin]) {
           const env = await exportReport(who, "donors");
-          expect(shape(env)).toEqual(visibleExpected);
+          expect(exportCells(env)).toEqual(visibleExpected);
           expect(JSON.stringify(env)).not.toContain(donorB);
         }
 
         const otherExport = await exportReport(financeB, "donors");
-        expect(shape(otherExport)).toEqual([
+        expect(exportCells(otherExport)).toEqual([
           [donorB, "usd", "Other Org Posted Donor", "active", 3300, false],
         ]);
         expect(JSON.stringify(otherExport)).not.toContain(publicPrefPosted);
@@ -2764,8 +2794,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(sliceRows(searchedFunds)).toEqual([
             [alphaFund, "Alpha Relief Fund", 3000, false],
           ]);
-          expect(searchedFunds.totals.slice[0]!.amount_cents).toBe(3000);
-          expect(searchedFunds.totals.organization[0]!.given_cents).toBe(
+          expect(must(searchedFunds.totals.slice[0]).amount_cents).toBe(3000);
+          expect(must(searchedFunds.totals.organization[0]).given_cents).toBe(
             11_500,
           );
 
@@ -2788,8 +2818,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(sliceRows(searchedWorkers)).toEqual([
             [miriam, "Miriam Cedar", 4000, false],
           ]);
-          expect(searchedWorkers.totals.slice[0]!.amount_cents).toBe(4000);
-          expect(searchedWorkers.totals.organization[0]!.given_cents).toBe(
+          expect(must(searchedWorkers.totals.slice[0]).amount_cents).toBe(4000);
+          expect(must(searchedWorkers.totals.organization[0]).given_cents).toBe(
             11_500,
           );
 
@@ -2976,7 +3006,7 @@ describe.skipIf(!ADMIN_URL)(
           env.rows.map((r) => [
             r.group_id,
             r.fund_kind,
-            (r as Row & { restriction_class: string }).restriction_class,
+            readRow(r).restriction_class,
             r.amount_cents,
           ]),
         ).toEqual([
@@ -3130,7 +3160,7 @@ describe.skipIf(!ADMIN_URL)(
                 : 1,
           );
 
-        const member = (
+        const expectedMember = (
           source: Member["source"],
           gift: string,
           donation: string | null,
@@ -3147,24 +3177,24 @@ describe.skipIf(!ADMIN_URL)(
 
         const expected: Record<string, Member[]> = {
           [`${first}:usd`]: byKey([
-            member("posted", split.id, split.donation, "usd", 6000),
-            member("posted", unlinked.id, null, "usd", 2500),
-            member("posted", refunded.id, null, "usd", 3000),
-            member("legacy", whole, whole, "usd", 1500),
-            member("legacy", shared, shared, "usd", 750),
+            expectedMember("posted", split.id, split.donation, "usd", 6000),
+            expectedMember("posted", unlinked.id, null, "usd", 2500),
+            expectedMember("posted", refunded.id, null, "usd", 3000),
+            expectedMember("legacy", whole, whole, "usd", 1500),
+            expectedMember("legacy", shared, shared, "usd", 750),
           ]),
-          [`${first}:eur`]: [member("legacy", euro, euro, "eur", 900)],
+          [`${first}:eur`]: [expectedMember("legacy", euro, euro, "eur", 900)],
           [`${second}:usd`]: byKey([
-            member("posted", split.id, split.donation, "usd", 4000),
-            member("posted", moved.id, null, "usd", 7000),
-            member("legacy", shared, shared, "usd", 250),
+            expectedMember("posted", split.id, split.donation, "usd", 4000),
+            expectedMember("posted", moved.id, null, "usd", 7000),
+            expectedMember("legacy", shared, shared, "usd", 250),
           ]),
         };
 
         expect(split.donation).toBeTruthy();
 
         for (const row of env.rows) {
-          const want = expected[`${row.group_id}:${row.currency}`]!;
+          const want = must(expected[`${row.group_id}:${row.currency}`]);
 
           const got = await members(
             approver,
@@ -3212,7 +3242,7 @@ describe.skipIf(!ADMIN_URL)(
               }
 
               walked.push(...page);
-              const last = page[page.length - 1]!;
+              const last = must(page.at(-1));
               after = [last.source, last.gift_id];
             }
 
@@ -3299,10 +3329,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(gotWorkerMembers).toEqual(wantWorkerMembers);
-        expect(gotWorkerMembers).toHaveLength(workerReport.rows[0]!.gift_count);
+        expect(gotWorkerMembers).toHaveLength(
+          must(workerReport.rows[0]).gift_count,
+        );
         expect(
           gotWorkerMembers.reduce((sum, m) => sum + m.amount_cents, 0),
-        ).toBe(workerReport.rows[0]!.amount_cents);
+        ).toBe(must(workerReport.rows[0]).amount_cents);
 
         const donorReport = await report(finance, "donors");
         expect(figures(donorReport)).toEqual([
@@ -3326,10 +3358,12 @@ describe.skipIf(!ADMIN_URL)(
         const gotDonorMembers = await members(finance, "donors", giverA, "usd");
 
         expect(gotDonorMembers).toEqual(wantDonorMembers);
-        expect(gotDonorMembers).toHaveLength(donorReport.rows[0]!.gift_count);
+        expect(gotDonorMembers).toHaveLength(
+          must(donorReport.rows[0]).gift_count,
+        );
         expect(
           gotDonorMembers.reduce((sum, m) => sum + m.amount_cents, 0),
-        ).toBe(donorReport.rows[0]!.amount_cents);
+        ).toBe(must(donorReport.rows[0]).amount_cents);
 
         for (const [slice, group, want] of [
           ["missionaries", workerA, wantWorkerMembers],
@@ -3366,7 +3400,7 @@ describe.skipIf(!ADMIN_URL)(
               }
 
               walked.push(...page);
-              const last = page[page.length - 1]!;
+              const last = must(page.at(-1));
               after = [last.source, last.gift_id];
             }
 
@@ -3709,7 +3743,7 @@ describe.skipIf(!ADMIN_URL)(
           1,
         );
 
-        expect(firstNullPage).toEqual([wantNull[0]!]);
+        expect(firstNullPage).toEqual([wantNull[0]]);
 
         const secondNullPage = await members(
           finance,
@@ -3718,11 +3752,11 @@ describe.skipIf(!ADMIN_URL)(
           null,
           MARCH,
           {},
-          [firstNullPage[0]!.source, firstNullPage[0]!.gift_id],
+          [must(firstNullPage[0]).source, must(firstNullPage[0]).gift_id],
           1,
         );
 
-        expect(secondNullPage).toEqual([wantNull[1]!]);
+        expect(secondNullPage).toEqual([wantNull[1]]);
 
         await expect(
           members(financeB, "funds", orgFundA, null, MARCH),
@@ -3946,12 +3980,14 @@ describe.skipIf(!ADMIN_URL)(
           "ALTER TABLE authz.memberships ENABLE TRIGGER authz_memberships_lifecycle",
         );
 
-        const stampedState = (
-          await db.query(
-            "SELECT is_active, revoked_at IS NOT NULL AS has_revoked_at FROM authz.memberships WHERE id = $1",
-            [revokedActive.assignment],
-          )
-        ).rows[0] as { is_active: boolean; has_revoked_at: boolean };
+        const stampedState = must(
+          (
+            await db.query<{ is_active: boolean; has_revoked_at: boolean }>(
+              "SELECT is_active, revoked_at IS NOT NULL AS has_revoked_at FROM authz.memberships WHERE id = $1",
+              [revokedActive.assignment],
+            )
+          ).rows[0],
+        );
 
         expect(stampedState).toEqual({
           is_active: true,
@@ -3999,7 +4035,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const gift = randomUUID();
 
-        for (const [label, args] of [
+        type MemberQuery =
+          Parameters<typeof callMembers> extends [Staff, ...infer Args]
+            ? Args
+            : never;
+
+        const invalidQueries: [string, MemberQuery][] = [
           ["unknown slice", ["people", A.fund, "usd"]],
           ["sync failures", ["sync-failures", A.fund, "usd"]],
           ["no group", ["funds", null, "usd"]],
@@ -4033,11 +4074,10 @@ describe.skipIf(!ADMIN_URL)(
             "take 1001",
             ["funds", A.fund, "usd", MARCH, {}, [null, null], 1001],
           ],
-        ] as const) {
-          const refused = await callMembers(
-            finance,
-            ...(args as unknown as [string, string | null, string | null]),
-          );
+        ];
+
+        for (const [label, args] of invalidQueries) {
+          const refused = await callMembers(finance, ...args);
 
           expect(refused.code, label).toBe("22023");
         }
@@ -4259,13 +4299,13 @@ describe.skipIf(!ADMIN_URL)(
 
               await role(db, "authenticated");
 
-              const { rows } = await db.query({
+              const { rows } = await db.query<{ e: { rows: unknown[] } }>({
                 name,
                 text: "SELECT public.staff_giving_report($3, $1::date, $2::date) AS e",
                 values: [...period, slice],
               });
 
-              expect(rows[0].e.rows.length).toBeGreaterThan(0);
+              expect(must(rows[0]).e.rows.length).toBeGreaterThan(0);
               plans.push(current);
             }
           } finally {
@@ -4307,7 +4347,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
         const allTime = (calls: PlanNode[][]) => {
-          const statements = calls[1]!;
+          const statements = must(calls[1]);
 
           return {
             statements: statements.length,
@@ -4346,7 +4386,7 @@ describe.skipIf(!ADMIN_URL)(
           1,
         );
 
-        const bitmapNodes = bitmapStatements!.flatMap(flattenPlan);
+        const bitmapNodes = must(bitmapStatements).flatMap(flattenPlan);
 
         for (const relation of indexedRelations) {
           expect(
@@ -4360,7 +4400,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(
-          planProblems(bitmapStatements!, true, "forced bitmap call"),
+          planProblems(must(bitmapStatements), true, "forced bitmap call"),
           "forced bitmap plan must pass the keyed plan checker",
         ).toEqual([]);
 
@@ -4372,7 +4412,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const seqProblems = planProblems(
-          seqStatements!,
+          must(seqStatements),
           true,
           "forced sequential call",
         );
@@ -4396,8 +4436,8 @@ describe.skipIf(!ADMIN_URL)(
           "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
 
         for (const index of [0, 2, 4, 6]) {
-          const { postedHeads: smallHeads, ...smallRest } = before[index]!;
-          const { postedHeads: largeHeads, ...largeRest } = after[index]!;
+          const { postedHeads: smallHeads, ...smallRest } = must(before[index]);
+          const { postedHeads: largeHeads, ...largeRest } = must(after[index]);
           expect(largeRest, `one-day call ${index + 1}`).toEqual(smallRest);
           expect(largeHeads, headerReason).toBe(smallHeads);
           console.info(
@@ -4525,7 +4565,7 @@ describe.skipIf(!ADMIN_URL)(
 
               await role(db, "authenticated");
 
-              const { rows } = await db.query({
+              const { rows } = await db.query<{ e: { rows: unknown[] } }>({
                 name,
                 text: `SELECT m.source, m.gift_id, m.amount_cents::integer AS amount_cents
                          FROM public.staff_giving_report_members($3, $4, 'usd', $1::date, $2::date) AS m`,
@@ -4612,8 +4652,8 @@ describe.skipIf(!ADMIN_URL)(
           "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
 
         for (const index of [0, 2, 4, 6]) {
-          const { postedHeads: smallHeads, ...smallRest } = before[index]!;
-          const { postedHeads: largeHeads, ...largeRest } = after[index]!;
+          const { postedHeads: smallHeads, ...smallRest } = must(before[index]);
+          const { postedHeads: largeHeads, ...largeRest } = must(after[index]);
           expect(largeRest, `members one-day call ${index + 1}`).toEqual(
             smallRest,
           );
@@ -4654,7 +4694,11 @@ describe.skipIf(!ADMIN_URL)(
         const readers = async () => ({
           functions: await Promise.all(INSPECTED.map(fnState)),
           view: (
-            await db.query(
+            await db.query<{
+              definition: string;
+              owner: string;
+              acl: string | null;
+            }>(
               `SELECT pg_catalog.pg_get_viewdef(c.oid) AS definition,
                       pg_catalog.pg_get_userbyid(c.relowner) AS owner, c.relacl::text AS acl
                  FROM pg_catalog.pg_class AS c
@@ -4665,10 +4709,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const afterUp = await readers();
         expect(afterUp.functions.every(Boolean)).toBe(true);
-        expect(afterUp.view.definition).toBeTruthy();
+        expect(must(afterUp.view).definition).toBeTruthy();
 
         const live = await catalog();
-        await db.query(downBody(MIGRATION)!);
+        await db.query(must(downBody(MIGRATION)));
         const restored = await catalog();
 
         expect(live.filter((f) => !restored.includes(f))).toEqual(
@@ -4680,7 +4724,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(live.length - restored.length).toBe(2);
 
-        await db.query(downBody(BASE_MIGRATION)!);
+        await db.query(must(downBody(BASE_MIGRATION)));
         const beforeUp = await readers();
         expect(beforeUp).toEqual(afterUp);
         await expect(catalog()).resolves.toHaveLength(restored.length - 3);

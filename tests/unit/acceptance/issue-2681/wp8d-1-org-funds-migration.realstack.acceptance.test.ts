@@ -36,6 +36,14 @@ import {
   readText,
 } from "./postgres-result";
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
 const SEED_PATH = path.resolve(process.cwd(), "supabase/seed.sql");
 const MIG_DIR = path.resolve(process.cwd(), "supabase/migrations");
 
@@ -592,7 +600,14 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const rows = (
-          await db.query(
+          await db.query<{
+            field_key: string;
+            surface: string;
+            visible: boolean;
+            editable: boolean;
+            exportable: boolean;
+            category: string;
+          }>(
             `SELECT field_key, surface, visible, editable, exportable, sensitivity_category::text AS category
                FROM public.field_policies
               WHERE record_type = 'funds'
@@ -611,14 +626,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ],
           )
-        ).rows as {
-          field_key: string;
-          surface: string;
-          visible: boolean;
-          editable: boolean;
-          exportable: boolean;
-          category: string;
-        }[];
+        ).rows;
 
         const byKey = (key: string) =>
           Object.fromEntries(
@@ -898,7 +906,7 @@ describe.skipIf(!ADMIN_URL)(
 
       if (res.status !== 0) {
         throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
+          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
         );
       }
     };
@@ -1061,22 +1069,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const baseRows = (
-          await upgClient.query(
+          await upgClient.query<{
+            id: string;
+            name: string;
+            missionary_id: string | null;
+            goal_amount: number | null;
+            start_date: string | null;
+            end_date: string | null;
+            system_purpose: string | null;
+          }>(
             `SELECT id, name, missionary_id, goal_amount::int AS goal_amount,
                     start_date::text AS start_date, end_date::text AS end_date,
                     system_purpose
                FROM public.funds
               ORDER BY id`,
           )
-        ).rows as {
-          id: string;
-          name: string;
-          missionary_id: string | null;
-          goal_amount: number | null;
-          start_date: string | null;
-          end_date: string | null;
-          system_purpose: string | null;
-        }[];
+        ).rows;
 
         const baseLabels = Object.fromEntries(
           baseRows.map((row) => [row.id, baseDeriveFundType(row)]),
@@ -1153,12 +1161,12 @@ describe.skipIf(!ADMIN_URL)(
         runMigrations(upgUrl, [M1_PATH]);
 
         const betweenM1AndM2 = (
-          await upgClient.query(
+          await upgClient.query<{ org_funds: number; hidden_non_fee: number }>(
             `SELECT count(*) FILTER (WHERE fund_kind = 'organization')::int AS org_funds,
                     count(*) FILTER (WHERE public_visibility = 'hidden' AND system_purpose IS DISTINCT FROM 'fee_cover')::int AS hidden_non_fee
                FROM public.funds`,
           )
-        ).rows[0] as { org_funds: number; hidden_non_fee: number };
+        ).rows[0];
 
         expect(
           betweenM1AndM2,
@@ -1210,7 +1218,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(acceptedAfter).toEqual(acceptedBefore);
 
         const afterRows = (
-          await upgClient.query(
+          await upgClient.query<{
+            id: string;
+            name: string;
+            missionary_id: string | null;
+            goal_amount: number | null;
+            start_date: string | null;
+            end_date: string | null;
+            system_purpose: string | null;
+            fund_kind: string;
+            public_visibility: string;
+            restriction_class: string;
+          }>(
             `SELECT id, name, missionary_id, goal_amount::int AS goal_amount,
                     start_date::text AS start_date, end_date::text AS end_date,
                     system_purpose, fund_kind, public_visibility, restriction_class
@@ -1219,18 +1238,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY id`,
             [baseRows.map((r) => r.id)],
           )
-        ).rows as {
-          id: string;
-          name: string;
-          missionary_id: string | null;
-          goal_amount: number | null;
-          start_date: string | null;
-          end_date: string | null;
-          system_purpose: string | null;
-          fund_kind: string;
-          public_visibility: string;
-          restriction_class: string;
-        }[];
+        ).rows;
 
         for (const row of afterRows) {
           expect(row.fund_kind, row.name).not.toBe("organization");
@@ -1345,7 +1353,9 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
       expect(m, `cms.${table} DDL found`).toBeTruthy();
 
       return new Set(
-        [...m![1]!.matchAll(/^\s+"([a-z0-9_]+)"\s+/gm)].map((c) => c[1]!),
+        [...must(must(m)[1]).matchAll(/^\s+"([a-z0-9_]+)"\s+/gm)].map((c) =>
+          must(c[1]),
+        ),
       );
     };
 
@@ -1353,12 +1363,12 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     const cmsPagesVCols = extractCmsTableCols("_pages_v");
 
     const checkCmsQueryColumns = (label: string, text: string) => {
-      const pCols = [...text.matchAll(/\bp\.([a-z0-9_]+)\b/g)].map(
-        (m) => m[1]!,
+      const pCols = [...text.matchAll(/\bp\.([a-z0-9_]+)\b/g)].map((m) =>
+        must(m[1]),
       );
 
-      const vCols = [...text.matchAll(/\bv\.([a-z0-9_]+)\b/g)].map(
-        (m) => m[1]!,
+      const vCols = [...text.matchAll(/\bv\.([a-z0-9_]+)\b/g)].map((m) =>
+        must(m[1]),
       );
 
       expect(
@@ -1537,7 +1547,7 @@ describe.skipIf(!ADMIN_URL)(
 
       if (res.status !== 0) {
         throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
+          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
         );
       }
     };
@@ -1625,9 +1635,14 @@ describe.skipIf(!ADMIN_URL)(
           > = {};
 
           for (const sig of replacedSigs) {
-            const row = (
-              await client.query(
-                `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
+            const row = must(
+              (
+                await client.query<{
+                  definition: string;
+                  owner: string;
+                  acl: string[];
+                }>(
+                  `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                         pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                         ARRAY(
                           SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
@@ -1637,13 +1652,10 @@ describe.skipIf(!ADMIN_URL)(
                         ) AS acl
                    FROM pg_catalog.pg_proc AS p
                   WHERE p.oid = pg_catalog.to_regprocedure($1)`,
-                [sig],
-              )
-            ).rows[0] as {
-              definition: string;
-              owner: string;
-              acl: string[];
-            };
+                  [sig],
+                )
+              ).rows[0],
+            );
 
             expect(row, `function exists: ${sig}`).toBeTruthy();
             out[sig] = row;
@@ -1653,9 +1665,10 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const snapshotFundsAcl = async () => {
-          const tableAcl = (
-            await client.query(
-              `SELECT ARRAY(
+          const tableAcl = must(
+            (
+              await client.query<{ acl: string[] }>(
+                `SELECT ARRAY(
                         SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
                                || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                           FROM pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x
@@ -1663,11 +1676,12 @@ describe.skipIf(!ADMIN_URL)(
                       ) AS acl
                  FROM pg_catalog.pg_class AS c
                 WHERE c.oid = 'public.funds'::regclass`,
-            )
-          ).rows[0].acl as string[];
+              )
+            ).rows[0],
+          ).acl;
 
           const colAcls = (
-            await client.query(
+            await client.query<{ attname: string; acl: string[] }>(
               `SELECT a.attname,
                       ARRAY(
                         SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
@@ -1680,7 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
                   AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY a.attname`,
             )
-          ).rows as { attname: string; acl: string[] }[];
+          ).rows;
 
           return { tableAcl, colAcls };
         };
@@ -2363,7 +2377,7 @@ describe.skipIf(!ADMIN_URL)(
 
       if (res.status !== 0) {
         throw new Error(
-          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
+          `psql batch failed (${files.length} files, first=${path.basename(must(files[0]))}): ${res.stderr || res.stdout}`,
         );
       }
     };
@@ -2514,17 +2528,17 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const activeRows = (
-          await observer.query(
+          await observer.query<{
+            pid: number;
+            state: string | null;
+            wait_event_type: string | null;
+          }>(
             `SELECT pid, state, wait_event_type
                FROM pg_stat_activity
               WHERE datname = $1 AND application_name = $2`,
             [dbName, appName],
           )
-        ).rows as {
-          pid: number;
-          state: string;
-          wait_event_type: string | null;
-        }[];
+        ).rows;
 
         if (
           activeRows.length > 0 &&
@@ -2642,14 +2656,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(m2Res.code, `D1(b) M2 stderr=${m2Res.stderr}`).toBe(0);
 
         const entityAfterM2 = (
-          await live.query(
+          await live.query<{ tax_id: string | null; starters: number }>(
             `SELECT le.tax_id,
                     (SELECT count(*)::int FROM public.funds AS f
                       WHERE f.tenant_id = le.tenant_id AND f.legal_entity_id = le.id AND f.fund_kind = 'organization') AS starters
                FROM public.legal_entities AS le WHERE le.id = $1::uuid`,
             [entityId],
           )
-        ).rows[0] as { tax_id: string; starters: number };
+        ).rows[0];
 
         expect(entityAfterM2).toEqual({ tax_id: "12-3456789", starters: 1 });
 

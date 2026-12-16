@@ -27,6 +27,8 @@ import {
   receiptFileTemplate,
 } from "../../../../packages/api/src/receipt-files/template";
 import {
+  readBoolean,
+  readCommand,
   readDueReceipts,
   readInteger,
   readRow,
@@ -35,6 +37,15 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import type { Tables } from "@asym/database/types";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -60,8 +71,8 @@ type Claimed = {
   claim_token: string;
   attempt: number;
   stored: boolean;
-  facts: Record<string, unknown>;
-  lines: Record<string, unknown>[];
+  facts: ReturnType<typeof readRow>;
+  lines: ReturnType<typeof readRows>;
 };
 
 const STORAGE_DELETE_GUARD = `
@@ -84,7 +95,7 @@ function headerDown() {
   const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the Down").not.toBe(null);
 
-  const sql = block![1]!
+  const sql = must(must(block)[1])
     .split("\n")
     .map((line) => line.replace(/^--   /, ""))
     .join("\n");
@@ -92,7 +103,7 @@ function headerDown() {
   const body = /^BEGIN;\n([\s\S]*)\nCOMMIT;$/m.exec(sql);
   expect(body, "the Down's SQL runs in one transaction").not.toBe(null);
 
-  return { text, body: body![1]! };
+  return { text, body: must(must(body)[1]) };
 }
 
 function reissueDown() {
@@ -110,7 +121,7 @@ function reissueDown() {
     throw new Error("Missing receipt reissue Down");
   }
 
-  return body[1]!.replaceAll(/^-- /gm, "");
+  return must(body[1]).replaceAll(/^-- /gm, "");
 }
 
 function operatorReset(fileId: string) {
@@ -118,7 +129,7 @@ function operatorReset(fileId: string) {
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the operator words").not.toBe(null);
 
-  return block![1]!
+  return must(must(block)[1])
     .split("\n")
     .map((line) => line.replace(/^--   /, ""))
     .join("\n")
@@ -285,7 +296,11 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{
+          id: string;
+          tenant_id: string;
+          facts_version: number;
+        }>(
           `SELECT f.id, f.tenant_id, f.facts_version
              FROM public.gift_receipt_facts AS f
              JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
@@ -293,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as { id: string; tenant_id: string; facts_version: number }[];
+      ).rows;
     }
 
     async function filesOf(giftId: string) {
@@ -330,9 +345,32 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer.ok, answer.message).toBe(true);
-      const rows = (answer.rows[0]!.r as { rows: Claimed[] }).rows;
+      const { rows } = readCommand(answer.rows[0]);
 
-      return rows.filter((r) => r.tenant_id === tenant);
+      if (!Array.isArray(rows)) {
+        throw new TypeError("Expected a receipt file claim page");
+      }
+
+      return readRows(rows)
+        .filter((row) => row.tenant_id === tenant)
+        .map((row) => {
+          if (!Array.isArray(row.lines)) {
+            throw new TypeError("Expected receipt file lines");
+          }
+
+          return {
+            ...row,
+            id: readText(row.id),
+            tenant_id: readText(row.tenant_id),
+            template_version: readInteger(row.template_version),
+            storage_key: readText(row.storage_key),
+            claim_token: readText(row.claim_token),
+            attempt: readInteger(row.attempt),
+            stored: readBoolean(row.stored),
+            facts: readRow(row.facts),
+            lines: readRows(row.lines),
+          };
+        });
     }
 
     async function nextTenantClaim(tenant: string): Promise<Claimed[]> {
@@ -391,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    const r = (a: Attempt) => a.rows[0]?.r as Record<string, unknown>;
+    const r = (a: Attempt) => readCommand(a.rows[0]);
 
     async function partyOf(workerId: string) {
       await role(db, null);
@@ -448,7 +486,10 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{
+          facts_version: number;
+          lines_snapshot: ReturnType<typeof readRows>;
+        }>(
           `SELECT f.facts_version, f.lines_snapshot
              FROM public.gift_receipt_facts AS f
              JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
@@ -456,10 +497,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as {
-        facts_version: number;
-        lines_snapshot: Record<string, unknown>[];
-      }[];
+      ).rows;
     }
 
     async function olderVersion(factsId: string, lines: unknown[]) {
@@ -483,7 +521,7 @@ describe.skipIf(!ADMIN_URL)(
       const template = receiptFileTemplate(row.template_version);
       expect(template).not.toBe(null);
 
-      return template!(
+      return must(template)(
         receiptFileInputSchema.parse({ facts: row.facts, lines: row.lines }),
       ).html;
     }
@@ -503,7 +541,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(files).toEqual([
           expect.objectContaining({
             tenant_id: fx.A.tenant,
-            facts_id: facts[0]!.id,
+            facts_id: must(facts[0]).id,
             template_version: 1,
             status: "pending",
             pending_reason: "awaiting_render",
@@ -511,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
             attempts: 0,
           }),
         ]);
-        expect(files[0]!.storage_key).toBe(
+        expect(must(files[0]).storage_key).toBe(
           `${fx.A.tenant}/${readRowId(files[0])}.pdf`,
         );
       }));
@@ -549,30 +587,28 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         await first(fx.A.tenant);
 
-        const [one] = await claim(1, fx.A.tenant);
+        const one = must((await claim(1, fx.A.tenant))[0]);
         expect(one).toMatchObject({ attempt: 1, stored: false });
         await expect(claim(1, fx.A.tenant)).resolves.toEqual([]);
-        await lapse(one!.id);
-        const [two] = await claim(1, fx.A.tenant);
-        expect(two).toMatchObject({ id: one!.id, attempt: 2, stored: false });
-        expect(two!.claim_token).not.toBe(one!.claim_token);
-        expect(two!.storage_key).toBe(`${fx.A.tenant}/${one!.id}.pdf`);
+        await lapse(one.id);
+        const two = must((await claim(1, fx.A.tenant))[0]);
+        expect(two).toMatchObject({ id: one.id, attempt: 2, stored: false });
+        expect(two.claim_token).not.toBe(one.claim_token);
+        expect(two.storage_key).toBe(`${fx.A.tenant}/${one.id}.pdf`);
 
-        expect(
-          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "object_mismatch" });
-        await store(two!.storage_key, 1200);
-        expect(
-          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "stale_claim" });
-        expect(r(await finish(one!.id, two!.claim_token, HASH_A, 999))).toEqual(
-          {
-            outcome: "object_mismatch",
-          },
-        );
-        expect(
-          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "ready" });
+        expect(r(await finish(one.id, two.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "object_mismatch",
+        });
+        await store(two.storage_key, 1200);
+        expect(r(await finish(one.id, one.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "stale_claim",
+        });
+        expect(r(await finish(one.id, two.claim_token, HASH_A, 999))).toEqual({
+          outcome: "object_mismatch",
+        });
+        expect(r(await finish(one.id, two.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "ready",
+        });
         await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "ready",
@@ -581,17 +617,17 @@ describe.skipIf(!ADMIN_URL)(
             byte_size: 1200,
           }),
         ]);
-        expect(
-          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "already_ready" });
-        const conflict = await finish(one!.id, two!.claim_token, HASH_B, 1200);
+        expect(r(await finish(one.id, two.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "already_ready",
+        });
+        const conflict = await finish(one.id, two.claim_token, HASH_B, 1200);
         expect(conflict).toMatchObject({ ok: false, code: "23514" });
         await role(db, null);
 
         const frozen = await attempt(
           db,
           "UPDATE public.gift_receipt_files SET sha256 = $2 WHERE id = $1",
-          [one!.id, HASH_B],
+          [one.id, HASH_B],
         );
 
         expect(frozen).toMatchObject({ ok: false, code: "55000" });
@@ -608,26 +644,26 @@ describe.skipIf(!ADMIN_URL)(
 
         await approved(financeA, id);
         await first(fx.A.tenant);
-        const [one] = await claim(1, fx.A.tenant);
+        const one = must((await claim(1, fx.A.tenant))[0]);
 
         await role(db, null);
         await db.query(
           `INSERT INTO storage.objects (bucket_id, name, metadata)
            VALUES ('gift-files', $1, jsonb_build_object('mimetype', 'application/pdf'))`,
-          [one!.storage_key],
+          [one.storage_key],
         );
-        expect(
-          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "object_mismatch" });
+        expect(r(await finish(one.id, one.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "object_mismatch",
+        });
 
         await role(db, null);
         await db.query(
           "UPDATE storage.objects SET metadata = NULL WHERE bucket_id = 'gift-files' AND name = $1",
-          [one!.storage_key],
+          [one.storage_key],
         );
-        expect(
-          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "object_mismatch" });
+        expect(r(await finish(one.id, one.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "object_mismatch",
+        });
         await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({ status: "rendering", sha256: null }),
         ]);
@@ -635,11 +671,11 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query(
           "UPDATE storage.objects SET metadata = jsonb_build_object('size', 1200) WHERE bucket_id = 'gift-files' AND name = $1",
-          [one!.storage_key],
+          [one.storage_key],
         );
-        expect(
-          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
-        ).toEqual({ outcome: "ready" });
+        expect(r(await finish(one.id, one.claim_token, HASH_A, 1200))).toEqual({
+          outcome: "ready",
+        });
       }));
 
     it("(d) an interrupted upload, a lapsed claim whose object is stored, is offered as stored, also past its third attempt, up to the sixth; past it the file is parked as render_failed, its stored object is left, and the operator words recover it from the stored bytes", () =>
@@ -661,16 +697,16 @@ describe.skipIf(!ADMIN_URL)(
             WHERE id = $1`,
           [readRow(file).id],
         );
-        await store(file!.storage_key as string, 800);
+        await store(readText(readRow(file).storage_key), 800);
 
         for (const expected of [4, 5, 6]) {
-          const [again] = await claim(25, fx.A.tenant);
+          const again = must((await claim(25, fx.A.tenant))[0]);
           expect(again).toMatchObject({
             id: readRow(file).id,
             stored: true,
             attempt: expected,
           });
-          await lapse(again!.id);
+          await lapse(again.id);
         }
 
         await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
@@ -692,15 +728,15 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ n: 1 }]);
 
         await db.query(operatorReset(readRowId(file)));
-        const [back] = await claim(25, fx.A.tenant);
+        const back = must((await claim(25, fx.A.tenant))[0]);
         expect(back).toMatchObject({
           id: readRow(file).id,
           stored: true,
           attempt: 1,
         });
-        expect(
-          r(await finish(back!.id, back!.claim_token, HASH_A, 800)),
-        ).toEqual({ outcome: "ready" });
+        expect(r(await finish(back.id, back.claim_token, HASH_A, 800))).toEqual(
+          { outcome: "ready" },
+        );
       }));
 
     it("(d) a file that failed is not chosen again on any run, even with an object stored at its key: render_failed and template_unknown stay as they are until a person resets them", () =>
@@ -714,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [file] = await filesOf(id);
-        await store(file!.storage_key as string, 800);
+        await store(readText(readRow(file).storage_key), 800);
 
         for (const [reason, attempts] of [
           ["render_failed", 3],
@@ -753,10 +789,11 @@ describe.skipIf(!ADMIN_URL)(
           "awaiting_render",
           "render_failed",
         ]) {
-          const [c] = await nextTenantClaim(fx.A.tenant);
-          expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
-            { outcome: "pending", reason: expected },
-          );
+          const c = must((await nextTenantClaim(fx.A.tenant))[0]);
+          expect(r(await fail(c.id, c.claim_token, "render_failed"))).toEqual({
+            outcome: "pending",
+            reason: expected,
+          });
 
           if (expected === "awaiting_render") {
             await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
@@ -765,10 +802,10 @@ describe.skipIf(!ADMIN_URL)(
               (
                 await db.query(
                   "UPDATE public.gift_receipt_files SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id=$1 AND next_attempt_at BETWEEN clock_timestamp() + interval '29 minutes' AND clock_timestamp() + interval '31 minutes' RETURNING id",
-                  [c!.id],
+                  [c.id],
                 )
               ).rows,
-            ).toEqual([{ id: c!.id }]);
+            ).toEqual([{ id: c.id }]);
           }
         }
 
@@ -783,14 +820,14 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query(operatorReset(readRowId(file)));
         await first(fx.A.tenant);
-        const [back] = await nextTenantClaim(fx.A.tenant);
+        const back = must((await nextTenantClaim(fx.A.tenant))[0]);
         expect(back).toMatchObject({ id: readRow(file).id, attempt: 1 });
 
-        await lapse(back!.id);
+        await lapse(back.id);
         await role(db, null);
         await db.query(
           "UPDATE public.gift_receipt_files SET attempts = 3 WHERE id = $1",
-          [back!.id],
+          [back.id],
         );
         await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
         await expect(filesOf(id)).resolves.toEqual([
@@ -811,14 +848,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await approved(financeA, id);
         await first(fx.A.tenant);
-        const [c] = await claim(1, fx.A.tenant);
-        expect(c!.template_version).toBe(1);
+        const c = must((await claim(1, fx.A.tenant))[0]);
+        expect(c.template_version).toBe(1);
 
-        expect(
-          r(await fail(c!.id, c!.claim_token, "template_unknown")),
-        ).toEqual({ outcome: "pending", reason: "template_unknown" });
+        expect(r(await fail(c.id, c.claim_token, "template_unknown"))).toEqual({
+          outcome: "pending",
+          reason: "template_unknown",
+        });
         await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
-        expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual({
+        expect(r(await fail(c.id, c.claim_token, "render_failed"))).toEqual({
           outcome: "stale_claim",
         });
       }));
@@ -838,14 +876,14 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         await first(fx.A.tenant);
 
-        const [v1] = await claim(1, fx.A.tenant);
-        expect(v1!.facts).toMatchObject({
+        const v1 = must((await claim(1, fx.A.tenant))[0]);
+        expect(v1.facts).toMatchObject({
           facts_version: 1,
           fact_reason: "initial",
           issuer_tax_id: TAX_ID,
           total_amount_cents: 5000,
         });
-        expect(v1!.lines).toEqual([
+        expect(v1.lines).toEqual([
           {
             line_number: 1,
             amount_cents: 2500,
@@ -869,11 +907,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(JSON.stringify(v1)).not.toContain(FREE_TEXT);
-        expect(r(await fail(v1!.id, v1!.claim_token, "render_failed"))).toEqual(
-          { outcome: "pending", reason: "awaiting_render" },
-        );
+        expect(r(await fail(v1.id, v1.claim_token, "render_failed"))).toEqual({
+          outcome: "pending",
+          reason: "awaiting_render",
+        });
 
-        const [facts] = await factsOf(id);
+        const facts = must((await factsOf(id))[0]);
         await role(db, null);
         await db.query(
           `INSERT INTO public.gift_receipt_facts (
@@ -887,7 +926,7 @@ describe.skipIf(!ADMIN_URL)(
                   $2::jsonb
              FROM public.gift_receipt_facts WHERE id = $1`,
           [
-            facts!.id,
+            facts.id,
             JSON.stringify([
               {
                 line_number: 1,
@@ -932,11 +971,11 @@ describe.skipIf(!ADMIN_URL)(
         expect((await factsOf(id)).map((f) => f.facts_version)).toEqual([
           1, 2, 3,
         ]);
-        expect(claimed[0]!.facts).toMatchObject({
+        expect(must(claimed[0]).facts).toMatchObject({
           facts_version: 3,
           fact_reason: "worker_restricted",
         });
-        expect(claimed[0]!.lines).toEqual([
+        expect(must(claimed[0]).lines).toEqual([
           {
             line_number: 1,
             amount_cents: 2500,
@@ -975,8 +1014,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await approved(financeA, id);
-        const [facts] = await factsOf(id);
-        await olderVersion(facts!.id, [
+        const facts = must((await factsOf(id))[0]);
+        await olderVersion(facts.id, [
           {
             line_number: 1,
             amount_cents: 2500,
@@ -1006,17 +1045,17 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(await partyOf(w), ALIAS, true);
         await first(fx.A.tenant);
 
-        const [c] = await nextTenantClaim(fx.A.tenant);
-        expect(c!.facts).toMatchObject({
+        const c = must((await nextTenantClaim(fx.A.tenant))[0]);
+        expect(c.facts).toMatchObject({
           facts_version: 3,
           fact_reason: "worker_restricted",
         });
-        expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
+        expect(c.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", null],
           ["worker", null],
           ["organization", "General Fund"],
         ]);
-        const html = printed(c!);
+        const html = printed(c);
         expect(html).toContain("Project");
 
         for (const withheld of [ALIAS, FREE_TEXT, "Rest1 worker"]) {
@@ -1027,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(history.slice(0, -1)).toEqual(frozen);
         expect(
           history.at(-1)?.lines_snapshot.map((line) => line.label),
-        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
+        ).toEqual(c.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 2, because a restricted version-2 file is a template-2 row)", () =>
@@ -1048,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         const frozen = await snapshotsOf(id);
         expect(
-          frozen[0]!.lines_snapshot.map((l) => [l.missionary_id, l.label]),
+          must(frozen[0]).lines_snapshot.map((l) => [l.missionary_id, l.label]),
         ).toEqual([
           [quiet.id, "Frozen Quiet"],
           [hidden.id, "Frozen Hidden"],
@@ -1058,17 +1097,17 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(hidden.party, "Hidden partner", true);
         await first(fx.A.tenant);
 
-        const [c] = await nextTenantClaim(fx.A.tenant);
-        expect(c!.facts).toMatchObject({
+        const c = must((await nextTenantClaim(fx.A.tenant))[0]);
+        expect(c.facts).toMatchObject({
           facts_version: 2,
           fact_reason: "worker_restricted",
         });
-        expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
+        expect(c.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", "Quiet partner"],
           ["worker", null],
           ["worker", "Frozen Open"],
         ]);
-        const html = printed(c!);
+        const html = printed(c);
         expect(html).toContain("Quiet partner");
         expect(html).toContain("Project");
         expect(html).toContain("Frozen Open");
@@ -1085,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(history.slice(0, -1)).toEqual(frozen);
         expect(
           history.at(-1)?.lines_snapshot.map((line) => line.label),
-        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
+        ).toEqual(c.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
@@ -1140,7 +1179,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(held.ok, held.message).toBe(true);
-        expect(r(held).held as number).toBeGreaterThanOrEqual(1);
+        expect(r(held).held).toBeGreaterThanOrEqual(1);
         await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
@@ -1170,13 +1209,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await approved(financeA, correctedGift);
         await role(db, null);
-        const [corrV1] = await factsOf(correctedGift);
+        const corrV1 = must((await factsOf(correctedGift))[0]);
         await db.query(
           `INSERT INTO public.gift_receipt_facts
            SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
              to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
            FROM public.gift_receipt_facts f WHERE id=$1`,
-          [corrV1!.id],
+          [corrV1.id],
         );
 
         const held = await asService(
@@ -1256,17 +1295,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const key = (
-          await db.query(
+          await db.query<{ attgenerated: string; expr: string }>(
             `SELECT attgenerated, pg_get_expr(d.adbin, d.adrelid) AS expr
                FROM pg_attribute AS a
                JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
               WHERE a.attrelid = 'public.gift_receipt_files'::regclass AND a.attname = 'storage_key'`,
           )
-        ).rows as { attgenerated: string; expr: string }[];
+        ).rows;
 
         expect(key).toHaveLength(1);
-        expect(key[0]!.attgenerated).toBe("s");
-        expect(key[0]!.expr.replaceAll(/[()\s]/g, "")).toBe(
+        expect(must(key[0]).attgenerated).toBe("s");
+        expect(must(key[0]).expr.replaceAll(/[()\s]/g, "")).toBe(
           "tenant_id::text||'/'::text||id::text||'.pdf'::text",
         );
 
@@ -1313,13 +1352,13 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const exec = (
-          await db.query(
+          await db.query<{ fn: string; role: string; can: boolean }>(
             `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
                FROM unnest($1::text[]) AS f, unnest($2::text[]) AS r
               ORDER BY 1, 2`,
             [fns, roles],
           )
-        ).rows as { fn: string; role: string; can: boolean }[];
+        ).rows;
 
         expect(
           exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
@@ -1333,7 +1372,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const tableGrants = async () =>
           (
-            await db.query(
+            await db.query<{ grantee: string; privilege_type: string }>(
               `SELECT COALESCE(g.rolname, 'PUBLIC') AS grantee, a.privilege_type
                  FROM pg_catalog.pg_class AS c
                  CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS a
@@ -1368,7 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
       "stops the reissue migration atomically when the financial claim prerequisite is %s",
       async (variant) => {
         const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
-        const replay = await openMailReplay(ADMIN_URL!, file);
+        const replay = await openMailReplay(ADMIN_URL, file);
         const catalog = new Client({ connectionString: replay.url });
 
         try {
@@ -1376,11 +1415,14 @@ describe.skipIf(!ADMIN_URL)(
           const signature = "private.posted_receipt_claim_current(uuid,uuid)";
 
           if (
-            (
-              await catalog.query("SELECT to_regprocedure($1) AS oid", [
-                signature,
-              ])
-            ).rows[0].oid
+            must(
+              (
+                await catalog.query<{ oid: string | null }>(
+                  "SELECT to_regprocedure($1) AS oid",
+                  [signature],
+                )
+              ).rows[0],
+            ).oid
           ) {
             await catalog.query(
               `ALTER FUNCTION ${
@@ -1495,7 +1537,7 @@ describe.skipIf(!ADMIN_URL)(
             mail_disposition: "held",
           },
           {
-            previous_facts_id: (await factsOf(id))[0]!.id,
+            previous_facts_id: must((await factsOf(id))[0]).id,
             mail_reason: "label",
             mail_disposition: null,
           },
@@ -1522,13 +1564,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await approved(financeA, id);
         await first(fx.A.tenant);
-        const [old] = await claim(1, fx.A.tenant);
+        const old = must((await claim(1, fx.A.tenant))[0]);
         expect(old).toBeDefined();
         await withhold(await partyOf(w), ALIAS, true);
-        await store(old!.storage_key, 120);
+        await store(old.storage_key, 120);
         expect(
-          r(await finish(old!.id, old!.claim_token, "a".repeat(64), 120))
-            .outcome,
+          r(await finish(old.id, old.claim_token, "a".repeat(64), 120)).outcome,
         ).toBe("stale_claim");
         await claim(25, fx.A.tenant);
         await claim(25, fx.A.tenant);
@@ -1555,7 +1596,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await inTx(db, async () => {
-          const guard = reissueDown().split("DO $guard$")[0]!;
+          const guard = must(reissueDown().split("DO $guard$")[0]);
           await db.query(guard);
           await writer.query("BEGIN");
 
@@ -1583,28 +1624,28 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await approved(financeA, gift);
-        const [fact] = await factsOf(gift);
+        const fact = must((await factsOf(gift))[0]);
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
         expect(
           (
             await db.query(
               "DELETE FROM private.receipt_reissues WHERE previous_facts_id=$1 RETURNING previous_facts_id",
-              [fact!.id],
+              [fact.id],
             )
           ).rows,
-        ).toEqual([{ previous_facts_id: fact!.id }]);
+        ).toEqual([{ previous_facts_id: fact.id }]);
 
         const before = (
-          await db.query(
+          await db.query<Pick<Tables<"gift_receipt_facts">, "id">>(
             "SELECT id FROM public.gift_receipt_facts WHERE id<$1 ORDER BY id DESC LIMIT 2",
-            [fact!.id],
+            [fact.id],
           )
         ).rows;
 
         await db.query(
           "UPDATE private.receipt_reissue_rollout SET ceiling=$1,last_id=$2,finished=false WHERE singleton",
-          [fact!.id, before[1]?.id ?? null],
+          [fact.id, before[1]?.id ?? null],
         );
 
         for (let page = 0; page < 3; page++) {
@@ -1617,7 +1658,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT last_id,finished FROM private.receipt_reissue_rollout WHERE singleton",
             )
           ).rows,
-        ).toEqual([{ last_id: fact!.id, finished: true }]);
+        ).toEqual([{ last_id: fact.id, finished: true }]);
 
         const due = readInteger(
           readRow(
@@ -1639,15 +1680,15 @@ describe.skipIf(!ADMIN_URL)(
         const lookup =
           "SELECT successor_facts_id FROM private.receipt_reissues WHERE tenant_id=$1 AND previous_facts_id=$2";
 
-        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
-          { successor_facts_id: facts[1]!.id },
+        expect((await db.query(lookup, [fx.A.tenant, fact.id])).rows).toEqual([
+          { successor_facts_id: must(facts[1]).id },
         ]);
         await expect(attempt(db, reissueDown())).resolves.toMatchObject({
           ok: false,
           code: "55000",
         });
-        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
-          { successor_facts_id: facts[1]!.id },
+        expect((await db.query(lookup, [fx.A.tenant, fact.id])).rows).toEqual([
+          { successor_facts_id: must(facts[1]).id },
         ]);
         await expect(factsOf(gift)).resolves.toEqual(facts);
       }));
@@ -1663,30 +1704,30 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, gift);
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
-        const [base] = await factsOf(gift);
+        const base = must((await factsOf(gift))[0]);
         await db.query("SELECT private.process_receipt_reissues(25)");
-        const [, safe] = await factsOf(gift);
+        const safe = must((await factsOf(gift))[1]);
         expect(safe).toBeDefined();
         expect(
           (
             await db.query(
               "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1 RETURNING facts_id",
-              [safe!.id, HASH_A],
+              [safe.id, HASH_A],
             )
           ).rows,
-        ).toEqual([{ facts_id: safe!.id }]);
+        ).toEqual([{ facts_id: safe.id }]);
         await db.query(
           `INSERT INTO public.gift_receipt_facts
           SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
             to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
           FROM public.gift_receipt_facts f WHERE id=$1`,
-          [safe!.id],
+          [safe.id],
         );
         expect(
           (
             await db.query(
               "SELECT authz.receipt_version_obsolete($1,$2,$3) AS obsolete",
-              [fx.A.tenant, gift, safe!.id],
+              [fx.A.tenant, gift, safe.id],
             )
           ).rows,
         ).toEqual([{ obsolete: true }]);
@@ -1703,7 +1744,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(
-            due.some((row: { facts_id: string }) => row.facts_id === safe!.id),
+            due.some((row: { facts_id: string }) => row.facts_id === safe.id),
           ).toBe(false);
         }
 
@@ -1711,7 +1752,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
-              [base!.id],
+              [base.id],
             )
           ).rows,
         ).toEqual([{ mail_disposition: "ineligible" }]);
@@ -1759,11 +1800,11 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
         await db.query("SELECT private.process_receipt_reissues(25)");
-        const [, safe] = await factsOf(reissueGift);
+        const safe = must((await factsOf(reissueGift))[1]);
         expect(safe).toBeDefined();
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",
-          [safe!.id, HASH_A],
+          [safe.id, HASH_A],
         );
 
         const zero = r(
@@ -1780,11 +1821,11 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(swept.rows as unknown[]).toHaveLength(2);
+        expect(swept.rows).toHaveLength(2);
         expect(swept.reissues).toContainEqual({
           tenant_id: fx.A.tenant,
           staged_gift_id: reissueGift,
-          facts_id: safe!.id,
+          facts_id: safe.id,
         });
       }));
 
@@ -1805,15 +1846,15 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
 
-        const [failedBase] = await factsOf(failedGift);
-        const [sentBase] = await factsOf(sentGift);
+        const failedBase = must((await factsOf(failedGift))[0]);
+        const sentBase = must((await factsOf(sentGift))[0]);
         await db.query("SELECT private.process_receipt_reissues(25)");
         const [, failedSafe] = await factsOf(failedGift);
         const [, sentSafe] = await factsOf(sentGift);
         expect(failedSafe).toBeDefined();
         expect(sentSafe).toBeDefined();
 
-        for (const safe of [failedSafe!, sentSafe!]) {
+        for (const safe of [must(failedSafe), must(sentSafe)]) {
           await db.query(
             "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",
             [safe.id, HASH_A],
@@ -1857,7 +1898,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (firstSweep.reissues as { staged_gift_id: string }[]).filter(
+          readDueReceipts(firstSweep.reissues).filter(
             (row) =>
               row.staged_gift_id === failedGift ||
               row.staged_gift_id === sentGift,
@@ -1868,16 +1909,16 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "SELECT previous_facts_id, mail_disposition FROM private.receipt_reissues WHERE previous_facts_id = ANY($1::uuid[]) ORDER BY previous_facts_id",
-              [[failedBase!.id, sentBase!.id]],
+              [[failedBase.id, sentBase.id]],
             )
           ).rows,
         ).toEqual(
           [
             {
-              previous_facts_id: failedBase!.id,
+              previous_facts_id: failedBase.id,
               mail_disposition: "uncertain",
             },
-            { previous_facts_id: sentBase!.id, mail_disposition: "uncertain" },
+            { previous_facts_id: sentBase.id, mail_disposition: "uncertain" },
           ].sort((a, b) =>
             a.previous_facts_id.localeCompare(b.previous_facts_id),
           ),
@@ -1899,7 +1940,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const openHold = (
-          await db.query(
+          await db.query<Pick<Tables<"staged_gift_holds">, "id">>(
             "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id=$1 AND resolved_at IS NULL",
             [freshGift],
           )
@@ -1916,7 +1957,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await approved(financeA, freshGift);
         await role(db, null);
-        const [freshBase] = await factsOf(freshGift);
+        const freshBase = must((await factsOf(freshGift))[0]);
 
         const freshPostedId = readRowId(
           (
@@ -1934,7 +1975,7 @@ describe.skipIf(!ADMIN_URL)(
              SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
                to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','worker_restricted'))).*
              FROM public.gift_receipt_facts f WHERE id=$1 RETURNING id`,
-              [freshBase!.id],
+              [freshBase.id],
             )
           ).rows[0],
         );
@@ -1946,7 +1987,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `INSERT INTO private.receipt_reissues (tenant_id, posted_gift_id, previous_facts_id, successor_facts_id, requested_at, completed_at, mail_disposition)
            VALUES ($1, $2, $3, $4, clock_timestamp() + interval '1 hour', clock_timestamp(), NULL)`,
-          [fx.A.tenant, freshPostedId, freshBase!.id, freshSafeId],
+          [fx.A.tenant, freshPostedId, freshBase.id, freshSafeId],
         );
 
         const prioritized = r(
@@ -1972,7 +2013,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(recovered.reissues).toContainEqual({
           tenant_id: fx.A.tenant,
           staged_gift_id: failedGift,
-          facts_id: failedSafe!.id,
+          facts_id: must(failedSafe).id,
         });
         expect(recovered.reissues).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: sentGift }),
@@ -1982,7 +2023,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
-              [failedBase!.id],
+              [failedBase.id],
             )
           ).rows,
         ).toEqual([{ mail_disposition: null }]);
@@ -1990,7 +2031,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
-              [sentBase!.id],
+              [sentBase.id],
             )
           ).rows,
         ).toEqual([{ mail_disposition: "staff" }]);

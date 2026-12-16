@@ -35,7 +35,15 @@ import {
   reviewKey,
   reviewLater,
 } from "../issue-2680/later-gate-data";
-import { readRows } from "./postgres-result";
+import { readRow, readText, readRows } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const BUILD_TIMEOUT = 900_000;
 
@@ -64,6 +72,28 @@ type Answer = { code: string | null; message?: string; detail?: string };
 const readJson = (file: string) =>
   JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
+function describeRefusal(error: unknown) {
+  const { code, message } = readRow(error);
+
+  return `${String(code)} ${String(message)}`;
+}
+
+function catalogSnapshot(catalog: unknown) {
+  const catalogRows = readRow(catalog).rows;
+
+  if (!Array.isArray(catalogRows)) {
+    throw new TypeError("Expected PostgreSQL catalog rows");
+  }
+
+  const firstRow: unknown = catalogRows[0];
+
+  if (!Array.isArray(firstRow)) {
+    throw new TypeError("Expected a PostgreSQL catalog row");
+  }
+
+  return readRow(JSON.parse(readText(firstRow[0])));
+}
+
 const migrationText = () => readFileSync(MIGRATION, "utf-8");
 
 const forwardBody = () => {
@@ -73,7 +103,7 @@ const forwardBody = () => {
     throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
   }
 
-  return m[1]!;
+  return must(m[1]);
 };
 
 const downStatements = () => {
@@ -123,7 +153,7 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     expect(locks.map((m) => m[1])).toEqual(WRITERS_ORDER);
     const triggers = [...body.matchAll(/^CREATE TRIGGER (\w+)_no_truncate$/gm)];
     expect(triggers.map((m) => m[1])).toEqual(WRITERS_ORDER);
-    expect(locks.at(-1)!.index!).toBeLessThan(
+    expect(must(locks.at(-1)).index).toBeLessThan(
       body.indexOf("REVOKE TRUNCATE, REFERENCES, TRIGGER"),
     );
   });
@@ -133,13 +163,13 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     const lock = /LOCK TABLE ([\w.,\s]+) IN ACCESS EXCLUSIVE MODE;/.exec(down);
     expect(lock).not.toBeNull();
     expect(
-      lock![1]!
+      must(must(lock)[1])
         .split(",")
         .map((t) => t.trim())
         .sort(),
     ).toEqual(SEALED.map((t) => `public.${t}`).sort());
     const check = down.indexOf("DO $$");
-    expect(lock!.index).toBeLessThan(check);
+    expect(must(lock).index).toBeLessThan(check);
     const guard = down.slice(check, down.indexOf("$$;", check));
 
     for (const table of SEALED) {
@@ -190,16 +220,18 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const lineRows = async () =>
-      (
-        await rows(
-          `SELECT (SELECT count(*) FROM public.staged_gifts WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gifts,
+      readRow(
+        (
+          await rows(
+            `SELECT (SELECT count(*) FROM public.staged_gifts WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gifts,
                   (SELECT count(*) FROM public.staged_gift_allocations WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gift_allocations,
                   (SELECT count(*) FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS donations,
                   (SELECT count(*) FROM public.donation_intake_lines WHERE tenant_id = $1)::int AS donation_intake_lines,
                   (SELECT count(*) FROM public.payment_observations WHERE tenant_id = $1)::int AS payment_observations`,
-          [fx.A.tenant],
-        )
-      )[0];
+            [fx.A.tenant],
+          )
+        )[0],
+      );
 
     beforeAll(async () => {
       replay = await new Replay(ADMIN_URL, true).build();
@@ -454,11 +486,8 @@ describe.skipIf(!ADMIN_URL)(
            GRANT CREATE ON SCHEMA platform TO service_role;`,
         );
 
-        const snapshot = JSON.parse(
-          String(
-            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-          ),
-        );
+        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
@@ -503,11 +532,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(plant);
 
-        const snapshot = JSON.parse(
-          String(
-            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-          ),
-        );
+        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
@@ -535,11 +561,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(
-            () => null,
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+          .then(() => null, describeRefusal);
 
         await db.query("ROLLBACK TO SAVEPOINT acc2841_assert");
         expect(refused).toBe(
@@ -560,11 +582,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(
-            () => null,
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+          .then(() => null, describeRefusal);
 
         expect(refused).toBe(
           "P0001 AL-2681: service_role still holds CREATE on schema: authz",
@@ -618,11 +636,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        const refused = await db.query(downStatements()).then(
-          () => null,
-          (error: { code?: string; message?: string }) =>
-            `${error.code} ${error.message}`,
-        );
+        const refused = await db
+          .query(downStatements())
+          .then(() => null, describeRefusal);
 
         expect(refused).toBe(
           "55000 Down of 20261126190000 refused: a line-based row exists",
@@ -704,11 +720,9 @@ describe.skipIf(!ADMIN_URL)(
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT TRUNCATE, TRIGGER ON TABLES TO service_role;`,
       );
 
-      const failure = await db.query(migrationText()).then(
-        () => null,
-        (error: { code?: string; message?: string }) =>
-          `${error.code} ${error.message}`,
-      );
+      const failure = await db
+        .query(migrationText())
+        .then(() => null, describeRefusal);
 
       if (failure !== null) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -929,7 +943,7 @@ describe.skipIf(!ADMIN_URL)(
           (f.detail ?? "").startsWith('policy "field_policies_read"'));
 
       expect(
-        gate.failures
+        readRows(gate.failures)
           .filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
       ).toEqual([

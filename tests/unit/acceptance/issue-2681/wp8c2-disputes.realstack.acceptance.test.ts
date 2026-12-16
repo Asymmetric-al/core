@@ -1230,10 +1230,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const claim = () =>
         command(db, "select public.claim_deferred_dispute($1) r", [e.id]);
 
-      const reduce = (attempt: unknown) =>
+      const reduce = (attemptNumber: unknown) =>
         command(db, "select public.reduce_deferred_dispute($1,$2) r", [
           e.id,
-          attempt,
+          attemptNumber,
         ]);
 
       const disputeState = async () =>
@@ -1387,7 +1387,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         mail: mailDeps(ADMIN_URL, fake.send),
       }).then(
         () => null,
-        (error: Error) => error.message,
+        (error: unknown) => readRow(error).message,
       );
 
       try {
