@@ -29,6 +29,7 @@ import {
   seedDonor,
   seedForeignDonorBatch,
   setupPostingSuite,
+  staleOf,
 } from "./wp13-3-harness";
 import type { SealedBatch } from "./wp13-3-harness";
 
@@ -471,10 +472,6 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]?.id,
       );
-    }
-
-    function staleOf(result: Awaited<ReturnType<typeof commitSealed>>) {
-      return result.ok ? result.value.state : [result.code, result.message];
     }
 
     it("refuses with dry_run_stale a dry run of any source sealed before another batch of the organization started or finished its reversal", async () => {

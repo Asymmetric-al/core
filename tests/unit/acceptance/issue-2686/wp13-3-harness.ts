@@ -477,6 +477,10 @@ export function annualActivity(
   );
 }
 
+export function staleOf(result: Awaited<ReturnType<typeof commitSealed>>) {
+  return result.ok ? result.value.state : [result.code, result.message];
+}
+
 export function setupPostingSuite() {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const createdTenants: string[] = [];
