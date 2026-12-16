@@ -9,8 +9,17 @@ import { toast } from "sonner";
 import { serveWorkspace } from "./layout-shell";
 import { getQueryClient } from "@asym/database/providers";
 import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
-import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  DonorsPageViewProvider,
+  useDonorsPageViewFields,
+} from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
@@ -35,15 +44,28 @@ const router = {
 const client = getQueryClient();
 const key = ["donors", "missionary", "missionary-1", "redacted"];
 
-function page() {
+function PartnerStatus() {
+  const { status } = useDonorsPageViewFields();
+
+  if (status.isLoading || status.error) {
+    return null;
+  }
+
+  return (
+    <button type="button" onClick={status.refusedNotSetUp}>
+      {status.notSetUp ? "Not set up" : "Refuse partner write"}
+    </button>
+  );
+}
+
+function page(search = "partner=gone-partner") {
   return (
     <AppRouterContext value={router}>
       <PathnameContext value="/donors">
-        <SearchParamsContext
-          value={new URLSearchParams("partner=gone-partner")}
-        >
+        <SearchParamsContext value={new URLSearchParams(search)}>
           <QueryClientProvider client={client}>
             <DonorsPageViewProvider>
+              <PartnerStatus />
               <OpenPartnerFromLink />
             </DonorsPageViewProvider>
           </QueryClientProvider>
@@ -78,7 +100,7 @@ function refuse() {
     .setState({ status: "error", error, fetchStatus: "idle" });
 }
 
-async function renderPage() {
+async function renderPage(search?: string) {
   client.setQueryDefaults(key, {
     retry: false,
     retryOnMount: false,
@@ -116,10 +138,18 @@ async function renderPage() {
       return new Promise<Response>(() => {});
     }
 
+    if (
+      search === "" &&
+      path === "/api/missionary/donors?limit=50&offset=0" &&
+      (init.method ?? "GET") === "GET"
+    ) {
+      return new Promise<Response>(() => {});
+    }
+
     throw new Error(`Unexpected partner request ${path}`);
   });
 
-  return await act(async () => render(page()));
+  return await act(async () => render(page(search)));
 }
 
 beforeEach(() => {
@@ -134,12 +164,32 @@ afterEach(() => {
   client.clear();
 });
 
-test("2884 F5: while the notice replaces Partners, a link to a partner raises no toast and starts nothing (red: “That partner isn’t in your list any more.” under the notice)", async () => {
+test("a refused initial Partners read does not consume a pending partner link", async () => {
   const initial = new Set(toast.getHistory());
   await renderPage();
-  await new Promise((resolve) => {
-    setTimeout(resolve, 10);
+  expect(client.getQueryState(key)?.error).toMatchObject({
+    status: 409,
+    code: "WORKER_RECORD_NOT_SET_UP",
   });
+  expect(toast.getHistory().filter((item) => !initial.has(item))).toHaveLength(
+    0,
+  );
+  expect(fixture.loadMore).not.toHaveBeenCalled();
+  expect(fixture.replace).not.toHaveBeenCalled();
+});
+
+test("2884 F5: while the notice replaces Partners, a link to a partner raises no toast and starts nothing (red: “That partner isn’t in your list any more.” under the notice)", async () => {
+  const initial = new Set(toast.getHistory());
+  fixture.notSetUp = false;
+  const { rerender } = await renderPage("");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Refuse partner write" }),
+  );
+  await screen.findByRole("button", { name: "Not set up" });
+  rerender(page());
+  expect(screen.getByRole("button", { name: "Not set up" })).toBeInstanceOf(
+    HTMLButtonElement,
+  );
   expect(
     toast
       .getHistory()
