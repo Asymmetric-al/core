@@ -1,3 +1,4 @@
+import { use } from "react";
 import type { ReactNode } from "react";
 
 import { isObjectValue, isTruthValue } from "./guards";
@@ -7,7 +8,9 @@ export type FlatReactChild = {
   node: ReactNode;
 };
 
-function isIterableNode(value: ReactNode): value is Iterable<ReactNode> {
+function isIterableNode(
+  value: ReactNode,
+): value is object & Iterable<ReactNode> {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -16,23 +19,29 @@ function isIterableNode(value: ReactNode): value is Iterable<ReactNode> {
   );
 }
 
-function collectReactNodes(
-  children: Iterable<ReactNode>,
-  prefix: string,
-  out: FlatReactChild[],
-): void {
-  let index = 0;
+export function useFlatReactNodes(children: ReactNode): FlatReactChild[] {
+  const out: FlatReactChild[] = [];
+  const root = { node: children, prefix: "", index: 0 };
+  const pending = [root];
 
-  for (const node of children) {
-    const position = `${prefix}${index}`;
-    index += 1;
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const { node: child, prefix, index } = entry;
+    const node = isObjectValue(child) && "then" in child ? use(child) : child;
 
     if (node === null || node === undefined || isTruthValue(node)) {
       continue;
     }
 
+    const position = `${prefix}${index}`;
+
     if (isIterableNode(node)) {
-      collectReactNodes(node, `${position}.`, out);
+      const nested = [...node];
+      const parent = entry === root ? "" : `${position}.`;
+
+      for (let i = nested.length - 1; i >= 0; i -= 1) {
+        pending.push({ node: nested[i], index: i, prefix: parent });
+      }
+
       continue;
     }
 
@@ -43,11 +52,6 @@ function collectReactNodes(
 
     out.push({ key, node });
   }
-}
-
-export function flattenReactNodes(children: ReactNode): FlatReactChild[] {
-  const out: FlatReactChild[] = [];
-  collectReactNodes(isIterableNode(children) ? children : [children], "", out);
 
   return out;
 }

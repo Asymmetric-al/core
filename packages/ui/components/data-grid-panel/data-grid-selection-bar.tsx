@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "./data-grid-row-keyboard";
-import { flattenReactNodes } from "../../lib/react-node";
+import { useFlatReactNodes } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 import { Toolbar, ToolbarButton } from "../shadcn/toolbar";
 
@@ -139,7 +139,7 @@ function SelectionBarActions({
   children,
 }: Pick<DataGridSelectionBarProps, "onClear" | "children">) {
   const focusReturn = useSelectionBarFocusReturn();
-  const content = flattenReactNodes(children);
+  const content = useFlatReactNodes(children);
   const otherContent: ReactNode[] = [];
 
   const actionButtons: {
