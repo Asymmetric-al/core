@@ -1041,7 +1041,7 @@ BEGIN
     ELSE
       -- Before adoption the case's event holds the evidence. After adoption
       -- only an unresolved gift hold carries forward, once per reason.
-      WITH pending(reason, details) AS (
+      WITH "pending"(reason, details) AS (
         SELECT h.reason, h.details
           FROM public.staged_gift_holds AS h
           JOIN public.recurring_invoices AS i
@@ -1055,12 +1055,12 @@ BEGIN
             ON i.tenant_id = k.tenant_id AND i.id = k.inv_row_id
           JOIN public.stripe_connect_events AS e
             ON e.tenant_id = k.tenant_id AND e.id = k.event_id
-         CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(e.processing_outcome -> 'giver_holds') AS h
+         CROSS JOIN pg_catalog.jsonb_array_elements(e.processing_outcome -> 'giver_holds') AS h
          WHERE k.tenant_id = p_tenant_id AND i.group_id = g.id
            AND k.resolved_at IS NULL
-      ), giver_holds AS (
+      ), "giver_holds" AS (
         SELECT DISTINCT ON (p.reason) p.reason, p.details
-          FROM pending AS p
+          FROM "pending" AS p
          WHERE p.reason IN ('name_mismatch', 'possible_duplicate')
            AND p.details ->> 'donor_id' = g.donor_id::text
            AND (g.needs_proof OR p.details ->> 'needs_proof' IS DISTINCT FROM 'true')
@@ -1068,7 +1068,7 @@ BEGIN
       )
       SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(h) ORDER BY h.reason)
         INTO v_giver_holds
-        FROM giver_holds AS h;
+        FROM "giver_holds" AS h;
     END IF;
 
     -- Resolving one gift does not prove the identity behind the commitment.

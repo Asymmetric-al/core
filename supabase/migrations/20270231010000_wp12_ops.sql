@@ -330,7 +330,7 @@ BEGIN
       SELECT p_tenant_id,leg.id,l.id,i->>'itemId',i->>'priceId',v.amount_cents,true
         FROM public.recurring_lines l JOIN public.recurring_line_terms v
           ON v.tenant_id=l.tenant_id AND v.line_id=l.id AND v.group_id=l.group_id AND v.version_num=1
-        JOIN jsonb_array_elements(p_res->'items') i ON i->>'lineId'=l.id::text
+        JOIN pg_catalog.jsonb_array_elements(p_res->'items') i ON i->>'lineId'=l.id::text
        WHERE l.tenant_id=p_tenant_id AND l.group_id=op.group_id;
       GET DIAGNOSTICS touched=ROW_COUNT;
       IF touched<>jsonb_array_length(p_res->'items') OR touched<>(
@@ -344,7 +344,7 @@ BEGIN
     ELSIF op.request_kind='update_item_amount' THEN
       rev := coalesce((op.req_params->>'term_rev')::integer,substring(op.idem_key FROM ':rev:([0-9]+):')::integer);
       UPDATE public.recurring_item_bindings b SET active_cents=v.amount_cents,price_id=i->>'priceId',updated_at=ts
-        FROM public.recurring_line_terms v, jsonb_array_elements(p_res->'items') i
+        FROM public.recurring_line_terms v, pg_catalog.jsonb_array_elements(p_res->'items') i
        WHERE b.tenant_id=p_tenant_id AND b.leg_id=leg.id AND b.is_current
          AND v.tenant_id=b.tenant_id AND v.group_id=op.group_id AND v.line_id=b.line_id AND v.term_rev=rev
          AND b.line_id::text=i->>'lineId' AND b.item_id=i->>'itemId';

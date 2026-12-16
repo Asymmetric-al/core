@@ -96,7 +96,7 @@ BEGIN
 
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
-  WITH picked AS (
+  WITH "picked" AS (
     SELECT g.id, g.status, g.revision, g.currency, g.donor_id, g.needs_proof, g.created_at
       FROM public.recurring_groups AS g
      WHERE g.tenant_id = v_ctx.tenant_id
@@ -104,29 +104,29 @@ BEGIN
        AND (p_status IS NULL OR g.status = p_status)
      ORDER BY g.created_at DESC, g.id
      LIMIT v_limit
-  ), cohort AS (
+  ), "cohort" AS (
     SELECT DISTINCT ON (c.group_id) c.group_id, c.id,
            CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END AS ctrl_state
       FROM public.recurring_cohorts AS c
-      JOIN picked AS p ON p.id = c.group_id
+      JOIN "picked" AS p ON p.id = c.group_id
       JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
      WHERE c.tenant_id = v_ctx.tenant_id
      ORDER BY c.group_id, c.created_at DESC, c.id DESC
-  ), epoch AS (
+  ), "epoch" AS (
     SELECT DISTINCT ON (e.cohort_id) e.cohort_id, e.giving_tz, e.anchor_date, e.anchor_day, e.final_date
       FROM public.recurring_schedule_epochs AS e
-      JOIN cohort AS c ON c.id = e.cohort_id
+      JOIN "cohort" AS c ON c.id = e.cohort_id
      WHERE e.tenant_id = v_ctx.tenant_id
      ORDER BY e.cohort_id, e.epoch_num DESC
-  ), terms AS (
+  ), "terms" AS (
     SELECT DISTINCT ON (t.line_id) t.line_id, COALESCE(b.active_cents, t.amount_cents) AS amount_cents
       FROM public.recurring_line_terms AS t
-      JOIN cohort AS c ON c.group_id = t.group_id
+      JOIN "cohort" AS c ON c.group_id = t.group_id
       LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
       LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
      WHERE t.tenant_id = v_ctx.tenant_id AND t.by_kind = 'intake'
      ORDER BY t.line_id, t.version_num DESC
-  ), lines AS (
+  ), "lines" AS (
     SELECT l.group_id,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'line_id', l.id,
@@ -136,21 +136,21 @@ BEGIN
            ) ORDER BY l.line_num) AS items,
            pg_catalog.sum(t.amount_cents)::bigint AS total
       FROM public.recurring_lines AS l
-      JOIN picked AS p ON p.id = l.group_id
-      JOIN terms AS t ON t.line_id = l.id
+      JOIN "picked" AS p ON p.id = l.group_id
+      JOIN "terms" AS t ON t.line_id = l.id
       LEFT JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
       LEFT JOIN public.missionaries AS w ON w.tenant_id = l.tenant_id AND w.id = l.missionary_id
       LEFT JOIN public.parties AS wp ON wp.tenant_id = w.tenant_id AND wp.id = w.party_id
      WHERE l.tenant_id = v_ctx.tenant_id
        AND l.status = 'active'
      GROUP BY l.group_id
-  ), invoice AS (
+  ), "invoice" AS (
     SELECT DISTINCT ON (i.group_id) i.group_id, i.status
       FROM public.recurring_invoices AS i
-      JOIN picked AS p ON p.id = i.group_id
+      JOIN "picked" AS p ON p.id = i.group_id
      WHERE i.tenant_id = v_ctx.tenant_id
      ORDER BY i.group_id, i.created_at DESC, i.id DESC
-  ), open_cases AS (
+  ), "open_cases" AS (
     SELECT i.group_id,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'case_id', k.id,
@@ -161,7 +161,7 @@ BEGIN
            ) ORDER BY k.created_at, k.id) AS items
       FROM public.recurring_invoice_cases AS k
       JOIN public.recurring_invoices AS i ON i.tenant_id = k.tenant_id AND i.id = k.inv_row_id
-      JOIN picked AS p ON p.id = i.group_id
+      JOIN "picked" AS p ON p.id = i.group_id
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id
@@ -195,12 +195,12 @@ BEGIN
            'cases', COALESCE(oc.items, '[]'::jsonb)
          ) ORDER BY p.created_at DESC, p.id), '[]'::jsonb)
     INTO v_rows
-    FROM picked AS p
-    JOIN cohort AS c ON c.group_id = p.id
-    JOIN epoch AS e ON e.cohort_id = c.id
-    JOIN lines AS ln ON ln.group_id = p.id
-    LEFT JOIN invoice AS inv ON inv.group_id = p.id
-    LEFT JOIN open_cases AS oc ON oc.group_id = p.id;
+    FROM "picked" AS p
+    JOIN "cohort" AS c ON c.group_id = p.id
+    JOIN "epoch" AS e ON e.cohort_id = c.id
+    JOIN "lines" AS ln ON ln.group_id = p.id
+    LEFT JOIN "invoice" AS inv ON inv.group_id = p.id
+    LEFT JOIN "open_cases" AS oc ON oc.group_id = p.id;
 
   RETURN v_rows;
 END;
@@ -374,7 +374,7 @@ BEGIN
   v_worker := tenant_guard.own_ministry(v_ctx);
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500);
 
-  WITH support AS (
+  WITH "support" AS (
     SELECT g.id AS group_id,
            g.created_at,
            g.status,
@@ -401,9 +401,9 @@ BEGIN
        AND l.missionary_id = v_worker
        AND l.status = 'active'
        AND g.needs_proof IS FALSE
-  ), shown AS (
+  ), "shown" AS (
     SELECT s.*
-      FROM support AS s
+      FROM "support" AS s
      WHERE s.amount_cents IS NOT NULL
        AND (p_donor_ids IS NULL OR s.donor_id = ANY (p_donor_ids))
      ORDER BY s.created_at DESC, s.line_id
@@ -431,7 +431,7 @@ BEGIN
               LIMIT 1)
          ) ORDER BY s.created_at DESC, s.line_id), '[]'::jsonb)
     INTO v_rows
-    FROM shown AS s;
+    FROM "shown" AS s;
 
   RETURN v_rows;
 END;

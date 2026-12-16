@@ -60,7 +60,7 @@ BEGIN
   v_op := gen_random_uuid();
   v_total := p_fee;
   v_anchor := (statement_timestamp() AT TIME ZONE 'UTC')::date;
-  IF current_setting('transaction_isolation') <> 'read committed' THEN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE='25001';
   END IF;
   IF private.share_lock_tenant(p_tenant_id) IS DISTINCT FROM 'active' THEN
@@ -140,7 +140,7 @@ BEGIN
       AND length(coalesce(p_contact->>'last_name',''))<=200) IS NOT TRUE THEN
     RAISE EXCEPTION 'contact_required' USING ERRCODE='22023';
   END IF;
-  FOR v_line IN SELECT value FROM jsonb_array_elements(p_lines) LOOP
+  FOR v_line IN SELECT value FROM pg_catalog.jsonb_array_elements(p_lines) LOOP
     IF (jsonb_typeof(v_line->'amount')='number' AND v_line->>'amount' ~ '^[1-9][0-9]{0,7}$'
         AND (v_line ? 'fund_id') <> (v_line ? 'missionary_id')) IS NOT TRUE THEN
       RAISE EXCEPTION 'lines_invalid' USING ERRCODE='22023';
@@ -196,23 +196,23 @@ BEGIN
           nullif(btrim(p_contact->>'last_name'),''),nullif(p_contact->'address','null'::jsonb),
           v_user,p_actor->>'email',coalesce((p_actor->>'email_confirmed')::boolean,false));
 
-  WITH added AS (
+  WITH "added" AS (
     INSERT INTO public.recurring_lines
       (tenant_id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
     SELECT p_tenant_id,v_group,v_entity,n,(l->>'fund_id')::uuid,(l->>'missionary_id')::uuid,
            p_fee>0 AND n=jsonb_array_length(p_lines),'active'
-      FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS lines(l,n)
+      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS lines(l,n)
     RETURNING *
-  ), terms AS (
+  ), "terms" AS (
     INSERT INTO public.recurring_line_terms
       (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,
        amount_cents,effective_date,by_kind,by_user_id)
     SELECT tenant_id,group_id,id,1,1,fund_id,missionary_id,is_fee_cover,
-           (p_lines->(line_num-1)->>'amount')::bigint,v_anchor,'intake',v_user FROM added
+           (p_lines->(line_num-1)->>'amount')::bigint,v_anchor,'intake',v_user FROM "added"
     RETURNING line_id,amount_cents
   )
   SELECT jsonb_agg(jsonb_build_object('line_id',t.line_id,'amount_cents',t.amount_cents) ORDER BY a.line_num)
-    INTO v_items FROM terms t JOIN added a ON a.id=t.line_id;
+    INTO v_items FROM "terms" t JOIN "added" a ON a.id=t.line_id;
 
   IF v_user IS NOT NULL THEN
     SELECT pc.customer_id INTO v_customer FROM public.account_links al
