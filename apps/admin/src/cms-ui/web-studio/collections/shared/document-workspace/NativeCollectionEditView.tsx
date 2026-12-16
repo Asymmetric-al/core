@@ -35,7 +35,6 @@ import {
   usePreferences,
 } from "@payloadcms/ui";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
-import Image from "next/image";
 import { useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { z } from "zod";
@@ -73,6 +72,7 @@ import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
 import { getWebStudioCollectionConfig } from "../../config";
+import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
 
 import type {
@@ -503,24 +503,26 @@ function NativeCollectionEditActions({
           </ul>
         </nav>
       ) : null}
-      {previewMenu}
-      {pinToggle}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Workspace settings"
-              onClick={onOpenSettings}
-            >
-              <Settings2 aria-hidden="true" />
-            </Button>
-          }
-        />
-        <TooltipContent>Workspace settings</TooltipContent>
-      </Tooltip>
+      <div className="flex flex-wrap items-center gap-2">
+        {previewMenu}
+        {pinToggle}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Workspace settings"
+                onClick={onOpenSettings}
+              >
+                <Settings2 aria-hidden="true" />
+              </Button>
+            }
+          />
+          <TooltipContent>Workspace settings</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }
@@ -564,10 +566,10 @@ function NativeCollectionDetailsList({
       {inspectorItems.map((item) => (
         <div
           key={`${item.label}-${item.value}`}
-          className="flex items-center justify-between gap-4"
+          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
         >
           <dt className="text-muted-foreground">{item.label}</dt>
-          <dd className="min-w-0 truncate text-right font-medium tabular-nums">
+          <dd className="min-w-0 font-medium wrap-anywhere tabular-nums">
             {item.value}
           </dd>
         </div>
@@ -692,13 +694,11 @@ function NativeCollectionInspector({
           <CardContent className="flex flex-col gap-4">
             {mediaPreviewUrl ? (
               <div className="overflow-hidden rounded-lg border bg-muted">
-                <Image
+                <CollectionImage
+                  key={mediaPreviewUrl}
                   alt={isString(data?.alt) ? data.alt : heading}
-                  className="h-40 w-full object-cover"
-                  height={160}
+                  size="preview"
                   src={mediaPreviewUrl}
-                  unoptimized
-                  width={640}
                 />
               </div>
             ) : null}
@@ -766,7 +766,7 @@ function NativeDocumentStateGrid({
                 STATE_DOT_CLASS[item.tone],
               )}
             />
-            <span className="truncate">{item.label}</span>
+            <span className="wrap-anywhere">{item.label}</span>
           </dd>
         </div>
       ))}
@@ -796,7 +796,7 @@ function NativeDocumentStateCompact({
                     STATE_DOT_CLASS[item.tone],
                   )}
                 />
-                <span className="truncate">{item.label}</span>
+                <span className="wrap-anywhere">{item.label}</span>
               </dd>
             </div>
           ))}

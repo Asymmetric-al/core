@@ -35,13 +35,18 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
 function BreadcrumbLink({
   className,
   render,
+  truncate = false,
   ...props
-}: useRender.ComponentProps<"a", { slot: string }>) {
+}: useRender.ComponentProps<"a", { slot: string }> & { truncate?: boolean }) {
   return useRender({
     defaultTagName: "a",
     props: mergeProps<"a">(
       {
-        className: cn("transition-colors hover:text-foreground", className),
+        className: cn(
+          "transition-colors hover:text-foreground",
+          truncate && "min-w-0 content-center truncate",
+          className,
+        ),
       },
       props,
     ),
@@ -52,7 +57,11 @@ function BreadcrumbLink({
   });
 }
 
-function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
+function BreadcrumbPage({
+  className,
+  truncate = false,
+  ...props
+}: React.ComponentProps<"span"> & { truncate?: boolean }) {
   return (
     <span
       data-slot="breadcrumb-page"
@@ -62,7 +71,11 @@ function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
       role="link"
       aria-disabled="true"
       aria-current="page"
-      className={cn("font-normal text-foreground", className)}
+      className={cn(
+        "font-normal text-foreground",
+        truncate && "min-w-0 truncate",
+        className,
+      )}
       {...props}
     />
   );

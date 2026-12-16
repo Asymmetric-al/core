@@ -72,10 +72,12 @@ function StudioOrganizationName() {
   }
 
   return (
-    <p className="flex min-w-0 max-w-28 items-center gap-1.5 text-sm text-muted-foreground sm:max-w-56">
+    <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-56">
       <Building2 aria-hidden="true" className="size-4 shrink-0" />
       <span className="sr-only">Working in </span>
-      <span className="truncate">{organization.name}</span>
+      <span className="truncate" title={organization.name}>
+        {organization.name}
+      </span>
     </p>
   );
 }
@@ -106,12 +108,12 @@ function StudioUserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="sm">
+          <Button variant="ghost" size="sm" className="w-full">
             <UserRound aria-hidden="true" />
-            <span className="hidden max-w-48 truncate lg:inline">
+            <span className="hidden max-w-48 truncate xl:inline">
               {label ?? "Your account"}
             </span>
-            <span className="sr-only lg:hidden">{label ?? "Your account"}</span>
+            <span className="sr-only xl:hidden">{label ?? "Your account"}</span>
             <span className="sr-only">, account menu</span>
           </Button>
         }
@@ -191,7 +193,7 @@ export function StudioTopBar({
   return (
     <header
       className={cn(
-        "sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-2 backdrop-blur supports-backdrop-filter:bg-background/80 sm:px-4",
+        "sticky top-0 z-30 flex min-h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-2 backdrop-blur supports-backdrop-filter:bg-background/80 sm:px-4",
         className,
       )}
     >
@@ -206,114 +208,142 @@ export function StudioTopBar({
       </MissionControlLink>
       <Separator orientation="vertical" className="hidden h-4 sm:flex" />
 
-      <div className="min-w-0 flex-1 overflow-hidden px-1">
-        {sectionLabel && currentLabel ? (
-          <>
-            <Link
-              href={sectionHref}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "-ml-1 max-w-full sm:hidden",
-              )}
-            >
-              <ChevronLeft aria-hidden="true" />
-              <span className="truncate">{sectionLabel}</span>
-            </Link>
-            <div className="hidden sm:block md:hidden">
+      <div className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap">
+        <div className="min-w-0 flex-1 px-1">
+          {sectionLabel && currentLabel ? (
+            <>
+              <Link
+                href={sectionHref}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "-ml-1 max-w-full sm:hidden",
+                )}
+              >
+                <ChevronLeft aria-hidden="true" />
+                <span className="truncate">{sectionLabel}</span>
+              </Link>
+              <div className="hidden sm:block lg:hidden">
+                <Breadcrumb>
+                  <BreadcrumbList className="flex-nowrap">
+                    <BreadcrumbItem className="shrink-0">
+                      <BreadcrumbLink
+                        truncate
+                        render={<Link href={sectionHref} />}
+                      >
+                        <span className="block max-w-40 truncate">
+                          {sectionLabel}
+                        </span>
+                      </BreadcrumbLink>
+                    </BreadcrumbItem>
+                    <BreadcrumbSeparator className="shrink-0" />
+                    <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbPage truncate>
+                        <span
+                          className="block max-w-48 truncate"
+                          title={currentLabel ?? sectionLabel}
+                        >
+                          {currentLabel}
+                        </span>
+                      </BreadcrumbPage>
+                    </BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb>
+              </div>
+            </>
+          ) : (
+            <div className="lg:hidden">
               <Breadcrumb>
                 <BreadcrumbList className="flex-nowrap">
-                  <BreadcrumbItem>
-                    <BreadcrumbLink render={<Link href={sectionHref} />}>
-                      <span className="block max-w-40 truncate">
-                        {sectionLabel}
-                      </span>
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage>
-                      <span className="block max-w-48 truncate">
-                        {currentLabel}
+                  <BreadcrumbItem className="min-w-0">
+                    <BreadcrumbPage truncate>
+                      <span
+                        className="block max-w-48 truncate"
+                        title={currentLabel ?? sectionLabel}
+                      >
+                        {currentLabel ?? sectionLabel ?? "Web Studio"}
                       </span>
                     </BreadcrumbPage>
                   </BreadcrumbItem>
                 </BreadcrumbList>
               </Breadcrumb>
             </div>
-          </>
-        ) : (
-          <div className="md:hidden">
+          )}
+          <div className="hidden lg:block">
             <Breadcrumb>
               <BreadcrumbList className="flex-nowrap">
-                <BreadcrumbItem>
-                  <BreadcrumbPage>
-                    <span className="block max-w-48 truncate">
-                      {currentLabel ?? sectionLabel ?? "Web Studio"}
-                    </span>
-                  </BreadcrumbPage>
+                <BreadcrumbItem className="shrink-0">
+                  {isHome ? (
+                    <BreadcrumbPage truncate>Web Studio</BreadcrumbPage>
+                  ) : (
+                    <BreadcrumbLink
+                      truncate
+                      render={<Link href="/web-studio" />}
+                    >
+                      Web Studio
+                    </BreadcrumbLink>
+                  )}
                 </BreadcrumbItem>
+                {sectionLabel ? (
+                  <>
+                    <BreadcrumbSeparator className="shrink-0" />
+                    <BreadcrumbItem className="shrink-0">
+                      {currentLabel ? (
+                        <BreadcrumbLink
+                          truncate
+                          render={<Link href={sectionHref} />}
+                        >
+                          {sectionLabel}
+                        </BreadcrumbLink>
+                      ) : (
+                        <BreadcrumbPage truncate>{sectionLabel}</BreadcrumbPage>
+                      )}
+                    </BreadcrumbItem>
+                  </>
+                ) : null}
+                {document ? (
+                  <>
+                    <BreadcrumbSeparator className="shrink-0" />
+                    <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbLink
+                        truncate
+                        render={<Link href={document.href} />}
+                      >
+                        <span
+                          className="block max-w-60 truncate"
+                          title={document.label}
+                        >
+                          {document.label}
+                        </span>
+                      </BreadcrumbLink>
+                    </BreadcrumbItem>
+                  </>
+                ) : null}
+                {currentLabel ? (
+                  <>
+                    <BreadcrumbSeparator className="shrink-0" />
+                    <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbPage truncate>
+                        <span
+                          className="block max-w-40 truncate sm:max-w-80"
+                          title={currentLabel}
+                        >
+                          {currentLabel}
+                        </span>
+                      </BreadcrumbPage>
+                    </BreadcrumbItem>
+                  </>
+                ) : null}
               </BreadcrumbList>
             </Breadcrumb>
           </div>
-        )}
-        <div className="hidden md:block">
-          <Breadcrumb>
-            <BreadcrumbList className="flex-nowrap">
-              <BreadcrumbItem>
-                {isHome ? (
-                  <BreadcrumbPage>Web Studio</BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink render={<Link href="/web-studio" />}>
-                    Web Studio
-                  </BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
-              {sectionLabel ? (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    {currentLabel ? (
-                      <BreadcrumbLink render={<Link href={sectionHref} />}>
-                        {sectionLabel}
-                      </BreadcrumbLink>
-                    ) : (
-                      <BreadcrumbPage>{sectionLabel}</BreadcrumbPage>
-                    )}
-                  </BreadcrumbItem>
-                </>
-              ) : null}
-              {document ? (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbLink render={<Link href={document.href} />}>
-                      <span className="block max-w-60 truncate">
-                        {document.label}
-                      </span>
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                </>
-              ) : null}
-              {currentLabel ? (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage>
-                      <span className="block max-w-40 truncate sm:max-w-80">
-                        {currentLabel}
-                      </span>
-                    </BreadcrumbPage>
-                  </BreadcrumbItem>
-                </>
-              ) : null}
-            </BreadcrumbList>
-          </Breadcrumb>
         </div>
-      </div>
 
-      <StudioOrganizationName />
-      <Badge variant="outline">Staff only</Badge>
-      <StudioUserMenu />
+        <StudioOrganizationName />
+        <Badge variant="outline">Staff only</Badge>
+      </div>
+      <div className="shrink-0 max-sm:w-11">
+        <StudioUserMenu />
+      </div>
     </header>
   );
 }

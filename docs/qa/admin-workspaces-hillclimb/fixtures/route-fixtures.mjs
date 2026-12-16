@@ -303,6 +303,7 @@ function listCrmNotes(template, rows, searchParams) {
   const page = offsetPage(sorted, searchParams, limit);
   return {
     ...template,
+    totalCount: sorted.length,
     rows: page.rows,
     nextCursor: page.nextCursor,
     hasMore: page.hasMore,
@@ -398,6 +399,7 @@ function listCrmRelationships(template, rows, searchParams) {
   const page = offsetPage(sorted, searchParams, limit);
   return {
     ...template,
+    totalCount: sorted.length,
     rows: page.rows,
     nextCursor: page.nextCursor,
     hasMore: page.hasMore,

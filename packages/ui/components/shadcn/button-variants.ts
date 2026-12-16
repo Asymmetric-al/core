@@ -45,6 +45,10 @@ export const buttonVariants = cva(
         "icon-sm": "size-8",
         "icon-lg": "size-10",
         "icon-touch": "size-11",
+        multiline:
+          "h-auto min-h-11 gap-3 px-4 py-2 text-balance wrap-anywhere whitespace-normal",
+        inline:
+          "h-auto max-w-full justify-start px-0 text-left text-xs whitespace-normal",
         avatar: "size-24",
       },
     },

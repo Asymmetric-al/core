@@ -6,6 +6,7 @@ import {
   createGivingWorld,
   journeyAccounts,
   removeGivingWorld,
+  stubStripeAtTheNetwork,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
 import {
@@ -95,6 +96,60 @@ test.afterAll(async () => {
   }
 
   await db?.end();
+});
+
+test.describe("giving from a worker page by touch", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 640 },
+  });
+
+  test("a failed card frame can be reloaded without losing the gift or submitting it", async ({
+    page,
+  }) => {
+    const escaped = await stubStripeAtTheNetwork(page);
+    const donations: string[] = [];
+    await page.route("**/api/donate", async (route) => {
+      donations.push(route.request().method());
+      await route.abort();
+    });
+    await page.addInitScript(() => {
+      window.__stripeStubPlan = { elementEvents: ["loaderror", "ready"] };
+    });
+    await page.goto(at(requireWorld().paths.worker));
+    await page
+      .getByRole("link", { name: `Give to ${FRAME_WORDS.alias}` })
+      .tap();
+    const amount = page.getByLabel("Amount (USD)");
+    await amount.fill("42.50");
+    const email = page.getByLabel("Email", { exact: true });
+    await email.fill("avery@example.test");
+
+    for (const input of [
+      amount,
+      email,
+      page.getByLabel("First name"),
+      page.getByLabel("Last name"),
+    ]) {
+      expect
+        .soft((await input.boundingBox())?.height)
+        .toBeGreaterThanOrEqual(44);
+    }
+
+    const give = page.getByRole("button", { name: "Give $42.50" });
+    const retry = page.getByRole("button", { name: "Reload card fields" });
+    await expect(retry).toBeVisible();
+    await expect(give).toBeDisabled();
+    await retry.tap();
+    await expect(give).toBeEnabled();
+    await expect(retry).toBeHidden();
+    await expect(amount).toHaveValue("42.50");
+    await expect(email).toHaveValue("avery@example.test");
+    await expect(page.getByTestId("stripe-stub-payment")).toHaveCount(1);
+    expect(escaped).toEqual([]);
+    expect(donations).toEqual([]);
+  });
 });
 
 test("a worker's page shows the worker's frame by the alias, with the approved tagline, story and public update as text, and Give to the worker by its ID where checkout takes the gift", async ({

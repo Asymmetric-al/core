@@ -61,7 +61,7 @@ it("offers no mailing-address editor in the profile form", () => {
   expect(screen.queryByRole("textbox", { name: "Street address" })).toBeNull();
 });
 
-it("spaces the details form on one rhythm inside one field group", () => {
+it("keeps the contact fields together and tightens only the row gap on touch phones", () => {
   render(<DonorSettingsPage />);
 
   const firstName = screen.getByRole("textbox", { name: "First name" });
@@ -70,7 +70,7 @@ it("spaces the details form on one rhythm inside one field group", () => {
   expect(group).not.toBeNull();
   const contactGrid = firstName.closest(".grid")!;
   expect(contactGrid.contains(phone)).toBe(true);
-  expect(gaps(contactGrid)).toEqual(["gap-4"]);
+  expect(gaps(contactGrid)).toEqual(["gap-4", "pointer-coarse:max-sm:gap-y-2"]);
 });
 
 it("puts the read-only sign-in email after the fields people can edit", () => {

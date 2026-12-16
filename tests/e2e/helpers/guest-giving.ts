@@ -616,18 +616,24 @@ export const STRIPE_JS_STUB = `(() => {
           create(type, createOptions) {
             log.paymentElements.push(createOptions || {});
             const handlers = {};
+            let box;
+            const unmount = () => box?.remove();
             return {
               mount(node) {
                 const target = typeof node === "string" ? document.querySelector(node) : node;
-                const box = document.createElement("div");
+                box = document.createElement("div");
                 box.setAttribute("data-testid", "stripe-stub-" + type);
                 box.textContent = "Card details (Stripe.js stub)";
                 if (target) target.appendChild(box);
-                setTimeout(() => (handlers.ready || []).forEach((cb) => cb({ elementType: type })), 0);
+                setTimeout(() => {
+                  if (!box.isConnected) return;
+                  const event = plan().elementEvents?.shift() ?? "ready";
+                  (handlers[event] || []).forEach((cb) => cb({ elementType: type }));
+                }, 0);
               },
               on(event, cb) { (handlers[event] = handlers[event] || []).push(cb); return this; },
               off(event, cb) { handlers[event] = (handlers[event] || []).filter((x) => x !== cb); return this; },
-              update(next) { if (next) log.paymentElements.push(next); }, unmount() {}, destroy() {}, focus() {}, blur() {}, clear() {},
+              update(next) { if (next) log.paymentElements.push(next); }, unmount, destroy: unmount, focus() {}, blur() {}, clear() {},
             };
           },
           getElement() { return null; },

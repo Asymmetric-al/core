@@ -118,11 +118,11 @@ function RuleIdentity({ rule }: { rule: MissionControlAutomationRuleDto }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="truncate text-sm font-medium text-foreground">
+      <span className="text-sm font-medium text-foreground wrap-anywhere md:truncate">
         {title}
       </span>
       {title === rule.name ? null : (
-        <span className="truncate font-mono text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground wrap-anywhere md:truncate">
           {rule.name}
         </span>
       )}
@@ -409,7 +409,7 @@ export function AutomationRulesGrid({
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="scroll-mt-4 text-lg font-semibold outline-none"
+          className="scroll-mt-16 text-lg font-semibold outline-none"
         >
           Automation rules
         </h2>

@@ -83,7 +83,7 @@ function FailedRunsDetail({
   return (
     <>
       {text}{" "}
-      <Button variant="link" size="xs" onClick={onToggleFailingOnly}>
+      <Button variant="link" size="inline" onClick={onToggleFailingOnly}>
         {failingOnly ? "Show all rules" : showLabel}
       </Button>
     </>

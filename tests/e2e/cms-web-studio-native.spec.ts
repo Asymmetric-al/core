@@ -9,6 +9,7 @@ import {
   waitForWebStudioShellOrSkip,
 } from "./cms-skip-if-no-payload";
 import {
+  createDraftPage,
   fixturePerson,
   signInAs,
   signsInThroughStub,
@@ -24,6 +25,7 @@ const createdPageSchema = z.object({
 });
 
 const draftPageSchema = z.object({
+  content: z.object({ root: z.object({ children: z.array(z.unknown()) }) }),
   title: z.string().optional(),
   _status: z.string().optional(),
 });
@@ -300,6 +302,21 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       );
       const title = page.getByRole("textbox", { name: /^Title/ }).first();
       await expect(title).toHaveValue("Native draft check");
+      const body = page.locator('[data-lexical-editor="true"]').first();
+      const message = "Body text entered in a previously empty draft.";
+      await expect(body).toBeVisible();
+
+      const opened = await page.request.get(
+        `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+      );
+
+      expect(opened.ok()).toBe(true);
+      expect(
+        draftPageSchema.parse(await opened.json()).content.root.children,
+      ).toEqual([]);
+      await body.click();
+      await page.keyboard.insertText(message);
+      await expect(body).toContainText(message);
       const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
       await expect(saveDraft).toBeVisible();
       await title.fill("Native draft check saved");
@@ -334,6 +351,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
             return (
               doc?.title === "Native draft check saved" &&
+              JSON.stringify(doc.content.root.children).includes(message) &&
               doc?._status === "draft"
             );
           },
@@ -342,6 +360,8 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         .toBe(true);
       await page.reload();
       await expect(title).toHaveValue("Native draft check saved");
+      await expect(body).toContainText(message);
+      await expect(page.getByText(/editor state is empty/i)).toHaveCount(0);
       expect(browserErrors).toEqual([]);
     } finally {
       try {
@@ -461,6 +481,249 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     } finally {
       await cleanupPickerDraftIfNeeded(page, documentId);
     }
+  });
+
+  test.describe("phone navigation", () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+
+    test("renders the page list as cards before scripts arrive and keeps tablet sorting", async ({
+      page,
+    }) => {
+      await signInAsAdmin(page);
+      const scripts = Promise.withResolvers<void>();
+      await page.route(
+        (url) => url.pathname.endsWith(".js"),
+        async (route) => {
+          await scripts.promise;
+          await route.continue();
+        },
+      );
+      const cards = page.getByRole("list", { name: "Pages" });
+      const sort = page.getByRole("button", { name: /^Sort/ });
+
+      try {
+        await page.goto(`${adminBaseURL}/web-studio/collections/pages`, {
+          waitUntil: "commit",
+        });
+        await expect(
+          page.getByRole("heading", { name: "Pages", exact: true }),
+        ).toBeVisible();
+        await expect.soft(cards).toBeVisible({ timeout: 5000 });
+        await expect
+          .soft(cards.getByRole("link").first())
+          .toBeVisible({ timeout: 3000 });
+        await expect.soft(sort).toBeVisible({ timeout: 3000 });
+        await expect
+          .soft(page.getByRole("table"))
+          .toHaveCount(0, { timeout: 3000 });
+      } finally {
+        scripts.resolve();
+      }
+
+      await page.waitForLoadState("load");
+      await expect(cards).toBeVisible();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect(cards).toBeVisible();
+      await expect(sort).toBeVisible();
+      await sort.tap();
+      await expect(
+        page.getByRole("menuitemradio", { name: "Title" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(page.getByRole("table")).toBeVisible();
+      await expect(cards).toHaveCount(0);
+      await expect(sort).toHaveCount(0);
+    });
+
+    test("keeps the section and selection controls usable in narrow collections", async ({
+      page,
+    }) => {
+      await signInAsAdmin(page);
+      const title = `Mobile page with a long descriptive address ${Date.now()}`;
+      const slug = title.toLowerCase().replaceAll(" ", "-");
+      const id = await createDraftPage(page, adminBaseURL, title);
+
+      try {
+        await page.reload();
+        const cards = page.getByRole("list", { name: "Pages" });
+        const select = cards.getByRole("checkbox", { name: `Select ${title}` });
+
+        const target = cards.locator("label").filter({
+          has: page.getByRole("checkbox", { name: `Select ${title}` }),
+        });
+
+        await expect(select).toBeVisible();
+        const size = await target.boundingBox();
+        expect(size?.width).toBeGreaterThanOrEqual(44);
+        expect(size?.height).toBeGreaterThanOrEqual(44);
+        await target.tap({ position: { x: 3, y: 3 } });
+        await expect(select).toBeChecked();
+        await select.tap();
+        await expect(select).not.toBeChecked();
+        const address = cards.getByText(slug, { exact: true });
+        await expect(address).toBeVisible();
+        expect(
+          await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        ).toBe(true);
+        await cards.getByRole("link", { name: title }).tap();
+        const save = page.getByRole("button", { name: /^Save Draft$/i });
+        await expect(save).toBeVisible();
+
+        const actions = page.locator("header").filter({
+          has: page.getByRole("navigation", { name: "Document views" }),
+        });
+
+        const preview = actions.getByRole("link", { name: /Open preview/ });
+
+        const settings = actions.getByRole("button", {
+          name: "Workspace settings",
+        });
+
+        await expect(preview).toBeVisible();
+
+        const rowTop = (control: Locator) =>
+          control.evaluate((node) => node.getBoundingClientRect().top);
+
+        expect
+          .soft(Math.abs((await rowTop(preview)) - (await rowTop(settings))))
+          .toBeLessThanOrEqual(1);
+        expect
+          .soft((await save.boundingBox())?.height)
+          .toBeGreaterThanOrEqual(44);
+
+        const details = page.getByRole("button", {
+          name: "Details",
+          exact: true,
+        });
+
+        await expect(details).toBeVisible();
+        expect
+          .soft((await details.boundingBox())?.height)
+          .toBeGreaterThanOrEqual(44);
+        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+        await expect(currentSlug).toBeVisible();
+        expect
+          .soft(
+            await currentSlug.evaluate(
+              (el) => el.scrollWidth <= el.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+        const state = page.locator("[data-web-studio-state-strip] dd:visible");
+        expect
+          .soft(
+            await state.evaluateAll((nodes) =>
+              nodes.every(
+                (node) =>
+                  node.scrollWidth <= node.clientWidth + 1 &&
+                  Array.from(node.children).every(
+                    (child) => child.scrollWidth <= child.clientWidth + 1,
+                  ),
+              ),
+            ),
+          )
+          .toBe(true);
+        await details.tap();
+        await expect(details).toHaveAttribute("aria-expanded", "true");
+
+        for (const width of [640, 768, 1024]) {
+          await page.setViewportSize({ width, height: 800 });
+
+          const back = page
+            .getByRole("banner")
+            .getByRole("link", { name: "Pages", exact: true });
+
+          await expect(back).toBeVisible();
+          expect
+            .soft(
+              await back.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+            )
+            .toBe(true);
+        }
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page
+          .getByRole("banner")
+          .getByRole("link", { name: "Pages", exact: true })
+          .tap();
+
+        const tableAddress = page
+          .getByText(slug, { exact: true })
+          .filter({ visible: true })
+          .first();
+
+        await expect(tableAddress).toBeVisible();
+        expect
+          .soft(
+            await tableAddress.evaluate((el) => {
+              const container = el.closest(".truncate");
+
+              return (
+                el.scrollWidth <= el.clientWidth + 1 &&
+                (!container ||
+                  container.scrollWidth <= container.clientWidth + 1)
+              );
+            }),
+          )
+          .toBe(true);
+        await page.setViewportSize({ width: 320, height: 640 });
+      } finally {
+        await deleteNativeDraftIfCreated(page, id);
+      }
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/navigation`);
+
+      const section = page
+        .getByRole("banner")
+        .getByText("Navigation", { exact: true })
+        .filter({ visible: true })
+        .first();
+
+      await expect(section).toBeVisible();
+      expect(
+        await section.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+
+          return (
+            el.clientWidth >= el.scrollWidth &&
+            el.contains(
+              document.elementFromPoint(box.right - 1, box.y + box.height / 2),
+            )
+          );
+        }),
+      ).toBe(true);
+    });
+  });
+
+  test("missing media previews preserve the record and its identifiers", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInAsAdmin(page);
+    await page.route("**/api/media/**", (route) =>
+      route.fulfill({ status: 404 }),
+    );
+    await page.goto(`${adminBaseURL}/web-studio/collections/media`);
+    const table = page.getByRole("table");
+    const link = table.getByRole("link").first();
+    await expect(link).toBeVisible();
+    const name = (await link.textContent()).trim();
+    await expect(link).toHaveAccessibleName(name);
+    await link.click();
+    const inspector = page.getByRole("region", { name: "Details" });
+    await expect(inspector).toBeVisible();
+    await expect
+      .soft(inspector.getByRole("img", { name: "Image unavailable" }))
+      .toBeVisible();
+    await expect(page.getByLabel("Alt text").first()).toBeVisible();
+    expect(
+      await inspector
+        .locator("dd")
+        .evaluateAll((nodes) =>
+          nodes.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        ),
+    ).toBe(true);
   });
 
   test("editorial collection routes use the native shell (D-18: WP6 part 2b leaves navigation and media beside pages)", async ({

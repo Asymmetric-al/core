@@ -119,8 +119,7 @@ for (const failedStep of [1, 2, 3]) {
   });
 }
 
-test("the current Reports fixture carries completeness and preserves deliberate API failures", async () => {
-  const call = async (scenario) => {
+async function readModuleFixture(path, scenario) {
     const handlers = [];
     await installModuleFixtures(
       {
@@ -132,17 +131,39 @@ test("the current Reports fixture carries completeness and preserves deliberate 
     await handlers[0]({
       request: () => ({
         method: () => "GET",
-        url: () => "https://fixture.invalid/api/admin/crm/reports?slice=funds",
+        url: () => `https://fixture.invalid/api/admin/${path}`,
         postDataJSON: () => null,
       }),
       fulfill: async (result) => {
         response = { ...result, body: JSON.parse(result.body) };
       },
-      fallback: async () =>
-        assert.fail("Reports must be served by module fixtures"),
+      fallback: async () => assert.fail(`No module fixture for ${path}`),
     });
     return response;
-  };
+}
+
+test("care records carry current contact dates and keep private notes out of the dashboard", async () => {
+  const path="member-care/dashboard";
+  const {body}=await readModuleFixture(path,"populated");
+  assert.ok(body.personnel.length > 0);
+  assert.equal(body.personnelTotal,body.personnel.length);
+  assert.ok(body.personnel.every(person=>person.nameMissing===false));
+  assert.equal("privateNotes" in body,false);
+  const person=body.personnel[0];
+  const detail=await readModuleFixture("member-care/directory/"+person.id,"populated");
+  assert.ok(detail.body.privateNotes.length>0);
+  for(const activity of detail.body.activities){
+    assert.equal(activity.kind,"activity");
+    assert.equal(activity.isPrivate,false);
+    assert.equal(body.lastContacts[person.id][activity.type],activity.date);
+  }
+  const empty=await readModuleFixture(path,"empty");
+  assert.deepEqual(empty.body.lastContacts,{});
+  assert.equal(empty.body.personnelTotal,0);
+});
+
+test("the current Reports fixture carries completeness and preserves deliberate API failures", async () => {
+  const call = (scenario) => readModuleFixture("crm/reports?slice=funds",scenario);
   const loaded = await call("populated");
   assert.equal(loaded.status, 200);
   assert.deepEqual(loaded.body.completeness, {

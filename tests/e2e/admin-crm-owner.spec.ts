@@ -5,6 +5,7 @@ import { adminBaseURL } from "./base-urls";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { demoTenantPath } from "./helpers/tenant-address";
+import { expectTouchTarget } from "./helpers/touch";
 
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 
@@ -178,6 +179,101 @@ async function expectOwnerLayoutAtWidth(
   await expect(header).toHaveCount(0);
   await expect(owner).toHaveText(`Owner: ${unavailable}`);
 }
+
+test.describe("CRM touch controls", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 640 },
+  });
+
+  test("a narrow screen shows card placeholders before scripts arrive", async ({
+    page,
+  }) => {
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    const scripts = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname.endsWith(".js"),
+      async (route) => {
+        await scripts.promise;
+        await route.continue();
+      },
+    );
+
+    const panel = page.getByRole("region", {
+      name: "CRM records",
+      exact: true,
+    });
+
+    try {
+      await page.goto(crm.href, { waitUntil: "commit" });
+      await expect(panel).toBeVisible();
+      await expect.soft(panel.getByRole("table")).toBeHidden({ timeout: 2000 });
+      await expect
+        .soft(
+          panel.locator('[aria-busy="true"] [data-slot="skeleton"]').first(),
+        )
+        .toBeVisible({ timeout: 2000 });
+    } finally {
+      scripts.resolve();
+    }
+
+    await expect(
+      panel.getByRole("button", { name: row.displayName, exact: true }),
+    ).toBeVisible({ timeout: 90_000 });
+    await expect(panel.locator('[data-slot="skeleton"]')).toHaveCount(0);
+  });
+
+  test("the owner, status and lifetime total stay inside the record card", async ({
+    page,
+  }) => {
+    const owner = "Priya Nair";
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({
+        json: list({
+          ...row,
+          assignedMissionaryName: owner,
+          lifetimeGiving: 123_456_789,
+        }),
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+
+    const card = page.getByRole("listitem").filter({
+      has: page.getByRole("button", { name: row.displayName, exact: true }),
+    });
+
+    await expect(card).toBeVisible({ timeout: 90_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await expectLabelFits(card.getByTitle(owner, { exact: true }));
+    const total = card.getByText("$1,234,567.89", { exact: true });
+    await expect(total).toBeVisible();
+    const right = await card.evaluate((el) => el.getBoundingClientRect().right);
+    expect
+      .soft(await total.evaluate((el) => el.getBoundingClientRect().right))
+      .toBeLessThanOrEqual(right - 8);
+    await expectTouchTarget(
+      page.getByRole("searchbox", { name: "Search CRM records" }),
+    );
+
+    for (const name of [
+      "Refresh",
+      "Export donor report",
+      "Show CRM kanban view",
+      `CRM actions for ${row.displayName}`,
+    ]) {
+      await expectTouchTarget(page.getByRole("button", { name, exact: true }));
+    }
+
+    await card
+      .getByRole("button", { name: `CRM actions for ${row.displayName}` })
+      .tap();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
+  });
+});
 
 for (const width of [375, 1024, 1920]) {
   test(`CRM shows the full unavailable owner at ${width}px`, async ({

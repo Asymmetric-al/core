@@ -170,11 +170,13 @@ function CheckoutDetailsSkeleton() {
       <Skeleton className="h-6 w-4/5" />
       <Field>
         <Skeleton className="h-5 w-24" />
-        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-full pointer-coarse:h-11" />
       </Field>
       <div aria-hidden="true" className="flex items-center gap-3">
         <Skeleton className="size-4 shrink-0" />
-        <span className="invisible text-sm">{COVER_FEE_LABEL}</span>
+        <span className="invisible flex items-center text-sm pointer-coarse:min-h-11">
+          {COVER_FEE_LABEL}
+        </span>
       </div>
     </div>
   );
@@ -774,6 +776,12 @@ function GiveForm(props: {
 }) {
   const stripe = useStripe();
   const elements = useElements();
+
+  const [cardState, setCardState] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
+
+  const cardReady = cardState === "ready";
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -1091,7 +1099,13 @@ function GiveForm(props: {
   });
 
   const give = async (decision?: RepeatDecision) => {
-    if (giving.current || !stripe || !elements || !props.amountValid) {
+    if (
+      giving.current ||
+      !stripe ||
+      !elements ||
+      !cardReady ||
+      !props.amountValid
+    ) {
       return;
     }
 
@@ -1783,14 +1797,48 @@ function GiveForm(props: {
           </Field>
         </div>
       )}
-      <PaymentElement
-        className="min-h-40"
-        options={{
-          layout: { type: "tabs", defaultCollapsed: false },
-          wallets: { applePay: "never", googlePay: "never", link: "never" },
-          fields: { billingDetails: { email: "never" } },
-        }}
-      />
+      <div className="relative grid min-h-40 items-center">
+        {cardState === "failed" ? (
+          <Alert variant="destructive">
+            <AlertDescription>
+              <p>We couldn’t load the card fields.</p>
+              <Button
+                className="mt-2"
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setCardState("loading")}
+              >
+                Reload card fields
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <PaymentElement
+            className="min-h-40 min-w-0"
+            onReady={() => setCardState("ready")}
+            onLoadError={() => setCardState("failed")}
+            options={{
+              layout: { type: "tabs", defaultCollapsed: false },
+              wallets: { applePay: "never", googlePay: "never", link: "never" },
+              fields: { billingDetails: { email: "never" } },
+            }}
+          />
+        )}
+        {cardState === "loading" ? (
+          <div
+            role="status"
+            className="absolute inset-0 flex flex-col justify-center gap-3 bg-card text-sm text-muted-foreground"
+          >
+            Loading card details…
+            <Skeleton className="h-11 w-full" />
+            <div className="grid grid-cols-2 gap-3">
+              <Skeleton className="h-11" />
+              <Skeleton className="h-11" />
+            </div>
+          </div>
+        ) : null}
+      </div>
       <div className="flex items-center gap-3">
         <Checkbox
           id="checkout-anonymous"
@@ -1802,7 +1850,7 @@ function GiveForm(props: {
         <label
           id="checkout-anonymous-label"
           htmlFor="checkout-anonymous"
-          className="text-sm"
+          className="flex cursor-pointer items-center text-sm pointer-coarse:min-h-11"
         >
           Give anonymously to the missionary and the public
         </label>
@@ -1815,7 +1863,13 @@ function GiveForm(props: {
       <Button
         ref={giveRef}
         type="submit"
-        disabled={!stripe || !elements || !props.amountValid || repeat !== null}
+        disabled={
+          !stripe ||
+          !elements ||
+          !cardReady ||
+          !props.amountValid ||
+          repeat !== null
+        }
         aria-disabled={busy || undefined}
         aria-busy={busy}
       >
@@ -1871,7 +1925,7 @@ function GiveForm(props: {
           text={repeatWords.text}
           confirm={repeatWords.confirm}
           stop={repeatWords.stop}
-          confirmReady={token !== null}
+          confirmReady={token !== null && cardReady}
           busy={busy}
           onConfirm={() => {
             give(
@@ -2504,7 +2558,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           <label
             id="checkout-cover-label"
             htmlFor="checkout-cover"
-            className="text-sm"
+            className="flex cursor-pointer items-center text-sm pointer-coarse:min-h-11"
           >
             {COVER_FEE_LABEL}
           </label>
