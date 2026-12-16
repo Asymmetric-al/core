@@ -268,7 +268,7 @@ BEGIN
       'line_id',l.id,'amount_cents',t.amount_cents,'is_fee_cover',l.is_fee_cover,
       'label',CASE WHEN l.is_fee_cover THEN 'Processing fees'
                    WHEN l.fund_id IS NOT NULL THEN coalesce(f.name,'Fund')
-                   ELSE coalesce(private.worker_public_name_in_tenant(p_tenant,l.missionary_id),'Missionary support') END
+                   ELSE coalesce(private.worker_public_name_for(p_tenant,l.missionary_id),'Missionary support') END
     ) ORDER BY l.line_num) AS items
     FROM public.recurring_lines l
     LEFT JOIN public.funds f ON f.tenant_id=p_tenant AND f.id=l.fund_id
