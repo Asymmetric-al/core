@@ -16,3 +16,5 @@ export const GET = withOperation(
   },
   { roleClasses: ["missionary"] },
 );
+
+export { GET as recurringSupportGET } from "./recurring-support";

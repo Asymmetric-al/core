@@ -1,0 +1,611 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  existingDonor,
+  inTx,
+  person,
+  role,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  worker,
+} from "../issue-2681/wp8a-rest1-harness";
+import {
+  staffCancelArgs,
+  staffCommitmentsArgs,
+} from "../../../../packages/api/src/admin/recurring/service";
+import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
+
+import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+
+type Commitment = {
+  donor?: string | null;
+  worker?: string;
+  needsProof?: boolean;
+  status?: string;
+  anonymous?: boolean;
+  ctrl?: string;
+  invoice?: string | null;
+  amount?: number;
+};
+
+async function commitment(db: pg.Client, side: Side, c: Commitment = {}) {
+  await role(db, null);
+  const group = randomUUID();
+  const line = randomUUID();
+  const cohort = randomUUID();
+  const leg = randomUUID();
+  const sub = `sub_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+  await db.query(
+    `INSERT INTO public.recurring_groups
+      (tenant_id,id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+     VALUES ($1,$2,$3,$4,$5,$6,false,'usd','monthly',false,'card',$7,'website',md5($2::uuid::text)||md5($1::uuid::text),repeat('b',64),$8,$9,3)`,
+    [
+      side.tenant,
+      group,
+      c.donor ?? null,
+      side.entity,
+      side.binding,
+      side.account,
+      c.anonymous ?? false,
+      c.needsProof ?? false,
+      c.status ?? "active",
+    ],
+  );
+  await db.query(
+    `INSERT INTO public.recurring_lines (tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
+     VALUES ($1,$2,$3,$4,1,$5,$6,false,'active')`,
+    [
+      side.tenant,
+      line,
+      group,
+      side.entity,
+      c.worker ? null : side.fund,
+      c.worker ?? null,
+    ],
+  );
+
+  for (const [rev, cents] of [
+    [1, 1000],
+    [2, c.amount ?? 2500],
+  ]) {
+    await db.query(
+      `INSERT INTO public.recurring_line_terms (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
+       VALUES ($1,$2,$3,$4,$4,$5,$6,false,$7,'2027-01-31','intake')`,
+      [
+        side.tenant,
+        group,
+        line,
+        rev,
+        c.worker ? null : side.fund,
+        c.worker ?? null,
+        cents,
+      ],
+    );
+  }
+
+  await db.query(
+    `INSERT INTO public.recurring_cohorts (tenant_id,id,group_id,binding_id,provider_account_id,livemode,ctrl_state,cohort_rev)
+     VALUES ($1,$2,$3,$4,$5,false,$6,1)`,
+    [
+      side.tenant,
+      cohort,
+      group,
+      side.binding,
+      side.account,
+      c.ctrl ?? "managed",
+    ],
+  );
+  await db.query(
+    `INSERT INTO public.recurring_schedule_epochs (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+     VALUES ($1,$2,1,'monthly','America/Chicago','2027-01-31',31,'2027-01-31')`,
+    [side.tenant, cohort],
+  );
+  await db.query(
+    `INSERT INTO public.recurring_execution_legs (tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,is_current)
+     VALUES ($1,$2,$3,1,1,$4,false,$5,true)`,
+    [side.tenant, leg, cohort, side.account, sub],
+  );
+
+  let invoiceRow: string | null = null;
+
+  if (c.invoice !== null) {
+    invoiceRow = randomUUID();
+    await db.query(
+      `INSERT INTO public.recurring_invoices (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,status)
+       VALUES ($1,$2,$3,$4,$5,false,$6,2500,0,'usd',$7)`,
+      [
+        side.tenant,
+        invoiceRow,
+        group,
+        leg,
+        side.account,
+        `in_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
+        c.invoice ?? "paid",
+      ],
+    );
+  }
+
+  return { group, line, cohort, sub, invoiceRow };
+}
+
+async function visibleDonor(db: pg.Client, side: Side, name: string) {
+  const donor = await existingDonor(db, side, { name });
+  await db.query(
+    `UPDATE public.donors SET giving_preferences='{"defaultAnonymousToRecipient": false}'::jsonb WHERE id=$1`,
+    [donor],
+  );
+
+  return donor;
+}
+
+async function missionaryCaller(db: pg.Client, side: Side): Promise<Staff> {
+  const p = await person(db, side, { link: true, worker: true });
+
+  const assignment = (
+    await db.query(
+      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id`,
+      [p.user, side.tenant],
+    )
+  ).rows[0].id as string;
+
+  return Object.assign(
+    { user: p.user, assignment, tenant: side.tenant },
+    { worker: p.worker! },
+  );
+}
+
+const readStaff = (
+  db: pg.Client,
+  who: Staff,
+  args = staffCommitmentsArgs(who.tenant, {}),
+) =>
+  asCaller(
+    db,
+    who,
+    "SELECT public.staff_recurring_commitments($1,$2,$3,$4) AS r",
+    [args.p_tenant, args.p_donor, args.p_status, args.p_limit],
+  );
+
+const readSupport = (
+  db: pg.Client,
+  who: Staff,
+  donors: string[] | null = null,
+) => {
+  const args = supportArgs(who.tenant, donors);
+
+  return asCaller(
+    db,
+    who,
+    "SELECT public.missionary_recurring_support($1,$2,$3) AS r",
+    [args.p_tenant, args.p_donor_ids, args.p_limit],
+  );
+};
+
+const cancelAsStaff = (
+  db: pg.Client,
+  who: Staff,
+  group: string,
+  reason: string,
+  revision: number,
+  key: string,
+) => {
+  const args = staffCancelArgs(who.tenant, group, { reason, revision, key });
+
+  return asCaller(
+    db,
+    who,
+    "SELECT public.cancel_recurring_staff($1,$2,$3,$4,$5) AS r",
+    [args.p_tenant, args.p_group, args.p_reason, args.p_rev, args.p_key],
+  );
+};
+
+function rowsOf(a: {
+  ok: boolean;
+  rows: Record<string, unknown>[];
+  code?: string;
+  message?: string;
+}) {
+  expect(a, `${a.code} ${a.message}`).toMatchObject({ ok: true });
+
+  return a.rows[0]!.r as Record<string, unknown>[];
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
+  expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  it(
+    "shows staff every commitment of their organization, email-matched ones and failed invoices included",
+    () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const donor = await visibleDonor(db, A, "Monthly donor");
+        const field = await worker(db, A, "standard");
+
+        const failed = await commitment(db, A, {
+          donor,
+          worker: field,
+          status: "past_due",
+          invoice: "payment_failed",
+        });
+
+        const matched = await commitment(db, A, { donor, needsProof: true });
+        await commitment(db, B, {});
+        const event = await storeEvent(db, A, {});
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.recurring_invoice_cases (tenant_id,inv_row_id,event_id,kind,expected_cents,paid_cents,currency)
+           VALUES ($1,$2,$3,'amount_mismatch',2500,2000,'usd')`,
+          [A.tenant, failed.invoiceRow, event.id],
+        );
+        const finance = await staff(db, A, "finance");
+
+        const rows = rowsOf(await readStaff(db, finance));
+
+        expect(rows.map((r) => r.group_id).sort()).toEqual(
+          [failed.group, matched.group].sort(),
+        );
+        expect(rows.find((r) => r.group_id === failed.group)).toMatchObject({
+          status: "past_due",
+          revision: 3,
+          ctrl_state: "managed",
+          amount_cents: 2500,
+          currency: "usd",
+          lines: [
+            {
+              line_id: failed.line,
+              label: "Rest1 worker",
+              amount_cents: 2500,
+              is_fee_cover: false,
+            },
+          ],
+          giving_tz: "America/Chicago",
+          anchor_date: "2027-01-31",
+          invoice_status: "payment_failed",
+          donor_id: donor,
+          needs_proof: false,
+          cases: [
+            {
+              kind: "amount_mismatch",
+              expected_cents: 2500,
+              paid_cents: 2000,
+              currency: "usd",
+            },
+          ],
+        });
+        expect(rows.find((r) => r.group_id === matched.group)).toMatchObject({
+          needs_proof: true,
+          cases: [],
+        });
+
+        const pastDue = rowsOf(
+          await readStaff(
+            db,
+            finance,
+            staffCommitmentsArgs(A.tenant, { status: "past_due" }),
+          ),
+        );
+
+        expect(pastDue.map((r) => r.group_id)).toEqual([failed.group]);
+
+        const other = await staff(db, B, "finance");
+
+        expect(
+          rowsOf(await readStaff(db, other)).map((r) => r.group_id),
+        ).not.toContain(failed.group);
+
+        const worker_ = await missionaryCaller(db, A);
+
+        expect(await readStaff(db, worker_)).toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+      }),
+    60_000,
+  );
+
+  it(
+    "shows a missionary the monthly support given to them and hides donors who are anonymous or restricted",
+    () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const me = await missionaryCaller(db, A);
+        const someoneElse = await worker(db, A, "standard");
+        const named = await visibleDonor(db, A, "Named partner");
+        const quiet = await existingDonor(db, A, { name: "Quiet partner" });
+
+        const failing = await commitment(db, A, {
+          donor: named,
+          worker: me.worker,
+          status: "past_due",
+          invoice: "payment_failed",
+          amount: 4000,
+        });
+
+        const anon = await commitment(db, A, {
+          donor: named,
+          worker: me.worker,
+          anonymous: true,
+        });
+
+        const byDefault = await commitment(db, A, {
+          donor: quiet,
+          worker: me.worker,
+        });
+
+        await commitment(db, A, {
+          donor: named,
+          worker: me.worker,
+          needsProof: true,
+        });
+        await commitment(db, A, { donor: named, worker: someoneElse });
+        await commitment(db, A, { donor: named });
+
+        const rows = rowsOf(await readSupport(db, me));
+
+        expect(rows).toHaveLength(3);
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            {
+              donor_id: named,
+              amount_cents: 4000,
+              currency: "usd",
+              status: "past_due",
+              next_date: expect.any(String),
+              invoice_status: "payment_failed",
+            },
+            expect.objectContaining({ donor_id: null, status: "active" }),
+          ]),
+        );
+        expect(rows.filter((r) => r.donor_id === null)).toHaveLength(2);
+        expect(failing.group && anon.group && byDefault.group).toBeTruthy();
+
+        const one = rowsOf(await readSupport(db, me, [named]));
+
+        expect(one).toEqual([
+          expect.objectContaining({ donor_id: named, amount_cents: 4000 }),
+        ]);
+        expect(rowsOf(await readSupport(db, me, [quiet]))).toEqual([]);
+
+        const finance = await staff(db, A, "finance");
+
+        expect(await readSupport(db, finance)).toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+      }),
+    60_000,
+  );
+
+  it(
+    "ends the commitment on every signed-in surface when the provider cancels it",
+    () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const me = await missionaryCaller(db, A);
+        const donor = await visibleDonor(db, A, "Lapsed partner");
+
+        const c = await commitment(db, A, {
+          donor,
+          worker: me.worker,
+          status: "cancelled",
+          invoice: "payment_failed",
+        });
+
+        await db.query(
+          `UPDATE public.recurring_groups SET ended_at=now(), ended_reason='provider_unpaid', cancel_kind='provider' WHERE id=$1`,
+          [c.group],
+        );
+        const finance = await staff(db, A, "finance");
+
+        expect(rowsOf(await readStaff(db, finance))).toEqual([
+          expect.objectContaining({
+            group_id: c.group,
+            status: "cancelled",
+            next_date: null,
+          }),
+        ]);
+        expect(rowsOf(await readSupport(db, me))).toEqual([
+          expect.objectContaining({
+            donor_id: donor,
+            status: "cancelled",
+            next_date: null,
+          }),
+        ]);
+      }),
+    60_000,
+  );
+
+  it(
+    "lets staff with corrections stop an email-matched commitment once, with a reason, and queues one provider stop",
+    () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const donor = await existingDonor(db, A, { name: "Matched donor" });
+        const c = await commitment(db, A, { donor, needsProof: true });
+        const finance = await staff(db, A, "finance");
+        const key = randomUUID();
+
+        const first = await cancelAsStaff(
+          db,
+          finance,
+          c.group,
+          "Donor phoned the office",
+          3,
+          key,
+        );
+
+        expect(first).toMatchObject({ ok: true });
+        const answer = first.rows[0]!.r as Record<string, unknown>;
+
+        expect(answer).toMatchObject({
+          outcome: "stop_requested",
+          group_id: c.group,
+          status: "stop_pending",
+          revision: 4,
+        });
+
+        const again = await cancelAsStaff(
+          db,
+          finance,
+          c.group,
+          "Donor phoned the office",
+          3,
+          key,
+        );
+
+        expect(again.rows[0]!.r).toMatchObject({
+          group_id: c.group,
+          status: "stop_pending",
+          revision: 4,
+          op_id: answer.op_id,
+        });
+
+        await role(db, null);
+
+        const ops = await db.query(
+          `SELECT request_kind, idem_key, status, req_params, cohort_id FROM public.recurring_provider_ops WHERE group_id=$1`,
+          [c.group],
+        );
+
+        expect(ops.rows).toEqual([
+          {
+            request_kind: "cancel_subscription",
+            idem_key: `rec:${c.group}:cancel`,
+            status: "queued",
+            req_params: {
+              subscription: c.sub,
+              invoice_now: false,
+              prorate: false,
+            },
+            cohort_id: c.cohort,
+          },
+        ]);
+
+        const stored = await db.query(
+          `SELECT status, cancel_kind, cancel_reason, cancel_user_id, cancel_at IS NOT NULL AS stamped FROM public.recurring_groups WHERE id=$1`,
+          [c.group],
+        );
+
+        expect(stored.rows[0]).toEqual({
+          status: "stop_pending",
+          cancel_kind: "staff",
+          cancel_reason: "Donor phoned the office",
+          cancel_user_id: finance.user,
+          stamped: true,
+        });
+
+        const stale = await commitment(db, A, { donor });
+
+        expect(
+          await cancelAsStaff(
+            db,
+            finance,
+            stale.group,
+            "Donor asked",
+            2,
+            randomUUID(),
+          ),
+        ).toMatchObject({ ok: false, code: "40001" });
+        expect(
+          await cancelAsStaff(db, finance, stale.group, "no", 3, randomUUID()),
+        ).toMatchObject({ ok: false, code: "22023" });
+
+        const lost = await commitment(db, A, { donor, ctrl: "control_lost" });
+
+        expect(
+          await cancelAsStaff(
+            db,
+            finance,
+            lost.group,
+            "Donor asked",
+            3,
+            randomUUID(),
+          ),
+        ).toMatchObject({ ok: false, code: "55000" });
+
+        const ended = await commitment(db, A, { donor, status: "cancelled" });
+
+        expect(
+          (
+            await cancelAsStaff(
+              db,
+              finance,
+              ended.group,
+              "Donor asked",
+              3,
+              randomUUID(),
+            )
+          ).rows[0]!.r,
+        ).toMatchObject({
+          outcome: "already_ended",
+          status: "cancelled",
+          op_id: null,
+        });
+
+        const careOnly = await staff(db, A, "development");
+
+        expect(
+          await cancelAsStaff(
+            db,
+            careOnly,
+            stale.group,
+            "Donor asked",
+            3,
+            randomUUID(),
+          ),
+        ).toMatchObject({ ok: false, code: "42501" });
+
+        const other = await staff(db, B, "finance");
+
+        const elsewhere = staffCancelArgs(B.tenant, stale.group, {
+          reason: "Donor asked",
+          revision: 3,
+          key: randomUUID(),
+        });
+
+        expect(
+          await asCaller(
+            db,
+            other,
+            "SELECT public.cancel_recurring_staff($1,$2,$3,$4,$5) AS r",
+            [
+              elsewhere.p_tenant,
+              elsewhere.p_group,
+              elsewhere.p_reason,
+              elsewhere.p_rev,
+              elsewhere.p_key,
+            ],
+          ),
+        ).toMatchObject({ ok: false, code: "P0002" });
+
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT status FROM public.recurring_groups WHERE id=$1",
+              [stale.group],
+            )
+          ).rows[0],
+        ).toEqual({ status: "active" });
+      }),
+    60_000,
+  );
+});

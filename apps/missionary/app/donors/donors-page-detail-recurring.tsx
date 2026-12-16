@@ -1,7 +1,11 @@
 "use client";
 
+import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
+import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
+import { ownApiFetch } from "@asym/database/own-api";
 import { motion } from "@asym/lib/motion";
 import {
+  formatCents,
   moneyCurrency,
   moneyProgress,
   MONEY_UNAVAILABLE,
@@ -13,10 +17,23 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@asym/ui/components/shadcn/empty";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
 import { Progress } from "@asym/ui/components/shadcn/progress";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
+import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
-import { Calendar, Clock, Repeat } from "lucide-react";
+import { z } from "zod";
+import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
+import { useState } from "react";
 
 import {
   formatCurrency,
@@ -30,6 +47,119 @@ import {
   smoothTransition,
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
+
+const supportAnswer = z.object({ support: z.array(MissionarySupportLine) });
+
+const SUPPORT_STATUS: Record<MissionarySupportRow["status"], string> = {
+  pending: "Starting",
+  active: "Active",
+  past_due: "Past due",
+  stop_pending: "Stopping",
+  cancelled: "Cancelled",
+  not_started: "Not started",
+};
+
+async function loadMonthlySupport(donorId: string) {
+  const response = await ownApiFetch(
+    `/api/missionary/recurring?donorId=${encodeURIComponent(donorId)}`,
+  );
+
+  if (!response.ok) {
+    throw new Error("Could not load monthly gifts.");
+  }
+
+  const answer = supportAnswer.safeParse(await response.json());
+
+  if (!answer.success) {
+    throw new Error("Could not read monthly gifts.");
+  }
+
+  return answer.data.support;
+}
+
+function formatGiftDay(value: string) {
+  return format(parseDisplayDate(value), "MMM d, yyyy");
+}
+
+function MonthlySupportLines({ donorId }: { donorId: string }) {
+  const support = useQuery({
+    queryKey: ["missionary", "monthly-support", donorId],
+    queryFn: () => loadMonthlySupport(donorId),
+  });
+
+  if (support.isPending) {
+    return <Skeleton className="h-16 w-full" />;
+  }
+
+  if (support.isError) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{support.error.message}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (support.data.length === 0) {
+    return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {support.data.map((line, index) => (
+        <Card key={`${line.status}-${line.amount_cents}-${index}`}>
+          <CardContent className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-foreground">
+              {formatCents(line.amount_cents, line.currency)} a month
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={line.status === "past_due" ? "destructive" : "outline"}
+              >
+                {SUPPORT_STATUS[line.status]}
+              </Badge>
+              {line.invoice_status === "payment_failed" ? (
+                <Badge variant="destructive">Last payment failed</Badge>
+              ) : null}
+            </div>
+            <p className="w-full text-xs text-muted-foreground">
+              {line.next_date
+                ? `Next gift ${formatGiftDay(line.next_date)}`
+                : "No upcoming gift"}
+            </p>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function MonthlySupport({ donorId }: { donorId: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="flex flex-col gap-3"
+      data-testid="monthly-support"
+    >
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" className="self-start">
+            Monthly gifts
+            <ChevronRight
+              aria-hidden="true"
+              className="transition-transform in-data-panel-open:rotate-90"
+            />
+          </Button>
+        }
+      />
+      <CollapsibleContent>
+        {open ? <MonthlySupportLines donorId={donorId} /> : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 export function DonorsPageDetailRecurring() {
   const view = useDonorsPageViewFields();
@@ -57,6 +187,8 @@ export function DonorsPageDetailRecurring() {
           </p>
         </div>
       </motion.div>
+
+      <MonthlySupport donorId={selectedDonor.id} />
 
       {selectedDonor.recurring_donations.length === 0 ? (
         <Empty className="py-16">
