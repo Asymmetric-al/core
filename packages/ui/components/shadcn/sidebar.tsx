@@ -498,12 +498,22 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
   );
 }
 
-function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
+function SidebarMenuItem({
+  className,
+  splitAction = false,
+  ...props
+}: React.ComponentProps<"li"> & { splitAction?: boolean }) {
   return (
     <li
       data-slot="sidebar-menu-item"
       data-sidebar="menu-item"
-      className={cn("group/menu-item relative", className)}
+      data-split-action={splitAction || undefined}
+      className={cn(
+        "group/menu-item relative",
+        splitAction &&
+          "pointer-coarse:flex pointer-coarse:flex-wrap pointer-coarse:items-center",
+        className,
+      )}
       {...props}
     />
   );
@@ -557,7 +567,11 @@ function SidebarMenuButton({
     defaultTagName: "button",
     props: mergeProps<"button">(
       {
-        className: cn(sidebarMenuButtonVariants({ variant, size }), className),
+        className: cn(
+          sidebarMenuButtonVariants({ variant, size }),
+          "pointer-coarse:group-data-split-action/menu-item:h-auto pointer-coarse:group-data-split-action/menu-item:min-w-0 pointer-coarse:group-data-split-action/menu-item:flex-1 pointer-coarse:group-data-split-action/menu-item:pr-2 pointer-coarse:group-data-split-action/menu-item:[&>span:last-child]:whitespace-normal",
+          className,
+        ),
       },
       props,
     ),
@@ -613,6 +627,7 @@ function SidebarMenuAction({
           "peer-data-[size=sm]/menu-button:top-1",
           "peer-data-[size=default]/menu-button:top-1.5",
           "peer-data-[size=lg]/menu-button:top-2.5",
+          "pointer-coarse:group-data-split-action/menu-item:static pointer-coarse:group-data-split-action/menu-item:size-11 pointer-coarse:group-data-split-action/menu-item:after:hidden",
           "group-data-[collapsible=icon]:hidden",
           showOnHover &&
             "peer-data-[active=true]/menu-button:text-sidebar-accent-foreground group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0",

@@ -34,7 +34,7 @@ export function LastSyncedDisplay() {
   );
 }
 
-function LoadingState() {
+export function UpdatesLoadingState() {
   return (
     <div
       role="status"
@@ -158,7 +158,7 @@ export function PublishedFeedPane({
   });
 
   if (isLoading && !loadRetry.retrying) {
-    return <LoadingState />;
+    return <UpdatesLoadingState />;
   }
 
   if (hasPosts) {

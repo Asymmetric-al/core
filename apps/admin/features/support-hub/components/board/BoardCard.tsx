@@ -216,7 +216,7 @@ function BoardCardFooter({
   const labels = labelsWithoutName(conversation.labels, priorityBadge);
 
   return (
-    <footer className="mt-1 flex items-end justify-between gap-2">
+    <footer className="mt-1 flex flex-wrap items-center justify-between gap-2">
       {/* One line in any lane width: the priority keeps its size and a long
           label truncates, its full name on hover and in the conversation. */}
       <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
@@ -240,7 +240,7 @@ function BoardCardFooter({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
         {isFirstReplyPastDue ? (
           <Clock className="size-3 text-destructive" aria-label="Past due" />
         ) : null}

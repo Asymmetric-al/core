@@ -99,15 +99,20 @@ describe("SettingsRow control relationships", () => {
     );
   });
 
-  it("keeps the two-column grid layout for horizontal rows", () => {
+  it("uses two columns only when the settings panel can accommodate them", () => {
     const { container } = render(
       <SettingsRow label="Name">
         <Input />
       </SettingsRow>,
     );
 
-    expect(container.innerHTML).toContain(
-      "sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
-    );
+    const row = container.querySelector(".grid");
+    expect(row?.classList.contains("grid-cols-1")).toBe(true);
+    expect(
+      row?.classList.contains(
+        "@lg/settings-panel:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
+      ),
+    ).toBe(true);
+    expect(row?.className).not.toContain("sm:grid-cols-");
   });
 });

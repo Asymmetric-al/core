@@ -60,7 +60,7 @@ export function GivingSummaryDialog({ text }: { text: string }) {
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle>Giving summary</DialogTitle>
           <DialogDescription>

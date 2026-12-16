@@ -223,36 +223,31 @@ export function DonorsPageDetailRecurring() {
                 key={recurring.id}
                 variants={fadeInUp}
                 transition={{ delay: i * 0.1 }}
-                whileHover={{ y: -2 }}
                 className={cn(
-                  "p-5 rounded-2xl border transition-[color,background-color,border-color,box-shadow,transform,opacity]",
+                  "@container/gift min-w-0 p-3 rounded-2xl border wrap-anywhere @sm/partner:p-5",
                   recurring.status === "active"
                     ? "bg-linear-to-br from-primary/10 to-primary/5 border-primary/20"
                     : "bg-muted border-border",
                 )}
               >
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-5">
-                  <div className="flex items-start gap-4">
-                    <motion.div
-                      whileHover={{
-                        scale: 1.1,
-                        rotate: 5,
-                      }}
+                <div className="flex min-w-0 flex-col @xl/gift:flex-row @xl/gift:items-start justify-between gap-4 mb-5">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div
                       className={cn(
-                        "size-12 rounded-xl flex items-center justify-center shrink-0",
+                        "size-9 rounded-xl flex items-center justify-center shrink-0 @sm/gift:size-12",
                         recurring.status === "active"
                           ? "bg-primary/10"
                           : "bg-muted",
                       )}
                     >
                       {getPaymentMethodIcon(recurring.payment_method)}
-                    </motion.div>
-                    <div>
-                      <div className="flex items-center gap-3 mb-1">
+                    </div>
+                    <div className="min-w-0">
+                      <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         <h4 className="text-xl font-semibold text-foreground">
                           {formatCurrency(recurring.amount, recurring.currency)}
                         </h4>
-                        <span className="text-sm font-medium text-muted-foreground">
+                        <span className="text-sm font-medium whitespace-nowrap text-muted-foreground">
                           / {recurring.frequency.toLowerCase()}
                         </span>
                         {getRecurringStatusBadge(recurring.status)}
@@ -289,7 +284,7 @@ export function DonorsPageDetailRecurring() {
                         scale: 0.9,
                       }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="bg-card p-3 rounded-xl border border-primary/20 text-center lg:text-right"
+                      className="shrink-0 bg-card p-3 rounded-xl border border-primary/20 text-center @xl/gift:text-right"
                     >
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                         Next gift
@@ -310,7 +305,7 @@ export function DonorsPageDetailRecurring() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 p-4 bg-card/60 rounded-xl border border-border">
+                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @md/gift:grid-cols-3 @2xl/gift:grid-cols-5">
                   {[
                     {
                       label: "Payment Method",
@@ -344,7 +339,7 @@ export function DonorsPageDetailRecurring() {
                           : "Ongoing",
                     },
                   ].map((item) => (
-                    <div key={item.label}>
+                    <div key={item.label} className="min-w-0">
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
                         {item.label}
                       </p>

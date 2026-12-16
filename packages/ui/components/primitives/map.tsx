@@ -87,6 +87,7 @@ type MapProps = {
   center?: [number, number];
   zoom?: number;
   initialViewState?: InitialViewState;
+  fitContainer?: boolean;
   className?: string;
   onLoad?: (map: maplibregl.Map) => void;
   onClick?: (e: maplibregl.MapMouseEvent) => void;
@@ -172,6 +173,7 @@ export function Map({
   center,
   zoom,
   initialViewState,
+  fitContainer = false,
   className,
   onLoad,
   onClick,
@@ -327,7 +329,11 @@ export function Map({
     <MapContext.Provider value={mapState}>
       <div
         ref={containerRef}
-        className={cn("bg-muted relative h-full min-h-100 w-full", className)}
+        className={cn(
+          "bg-muted relative h-full w-full @container/map",
+          fitContainer ? "min-h-0" : "min-h-100",
+          className,
+        )}
       >
         {mapStatus}
         {mapLoaded && children}
@@ -793,13 +799,13 @@ export function MapControls({
       position={position}
       className={cn("flex flex-col gap-2", className)}
     >
-      <div className="bg-popover/90 border-border/80 ring-border/40 flex flex-col overflow-hidden rounded-2xl border shadow-lg ring-1 backdrop-blur-xl">
+      <div className="bg-popover/90 border-border/80 ring-border/40 flex flex-col divide-y divide-border/60 overflow-hidden rounded-2xl border shadow-lg ring-1 backdrop-blur-xl *:grid *:min-h-11 *:min-w-11 *:place-items-center @max-xl/map:flex-row @max-xl/map:divide-x @max-xl/map:divide-y-0">
         {showZoom && (
           <>
             <button
               type="button"
               onClick={handleZoomIn}
-              className="border-border/60 hover:bg-accent p-2.5 transition-colors border-b"
+              className="hover:bg-accent p-2.5 transition-colors"
               aria-label="Zoom in"
               title="Zoom in"
             >
@@ -808,7 +814,7 @@ export function MapControls({
             <button
               type="button"
               onClick={handleZoomOut}
-              className="border-border/60 hover:bg-accent p-2.5 transition-colors border-b"
+              className="hover:bg-accent p-2.5 transition-colors"
               aria-label="Zoom out"
               title="Zoom out"
             >
@@ -820,7 +826,7 @@ export function MapControls({
           <button
             type="button"
             onClick={handleGeolocate}
-            className="border-border/60 hover:bg-accent p-2.5 transition-colors border-b"
+            className="hover:bg-accent p-2.5 transition-colors"
             aria-label="Find my location"
             title="Find my location"
           >

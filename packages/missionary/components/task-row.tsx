@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { motion, useReducedMotion } from "@asym/lib/motion";
 import { transitionStandard } from "@asym/lib/motion-presets";
 import {
@@ -195,7 +196,7 @@ function TaskRowTypeIcon({
   return (
     <div
       className={cn(
-        "flex size-10 items-center justify-center rounded-xl shrink-0",
+        "flex size-10 items-center justify-center rounded-xl shrink-0 @max-sm/task:size-6",
         isCompleted ? "opacity-50" : "",
         bgColor,
         color,
@@ -233,7 +234,7 @@ function TaskRowTitle({
         <div className="flex items-center gap-2 flex-wrap">
           <p
             className={cn(
-              "font-semibold text-sm tracking-tight",
+              "font-semibold text-sm tracking-tight wrap-anywhere",
               isCompleted
                 ? "line-through text-muted-foreground"
                 : "text-foreground",
@@ -279,7 +280,7 @@ function TaskRowMeta({
       {task.donor && (
         <Link
           href={`/donors?selected=${task.donor.id}`}
-          className="min-w-0 max-w-full"
+          className="flex min-w-0 max-w-full items-center"
         >
           <div className="flex min-w-0 max-w-full items-center gap-2 px-2 py-1 rounded-full bg-muted border border-border hover:border-border transition-colors cursor-pointer">
             {/* Decorative: the partner's name follows, so the fallback is an
@@ -290,7 +291,7 @@ function TaskRowMeta({
                 <UserRound className="size-3" />
               </AvatarFallback>
             </Avatar>
-            <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+            <span className="min-w-0 text-xs font-medium wrap-anywhere text-muted-foreground">
               {task.donor.name}
             </span>
           </div>
@@ -384,6 +385,7 @@ export function TaskRow({
   index: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const hydrated = useIsHydrated();
 
   const typeConfig: TaskTypeVisual =
     TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
@@ -407,7 +409,7 @@ export function TaskRow({
   // existing CSS hover rules and ran on touch tap).
   return (
     <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      initial={!hydrated || reduceMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -40 }}
       transition={
@@ -416,18 +418,19 @@ export function TaskRow({
           : { ...transitionStandard, delay: Math.min(index, 6) * 0.03 }
       }
       className={cn(
-        "relative group flex items-start gap-3 rounded-xl border p-4",
+        "@container/task relative group flex items-start gap-3 rounded-xl border p-4",
         "transition-shadow duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
         isCompleted
           ? "bg-muted/50 border-border"
           : "bg-card border-border hover-lift hover:border-border [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-md",
       )}
     >
-      <div className="mt-1 relative">
+      <div className="relative mt-1">
         {/* One name in both states: the checked state says it is done, so
             unchecking is what reopens the task. */}
         <Checkbox
           aria-label={`Mark ${task.title} complete`}
+          expandTouchTarget
           checked={isCompleted}
           onCheckedChange={() => onComplete("checkbox")}
         />

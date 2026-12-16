@@ -1071,66 +1071,66 @@ function ContributionMobileRow({
   // status rows share one content column, so the status row starts exactly
   // under the donor name.
   return (
-    <Item variant="outline" size="sm" render={<div />}>
-      <label className="mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center self-start">
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => row.toggleSelected(checked)}
-        />
-        <span className="sr-only">
-          Select contribution {contribution.id} from {donorLabel}
+    <div className="@container/gift grid min-w-0 grid-cols-1">
+      <Item variant="outline" size="sm" render={<div />}>
+        <label className="mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center self-start pointer-coarse:-mt-1 pointer-coarse:-mx-2.5 pointer-coarse:size-11">
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(checked) => row.toggleSelected(checked)}
+          />
+          <span className="sr-only">
+            Select contribution {contribution.id} from {donorLabel}
+          </span>
+        </label>
+        {/* Decorative initials; phones spend the width on the gift details. */}
+        <span className="hidden shrink-0 self-start @min-[22rem]/gift:flex">
+          <ContributionDonorAvatar contribution={contribution} />
         </span>
-      </label>
-      {/* Decorative initials; phones spend the width on the gift details. */}
-      <span className="hidden shrink-0 self-start sm:flex">
-        <ContributionDonorAvatar contribution={contribution} />
-      </span>
-      {/* Top-aligned: cards in one row share a height, and a donor name
+        {/* Top-aligned: cards in one row share a height, and a donor name
           that wraps must not shift its neighbours' content down. */}
-      <ItemContent className="min-w-0 gap-2 self-start">
-        <div className="flex min-w-0 items-start justify-between gap-3">
-          <DataGridRowPrimary
-            className="grow"
-            onClick={() => onOpen(contribution)}
-          >
-            <span className="min-w-0">
-              {/* Long organisation names wrap to a second line rather than
-                  lose the part that tells similar donors apart. */}
-              <span className="line-clamp-2 block text-sm font-medium break-words text-foreground">
-                {donorLabel}
+        <ItemContent className="min-w-0 gap-2 self-start">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <DataGridRowPrimary
+              className="grow basis-32"
+              onClick={() => onOpen(contribution)}
+            >
+              <span className="min-w-0 wrap-anywhere whitespace-normal">
+                <span className="block text-sm font-medium text-foreground">
+                  {donorLabel}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {contribution.shared.designationSummary.fundName}
+                </span>
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {contribution.shared.designationSummary.fundName}
+            </DataGridRowPrimary>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 @min-[19rem]/gift:flex-col @min-[19rem]/gift:items-end">
+              <span className="text-sm font-medium wrap-anywhere text-foreground tabular-nums">
+                {formatSharedContributionAmount(
+                  contribution.shared.amountCents,
+                  contribution.shared.currencyCode,
+                )}
               </span>
-            </span>
-          </DataGridRowPrimary>
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className="text-sm font-medium whitespace-nowrap text-foreground tabular-nums">
-              {formatSharedContributionAmount(
-                contribution.shared.amountCents,
-                contribution.shared.currencyCode,
-              )}
-            </span>
-            <span className="text-xs whitespace-nowrap text-muted-foreground">
-              {dateLabel}
-            </span>
+              <span className="text-xs whitespace-nowrap text-muted-foreground">
+                {dateLabel}
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <ContributionStatusBadge
-            status={effectiveContributionStatus(contribution)}
-          />
-          {/* Receipt state, as in the grid's Receipt column. */}
-          <ContributionReceiptStatus
-            status={contribution.shared.receiptStatus}
-          />
-        </div>
-        <span className="truncate text-xs text-muted-foreground">
-          {contribution.type} ·{" "}
-          {formatPaymentMethod(contribution.paymentMethod)}
-        </span>
-      </ItemContent>
-    </Item>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <ContributionStatusBadge
+              status={effectiveContributionStatus(contribution)}
+            />
+            {/* Receipt state, as in the grid's Receipt column. */}
+            <ContributionReceiptStatus
+              status={contribution.shared.receiptStatus}
+            />
+          </div>
+          <span className="text-xs text-muted-foreground wrap-anywhere">
+            {contribution.type} ·{" "}
+            {formatPaymentMethod(contribution.paymentMethod)}
+          </span>
+        </ItemContent>
+      </Item>
+    </div>
   );
 }
 

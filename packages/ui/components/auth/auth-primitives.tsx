@@ -67,13 +67,18 @@ export const AuthButton = React.forwardRef<
         aria-labelledby={ariaLabelledBy ?? (ariaLabel ? undefined : labelId)}
         {...props}
       >
-        {loading === undefined ? null : (
-          <Loader2
-            aria-hidden="true"
-            className={loading ? "animate-spin" : "invisible"}
-          />
-        )}
-        <span id={labelId}>{children}</span>
+        <span
+          id={labelId}
+          className={cn("relative", loading !== undefined && "px-6")}
+        >
+          {loading && (
+            <Loader2
+              aria-hidden="true"
+              className="absolute inset-y-0 start-0 my-auto animate-spin"
+            />
+          )}
+          {children}
+        </span>
       </Button>
     );
   },
@@ -86,7 +91,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <main
       data-slot="auth-shell"
-      className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8"
+      className="flex min-h-dvh items-center justify-center bg-muted px-4 py-4 sm:py-8"
     >
       <div className="w-full max-w-md">{children}</div>
     </main>
@@ -181,7 +186,9 @@ export function AuthCardContent({
 export const AuthInput = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
->((props, ref) => <Input ref={ref} {...props} />);
+>(({ className, ...props }, ref) => (
+  <Input ref={ref} className={className} {...props} />
+));
 
 AuthInput.displayName = "AuthInput";
 

@@ -11,12 +11,14 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 
 import { attentionUrgency } from "../../needs-attention/attention-vocabulary";
 
 const SHOWN_GROUPS = 3;
+const groupLayout = "grid gap-2 @min-[45rem]/attention:grid-cols-3";
 
 function itemCount(count: number) {
   return count === 1 ? "1 item" : `${count} items`;
@@ -47,7 +49,25 @@ export function NeedsAttentionSummary() {
   }
 
   if (query.isLoading) {
-    return null;
+    return (
+      <div
+        role="status"
+        aria-label="Checking for follow-ups"
+        className="@container/attention flex flex-col gap-3"
+      >
+        <div className="flex flex-col gap-1">
+          <p className="text-lg font-semibold">Checking for follow-ups…</p>
+          <Skeleton className="h-10 w-full max-w-md @md/attention:h-5" />
+          <Skeleton className="h-8 w-full max-w-sm @md/attention:h-4" />
+        </div>
+        <div className={groupLayout}>
+          {Array.from({ length: SHOWN_GROUPS }, (_, index) => (
+            <Skeleton key={index} className="h-18" />
+          ))}
+        </div>
+        <Skeleton className="h-18" />
+      </div>
+    );
   }
 
   const groups = query.data?.groups ?? [];
@@ -61,7 +81,10 @@ export function NeedsAttentionSummary() {
   const more = groups.length > shown.length;
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={headingId}
+      className="@container/attention flex flex-col gap-3"
+    >
       <div className="flex flex-col gap-1">
         <h2
           id={headingId}
@@ -81,12 +104,12 @@ export function NeedsAttentionSummary() {
           incomplete.
         </p>
       </div>
-      <ul className="grid gap-2 md:grid-cols-3">
+      <ul className={groupLayout}>
         {shown.map((group) => {
           const badge = attentionUrgency(group.urgency);
 
           return (
-            <li key={group.key}>
+            <li key={group.key} className="grid min-w-0 grid-cols-1">
               <Item
                 variant="outline"
                 size="sm"
@@ -97,9 +120,11 @@ export function NeedsAttentionSummary() {
                 }
               >
                 <ItemContent className="min-w-0">
-                  <ItemTitle>
-                    {group.title}
-                    <Badge variant={badge.variant}>{badge.label}</Badge>
+                  <ItemTitle className="max-w-full">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere">
+                      <span>{group.title}</span>
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                    </span>
                   </ItemTitle>
                   <ItemDescription>{itemCount(group.count)}</ItemDescription>
                 </ItemContent>

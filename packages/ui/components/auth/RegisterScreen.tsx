@@ -148,7 +148,7 @@ export function RegisterScreen({
             Already have an account?{" "}
             <Link
               href={loginHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
+              className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
             >
               Sign in
             </Link>

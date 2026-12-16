@@ -85,7 +85,7 @@ export function GridViewMenu({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" className="max-md:hidden">
             <Settings2 aria-hidden="true" />
             View
           </Button>
