@@ -1440,8 +1440,8 @@ DECLARE
   k record;
   v_line jsonb;
   v_line_id uuid;
-  v_seen uuid[] := ARRAY[]::uuid[];
-  v_funds uuid[] := ARRAY[]::uuid[];
+  v_seen uuid[];
+  v_funds uuid[];
   v_eligible integer;
   v_lines jsonb;
   v_total bigint;
@@ -1458,6 +1458,8 @@ BEGIN
     RAISE EXCEPTION 'Select an assignment' USING ERRCODE = '42501';
   END IF;
   PERFORM tenant_guard.lock_live_assignment(ctx, 'contributions.use_provider_actions');
+  v_seen := ARRAY[]::uuid[];
+  v_funds := ARRAY[]::uuid[];
   v_lines := '[]'::jsonb;
   v_total := 0;
 
