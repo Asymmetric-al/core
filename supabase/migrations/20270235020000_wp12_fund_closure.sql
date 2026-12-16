@@ -1,5 +1,5 @@
 -- AL-2685 / AL-2671. Keep an organization fund open until monthly collection
--- has stopped. Accepted payments still use their original allocations.
+-- has stopped and collected payments have been allocated.
 -- Expand only. No changes to existing commands, grants or payment records.
 -- Locks: SHARE for the indexes on the new monthly tables before checkout
 -- ships, then SHARE ROW EXCLUSIVE on funds to install the trigger.
@@ -28,7 +28,7 @@ CREATE INDEX recurring_lines_fund_groups ON public.recurring_lines
   (tenant_id, fund_id, group_id) WHERE fund_id IS NOT NULL;
 CREATE INDEX recurring_cohorts_group ON public.recurring_cohorts (tenant_id, group_id);
 CREATE INDEX recurring_invoices_unsettled_by_group ON public.recurring_invoices
-  (tenant_id, group_id) WHERE invoice_status IN ('draft', 'open', 'payment_failed');
+  (tenant_id, group_id) WHERE invoice_status IN ('draft', 'open', 'payment_failed', 'reconciliation_needed');
 
 -- Monthly checkout holds FOR SHARE on each eligible fund through insertion.
 -- The close command takes FOR UPDATE first. A fresh snapshot after waiting
@@ -39,6 +39,20 @@ AS $$
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  -- A confirmed stop ends future charges, not the need to allocate money
+  -- already collected. Keep every original destination available for review.
+  IF EXISTS (
+    SELECT FROM public.recurring_lines r
+    JOIN public.recurring_invoices i ON i.tenant_id = r.tenant_id AND i.group_id = r.group_id
+    JOIN public.recurring_invoice_cases c ON c.tenant_id = i.tenant_id AND c.inv_row_id = i.id
+    WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id
+      AND i.invoice_status = 'reconciliation_needed' AND i.donation_id IS NULL
+      AND c.resolved_at IS NULL AND c.paid_cents > 0
+  ) THEN
+    RAISE EXCEPTION 'Allocate the money collected for this fund in monthly gift review before closing it.'
+      USING ERRCODE = '23514';
   END IF;
 
   IF EXISTS (
