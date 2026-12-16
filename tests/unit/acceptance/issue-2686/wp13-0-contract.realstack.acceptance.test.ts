@@ -374,6 +374,39 @@ describe.skipIf(!ADMIN_URL)(
       expect(purgeClaim).toEqual({ ok: true, value: null });
     });
 
+    it("keeps exact totals beyond bigint for one legal entity and currency", async () => {
+      const entity = randomUUID();
+      const key = `${entity}/usd`;
+      const amount = 999_999_999_999_999n;
+      const previous = 9223n * amount;
+
+      const result = await db.query<{ summary: Summary }>(
+        `SELECT tenant_guard.accumulate_import_summary(
+          $1::jsonb, 'gift', 'created', $2::jsonb
+        ) AS summary`,
+        [
+          {
+            counts: { gift: 9223, donor: 1, fund: 1, worker: 0 },
+            totals: { [key]: previous.toString() },
+            created: 9225,
+            unchanged: 0,
+          },
+          {
+            legal_entity_id: entity,
+            currency: "usd",
+            amount: amount.toString(),
+          },
+        ],
+      );
+
+      expect(result.rows[0]?.summary).toEqual({
+        counts: { gift: 9224, donor: 1, fund: 1, worker: 0 },
+        totals: { [key]: "9223999999999990776" },
+        created: 9226,
+        unchanged: 0,
+      });
+    });
+
     it("gates starts on tenant_guard.import_enabled()", async () => {
       expect(installedGate).toBe(true);
       const w = await world();
