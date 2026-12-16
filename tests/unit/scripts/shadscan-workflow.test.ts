@@ -428,9 +428,11 @@ describe("Shadscan reporting workflow", () => {
   });
 
   it("names which step failed in unavailable evidence", () => {
-    const reason = String(
-      stepWith((step) => step.id === "unavailable").env?.UNAVAILABLE_REASON,
-    );
+    const reason = z
+      .string()
+      .parse(
+        stepWith((step) => step.id === "unavailable").env?.UNAVAILABLE_REASON,
+      );
 
     expect(evaluate(reason, { install: "failure", audit: "skipped" })).toMatch(
       /installation/i,

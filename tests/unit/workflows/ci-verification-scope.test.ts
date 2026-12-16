@@ -85,9 +85,7 @@ describe("test-unit runs every unit test as shards", () => {
     );
 
     expect(upload?.if).toBe("always()");
-    expect(String(upload?.with?.name)).toBe(
-      `unit-test-coverage-\${{ matrix.shard }}`,
-    );
+    expect(upload?.with?.name).toBe(`unit-test-coverage-\${{ matrix.shard }}`);
   });
 
   it("is still needed and read by ci-gate, which accepts only success", () => {
