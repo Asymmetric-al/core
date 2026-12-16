@@ -68,7 +68,7 @@ function testCheckout() {
     latest_invoice_id: "in_monthly",
   };
 
-  const sendOperation = vi.fn(async (_op: string) => null);
+  const sendOperation = vi.fn(async (_op: string): Promise<unknown> => null);
   const retrieveInvoiceClientSecret = vi.fn(async () => "confirmation");
   const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
 
@@ -179,6 +179,57 @@ it("never sends again after the subscription is linked", async () => {
   expect((await t.submit()).status).toBe(200);
   expect(t.sendOperation).not.toHaveBeenCalled();
 });
+
+it("closes a definitively refused gift on the first response and its replay without dispatching twice", async () => {
+  const t = testCheckout();
+  t.sendOperation.mockResolvedValueOnce({
+    outcome: "refused",
+    op_id: t.first.op_id,
+  });
+  const closed = { ...t.first, outcome: "replayed", status: "not_started" };
+  t.rpc.mockResolvedValue({ data: closed, error: null });
+
+  const first = await t.submit();
+  expect(first.status).toBe(409);
+  expect(await first.json()).toEqual({ error: "gift_closed" });
+  t.rpc.mockResolvedValueOnce({ data: { admitted: true }, error: null });
+  const replay = await t.submit();
+  expect(replay.status).toBe(409);
+  expect(await replay.json()).toEqual({ error: "gift_closed" });
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+it.each(["pending", "different operation", "different cohort", "paid"])(
+  "checks the persisted gift after a refused send (%s)",
+  async (state) => {
+    const t = testCheckout();
+    t.sendOperation.mockResolvedValueOnce({
+      outcome: "refused",
+      op_id: t.first.op_id,
+    });
+    t.rpc.mockResolvedValue({
+      data: {
+        ...t.first,
+        outcome: "replayed",
+        status: state === "pending" ? "pending" : "not_started",
+        op_id: state === "different operation" ? randomUUID() : t.first.op_id,
+        cohort_id:
+          state === "different cohort" ? randomUUID() : t.first.cohort_id,
+        first_invoice_paid: state === "paid",
+      },
+      error: null,
+    });
+
+    const response = await t.submit();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error:
+        state === "paid" ? "gift_already_completed" : "payment_unconfirmed",
+    });
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["stop_pending", false, "payment_unconfirmed"],
