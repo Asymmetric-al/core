@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import type { ImportGiftFileRow, Summary } from "@asym/database/types";
+import type { ImportGiftFileRow, Summary, Tick } from "@asym/database/types";
 
 import {
   ADMIN_URL,
@@ -499,6 +499,30 @@ describe.skipIf(!ADMIN_URL)(
       expect(settled.actual).toEqual(summary(rows, w.A.entity, 1));
     });
 
+    it("posts a known batch without leasing an older eligible batch from another organization", async () => {
+      const { w, targets, targetsB } = await fresh();
+
+      const queued = await sealGiftFile(db, w.B.admin, SOURCE, [
+        giftRow(SOURCE, "queued", targetsB),
+      ]);
+
+      ok(await commitSealed(db, w.B.admin, queued));
+
+      const lease = async () =>
+        (
+          await db.query(
+            "SELECT attempt, lease_until, next_at FROM private.import_batches WHERE tenant_id = $1 AND id = $2",
+            [w.B.tenant, queued.batchId],
+          )
+        ).rows[0];
+
+      const before = await lease();
+      expect(before).toMatchObject({ lease_until: null });
+      await importFile(w.A.admin, SOURCE, [giftRow(SOURCE, "mine", targets)]);
+      expect(await lease()).toEqual(before);
+      expect((await giftTotals(w.B.tenant)).gifts).toBe(0);
+    });
+
     it("resumes after a worker dies holding a lease and after one is killed mid-transaction, and the totals still match", async () => {
       const { w, targets } = await fresh();
 
@@ -543,14 +567,38 @@ describe.skipIf(!ADMIN_URL)(
 
       await killed.query("BEGIN");
       await killed.query("SET LOCAL ROLE service_role");
-      await killed.query("SELECT public.apply_import_chunk($1, $2)", [
-        sealed.batchId,
-        retaken.attempt,
-      ]);
-      expect((await giftTotals(w.A.tenant)).gifts).toBe(5);
+
+      const applied = await killed.query<{ tick: Tick }>(
+        "SELECT public.apply_import_chunk($1, $2) AS tick",
+        [sealed.batchId, retaken.attempt],
+      );
+
+      await resetRole(killed);
+
+      const inside = await killed.query<{ gifts: number }>(
+        "SELECT count(*)::int AS gifts FROM public.posted_gifts WHERE tenant_id = $1 AND import_batch_id = $2",
+        [w.A.tenant, sealed.batchId],
+      );
+
+      const outside = await giftTotals(w.A.tenant);
       await resetRole(db);
-      await db.query("SELECT pg_terminate_backend($1)", [pid]);
+
+      const termination = await db.query<{ terminated: boolean }>(
+        "SELECT pg_terminate_backend($1, 5000) AS terminated",
+        [pid],
+      );
+
       await killed.end().catch(() => undefined);
+      expect(applied.rows[0]!.tick).toEqual({
+        state: "committing",
+        cursor: 10,
+        problem: null,
+      });
+      expect(inside.rows).toEqual([{ gifts: 10 }]);
+      expect(outside.gifts).toBe(5);
+      expect(termination.rows).toEqual([{ terminated: true }]);
+      expect((await batchRow(db, sealed.batchId)).cursor).toBe("5");
+      expect((await giftTotals(w.A.tenant)).gifts).toBe(5);
       await expireLease(sealed.batchId);
 
       const run = await applyUntilSettled(db, sealed.batchId);
@@ -597,6 +645,20 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((r) => r.source_occurrence_key),
       ).toEqual([`${SOURCE}:g-1`]);
     }
+
+    it("rejects another organization's donor during the posting fixture's dry run", async () => {
+      const { w, targets, targetsB } = await fresh();
+
+      const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
+        giftRow(SOURCE, "foreign", targets, { donor: targetsB.donor }),
+      ]);
+
+      expect(sealed.status).toMatchObject({
+        state: "rejected",
+        rejected: 1,
+        errors: [{ row_no: 1, code: "target_unavailable" }],
+      });
+    });
 
     it("pauses without posting a gift whose donor belongs to another organization", async () => {
       const { w, targets, targetsB } = await fresh();

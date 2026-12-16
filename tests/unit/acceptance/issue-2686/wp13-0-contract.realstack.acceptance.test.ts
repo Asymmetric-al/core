@@ -379,6 +379,20 @@ describe.skipIf(!ADMIN_URL)(
       const w = await world();
       await setImportsEnabled(db, false);
 
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+
+      try {
+        await observer.connect();
+
+        const gate = await observer.query(
+          "SELECT tenant_guard.import_enabled() AS enabled",
+        );
+
+        expect(gate.rows).toEqual([{ enabled: true }]);
+      } finally {
+        await observer.end();
+      }
+
       const disabledIssue = await issueImportUploadRpc(db, w.A.admin, {
         p_source: "sitestacker-1",
         p_request_id: randomUUID(),
@@ -1023,6 +1037,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(finalStatus.value.state).toBe("committed");
         expect(finalStatus.value.reverse_until).toBeTruthy();
         expect(finalStatus.value.actual).toEqual(expected);
+
+        const posted = await db.query(
+          "SELECT amount::text, posted_by_assignment_id FROM public.posted_gifts WHERE tenant_id = $1 AND import_batch_id = $2",
+          [w.A.tenant, batchId],
+        );
+
+        expect(posted.rows).toEqual([
+          {
+            amount: "5000",
+            posted_by_assignment_id: w.A.secondAdmin.assignment,
+          },
+        ]);
       } finally {
         await restoreOwners();
       }
