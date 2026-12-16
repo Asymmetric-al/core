@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "34e9cc36adeffdb0a98d456779e37dc0df18f2d8",
+  "revision": "ea2ef1adcee1ae2e3fc612574c74c4f96f40dda2",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -30,7 +30,7 @@
       "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "tests",
       "scope": "tests",
-      "count": 437
+      "count": 436
     },
     {
       "rule": "anti-slop/no-conditional-empty-object-spread",
@@ -144,7 +144,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2264
+      "count": 2263
     },
     {
       "rule": "eslint/default-case",
@@ -756,7 +756,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8448
+      "count": 8420
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -798,7 +798,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 717
+      "count": 687
     },
     {
       "rule": "typescript/no-unnecessary-type-conversion",
@@ -810,7 +810,7 @@
       "rule": "typescript/no-unnecessary-type-conversion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 141
+      "count": 129
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
@@ -906,7 +906,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6241
+      "count": 6239
     },
     {
       "rule": "typescript/no-useless-default-assignment",
