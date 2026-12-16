@@ -448,14 +448,20 @@ function Controls({
   );
 }
 
+function focusHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
+}
+
 function MonthlyGift({
   gift,
   donorId,
   wallet,
+  focus,
 }: {
   gift: Gift;
   donorId: string;
   wallet: boolean;
+  focus: boolean;
 }) {
   const [notice, setNotice] = useState<Edit["kind"] | null>(null);
   const stopFailed = gift.status === "stop_pending" && gift.stop_failed;
@@ -473,7 +479,11 @@ function MonthlyGift({
       <CardContent>
         <div className="grid gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold tabular-nums">
+            <h2
+              ref={focus ? focusHeading : undefined}
+              tabIndex={-1}
+              className="text-lg font-semibold tabular-nums"
+            >
               {money(gift, gift.amount_cents)} a month
             </h2>
             <Badge variant={stopFailed ? "destructive" : "secondary"}>
@@ -553,6 +563,24 @@ export function MonthlyGifts({
     DonorCommitment.array().parse(rows),
   );
 
+  const [focusGift, setFocusGift] = useState<string>();
+
+  async function loadMore(button: HTMLButtonElement) {
+    const start = query.data?.length ?? 0;
+    const focused = document.activeElement === button;
+    const result = await query.fetchNextPage();
+    const first = result.data?.[start];
+
+    if (
+      first &&
+      focused &&
+      (document.activeElement === button ||
+        (!button.isConnected && document.activeElement === document.body))
+    ) {
+      setFocusGift(first.group_id);
+    }
+  }
+
   if (query.isError && !query.isFetchNextPageError) {
     return (
       <>
@@ -589,6 +617,7 @@ export function MonthlyGifts({
           gift={gift}
           donorId={donorId}
           wallet={wallet}
+          focus={focusGift === gift.group_id}
         />
       ))}
       {query.isFetchNextPageError ? (
@@ -602,8 +631,8 @@ export function MonthlyGifts({
           className="self-start"
           disabled={query.isFetching}
           focusableWhenDisabled
-          onClick={() => {
-            query.fetchNextPage().catch(() => undefined);
+          onClick={(event) => {
+            loadMore(event.currentTarget).catch(() => undefined);
           }}
         >
           {query.isFetchingNextPage ? "Loading more…" : nextLabel}

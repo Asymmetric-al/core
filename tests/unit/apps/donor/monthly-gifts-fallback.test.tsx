@@ -99,65 +99,74 @@ it("shows monthly gifts in place of an empty earlier list", () => {
   expect(screen.queryByText("Earlier page")).toBeNull();
 });
 
-it("loads an older gift through the donor API and keeps existing controls available when that page needs a retry", async () => {
-  state.recurring.mockImplementation(useDonorRecurring);
+it.each(["retry", "another control"])(
+  "loads an older gift after a page retry and respects focus on %s",
+  async (focus) => {
+    state.recurring.mockImplementation(useDonorRecurring);
 
-  const earlier = {
-    ...gift,
-    group_id: "61a05867-82ae-4cc4-87bb-df2395dce553",
-    amount_cents: 3500,
-    lines: [{ ...gift.lines[0]!, label: "Teachers", amount_cents: 3500 }],
-  };
+    const earlier = {
+      ...gift,
+      group_id: "61a05867-82ae-4cc4-87bb-df2395dce553",
+      amount_cents: 3500,
+      lines: [{ ...gift.lines[0]!, label: "Teachers", amount_cents: 3500 }],
+    };
 
-  state.fetch
-    .mockResolvedValueOnce(
-      Response.json({ commitments: [gift], nextCursor: gift.group_id }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ error: "Unavailable" }, { status: 503 }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ commitments: [earlier], nextCursor: null }),
+    state.fetch
+      .mockResolvedValueOnce(
+        Response.json({ commitments: [gift], nextCursor: gift.group_id }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 503 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ commitments: [earlier], nextCursor: null }),
+      );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MonthlyGifts donorId="donor" hasLegacy={false}>
+          <p>Earlier page</p>
+        </MonthlyGifts>
+      </QueryClientProvider>,
     );
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MonthlyGifts donorId="donor" hasLegacy={false}>
-        <p>Earlier page</p>
-      </MonthlyGifts>
-    </QueryClientProvider>,
-  );
-  expect(await screen.findByText("$25.00 a month")).toBeTruthy();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show more monthly gifts" }),
-  );
-  expect((await screen.findByRole("alert")).textContent).toMatch(
-    /more monthly gifts/i,
-  );
-  expect(
-    screen.getByRole("button", { name: "Stop monthly gift" }),
-  ).toBeTruthy();
-  const retry = screen.getByRole("button", { name: "Try again" });
-  retry.focus();
-  fireEvent.click(retry);
+    expect(await screen.findByText("$25.00 a month")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show more monthly gifts" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /more monthly gifts/i,
+    );
+    const stop = screen.getByRole("button", { name: "Stop monthly gift" });
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
 
-  const firstAdded = await screen.findByRole("heading", {
-    name: "$35.00 a month",
-  });
+    if (focus === "another control") {
+      stop.focus();
+    }
 
-  await waitFor(() => expect(document.activeElement).toBe(firstAdded));
-  expect(
-    screen.getAllByRole("button", { name: "Stop monthly gift" }),
-  ).toHaveLength(2);
-  expect(state.fetch.mock.calls.map(([path]) => path)).toEqual([
-    "/api/donor/recurring",
-    `/api/donor/recurring?after=${gift.group_id}`,
-    `/api/donor/recurring?after=${gift.group_id}`,
-  ]);
-  expect(
-    screen.queryByRole("button", { name: "Show more monthly gifts" }),
-  ).toBeNull();
-  expect(screen.queryByRole("alert")).toBeNull();
-});
+    const firstAdded = await screen.findByRole("heading", {
+      name: "$35.00 a month",
+    });
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        focus === "retry" ? firstAdded : stop,
+      ),
+    );
+    expect(
+      screen.getAllByRole("button", { name: "Stop monthly gift" }),
+    ).toHaveLength(2);
+    expect(state.fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/donor/recurring",
+      `/api/donor/recurring?after=${gift.group_id}`,
+      `/api/donor/recurring?after=${gift.group_id}`,
+    ]);
+    expect(
+      screen.queryByRole("button", { name: "Show more monthly gifts" }),
+    ).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 const failedStop = {
   ...gift,
