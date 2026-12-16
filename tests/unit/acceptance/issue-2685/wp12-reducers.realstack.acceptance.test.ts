@@ -5,9 +5,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { adoptInvoiceCase } from "../../../../packages/api/src/admin/recurring/service";
 import {
+  claimArgs,
+  reportArgs,
+} from "../../../../packages/api/src/donate/recurring-operations/run";
+import {
   invoiceApplyArgs,
   subscriptionApplyArgs,
 } from "../../../../packages/api/src/stripe/payment-event-types";
+import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -382,7 +387,11 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    async function paid(c: Commitment, o: InvoiceOptions = {}) {
+    async function paid(
+      c: Commitment,
+      o: InvoiceOptions = {},
+      eventAt?: number,
+    ) {
       const object = invoiceObject(c, o);
       const pi = sid("pi");
 
@@ -392,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
           "invoice.paid",
           { ...object, amount_paid: o.paid ?? object.amount_due },
           paymentsOf(object.id, pi),
+          eventAt,
         )),
         invoice: object.id,
         pi,
@@ -405,8 +415,11 @@ describe.skipIf(!ADMIN_URL)(
         type?: string;
         reason?: string | null;
         created?: number;
+        cycle?: number;
       } = {},
     ) {
+      const start = T0 + (options.cycle ?? 0) * MONTH;
+
       const stored = await deliver(
         c.side,
         options.type ?? "customer.subscription.updated",
@@ -421,8 +434,8 @@ describe.skipIf(!ADMIN_URL)(
             data: c.lines.map((l) => ({
               id: l.si,
               object: "subscription_item",
-              current_period_start: T0,
-              current_period_end: T0 + MONTH,
+              current_period_start: start,
+              current_period_end: start + MONTH,
             })),
           },
           cancellation_details: { reason: options.reason ?? null },
@@ -503,6 +516,40 @@ describe.skipIf(!ADMIN_URL)(
            FROM public.recurring_provider_ops WHERE tenant_id = $1 ORDER BY cohort_seq`,
         [side.tenant],
       );
+    }
+
+    async function acknowledgeDisable(op: string, invoice: string) {
+      const claim = claimArgs(op);
+
+      const claimed = outcomeOf(
+        await asService("SELECT public.claim_recurring_op($1, $2) AS r", [
+          claim.p_op,
+          claim.p_lease,
+        ]),
+      );
+
+      expect(claimed.outcome).toBe("claimed");
+
+      const result = reportArgs(op, claimed.attempt as number, {
+        result: "succeeded",
+        providerObjectId: invoice,
+      });
+
+      expect(
+        outcomeOf(
+          await asService(
+            "SELECT public.record_recurring_op_result($1, $2, $3) AS r",
+            [result.p_op, result.p_attempt, result.p_res],
+          ),
+        ).status,
+      ).toBe("linked");
+
+      return (
+        await rows(
+          "SELECT floor(extract(epoch FROM updated_at))::integer AS acknowledged FROM public.recurring_provider_ops WHERE id = $1",
+          [op],
+        )
+      )[0]!.acknowledged as number;
     }
 
     const allocations = (c: Commitment, amounts: number[]) =>
@@ -621,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await groupOf(c)).status).toBe("active");
       }));
 
-    it("after a failed renewal, collection is turned off on that invoice once, and a provider attempt that fires anyway yields one gift and a task naming the retry setting", () =>
+    it("queues exactly one disable for a failed renewal and records a payment while queued without alleging a provider retry", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const c = await commitment(A, { status: "active" });
@@ -665,13 +712,67 @@ describe.skipIf(!ADMIN_URL)(
           )[0],
         ).toEqual({ status: "failed" });
 
-        const pi = sid("pi");
+        const collected = await paid(c, { cycle: 1, id: renewal.id });
+
+        expect(collected.outcome).toBe("applied");
+        expect(await giftsOf(A)).toHaveLength(1);
+        expect(collected.case_id).toBeUndefined();
+        expect(await casesOf(A)).toEqual([]);
+        expect(await tasksOf(A)).toEqual([]);
+      }));
+
+    it("records a payment made before acknowledgement without a retry alert even when delivered afterwards", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const renewal = invoiceObject(c, { cycle: 1 });
+        const failed = await invoiceEvent(A, "invoice.payment_failed", renewal);
+
+        const acknowledged = await acknowledgeDisable(
+          failed.disable_op_id as string,
+          renewal.id,
+        );
+
+        const collected = await invoiceEvent(
+          A,
+          "invoice.paid",
+          {
+            ...renewal,
+            amount_paid: 7000,
+            status_transitions: { paid_at: acknowledged - 1 },
+          },
+          paymentsOf(renewal.id, sid("pi")),
+          acknowledged + 1,
+        );
+
+        expect(collected.outcome).toBe("applied");
+        expect(await giftsOf(A)).toHaveLength(1);
+        expect(await casesOf(A)).toEqual([]);
+        expect(await tasksOf(A)).toEqual([]);
+      }));
+
+    it("a payment after confirmed disable yields one gift and one task naming the retry setting", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const renewal = invoiceObject(c, { cycle: 1 });
+        const failed = await invoiceEvent(A, "invoice.payment_failed", renewal);
+
+        const acknowledged = await acknowledgeDisable(
+          failed.disable_op_id as string,
+          renewal.id,
+        );
 
         const retried = await invoiceEvent(
           A,
           "invoice.paid",
-          { ...renewal, amount_paid: 7000 },
-          paymentsOf(renewal.id, pi),
+          {
+            ...renewal,
+            amount_paid: 7000,
+            status_transitions: { paid_at: acknowledged + 1 },
+          },
+          paymentsOf(renewal.id, sid("pi")),
+          acknowledged + 2,
         );
 
         expect(retried.outcome).toBe("applied");
@@ -708,10 +809,6 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.recurring_groups SET status = 'cancelled' WHERE tenant_id = $1",
           [A.tenant],
         );
-        await rows(
-          "UPDATE public.recurring_provider_ops SET status = 'linked' WHERE tenant_id = $1",
-          [A.tenant],
-        );
         expect(
           await attempt(
             db,
@@ -719,6 +816,142 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant],
           ),
         ).toMatchObject({ ok: true });
+      }));
+
+    it.each([
+      { evidence: "an earlier payment", cycle: 2, offset: -1 },
+      { evidence: "an older period paid later", cycle: 1, offset: 1 },
+      {
+        evidence: "an unordered payment in the same second",
+        cycle: 2,
+        offset: 0,
+      },
+    ])(
+      "records $evidence without clearing newer past due evidence",
+      ({ cycle, offset }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const at = T0 + 2 * MONTH + 3600;
+          await subscriptionEvent(c, "past_due", { created: at, cycle: 2 });
+          const before = await groupOf(c);
+          const result = await paid(c, { cycle }, at + offset);
+
+          expect(result.outcome).toBe("applied");
+          expect(await giftsOf(A)).toMatchObject([
+            { pi: result.pi, amount: "7000" },
+          ]);
+          expect(await groupOf(c)).toMatchObject({
+            status: "past_due",
+            revision: before.revision,
+          });
+
+          await paid(c, { cycle: 3 }, at + MONTH);
+          expect((await groupOf(c)).status).toBe("active");
+        }),
+    );
+
+    it("a delayed past due report cannot undo a later payment of that period", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const at = T0 + MONTH + 3600;
+        await paid(c, { cycle: 1 }, at + 1);
+        await subscriptionEvent(c, "past_due", { created: at, cycle: 1 });
+        expect((await groupOf(c)).status).toBe("active");
+        await subscriptionEvent(c, "past_due", {
+          created: at + MONTH,
+          cycle: 2,
+        });
+        expect((await groupOf(c)).status).toBe("past_due");
+      }));
+
+    it("keeps a newer failed renewal outstanding until its payment, even when the subscription still names the older period", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const at = T0 + 2 * MONTH;
+        const missed = invoiceObject(c, { cycle: 2 });
+        await subscriptionEvent(c, "past_due", { created: at, cycle: 1 });
+        await invoiceEvent(A, "invoice.payment_failed", missed, null, at + 1);
+        await paid(c, { cycle: 1 }, at + 2);
+        expect((await groupOf(c)).status).toBe("past_due");
+        expect((await invoiceRow(A, missed.id))?.status).toBe("payment_failed");
+        await paid(c, { cycle: 2, id: missed.id }, at + 3);
+        expect((await groupOf(c)).status).toBe("active");
+        expect(await giftsOf(A)).toHaveLength(2);
+      }));
+
+    it.each([
+      ["active", "past_due"],
+      ["past_due", "active"],
+    ] as const)(
+      "holds an unordered %s to %s conflict for staff without changing either stored status",
+      (first, second) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          await subscriptionEvent(c, first, { created: T0 });
+          const before = await groupOf(c);
+          const conflict = await subscriptionEvent(c, second, { created: T0 });
+          expect(conflict).toMatchObject({
+            outcome: "reconciliation",
+            status: first,
+            p_status: first,
+          });
+          expect(await groupOf(c)).toEqual(before);
+          expect(
+            await rows(
+              "SELECT p_status FROM public.recurring_execution_legs WHERE id = $1",
+              [c.leg],
+            ),
+          ).toEqual([{ p_status: first }]);
+          expect(
+            outcomeOf(
+              await asService(
+                "SELECT public.apply_subscription_state($1, $2) AS r",
+                [conflict.event_id, conflict.attempt],
+              ),
+            ),
+          ).toMatchObject({ replayed: true, outcome: "reconciliation" });
+          expect(await tasksOf(A)).toMatchObject([
+            {
+              issue_type: "recurring_subscription_conflict",
+              record_type: "recurring_group",
+              record_id: c.group,
+              description: expect.stringContaining(c.sub),
+            },
+          ]);
+          expect(await casesOf(A)).toEqual([]);
+          expect(await giftsOf(A)).toEqual([]);
+          expect(
+            await subscriptionEvent(c, second, { created: T0 + 1 }),
+          ).toMatchObject({
+            outcome: "applied",
+            status: second,
+            p_status: second,
+          });
+        }),
+    );
+
+    it("accepts a same-second cancellation and never replaces that terminal evidence with a live snapshot", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        await subscriptionEvent(c, "active", { created: T0 });
+        expect(
+          await subscriptionEvent(c, "canceled", {
+            type: "customer.subscription.deleted",
+            created: T0,
+          }),
+        ).toMatchObject({ status: "cancelled", p_status: "canceled" });
+        expect(
+          await subscriptionEvent(c, "past_due", { created: T0 }),
+        ).toMatchObject({
+          status: "cancelled",
+          p_status: "canceled",
+        });
+        expect(await tasksOf(A)).toEqual([]);
       }));
 
     it("a paid renewal delivered after the cancellation it preceded yields one gift and the commitment stays cancelled; an unpaid invoice for a cancelled commitment creates no gift", () =>
@@ -898,6 +1131,116 @@ describe.skipIf(!ADMIN_URL)(
         expect(await giftsOf(A)).toMatchObject([
           { allocations: allocations(c, [1234, 4567]) },
         ]);
+      }));
+
+    it.each(["closed", "hidden", "duplicate UUID"] as const)(
+      "refuses a %s allocation during adoption and keeps the collected amount available for an eligible line",
+      (problem) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const admin = await staff(db, A, "admin");
+          const held = await paid(c, { cycle: 1, due: 9000 });
+          expect(held.outcome).toBe("reconciliation");
+          const [target, alternate] = c.lines;
+
+          if (problem === "closed") {
+            await rows(
+              "UPDATE public.funds SET is_active = false WHERE id = $1",
+              [target!.fund],
+            );
+          } else if (problem === "hidden") {
+            await rows(
+              "UPDATE public.funds SET public_visibility = 'hidden' WHERE id = $1",
+              [target!.fund],
+            );
+          }
+
+          const adopt = (lines: { line_id: string; amount_cents: number }[]) =>
+            asCaller(
+              db,
+              admin,
+              "SELECT public.adopt_recurring_invoice_case($1, $2, $3, $4) AS r",
+              [
+                A.tenant,
+                held.case_id,
+                JSON.stringify(lines),
+                "Confirmed the new split",
+              ],
+            );
+
+          const refused = await adopt(
+            problem === "duplicate UUID"
+              ? [
+                  { line_id: target!.id, amount_cents: 4000 },
+                  { line_id: target!.id.toUpperCase(), amount_cents: 5000 },
+                ]
+              : [{ line_id: target!.id, amount_cents: 9000 }],
+          );
+
+          expect(refused).toMatchObject({ ok: false, code: "22023" });
+          expect(await giftsOf(A)).toEqual([]);
+          expect(await invoiceRow(A, held.invoice)).toMatchObject({
+            status: "reconciliation_needed",
+            donation_id: null,
+            paid_cents: "9000",
+            pi_id: held.pi,
+          });
+          expect(await casesOf(A)).toMatchObject([{ res_outcome: null }]);
+
+          const accepted = outcomeOf(
+            await adopt([
+              { line_id: alternate!.id.toUpperCase(), amount_cents: 9000 },
+            ]),
+          );
+
+          expect(accepted.outcome).toBe("adopted");
+          expect(await giftsOf(A)).toMatchObject([
+            {
+              id: accepted.donation_id,
+              amount: "9000",
+              pi: held.pi,
+              allocations: [{ fund: alternate!.fund, amount: 9000 }],
+            },
+          ]);
+        }),
+    );
+
+    it("keeps a collected renewal on its unchanged sealed lines after a fund closes", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const renewal = invoiceObject(c, { cycle: 1 });
+        await invoiceEvent(A, "invoice.finalized", renewal);
+        await rows("UPDATE public.funds SET is_active = false WHERE id = $1", [
+          A.fund,
+        ]);
+        const result = await paid(c, { cycle: 1, id: renewal.id });
+        expect(result.outcome).toBe("applied");
+        expect(await giftsOf(A)).toMatchObject([
+          {
+            amount: "7000",
+            allocations: allocations(c, [4000, 3000]),
+          },
+        ]);
+      }));
+
+    it("refuses reducer rollback when a collected invoice still needs adoption before the first gift", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A);
+        const held = await paid(c, { due: 9000 });
+        expect(held.outcome).toBe("reconciliation");
+        expect(await giftsOf(A)).toEqual([]);
+
+        const down = migrationBody(
+          "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
+        );
+
+        await expect(db.query(down)).rejects.toMatchObject({
+          code: "55000",
+          message: expect.stringMatching(/repair forward/i),
+        });
       }));
 
     it("an invoice whose amount or line split differs from its revision's goes to reconciliation once, and once adopted becomes one gift at the amount paid", () =>
