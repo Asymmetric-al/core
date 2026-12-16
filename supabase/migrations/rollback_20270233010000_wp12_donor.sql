@@ -1,6 +1,7 @@
 -- AL-2685. Restore the contract stubs before removing the monthly schema.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.recurring_groups IN SHARE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.recurring_groups) THEN
