@@ -94,7 +94,7 @@ it("returns the donor's monthly commitments only on their session and forbids st
   );
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ commitments: [] });
+  expect(await response.json()).toEqual({ commitments: [], nextCursor: null });
   expect(rpc).toHaveBeenCalledWith(
     "donor_recurring_commitments",
     expect.objectContaining({ p_tenant: TENANT }),
