@@ -23,6 +23,7 @@ import {
   donorAssignment,
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -35,6 +36,7 @@ import {
   staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
+import { deferredFixtures } from "../issue-2681/wp8c2-deferred-harness";
 
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
@@ -49,7 +51,14 @@ const MONTH = 30 * 86_400;
 const sid = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
-type Gift = { group: string; sub: string; customer: string; item: string };
+type Gift = {
+  group: string;
+  sub: string;
+  customer: string;
+  item: string;
+  firstInvoice: string;
+  firstIntent: string;
+};
 
 describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -166,6 +175,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     const sub = sid("sub");
     const { customer, product } = provider;
     const item = sid("si");
+    const firstInvoice = sid("in");
+    const firstIntent = sid("pi");
 
     const line = (
       await db.query(
@@ -182,14 +193,19 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         subscriptionId: sub,
         customerId: customer,
         productId: product,
-        latestInvoiceId: sid("in"),
-        paymentIntentId: sid("pi"),
+        latestInvoiceId: firstInvoice,
+        paymentIntentId: firstIntent,
         status: "incomplete",
         items: [{ lineId: line, itemId: item, priceId: sid("price") }],
       }),
     );
 
-    return { started, created, replay, gift: { group, sub, customer, item } };
+    return {
+      started,
+      created,
+      replay,
+      gift: { group, sub, customer, item, firstInvoice, firstIntent },
+    };
   }
 
   async function invoicePaid(
@@ -197,15 +213,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     gift: Gift,
     cycle: number,
     amount: number,
+    due = amount,
   ) {
-    const id = sid("in");
+    const id = cycle === 0 ? gift.firstInvoice : sid("in");
     const start = T0 + cycle * MONTH;
-    const pi = sid("pi");
+    const pi = cycle === 0 ? gift.firstIntent : sid("pi");
 
     const object = {
       id,
       object: "invoice",
-      amount_due: amount,
+      amount_due: due,
       amount_paid: amount,
       currency: "usd",
       livemode: false,
@@ -264,6 +281,132 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       [args.p_event, args.p_attempt, JSON.stringify(args.p_payments)],
     );
   }
+
+  async function firstCheckout() {
+    const { A, workerA } = await world(db);
+    const owner = await person(db, A, { link: true });
+    await donorAssignment(db, A.tenant, owner.user);
+
+    const start = await checkout(A, owner, workerA, {
+      customer: sid("cus"),
+      product: sid("prod"),
+    });
+
+    return { A, ...start };
+  }
+
+  it("retries confirm the collected first invoice while its allocation stays in review without a gift", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      const held = await invoicePaid(A, gift, 0, 2700);
+      expect(held).toMatchObject({
+        outcome: "reconciliation",
+        case_id: expect.any(String),
+      });
+      expect(await invoicePaid(A, gift, 0, 2700)).toMatchObject({
+        outcome: "already_recorded",
+      });
+
+      for (const retry of [await replay(), await replay()]) {
+        expect(retry).toMatchObject({
+          outcome: "replayed",
+          group_id: gift.group,
+          latest_invoice_id: gift.firstInvoice,
+          first_invoice_paid: true,
+        });
+      }
+
+      const review = await db.query(
+        `SELECT c.id, c.resolved_at, i.invoice_status, i.donation_id,
+                (SELECT count(*)::int FROM public.donations WHERE tenant_id=$1) AS gifts
+           FROM public.recurring_invoices i
+           JOIN public.recurring_invoice_cases c ON c.tenant_id=i.tenant_id AND c.inv_row_id=i.id
+          WHERE i.tenant_id=$1 AND i.group_id=$2`,
+        [A.tenant, gift.group],
+      );
+
+      expect(review.rows).toEqual([
+        {
+          id: held.case_id,
+          resolved_at: null,
+          invoice_status: "reconciliation_needed",
+          donation_id: null,
+          gifts: 0,
+        },
+      ]);
+    }));
+
+  it("a payment report for zero cents in review does not confirm an unpaid checkout", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      expect(await invoicePaid(A, gift, 0, 0, 2500)).toMatchObject({
+        outcome: "reconciliation",
+      });
+      expect(await replay()).toMatchObject({ first_invoice_paid: false });
+    }));
+
+  it("neither a zero-due first invoice nor a collected renewal confirms the first checkout", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      expect(await invoicePaid(A, gift, 0, 0)).toMatchObject({
+        outcome: "recorded",
+      });
+      expect(await replay()).toMatchObject({ first_invoice_paid: false });
+      expect(await invoicePaid(A, gift, 1, 2700)).toMatchObject({
+        outcome: "reconciliation",
+      });
+      expect(await replay()).toMatchObject({ first_invoice_paid: false });
+    }));
+
+  it("a different paid invoice using the first occurrence cannot confirm the unpaid checkout invoice", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+
+      const other = {
+        ...gift,
+        firstInvoice: sid("in"),
+        firstIntent: sid("pi"),
+      };
+
+      expect(await invoicePaid(A, other, 0, 2500)).toMatchObject({
+        outcome: "applied",
+      });
+      expect(await replay()).toMatchObject({
+        latest_invoice_id: gift.firstInvoice,
+        first_invoice_paid: false,
+      });
+    }));
+
+  it.each(["succeeded", "refund", "dispute"] as const)(
+    "keeps invoice handling for a %s event on the checkout payment before the invoice arrives",
+    (kind) =>
+      inTx(db, async () => {
+        const { A, gift, replay } = await firstCheckout();
+
+        if (kind === "succeeded") {
+          await storeEvent(db, A, {
+            type: "payment_intent.succeeded",
+            pi: gift.firstIntent,
+            amount: 2500,
+          });
+        } else {
+          await deferredFixtures(db).defer(A, gift.firstIntent, kind, {
+            amount: 2500,
+          });
+        }
+
+        expect(await replay()).toMatchObject({ first_invoice_paid: false });
+
+        const down = migrationBody(
+          "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
+        );
+
+        await expect(db.query(down)).rejects.toMatchObject({
+          code: "55000",
+          message: expect.stringMatching(/repair forward/i),
+        });
+      }),
+  );
 
   it("a linked person with no previous donor record can see and stop their first paid monthly gift", () =>
     inTx(db, async () => {
