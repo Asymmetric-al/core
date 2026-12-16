@@ -6,7 +6,15 @@ export interface CommandRpcError {
   details?: string | null;
 }
 
-const COMMAND_STATUS: Readonly<Record<string, number>> = {
+interface CommandStatuses {
+  readonly [code: string]: 400 | 403 | 404 | 409 | undefined;
+}
+
+interface CommandMessages {
+  readonly [code: string]: string | undefined;
+}
+
+const COMMAND_STATUS: CommandStatuses = {
   "42501": 403,
   P0002: 404,
   "22004": 400,
@@ -17,7 +25,7 @@ const COMMAND_STATUS: Readonly<Record<string, number>> = {
   "40001": 409,
 };
 
-const SAFE_COMMAND_MESSAGE: Readonly<Record<string, string>> = {
+const SAFE_COMMAND_MESSAGE: CommandMessages = {
   "42501": "You do not have permission to perform this action.",
   P0002: "Record not found.",
   "22P02": "Invalid request.",
@@ -31,7 +39,7 @@ export function commandHttpError(
   messages: { notFound?: string; fallback: string },
 ): ApiHttpError {
   const code = error.code ?? undefined;
-  const status = (code && COMMAND_STATUS[code]) || 500;
+  const status = code ? (COMMAND_STATUS[code] ?? 500) : 500;
 
   if (status === 404 && messages.notFound) {
     return new ApiHttpError(404, messages.notFound, undefined, code);

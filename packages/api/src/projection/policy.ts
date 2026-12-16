@@ -1,7 +1,11 @@
-import { dataObject, fieldKey } from "./validation";
+import { dataObject, fieldKey, isBoolean } from "./validation";
 import { isSensitivityCategory } from "../field-policies/taxonomy";
 
-import type { ProjectionBinding, ProjectionCeiling } from "./types";
+import type {
+  ProjectionBinding,
+  ProjectionCeiling,
+  ProjectionRecord,
+} from "./types";
 import type { FieldPolicyRow, FieldPolicySet } from "../field-policies/reader";
 
 const processors = new Set([
@@ -32,33 +36,75 @@ const policyKeys = [
   "sensitivityCategory",
 ] as const;
 
-function policySnapshot(value: unknown): FieldPolicyRow | undefined {
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function ownValue(
+  target: ProjectionRecord,
+  key: string,
+): { ok: true; value: unknown } | { ok: false } {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+
+  if (!descriptor || !("value" in descriptor)) {
+    return { ok: false };
+  }
+
+  return { ok: true, value: descriptor.value };
+}
+
+function policySnapshot(
+  value: FieldPolicyRow | undefined,
+): FieldPolicyRow | undefined {
   if (!dataObject(value)) {
     return undefined;
   }
 
-  const copy: Record<string, unknown> = {};
-
-  for (const key of policyKeys) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-
-    if (!descriptor || !("value" in descriptor)) {
-      return undefined;
-    }
-
-    copy[key] = descriptor.value;
-  }
+  const recordTypeEntry = ownValue(value, "recordType");
+  const fieldKeyEntry = ownValue(value, "fieldKey");
+  const surfaceEntry = ownValue(value, "surface");
+  const tenantIdEntry = ownValue(value, "tenantId");
+  const visibleEntry = ownValue(value, "visible");
+  const editableEntry = ownValue(value, "editable");
+  const exportableEntry = ownValue(value, "exportable");
+  const sensitivityEntry = ownValue(value, "sensitivityCategory");
 
   if (
-    !isSensitivityCategory(copy.sensitivityCategory) ||
-    [copy.visible, copy.editable, copy.exportable].some(
-      (flag) => typeof flag !== "boolean",
-    )
+    !recordTypeEntry.ok ||
+    !fieldKeyEntry.ok ||
+    !surfaceEntry.ok ||
+    !tenantIdEntry.ok ||
+    !visibleEntry.ok ||
+    !editableEntry.ok ||
+    !exportableEntry.ok ||
+    !sensitivityEntry.ok
   ) {
     return undefined;
   }
 
-  return copy as FieldPolicyRow;
+  if (
+    !isString(recordTypeEntry.value) ||
+    !isString(fieldKeyEntry.value) ||
+    !isString(surfaceEntry.value) ||
+    (tenantIdEntry.value !== null && !isString(tenantIdEntry.value)) ||
+    !isBoolean(visibleEntry.value) ||
+    !isBoolean(editableEntry.value) ||
+    !isBoolean(exportableEntry.value) ||
+    !isSensitivityCategory(sensitivityEntry.value)
+  ) {
+    return undefined;
+  }
+
+  return {
+    recordType: recordTypeEntry.value,
+    fieldKey: fieldKeyEntry.value,
+    surface: surfaceEntry.value,
+    tenantId: tenantIdEntry.value,
+    visible: visibleEntry.value,
+    editable: editableEntry.value,
+    exportable: exportableEntry.value,
+    sensitivityCategory: sensitivityEntry.value,
+  };
 }
 
 /** Loaded static ceiling must be stable. A changing lookup cannot produce admission. */

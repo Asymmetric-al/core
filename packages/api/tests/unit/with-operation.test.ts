@@ -399,50 +399,107 @@ describe("withOperation", () => {
 
   // Review of WP2c part 1, WC3: a request with no Supabase session (the
   // test-only bypass identity is one) is "not an operator", never a 500.
+  describe.each([
+    ["no credentials", new Headers()],
+    [
+      "a test identity only",
+      new Headers({ cookie: "asym_e2e_auth=signed-value" }),
+    ],
+    [
+      "an unrelated cookie",
+      new Headers({
+        cookie: "theme=dark; sb-project-auth-token-code-verifier=abc",
+      }),
+    ],
+    [
+      "a non-bearer header",
+      new Headers({ authorization: "Basic dXNlcjpwYXNz" }),
+    ],
+    ["an empty bearer token", new Headers({ authorization: "Bearer   " })],
+  ] as const)("%s", (_scenario, headers) => {
+    it.each([
+      ["caller", withOperation],
+      ["platform", withPlatformOperation],
+    ] as const)(
+      "%s refuses the platform gate with 403 and asks no database without a Supabase session",
+      async (_name, wrap) => {
+        mockedGetAdminClient.mockReturnValue({
+          client: fakeAdminClient,
+          error: null,
+        });
+        mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+        operatorRpc.mockResolvedValue({
+          data: null,
+          error: { code: "PGRST202", message: "function not found" },
+        });
+        const run = vi.fn();
+
+        const handler = wrap(
+          async () => {
+            run();
+
+            return NextResponse.json({ ok: true });
+          },
+          { platformOperator: true },
+        );
+
+        const response = await handler(
+          new NextRequest("http://localhost/api/test", {
+            method: "POST",
+            headers,
+          }),
+        );
+
+        expect(response.status).toBe(403);
+        const refusalBody = errorBodySchema.parse(await response.json());
+        expect(refusalBody).toEqual({
+          error:
+            "Forbidden: requires a platform operator whose session passed a second factor",
+          requestId: refusalBody.requestId,
+        });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(run).not.toHaveBeenCalled();
+        expect(createRequestSessionClient).not.toHaveBeenCalled();
+        expect(createClient).not.toHaveBeenCalled();
+        expect(operatorRpc).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it.each([
-    ["caller", withOperation],
-    ["platform", withPlatformOperation],
-  ] as const)(
-    "%s refuses the platform gate with 403 and asks no database without a Supabase session",
-    async (_name, wrap) => {
+    ["one cookie", "sb-127-auth-token=base64-session"],
+    [
+      "a chunked cookie",
+      "theme=dark; sb-127-auth-token.0=part; sb-127-auth-token.1=part",
+    ],
+  ])(
+    "uses the caller's session for the operator check with %s",
+    async (_name, cookie) => {
       mockedGetAdminClient.mockReturnValue({
         client: fakeAdminClient,
         error: null,
       });
       mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-      operatorRpc.mockResolvedValue({
-        data: null,
-        error: { code: "PGRST202", message: "function not found" },
+
+      const request = new NextRequest("http://localhost/api/test", {
+        method: "POST",
+        headers: { cookie },
       });
-      const run = vi.fn();
 
-      const handler = wrap(
-        async () => {
-          run();
-
-          return NextResponse.json({ ok: true });
-        },
+      const handler = withPlatformOperation(
+        async () => NextResponse.json({ ok: true }),
         { platformOperator: true },
       );
 
-      const response = await handler(
-        new NextRequest("http://localhost/api/test", {
-          method: "POST",
-          headers: { cookie: "asym_e2e_auth=signed-value" },
-        }),
+      expect((await handler(request)).status).toBe(200);
+      expect(createRequestSessionClient).toHaveBeenCalledExactlyOnceWith(
+        request,
+        scope,
       );
-
-      expect(response.status).toBe(403);
-      const refusalBody = errorBodySchema.parse(await response.json());
-      expect(refusalBody).toEqual({
-        error:
-          "Forbidden: requires a platform operator whose session passed a second factor",
-        requestId: refusalBody.requestId,
-      });
-      expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(run).not.toHaveBeenCalled();
-      expect(createClient).not.toHaveBeenCalled();
-      expect(operatorRpc).not.toHaveBeenCalled();
+      expect(createClient).toHaveBeenCalledOnce();
+      expect(operatorRpc).toHaveBeenCalledExactlyOnceWith(
+        "platform_operator_session",
+      );
     },
   );
 
@@ -494,6 +551,33 @@ describe("withOperation", () => {
     expect(body).toMatchObject({ error: "Domain failure" });
     expectBodyHasRequestId(body);
   });
+
+  it.each([
+    { error: "Domain failure", requestId: "domain-id" },
+    { error: "Domain failure", requestId: "" },
+    { validation: ["choose a value"] },
+    { error: 12 },
+  ])(
+    "preserves JSON refusals with an existing request ID or a different error format (%j)",
+    async (body) => {
+      mockedGetAdminClient.mockReturnValue({
+        client: fakeAdminClient,
+        error: null,
+      });
+      mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+      mockedCreateAuditLogger.mockReturnValue({ logExport: vi.fn() });
+
+      const handler = withOperation(
+        async () => NextResponse.json(body, { status: 422 }),
+        { platformOperator: true },
+      );
+
+      const response = await handler(createRequest());
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toStrictEqual(body);
+    },
+  );
 
   it("passes through successful handler response when checks pass", async () => {
     mockedGetAdminClient.mockReturnValue({

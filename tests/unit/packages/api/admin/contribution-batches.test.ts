@@ -349,6 +349,58 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     });
   });
 
+  it("refuses a donor before reading or writing a receipt batch", async () => {
+    const session = sessionWith({ data: commandAnswer([]) });
+
+    const response = await post(body(), session, {
+      ...routeAuth,
+      role: "donor",
+      memberships: membershipsForRole("donor", ROUTE_TENANT),
+    });
+
+    expect(response.status).toBe(403);
+    expect(session.calls).toEqual([]);
+    expect(session.client.from).not.toHaveBeenCalled();
+    expect(serviceRoleTouches).toEqual([]);
+    expect(h.after).toHaveLength(0);
+  });
+
+  it("leaves the id to the database for a non-GUID token and preserves preview extras", async () => {
+    const previewSnapshot = {
+      previewId: "preview",
+      totalCount: 11,
+      selectionHash: "selection",
+      reviewed: { amount: -12, note: "" },
+    };
+
+    const confirmationToken = "confirm-reviewed-batch";
+
+    const session = sessionWith({
+      data: commandAnswer(
+        Array.from({ length: 11 }, () => ({ status: "succeeded" })),
+      ),
+    });
+
+    const response = await post(
+      body({ confirmationToken, previewSnapshot, records: records(11) }),
+      session,
+    );
+
+    expect(response.status).toBe(200);
+    expect(session.calls).toHaveLength(1);
+    const parameters = session.calls[0]?.[1];
+    expect(parameters).toMatchObject({
+      p_batch_key: confirmationToken,
+      p_confirmation: { confirmationToken },
+      p_preview: previewSnapshot,
+    });
+    expect(parameters).not.toHaveProperty("p_batch_id");
+    expect(await response.json()).toMatchObject({
+      batch: { id: BATCH_ID, summary: { processed: 11 } },
+    });
+    expect(serviceRoleTouches).toEqual([]);
+  });
+
   it("answers 403 without contributions.manage_receipts and makes no call", async () => {
     const session = sessionWith({ data: commandAnswer([]) });
 
@@ -522,6 +574,83 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
         },
       },
     ]);
+  });
+
+  it("keeps skipped and failed records with the follow-up and dispatches the next eligible receipt", async () => {
+    const answer = commandAnswer(
+      [
+        { status: "skipped", skipReason: "unposted_line_based_receipt" },
+        { status: "failed", errorCode: "receipt_email_unavailable" },
+        { status: "succeeded" },
+      ],
+      "completed",
+      "complete_with_issues",
+    );
+
+    const taskId = "f1000000-0000-4000-8000-000000000002";
+
+    const batch = {
+      ...answer.batch,
+      results: answer.batch.results.map((row) =>
+        row.status === "failed" ? { ...row, taskId } : row,
+      ),
+    };
+
+    const session = sessionWith({ data: { ...answer, batch } });
+    h.send.mockResolvedValue({ ids: ["evt"] });
+
+    const response = await post(body({ records: records(3) }), session);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      batch: {
+        status: "complete_with_issues",
+        summary: {
+          processed: 3,
+          succeeded: 1,
+          failed: 1,
+          skipped: 1,
+          followUpTasksCreated: 1,
+        },
+        results: [
+          {
+            contributionId: routeGift(1),
+            status: "skipped",
+            skipReason: "unposted_line_based_receipt",
+            dispatchRequestId: null,
+          },
+          {
+            contributionId: routeGift(2),
+            status: "failed",
+            errorCode: "receipt_email_unavailable",
+            dispatchRequestId: null,
+            taskId,
+          },
+          {
+            contributionId: routeGift(3),
+            status: "succeeded",
+            dispatchRequestId: dispatchOf(3),
+          },
+        ],
+      },
+    });
+    await runAfterTasks();
+    expect(h.send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: `${EVENT}:${dispatchOf(3)}` }),
+    ]);
+    expect(serviceRoleTouches).toEqual([]);
+  });
+
+  it("dispatches nothing if the command cannot save the failure follow-up", async () => {
+    const session = sessionWith({
+      error: { code: "23503", message: "Task failed" },
+    });
+
+    const response = await post(body(), session);
+    expect(response.status).toBe(500);
+    expect(session.calls).toHaveLength(1);
+    await runAfterTasks();
+    expect(h.send).not.toHaveBeenCalled();
+    expect(serviceRoleTouches).toEqual([]);
   });
 
   it("returns the original batch and current state on a versioned replay without another handoff", async () => {

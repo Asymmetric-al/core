@@ -11,12 +11,17 @@ import { Inngest } from "inngest";
  * INNGEST_DEV (local development only), and INNGEST_BASE_URL. A production
  * deployment is always in cloud mode, whatever INNGEST_DEV says.
  */
-export const inngest = new Inngest({
+const inngestOptions: ConstructorParameters<typeof Inngest>[0] = {
   id: "asym-core-workflows",
-  ...(isProductionDeployment({
+};
+
+if (
+  isProductionDeployment({
     VERCEL_ENV: process.env.VERCEL_ENV,
     VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
   })
-    ? { isDev: false }
-    : {}),
-});
+) {
+  inngestOptions.isDev = false;
+}
+
+export const inngest = new Inngest(inngestOptions);

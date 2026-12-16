@@ -1,12 +1,14 @@
 import { rpcArgs, toJsonObject } from "@asym/database/types";
 
+import type { ContributionBatchPayload } from "./types";
+
 export interface ReceiptResendBatchRecord {
   id: string;
   stagedGiftId: string;
   receiptStatus?: string | null;
   expectedFactsVersion?: number;
   resendOf?: string;
-  payload?: Record<string, unknown>;
+  payload?: ContributionBatchPayload;
 }
 
 export function requestReceiptResendsArgs(input: {

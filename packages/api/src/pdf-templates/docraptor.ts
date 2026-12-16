@@ -31,6 +31,24 @@ let cachedClient:
     }
   | undefined;
 
+function readSecret(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function createClientCacheSignature(config: DocRaptorClientConfig) {
+  return [
+    config.mode ?? "test",
+    config.defaultTimeoutMs ?? "",
+    config.apiKey,
+  ].join(":");
+}
+
 export function resolvePdfStudioDocRaptorRuntime(
   env: PDFStudioNativeBuilderEnv = serverEnv,
 ): PdfStudioDocRaptorRuntime {
@@ -45,6 +63,26 @@ export function resolvePdfStudioDocRaptorRuntime(
     productionRenderingEnabled: config.productionRenderingEnabled,
     renderBaseUrl: config.docraptor.renderBaseUrl,
     timeoutMs: config.docraptor.timeoutMs,
+  };
+}
+
+function resolveDocRaptorClientConfig(
+  env: PDFStudioNativeBuilderEnv,
+  fetch?: DocRaptorFetch,
+): DocRaptorClientConfig | undefined {
+  const apiKey = readSecret(env.DOCRAPTOR_API_KEY);
+
+  if (apiKey === undefined) {
+    return undefined;
+  }
+
+  const runtime = resolvePdfStudioDocRaptorRuntime(env);
+
+  return {
+    apiKey,
+    defaultTimeoutMs: runtime.timeoutMs,
+    fetch,
+    mode: runtime.mode,
   };
 }
 
@@ -81,42 +119,4 @@ export async function getPdfStudioDocRaptorClient(
 
 export async function loadPdfStudioDocRaptorPreviewModule() {
   return await import("@asym/pdf-renderer/docraptor-preview");
-}
-
-function resolveDocRaptorClientConfig(
-  env: PDFStudioNativeBuilderEnv,
-  fetch?: DocRaptorFetch,
-): DocRaptorClientConfig | undefined {
-  const apiKey = readSecret(env.DOCRAPTOR_API_KEY);
-
-  if (apiKey === undefined) {
-    return undefined;
-  }
-
-  const runtime = resolvePdfStudioDocRaptorRuntime(env);
-
-  return {
-    apiKey,
-    defaultTimeoutMs: runtime.timeoutMs,
-    fetch,
-    mode: runtime.mode,
-  };
-}
-
-function createClientCacheSignature(config: DocRaptorClientConfig) {
-  return [
-    config.mode ?? "test",
-    config.defaultTimeoutMs ?? "",
-    config.apiKey,
-  ].join(":");
-}
-
-function readSecret(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmed = value.trim();
-
-  return trimmed.length > 0 ? trimmed : undefined;
 }

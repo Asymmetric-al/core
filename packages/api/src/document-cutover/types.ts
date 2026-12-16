@@ -190,7 +190,9 @@ export interface DocumentCutoverDetector {
   detectorVersion: string;
   surfaceKind: DocumentCutoverSurfaceKind;
   surfaceIds: readonly string[];
-  inspectSurface(surfaceId: string): Promise<DocumentCutoverSurfaceInspection>;
+  inspectSurface: (
+    surfaceId: string,
+  ) => Promise<DocumentCutoverSurfaceInspection>;
 }
 
 export interface DocumentCutoverSurfaceEvidence {
@@ -223,7 +225,7 @@ export interface DocumentCutoverProcedureSet {
 }
 
 export interface DocumentCutoverBlockingReason {
-  code: DocumentCutoverBlockingCode;
+  code: DocumentCutoverBlockingCode | undefined;
   surfaceKind?: DocumentCutoverSurfaceKind;
   surfaceId?: string;
   explanation: string;
@@ -318,5 +320,5 @@ export interface DocumentCutoverProofVerificationResult {
  * `DOCUMENT_CUTOVER_PROOFS_DIR` through a PR, not any store.
  */
 export interface DocumentCutoverProofStore {
-  append(proof: DocumentCutoverEnvironmentProof): Promise<void>;
+  append: (proof: DocumentCutoverEnvironmentProof) => Promise<void>;
 }

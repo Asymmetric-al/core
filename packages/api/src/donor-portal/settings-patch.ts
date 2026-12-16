@@ -8,7 +8,7 @@ const donorAvatarUrlSchema = z
   .refine(
     (value) =>
       Boolean(custodyImagePath(value) && !value.includes("?")) ||
-      z.string().url().safeParse(value).success,
+      z.url().safeParse(value).success,
     "Invalid avatar URL",
   );
 
@@ -25,17 +25,21 @@ export const donorPortalPatchSchema = z
     preferredLanguage: z.string().trim().max(20).optional(),
     doNotContact: z.boolean().optional(),
     doNotEmail: z.boolean().optional(),
-    givingPreferences: z.record(z.string(), z.unknown()).optional(),
+    givingPreferences: z.record(z.string(), z.json().optional()).optional(),
   })
   .strict();
 
 export type DonorSettingsPatch = z.infer<typeof donorPortalPatchSchema>;
 
-/** Split a snapshot `displayName` into first/last for prefill (last = remainder). */
-export function splitDisplayName(displayName: string | null | undefined): {
+export type SplitDisplayName = {
   firstName: string;
   lastName: string;
-} {
+};
+
+/** Split a snapshot `displayName` into first/last for prefill (last = remainder). */
+export function splitDisplayName(
+  displayName: string | null | undefined,
+): SplitDisplayName {
   const trimmed = (displayName ?? "").trim();
 
   if (!trimmed) {
@@ -51,7 +55,7 @@ function personalNameParts(input: {
   firstName?: string | null;
   lastName?: string | null;
   fullName?: string | null;
-}): { firstName: string; lastName: string } {
+}): SplitDisplayName {
   const partsMissing = !input.firstName?.trim() && !input.lastName?.trim();
 
   if (partsMissing && input.fullName?.trim()) {

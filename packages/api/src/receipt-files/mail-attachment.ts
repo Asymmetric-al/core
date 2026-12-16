@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { receiptFilePublication } from "./publication";
 import { readReceiptAttempt } from "../giving/receipt-attempt";
 import { ApiHttpError } from "../shared/http-errors";
@@ -55,8 +57,21 @@ type ReceiptSource = {
   donorId: string | null;
 };
 
-function formatDateColumn(value: unknown): string {
-  if (typeof value === "string") {
+const positiveIntSchema = z
+  .union([z.number(), z.string().transform(Number)])
+  .refine((value) => Number.isSafeInteger(value) && value > 0);
+
+const trimmedNonEmptyStringSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1));
+
+function isString(value: string | Date | null | undefined): value is string {
+  return typeof value === "string";
+}
+
+function formatDateColumn(value: string | Date | null | undefined): string {
+  if (isString(value)) {
     return value.trim();
   }
 
@@ -308,41 +323,48 @@ async function verifiedReceiptPayload(
     content: bytes,
   };
 
-  const amountCents = Number(facts.data.total_amount_cents);
-  const factsVersion = Number(facts.data.facts_version);
-  const receiptNumber = Number(facts.data.receipt_number);
+  const amountCentsResult = positiveIntSchema.safeParse(
+    facts.data.total_amount_cents,
+  );
 
-  const donorName =
-    typeof facts.data.donor_legal_name === "string"
-      ? facts.data.donor_legal_name.trim()
-      : "";
+  const factsVersionResult = positiveIntSchema.safeParse(
+    facts.data.facts_version,
+  );
 
-  const currency =
-    typeof facts.data.currency === "string" ? facts.data.currency.trim() : "";
+  const receiptNumberResult = positiveIntSchema.safeParse(
+    facts.data.receipt_number,
+  );
+
+  const donorNameResult = trimmedNonEmptyStringSchema.safeParse(
+    facts.data.donor_legal_name,
+  );
+
+  const currencyResult = trimmedNonEmptyStringSchema.safeParse(
+    facts.data.currency,
+  );
 
   const giftDate = formatDateColumn(facts.data.gift_date);
 
   if (
-    !Number.isSafeInteger(amountCents) ||
-    amountCents <= 0 ||
-    !Number.isSafeInteger(factsVersion) ||
-    factsVersion <= 0 ||
-    !Number.isSafeInteger(receiptNumber) ||
-    receiptNumber <= 0 ||
-    !donorName ||
-    !currency ||
+    !amountCentsResult.success ||
+    !factsVersionResult.success ||
+    !receiptNumberResult.success ||
+    !donorNameResult.success ||
+    !currencyResult.success ||
     !giftDate
   ) {
     throw receiptFileUnavailable();
   }
 
+  const amountCents = amountCentsResult.data;
+
   const postedFacts: PostedReceiptFacts = {
-    factsId: String(facts.data.id),
-    factsVersion,
-    receiptNumber,
-    donorName,
+    factsId: facts.data.id,
+    factsVersion: factsVersionResult.data,
+    receiptNumber: receiptNumberResult.data,
+    donorName: donorNameResult.data,
     amountCents,
-    currency,
+    currency: currencyResult.data,
     giftDate,
     replacesPrior:
       row.prior_delivery_checked_at !== null &&
@@ -371,28 +393,33 @@ export async function receiptMailPayload(
   gift: ReceiptSource,
   submission: MailSubmission,
 ) {
+  let attemptLookupKey: string | undefined;
+
+  if (submission.resendOf) {
+    attemptLookupKey = `${submission.submissionKey}/resend/${submission.resendOf}`;
+  } else if (!submission.followUp) {
+    attemptLookupKey = submission.submissionKey;
+  }
+
   const existing = await readReceiptAttempt(
     client,
     gift.tenantId,
     gift.id,
-    submission.resendOf
-      ? `${submission.submissionKey}/resend/${submission.resendOf}`
-      : submission.followUp
-        ? undefined
-        : submission.submissionKey,
+    attemptLookupKey,
   );
 
   if (submission.takeUp && !existing) {
     throw new Error("The swept delivery could not be found for this receipt.");
   }
 
+  const isRestrictionReissue = Boolean(submission.metadata.restriction_reissue);
+
   if (existing) {
     const active =
       existing.status === "pending" || existing.status === "submitting";
 
     const fileRequired =
-      typeof existing.metadata === "object" &&
-      existing.metadata !== null &&
+      isRecord(existing.metadata) &&
       "receipt_attachment_version" in existing.metadata;
 
     const attempt = active
@@ -419,7 +446,7 @@ export async function receiptMailPayload(
     }
 
     if (active && needsCorrectedReceiptFile(gift.corrections)) {
-      if (submission.metadata.restriction_reissue) {
+      if (isRestrictionReissue) {
         return { refusal: "corrected_receipt_file_unavailable" as const };
       }
 
@@ -445,14 +472,14 @@ export async function receiptMailPayload(
   }
 
   if (needsCorrectedReceiptFile(gift.corrections)) {
-    if (submission.metadata.restriction_reissue) {
+    if (isRestrictionReissue) {
       return { refusal: "corrected_receipt_file_unavailable" as const };
     }
 
     throw correctedReceiptFileUnavailable();
   }
 
-  if (submission.metadata.restriction_reissue) {
+  if (isRestrictionReissue) {
     try {
       return await currentReceiptPayload(client, gift);
     } catch (error) {

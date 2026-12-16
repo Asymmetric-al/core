@@ -70,11 +70,16 @@ export function createWorkflowDispatcher(
     }
 
     try {
-      const sent = await client.send({
-        ...(input.dedupeId ? { id: input.dedupeId } : {}),
+      const payload: WorkflowSendPayload = {
         name: input.name,
         data: parsed.data,
-      });
+      };
+
+      if (input.dedupeId) {
+        payload.id = input.dedupeId;
+      }
+
+      const sent = await client.send(payload);
 
       return { dispatched: true, eventIds: sent.ids, error: null };
     } catch (error) {

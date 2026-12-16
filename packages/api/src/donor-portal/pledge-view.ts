@@ -90,12 +90,17 @@ export function formatPledgeDate(
     return "—";
   }
 
-  return date.toLocaleDateString(locale, {
+  const options: Intl.DateTimeFormatOptions = {
     year: "numeric",
     month: "short",
     day: "numeric",
-    ...(dateOnlyMatch ? { timeZone: "UTC" } : {}),
-  });
+  };
+
+  if (dateOnlyMatch) {
+    options.timeZone = "UTC";
+  }
+
+  return date.toLocaleDateString(locale, options);
 }
 
 export function formatPledgeCurrency(

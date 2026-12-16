@@ -347,10 +347,10 @@ export interface DocumentQualificationEvidence {
  * second release predicate or environment flag may bypass it.
  */
 export interface DocumentQualificationAvailabilityPort {
-  checkPurposeQualification(input: {
+  checkPurposeQualification: (input: {
     purpose_id: string;
     tenant_id?: string;
-  }): Promise<DocumentQualificationEvidence>;
+  }) => Promise<DocumentQualificationEvidence>;
 }
 
 export interface DocumentPurposeCatalogManifest {

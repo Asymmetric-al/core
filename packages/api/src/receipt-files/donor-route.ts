@@ -26,6 +26,7 @@ import type { NextRequest } from "next/server";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const postedGiftIdSchema = z.string().regex(UUID_PATTERN);
 const NOT_FOUND = "Receipt file not found.";
 const NOT_READY = "The receipt file is not ready yet.";
 const NOT_READY_CODE = "receipt_file_not_ready";
@@ -85,11 +86,13 @@ async function postedGiftIdOf(
 ): Promise<string> {
   const { postedGiftId } = await context.params;
 
-  if (typeof postedGiftId !== "string" || !UUID_PATTERN.test(postedGiftId)) {
+  const parsed = postedGiftIdSchema.safeParse(postedGiftId);
+
+  if (!parsed.success) {
     throw notFound();
   }
 
-  return postedGiftId;
+  return parsed.data;
 }
 
 function projectionPermitted(

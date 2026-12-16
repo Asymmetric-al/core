@@ -1,6 +1,7 @@
 import { hasContextRoleClass } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import {
   commonMoneyCurrency,
@@ -73,14 +74,14 @@ const PERMISSION_ERROR_CODES = new Set([
   "PGRST303",
 ]);
 
-type PermissionErrorLike = {
-  code?: string;
-  message?: string;
-  status?: number;
-  response?: {
-    status?: number;
-  };
-};
+const permissionErrorSchema = z.object({
+  code: z.string().optional(),
+  message: z.string().optional(),
+  status: z.number().optional(),
+  response: z.object({ status: z.number().optional() }).optional(),
+});
+
+type PermissionErrorLike = z.infer<typeof permissionErrorSchema>;
 
 const DEFAULT_HISTORY_MONTHS = 13;
 const MAX_HISTORY_MONTHS = 25;
@@ -112,7 +113,74 @@ type GiftDonorRow = {
   id: string;
   named_to_worker?: unknown;
   donor_is_restricted_party?: unknown;
-} & Record<string, unknown>;
+  giving_preferences?: unknown;
+};
+
+type MetricsGiftRow = {
+  id: string;
+  amount: number;
+  refund_amount: number | null;
+  currency: string | null;
+  donation_type: string | null;
+  created_at: string | null;
+  gift_date: string | null;
+  status: string | null;
+  donor_id: string | null;
+  fund_id?: string | null;
+  missionary_id?: string | null;
+};
+
+class AdjustmentReadError extends Error {
+  readonly code?: string;
+
+  constructor(error: { code?: string; message: string }) {
+    super(error.message);
+    this.name = "AdjustmentReadError";
+    this.code = error.code;
+  }
+}
+
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
+function isString(value: string | null | undefined): value is string {
+  return typeof value === "string";
+}
+
+function isExplicitlyFalse(value: boolean | null | undefined): boolean {
+  return value === false;
+}
+
+function isPermissionErrorLike(value: unknown): value is PermissionErrorLike {
+  return permissionErrorSchema.safeParse(value).success;
+}
+
+function hasFromMethod(
+  reader: Partial<Pick<RequestSessionClient, "from">>,
+): reader is Pick<RequestSessionClient, "from"> {
+  return typeof reader.from === "function";
+}
+
+function hasRpcMethod(
+  reader: Partial<Pick<RequestSessionClient, "rpc">>,
+): reader is Pick<RequestSessionClient, "rpc"> {
+  return typeof reader.rpc === "function";
+}
+
+function isStaffWorkerRowList(
+  value: StaffWorkerRow | readonly StaffWorkerRow[] | null | undefined,
+): value is readonly StaffWorkerRow[] {
+  return Array.isArray(value);
+}
+
+function resolveStaffWorkerRow(
+  data: StaffWorkerRow | readonly StaffWorkerRow[] | null | undefined,
+): StaffWorkerRow | null {
+  const row = isStaffWorkerRowList(data) ? data[0] : data;
+
+  return row && isString(row.id) ? row : null;
+}
 
 export function historyMonthsParam(request: { url: string }): number {
   const raw = new URL(request.url).searchParams.get("months");
@@ -128,15 +196,12 @@ function isPermissionError(error: PermissionErrorLike | null) {
     return false;
   }
 
-  if (
-    typeof error.status === "number" &&
-    PERMISSION_STATUS_CODES.has(error.status)
-  ) {
+  if (isNumber(error.status) && PERMISSION_STATUS_CODES.has(error.status)) {
     return true;
   }
 
   if (
-    typeof error.response?.status === "number" &&
+    isNumber(error.response?.status) &&
     PERMISSION_STATUS_CODES.has(error.response.status)
   ) {
     return true;
@@ -146,7 +211,7 @@ function isPermissionError(error: PermissionErrorLike | null) {
     return true;
   }
 
-  const message = error.message?.toLowerCase() ?? "";
+  const message = isString(error.message) ? error.message.toLowerCase() : "";
 
   return (
     message.includes("permission") ||
@@ -177,38 +242,17 @@ async function staffWorkerFor(
 
   if (byWorker.error || byWorker.data) {
     return {
-      data: byWorker.data as StaffWorkerRow | null,
+      data: byWorker.data,
       error: byWorker.error,
     };
   }
 
-  const byRpc = await (
-    sessionClient as unknown as {
-      rpc(
-        fn: "staff_resolve_metrics_worker",
-        args: { p_identifier: string },
-      ): {
-        maybeSingle(): PromiseLike<{
-          data: unknown;
-          error: PermissionErrorLike | null;
-        }>;
-      };
-    }
-  )
+  const byRpc = await sessionClient
     .rpc("staff_resolve_metrics_worker", { p_identifier: id })
     .maybeSingle();
 
-  const raw = Array.isArray(byRpc.data) ? byRpc.data[0] : byRpc.data;
-
-  const resolved =
-    raw &&
-    typeof raw === "object" &&
-    typeof (raw as { id?: unknown }).id === "string"
-      ? (raw as StaffWorkerRow)
-      : null;
-
   return {
-    data: resolved,
+    data: resolveStaffWorkerRow(byRpc.data),
     error: byRpc.error,
   };
 }
@@ -217,18 +261,20 @@ const GIFT_HISTORY_PAGE_SIZE = 1000;
 const POSTED_TIMESTAMP_CHUNK_SIZE = 150;
 const MOVED_GIFT_CHUNK_SIZE = 500;
 
+const GIFT_COLUMNS =
+  "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id" as const;
+
 async function readMovedInLegacyGifts(
   reader: Pick<RequestSessionClient, "from">,
   missionaryId: string,
   windowStartIso: string,
-  columns: string,
   storedIds: Set<string>,
   tenantId?: string,
-): Promise<unknown[]> {
+): Promise<MetricsGiftRow[]> {
   const ids = new Set<string>();
 
   for (const mode of ["missionaryId", "designationLines"] as const) {
-    const rows = await readAllPages<{ donation_id?: unknown }>(
+    const rows = await readAllPages<{ donation_id: string | null }>(
       async (from, to) => {
         const baseQuery = reader
           .from("contribution_adjustments")
@@ -252,31 +298,26 @@ async function readMovedInLegacyGifts(
           .range(from, to);
 
         return {
-          data: Array.isArray(data)
-            ? (data as { donation_id?: unknown }[])
-            : [],
+          data: Array.isArray(data) ? data : [],
           error: error ? { message: error.message } : null,
         };
       },
     );
 
     for (const row of rows) {
-      if (
-        typeof row.donation_id === "string" &&
-        !storedIds.has(row.donation_id)
-      ) {
+      if (isString(row.donation_id) && !storedIds.has(row.donation_id)) {
         ids.add(row.donation_id);
       }
     }
   }
 
   const unique = [...ids];
-  const gifts: unknown[] = [];
+  const gifts: MetricsGiftRow[] = [];
 
   for (let start = 0; start < unique.length; start += MOVED_GIFT_CHUNK_SIZE) {
     let query = reader
       .from("donations")
-      .select(columns)
+      .select(GIFT_COLUMNS)
       .in("id", unique.slice(start, start + MOVED_GIFT_CHUNK_SIZE))
       .neq("intake_format", "line_based")
       .gte("created_at", windowStartIso);
@@ -291,7 +332,9 @@ async function readMovedInLegacyGifts(
       throw error;
     }
 
-    gifts.push(...(Array.isArray(data) ? data : []));
+    if (Array.isArray(data)) {
+      gifts.push(...data);
+    }
   }
 
   return gifts;
@@ -303,9 +346,9 @@ async function loadPostedGiftTimestampsForStaff(
   tenantId?: string,
 ): Promise<Map<string, string>> {
   const timestamps = new Map<string, string>();
-  const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
+  const uniqueIds = [...new Set(postedGiftIds.filter(Boolean))];
 
-  if (uniqueIds.length === 0 || typeof reader.from !== "function") {
+  if (uniqueIds.length === 0 || !hasFromMethod(reader)) {
     return timestamps;
   }
 
@@ -331,13 +374,10 @@ async function loadPostedGiftTimestampsForStaff(
       return timestamps;
     }
 
-    for (const row of (Array.isArray(data) ? data : []) as {
-      id?: unknown;
-      posted_at?: unknown;
-    }[]) {
+    for (const row of Array.isArray(data) ? data : []) {
       if (
-        typeof row.id === "string" &&
-        typeof row.posted_at === "string" &&
+        isString(row.id) &&
+        isString(row.posted_at) &&
         row.posted_at.length > 0
       ) {
         timestamps.set(row.id, row.posted_at);
@@ -361,6 +401,32 @@ function staffStoredGift<
   };
 }
 
+function sortMetricsGifts(gifts: MetricsGiftRow[]): void {
+  gifts.sort((left, right) => {
+    const byDate = (left.created_at ?? "").localeCompare(
+      right.created_at ?? "",
+    );
+
+    return byDate === 0 ? left.id.localeCompare(right.id) : byDate;
+  });
+}
+
+function postedLineIsAnonymous(
+  line: { posted_gift_id: string; is_anonymous?: boolean | null },
+  useStaffReader: boolean | undefined,
+  postedAnonymity: Map<string, boolean> | null,
+): boolean {
+  if (useStaffReader) {
+    return postedAnonymity?.get(line.posted_gift_id) !== false;
+  }
+
+  if ("is_anonymous" in line) {
+    return line.is_anonymous !== false;
+  }
+
+  return true;
+}
+
 export async function readMissionaryGiftHistory(
   reader: Pick<RequestSessionClient, "from" | "rpc">,
   missionaryId: string,
@@ -371,14 +437,11 @@ export async function readMissionaryGiftHistory(
     useMissionaryReader?: boolean;
   },
 ) {
-  const gifts = [];
-
-  const columns =
-    "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id";
+  const gifts: MetricsGiftRow[] = [];
 
   const legacyGiftQuery = () => {
     if (options?.useMissionaryReader) {
-      return reader.rpc("missionary_own_legacy_gifts").select(columns);
+      return reader.rpc("missionary_own_legacy_gifts").select(GIFT_COLUMNS);
     }
 
     const donations = reader.from("donations");
@@ -386,10 +449,10 @@ export async function readMissionaryGiftHistory(
     const selected = options?.useStaffReader
       ? donations
           .select(
-            `${columns}, is_anonymous, naming_donor:donors!donations_donor_same_tenant_fk(id)`,
+            `${GIFT_COLUMNS}, is_anonymous, naming_donor:donors!donations_donor_same_tenant_fk(id)`,
           )
           .eq("naming_donor.ministry_assignment_id", missionaryId)
-      : donations.select(columns);
+      : donations.select(GIFT_COLUMNS);
 
     return selected
       .eq("missionary_id", missionaryId)
@@ -432,29 +495,20 @@ export async function readMissionaryGiftHistory(
     gifts.splice(0, gifts.length, ...gifts.map(ownLegacyGiftNet));
   } else {
     const raise = (error: { code?: string; message: string }): never => {
-      throw error;
+      throw new AdjustmentReadError(error);
     };
 
     try {
-      gifts.push(
-        ...((await readMovedInLegacyGifts(
-          reader,
-          missionaryId,
-          windowStartIso,
-          columns,
-          new Set(gifts.map((gift) => gift.id)),
-          options?.tenantId,
-        )) as typeof gifts),
+      const movedIn = await readMovedInLegacyGifts(
+        reader,
+        missionaryId,
+        windowStartIso,
+        new Set(gifts.map((gift) => gift.id)),
+        options?.tenantId,
       );
-      gifts.sort((left, right) => {
-        const byDate = String(left.created_at ?? "").localeCompare(
-          String(right.created_at ?? ""),
-        );
 
-        return byDate === 0
-          ? String(left.id).localeCompare(String(right.id))
-          : byDate;
-      });
+      gifts.push(...movedIn);
+      sortMetricsGifts(gifts);
 
       const adjustments =
         gifts.length > 0
@@ -464,7 +518,7 @@ export async function readMissionaryGiftHistory(
               options?.tenantId,
               raise,
             )
-          : new Map();
+          : new Map<string, Parameters<typeof holdsLegacyGift>[1]>();
 
       const effectiveGifts = gifts.flatMap((gift) => {
         const corrections = adjustments.get(gift.id) ?? [];
@@ -490,7 +544,9 @@ export async function readMissionaryGiftHistory(
     } catch (adjustmentError) {
       return {
         data: null,
-        error: adjustmentError as PermissionErrorLike,
+        error: isPermissionErrorLike(adjustmentError)
+          ? adjustmentError
+          : { message: "Failed to load missionary gift adjustments" },
       };
     }
   }
@@ -501,7 +557,7 @@ export async function readMissionaryGiftHistory(
     !options?.useStaffReader &&
     !options?.useMissionaryReader &&
     !tenantId &&
-    typeof (reader as { rpc?: unknown }).rpc === "function"
+    hasRpcMethod(reader)
   ) {
     const workerRow = await reader
       .from("missionaries")
@@ -513,33 +569,42 @@ export async function readMissionaryGiftHistory(
       return { data: null, error: workerRow.error };
     }
 
-    const row = workerRow.data as { tenant_id?: string | null } | null;
-
-    if (row?.tenant_id) {
-      tenantId = row.tenant_id;
+    if (workerRow.data?.tenant_id) {
+      tenantId = workerRow.data.tenant_id;
     }
   }
 
-  if (
+  const canReadPosted =
     options?.useStaffReader ||
     options?.useMissionaryReader ||
-    (tenantId && typeof (reader as { rpc?: unknown }).rpc === "function")
-  ) {
+    (Boolean(tenantId) && hasRpcMethod(reader));
+
+  if (canReadPosted) {
     try {
       const dateFrom = windowStartIso.slice(0, 10);
 
-      const postedLines = options?.useStaffReader
-        ? await loadPostedEffectiveLinesForStaff(reader, {
-            missionaryId,
-            dateFrom,
-          })
-        : options?.useMissionaryReader
-          ? await loadPostedEffectiveLinesForMissionary(reader, { dateFrom })
-          : await loadPostedEffectiveLinesForTenant(reader, {
-              tenantId: tenantId!,
-              missionaryId,
-              dateFrom,
-            });
+      let postedLines:
+        | Awaited<ReturnType<typeof loadPostedEffectiveLinesForStaff>>
+        | Awaited<ReturnType<typeof loadPostedEffectiveLinesForMissionary>>;
+
+      if (options?.useStaffReader) {
+        postedLines = await loadPostedEffectiveLinesForStaff(reader, {
+          missionaryId,
+          dateFrom,
+        });
+      } else if (options?.useMissionaryReader) {
+        postedLines = await loadPostedEffectiveLinesForMissionary(reader, {
+          dateFrom,
+        });
+      } else if (tenantId) {
+        postedLines = await loadPostedEffectiveLinesForTenant(reader, {
+          tenantId,
+          missionaryId,
+          dateFrom,
+        });
+      } else {
+        postedLines = [];
+      }
 
       const [postedAnonymity, postedAtByGift] =
         options?.useStaffReader && postedLines.length > 0
@@ -556,35 +621,26 @@ export async function readMissionaryGiftHistory(
             ])
           : [null, null];
 
-      const byGift = new Map<
-        string,
-        {
-          id: string;
-          amount: number;
-          refund_amount: number;
-          currency: string;
-          donation_type: string;
-          created_at: string;
-          gift_date: string;
-          status: string;
-          donor_id: string | null;
-        }
-      >();
+      const byGift = new Map<string, MetricsGiftRow>();
 
       for (const line of postedLines) {
-        const isAnonymous = options?.useStaffReader
-          ? postedAnonymity?.get(line.posted_gift_id) !== false
-          : "is_anonymous" in line
-            ? line.is_anonymous !== false
-            : true;
+        const isAnonymous = postedLineIsAnonymous(
+          line,
+          options?.useStaffReader,
+          postedAnonymity,
+        );
+
+        const linePostedAt =
+          "posted_at" in line &&
+          isString(line.posted_at) &&
+          line.posted_at.length > 0
+            ? line.posted_at
+            : null;
 
         const postedAt =
           postedAtByGift?.get(line.posted_gift_id) ||
-          ("posted_at" in line &&
-          typeof line.posted_at === "string" &&
-          line.posted_at.length > 0
-            ? line.posted_at
-            : `${line.gift_date}T00:00:00.000Z`);
+          linePostedAt ||
+          `${line.gift_date}T00:00:00.000Z`;
 
         const lineDonorId = isAnonymous ? null : line.donor_id || null;
         const existing = byGift.get(line.posted_gift_id);
@@ -615,24 +671,15 @@ export async function readMissionaryGiftHistory(
       );
 
       if (postedGifts.length > 0) {
-        gifts.push(...(postedGifts as typeof gifts));
-        gifts.sort((left, right) => {
-          const byDate = String(left.created_at ?? "").localeCompare(
-            String(right.created_at ?? ""),
-          );
-
-          return byDate === 0
-            ? String(left.id).localeCompare(String(right.id))
-            : byDate;
-        });
+        gifts.push(...postedGifts);
+        sortMetricsGifts(gifts);
       }
     } catch (postedError) {
       return {
         data: null,
-        error:
-          typeof postedError === "object" && postedError !== null
-            ? (postedError as PermissionErrorLike)
-            : { message: "Failed to load posted missionary gifts" },
+        error: isPermissionErrorLike(postedError)
+          ? postedError
+          : { message: "Failed to load posted missionary gifts" },
       };
     }
   }
@@ -678,35 +725,25 @@ async function giftHistoryAnswer(
 
   if (donorIds.length > 0) {
     if (useStaffReader) {
-      const donorRead = await (
-        sessionClient as unknown as {
-          rpc(
-            fn: "staff_donor_recipient_anonymity",
-            args: { p_donor_ids: string[] },
-          ): PromiseLike<{
-            data: unknown;
-            error: PermissionErrorLike | null;
-          }>;
-        }
-      ).rpc("staff_donor_recipient_anonymity", { p_donor_ids: donorIds });
+      const donorRead = await sessionClient.rpc(
+        "staff_donor_recipient_anonymity",
+        { p_donor_ids: donorIds },
+      );
 
       if (donorRead.error && isPermissionError(donorRead.error)) {
         throw new ApiHttpError(403, "Forbidden");
       }
 
-      const rows = Array.isArray(donorRead.data)
-        ? (donorRead.data as {
-            id?: unknown;
-            is_anonymous_to_recipient?: unknown;
-          }[])
-        : [];
+      const rows = Array.isArray(donorRead.data) ? donorRead.data : [];
 
       donors = rows.flatMap((row) =>
-        typeof row.id === "string"
+        isString(row.id)
           ? [
               {
                 id: row.id,
-                named_to_worker: row.is_anonymous_to_recipient === false,
+                named_to_worker: isExplicitlyFalse(
+                  row.is_anonymous_to_recipient,
+                ),
                 donor_is_restricted_party: false,
               },
             ]
@@ -721,7 +758,7 @@ async function giftHistoryAnswer(
         throw new ApiHttpError(403, "Forbidden");
       }
 
-      donors = (donorRead.data ?? []) as unknown as GiftDonorRow[];
+      donors = donorRead.data ?? [];
     }
   }
 
@@ -732,7 +769,14 @@ async function giftHistoryAnswer(
 
 const getMetricsHandler = withOperation<MetricsParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const { id: missionaryId } = await routeContext!.params;
+    if (!routeContext) {
+      return NextResponse.json(
+        { error: "Missing missionary ID" },
+        { status: 400 },
+      );
+    }
+
+    const { id: missionaryId } = await routeContext.params;
 
     if (!missionaryId) {
       return NextResponse.json(

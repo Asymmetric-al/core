@@ -2,7 +2,7 @@
   "version": 1,
   "gaps": [
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-false:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "if-false",
       "original": "typeof error !== \"object\" || error === null",
       "replacement": "false",
@@ -13,7 +13,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
       "operator": "return-undefined",
       "original": "false",
       "replacement": "undefined",
@@ -24,7 +24,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
       "operator": "bool-flip",
       "original": "false",
       "replacement": "true",
@@ -35,7 +35,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
       "operator": "if-false",
       "original": "digest === \"NEXT_PRERENDER_INTERRUPTED\" ||\n    digest === \"HANGING_PROMISE_REJECTION\"",
       "replacement": "false",
@@ -46,7 +46,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
       "operator": "return-undefined",
       "original": "true",
       "replacement": "undefined",
@@ -57,7 +57,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:bool-flip:return true ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return true ;",
       "operator": "bool-flip",
       "original": "true",
       "replacement": "false",
@@ -101,15 +101,81 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
     },
     {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-true:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body : unknown = await response . clone ( ) . json ( ) ;",
+      "operator": "value-undefined",
+      "original": "response.clone().json()",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-true:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
       "operator": "if-true",
-      "original": "!isJsonErrorBody(body) || typeof body.requestId === \"string\"",
+      "original": "!isJsonErrorBody(body) || isText(body.requestId)",
       "replacement": "true",
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-false:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "if-false",
+      "original": "!isJsonErrorBody(body) || isText(body.requestId)",
+      "replacement": "false",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "value-undefined",
+      "original": "isJsonErrorBody(body)",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }~2",
+      "operator": "value-undefined",
+      "original": "isText(body.requestId)",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:delete-call:headers . delete ( \"content-length\" ) ;",
@@ -794,6 +860,193 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: returns 503 with requestId when the platform client is unavailable"
     },
     {
+      "key": "src/shared/platform-operator.ts#platformOperatorSessionSchema:value-undefined:const platformOperatorSessionSchema = z . object ( { operator_id : z . string ( ) , } ) ;",
+      "operator": "value-undefined",
+      "original": "z.object({\n  operator_id: z.string(),\n})",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Without the session schema the check throws even on the verified operator's own login. No handler is reached. The access law permits refusal, while the typed-client example requires that login to be recognized.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#platformOperatorSessionSchema:field-drop:const platformOperatorSessionSchema = z . object ( { operator_id : z . string ( ) , } ) ;",
+      "operator": "field-drop",
+      "original": "operator_id: z.string()",
+      "replacement": "",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Dropping operator_id strips the verified login from a successful response. The route may refuse under the access law, but the parser example requires the returned ID, including when the payload has extra fields.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#platformOperatorSessionSchema:value-undefined:const platformOperatorSessionSchema = z . object ( { operator_id : z . string ( ) , } ) ;~2",
+      "operator": "value-undefined",
+      "original": "z.string()",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "An undefined validator cannot read the operator ID even for the allowed session. The positive route is unreachable. The parser example requires that ID to survive validation.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-true:if ( error ) { if ( error . code === \"42501\" ) { return null ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
+      "operator": "if-true",
+      "original": "error",
+      "replacement": "true",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Treating every answer as a database error prevents any operator from reaching the handler. A refusal does not violate the access law. The helper tests require success on a matching session.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-false:if ( error ) { if ( error . code === \"42501\" ) { return null ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
+      "operator": "if-false",
+      "original": "error",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Ignoring an error turns an unavailable database with no row into an ordinary refusal. The access law allows either refusal. The helper test requires the database failure to propagate.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-true:if ( error . code === \"42501\" ) { return null ; }",
+      "operator": "if-true",
+      "original": "error.code === \"42501\"",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Treating every database failure as a permission denial prevents access but loses the unavailable-database error. The helper test requires that error to be reported.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-false:if ( error . code === \"42501\" ) { return null ; }",
+      "operator": "if-false",
+      "original": "error.code === \"42501\"",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Throwing on a permission denial also refuses access. The caller depends on a false result for SQLSTATE 42501, which the helper test checks separately from other database errors.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:binary-swap:if ( error . code === \"42501\" ) { return null ; }",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Swapping the permission code comparison exchanges a normal refusal and an unavailable database. Neither can admit the caller. The helper test distinguishes both outcomes.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:return-undefined:return null ;",
+      "operator": "return-undefined",
+      "original": "null",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "An undefined denial result causes a property read to fail instead of returning false. The route still refuses the caller. The helper test requires the explicit false result for a permission denial.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:value-undefined:const parsed = platformOperatorSessionSchema . safeParse ( data ) ;",
+      "operator": "value-undefined",
+      "original": "platformOperatorSessionSchema.safeParse(data)",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Discarding the parse result breaks even a verified login. No positive request passes the gate. The typed-client example requires a matching login to succeed.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-true:if ( ! parsed . success ) { return null ; }",
+      "operator": "if-true",
+      "original": "!parsed.success",
+      "replacement": "true",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Rejecting every parsed result prevents a verified operator from reaching a handler. The access law allows refusal, while the typed-client example requires a matching ID to pass.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:if-false:if ( ! parsed . success ) { return null ; }",
+      "operator": "if-false",
+      "original": "!parsed.success",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Using the missing data of a failed parse throws instead of returning null. The route refuses both results. The malformed-response cases check the parser result and the caller's false answer.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:drop-not:if ( ! parsed . success ) { return null ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Reversing the success check rejects well-formed operator answers. The access law allows refusal. The typed-client example requires acceptance of the matching operator.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:return-undefined:return null ;~2",
+      "operator": "return-undefined",
+      "original": "null",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Undefined instead of null for an invalid session would throw when the caller reads the ID. The route still refuses access. The malformed-response examples require null and a false decision.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:return-undefined:return { operatorId : parsed . data . operator_id } ;",
+      "operator": "return-undefined",
+      "original": "{ operatorId: parsed.data.operator_id }",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Discarding the recognized ID prevents even the verified login from reaching the handler. The parser and typed-client examples require a successful answer for that login.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#parsePlatformOperatorSession:field-drop:return { operatorId : parsed . data . operator_id } ;",
+      "operator": "field-drop",
+      "original": "operatorId: parsed.data.operator_id",
+      "replacement": "",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Removing the ID property loses a valid login and causes universal refusal. The law permits refusal. The parser example checks the exact ID and the caller's matching-login decision.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( ! requestCarriesSupabaseSession ( input . request ) ) { return false ; }",
+      "operator": "if-true",
+      "original": "!requestCarriesSupabaseSession(input.request)",
+      "replacement": "true",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
+      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
+    },
+    {
       "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:if ( ! requestCarriesSupabaseSession ( input . request ) ) { return false ; }",
       "operator": "value-undefined",
       "original": "requestCarriesSupabaseSession(input.request)",
@@ -816,14 +1069,69 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const client = input . client ?? ( ( await createRequestSessionClient ( input . request , input . scope , ) ) as unknown as OperatorCheckClient ) ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const client = input . client ?? ( await createRequestSessionClient ( input . request , input . scope ) ) ;",
       "operator": "binary-swap",
       "original": "??",
       "replacement": "&&",
       "outcome": "framework-error",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This version changes how the helper chooses its database client and loses the verified operator response. It fails the handler reach check. The helper tests exercise both an injected client and a request-scoped client.",
+      "reason": "Changing client selection loses the response for an injected operator. Universal refusal satisfies the access condition. The helper tests check both injected and request-scoped clients.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:const client = input . client ?? ( await createRequestSessionClient ( input . request , input . scope ) ) ;",
+      "operator": "value-undefined",
+      "original": "createRequestSessionClient(input.request, input.scope)",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Dropping request-scoped client construction prevents the real session path from reaching the operator check. The access law permits refusal. The bearer-session example verifies the request-scoped RPC and its answer.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:const response = await client . rpc ( \"platform_operator_session\" ) ;",
+      "operator": "value-undefined",
+      "original": "client.rpc(\"platform_operator_session\")",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Discarding the RPC response prevents the verified caller from reaching the handler. The access law permits refusal. The helper tests require a matching session to return true.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:const operator = parsePlatformOperatorSession ( response ) ;",
+      "operator": "value-undefined",
+      "original": "parsePlatformOperatorSession(response)",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Ignoring the parsed operator causes an error even for a valid answer. The law allows refusal. The typed-client example requires a matching login to succeed.",
+      "reference": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:return-undefined:return operator !== null && operator . operatorId === input . userId ;",
+      "operator": "return-undefined",
+      "original": "operator !== null && operator.operatorId === input.userId",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "An undefined decision denies every caller, so no admitted handler is reached. The law allows refusal. The helper tests require a boolean result and success for the verified operator.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:return operator !== null && operator . operatorId === input . userId ;~2",
+      "operator": "binary-swap",
+      "original": "!==",
+      "replacement": "===",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Inverting the null check rejects the operator's own verified login. No positive handler is reached. The helper tests require the matching login to be accepted and another login to be refused.",
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
@@ -887,39 +1195,6 @@
       "original": "contentType?.includes(\"application/json\")",
       "replacement": "undefined",
       "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body = await response . clone ( ) . json ( ) ;",
-      "operator": "value-undefined",
-      "original": "response.clone().json()",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "value-undefined",
-      "original": "isJsonErrorBody(body)",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }~2",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
@@ -1410,172 +1685,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( ! requestCarriesSupabaseSession ( input . request ) ) { return false ; }",
-      "operator": "if-true",
-      "original": "!requestCarriesSupabaseSession(input.request)",
-      "replacement": "true",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:const client = input . client ?? ( ( await createRequestSessionClient ( input . request , input . scope , ) ) as unknown as OperatorCheckClient ) ;",
-      "operator": "value-undefined",
-      "original": "createRequestSessionClient(\n      input.request,\n      input.scope,\n    )",
-      "replacement": "undefined",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:const { data , error } = await client . rpc ( \"platform_operator_session\" ) ;",
-      "operator": "value-undefined",
-      "original": "client.rpc(\"platform_operator_session\")",
-      "replacement": "undefined",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error ) { if ( error . code === \"42501\" ) { return false ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
-      "operator": "if-true",
-      "original": "error",
-      "replacement": "true",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error ) { if ( error . code === \"42501\" ) { return false ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
-      "operator": "if-false",
-      "original": "error",
-      "replacement": "false",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how the helper handles a database failure. An exception and an explicit negative operator result both refuse the request. The helper tests distinguish an ordinary permission denial from an unavailable database.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error . code === \"42501\" ) { return false ; }",
-      "operator": "if-true",
-      "original": "error.code === \"42501\"",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how the helper handles a database failure. An exception and an explicit negative operator result both refuse the request. The helper tests distinguish an ordinary permission denial from an unavailable database.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error . code === \"42501\" ) { return false ; }",
-      "operator": "if-false",
-      "original": "error.code === \"42501\"",
-      "replacement": "false",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how the helper handles a database failure. An exception and an explicit negative operator result both refuse the request. The helper tests distinguish an ordinary permission denial from an unavailable database.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:if ( error . code === \"42501\" ) { return false ; }",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how the helper handles a database failure. An exception and an explicit negative operator result both refuse the request. The helper tests distinguish an ordinary permission denial from an unavailable database.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:return-undefined:return false ;~2",
-      "operator": "return-undefined",
-      "original": "false",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "A permission denial returns undefined instead of false. Both prevent handler admission; the helper tests require the exact false result.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const operatorId = data !== null && typeof data === \"object\" && \"operator_id\" in data ? ( data as { operator_id : unknown } ) . operator_id : null ;",
-      "operator": "binary-swap",
-      "original": "&&",
-      "replacement": "||",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes handling of a missing or malformed operator record. An invalid record still gives no matching login or raises an error. Both outcomes refuse access. The helper tests check its return contract.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const operatorId = data !== null && typeof data === \"object\" && \"operator_id\" in data ? ( data as { operator_id : unknown } ) . operator_id : null ;~2",
-      "operator": "binary-swap",
-      "original": "&&",
-      "replacement": "||",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes handling of a missing or malformed operator record. An invalid record still gives no matching login or raises an error. Both outcomes refuse access. The helper tests check its return contract.",
-      "reference": "packages/api/tests/unit/platform-operator.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const operatorId = data !== null && typeof data === \"object\" && \"operator_id\" in data ? ( data as { operator_id : unknown } ) . operator_id : null ;~3",
-      "operator": "binary-swap",
-      "original": "!==",
-      "replacement": "===",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const operatorId = data !== null && typeof data === \"object\" && \"operator_id\" in data ? ( data as { operator_id : unknown } ) . operator_id : null ;~4",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:return-undefined:return typeof operatorId === \"string\" && operatorId === input . userId ;",
-      "operator": "return-undefined",
-      "original": "typeof operatorId === \"string\" && operatorId === input.userId",
-      "replacement": "undefined",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:return typeof operatorId === \"string\" && operatorId === input . userId ;~2",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "framework-error",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This swaps the first comparison, typeof operatorId === \"string\", so the check refuses every answer, the verified operator's too. Every history is refused, which the law permits (it does not require a verified operator to be admitted), so no law verdict fails: the outcome is the framework reach check, which no history enters. The other comparison, operatorId === input.userId, is not a gap: the law's histories for an answer naming another login kill its swap, 20 refusals violated. The route examples require the operator to reach each handler.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-true:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-true:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "if-true",
       "original": "typeof error !== \"object\" || error === null",
       "replacement": "true",
@@ -1586,7 +1696,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
@@ -1597,7 +1707,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~2",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~2",
       "operator": "binary-swap",
       "original": "!==",
       "replacement": "===",
@@ -1608,7 +1718,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~3",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~3",
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
@@ -1619,7 +1729,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
@@ -1630,7 +1740,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
       "operator": "return-undefined",
       "original": "(\n    error instanceof Error && error.message.includes(\"bail out of prerendering\")\n  )",
       "replacement": "undefined",
@@ -1641,7 +1751,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:value-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:value-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
       "operator": "value-undefined",
       "original": "error.message.includes(\"bail out of prerendering\")",
       "replacement": "undefined",
@@ -1763,39 +1873,6 @@
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! contentType ?. includes ( \"application/json\" ) ) { return response ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "not-observed",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-false:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "if-false",
-      "original": "!isJsonErrorBody(body) || typeof body.requestId === \"string\"",
-      "replacement": "false",
-      "outcome": "not-observed",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
       "operator": "drop-not",
       "original": "!",
       "replacement": "",

@@ -4,6 +4,7 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requestReceiptResendsArgs } from "./command-args";
+import { batchPayloadSchema } from "./types";
 import { staffRefusalError } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
@@ -40,16 +41,14 @@ const batchRecordSchema = z.object({
   receiptStatus: z.string().nullable().optional(),
   expectedFactsVersion: z.number().int().positive().max(999_999_999).optional(),
   resendOf: lowerCaseGuid.optional(),
-  payload: z.record(z.string(), z.unknown()).optional().default({}),
+  payload: batchPayloadSchema.optional().default({}),
 });
 
-const previewSnapshotSchema = z
-  .object({
-    previewId: z.string().trim().min(1),
-    totalCount: z.number().int().positive(),
-    selectionHash: z.string().trim().min(1),
-  })
-  .passthrough();
+const previewSnapshotSchema = z.looseObject({
+  previewId: z.string().trim().min(1),
+  totalCount: z.number().int().positive(),
+  selectionHash: z.string().trim().min(1),
+});
 
 export const batchRequestSchema = z
   .object({
@@ -68,7 +67,7 @@ export const batchRequestSchema = z
     for (const [index, record] of body.records.entries()) {
       if (seenRecordIds.has(record.id)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["records", index, "id"],
           message: "Duplicate contribution id in batch request.",
         });

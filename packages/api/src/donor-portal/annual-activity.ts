@@ -42,7 +42,7 @@ export async function loadAnnualActivity(
     .rpc("donor_annual_activity", { p_year: year }, { count: "exact" })
     .order("page_number");
 
-  if (error || count == null) {
+  if (error || count === null || count === undefined) {
     throw incompleteActivity();
   }
 

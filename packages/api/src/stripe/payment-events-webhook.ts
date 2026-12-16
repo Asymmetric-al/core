@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { toJson } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import type Stripe from "stripe";
+import { z } from "zod";
 
 import { createStripeClient } from "./client";
 import {
@@ -17,8 +20,6 @@ export { DEFERRED_EVENT_TYPES } from "./payment-event-types";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
-type QueryError = { code?: string; message: string } | null;
-
 interface PaymentEvent {
   id: string;
   type: string;
@@ -29,67 +30,19 @@ interface PaymentEvent {
 
 export interface PaymentEventVerifier {
   webhooks: {
-    constructEvent(payload: string, header: string, secret: string): unknown;
+    constructEvent: (
+      payload: string,
+      header: string,
+      secret: string,
+    ) => Stripe.Event | PaymentEvent;
   };
-}
-
-type WorkerWrapper =
-  | "claim_provider_event"
-  | "apply_payment_outcome"
-  | "defer_payment_event"
-  | "record_provider_event_failure";
-
-interface PaymentEventsDatabase {
-  from(table: "payment_provider_accounts"): {
-    select(columns: string): {
-      eq(
-        column: string,
-        value: string | boolean,
-      ): {
-        eq(
-          column: string,
-          value: string | boolean,
-        ): {
-          maybeSingle(): Promise<{
-            data: { tenant_id: string } | null;
-            error: QueryError;
-          }>;
-        };
-      };
-    };
-  };
-  from(table: "stripe_connect_events"): {
-    insert(row: Record<string, unknown>): {
-      select(columns: string): {
-        single(): Promise<{
-          data: { id: string; tenant_id: string | null } | null;
-          error: QueryError;
-        }>;
-      };
-    };
-    select(columns: string): {
-      eq(
-        column: string,
-        value: string,
-      ): {
-        maybeSingle(): Promise<{
-          data: { id: string; tenant_id: string | null } | null;
-          error: QueryError;
-        }>;
-      };
-    };
-  };
-  rpc(
-    fn: WorkerWrapper,
-    args: Record<string, unknown>,
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
 }
 
 export interface StripePaymentEventsWebhookDeps {
   getWebhookSecret?: () => string | undefined;
   adminClientFactory?: () => AdminClientResult;
   createVerifier?: () => PaymentEventVerifier;
-  sendCancel?: (operationId: string) => Promise<unknown>;
+  sendCancel?: (operationId: string) => Promise<void>;
 }
 
 const CONNECTED_ACCOUNT = /^acct_[A-Za-z0-9]+$/;
@@ -100,9 +53,31 @@ const OPERATION_ID =
 const AMOUNT_TOKEN = /"amount[a-z_]*"\s*:\s*([-+0-9.eE]+)/g;
 const PLAIN_INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
 
+const paymentEventSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  created: z.number(),
+  livemode: z.boolean(),
+  account: z.string().nullish(),
+});
+
+const claimPaymentOutcomeSchema = z.object({
+  claimed: z.boolean().optional(),
+  terminal: z.boolean().optional(),
+  outcome: z.string().optional(),
+  attempt: z.union([z.number(), z.string().transform(Number)]).optional(),
+});
+
+const applyPaymentOutcomeSchema = z.object({
+  outcome: z.coerce.string().nullish().catch(null),
+  cancel_operation_id: z.string().nullable().catch(null),
+});
+
 function amountsAreIntegers(rawBody: string): boolean {
   for (const match of rawBody.matchAll(AMOUNT_TOKEN)) {
-    if (!PLAIN_INTEGER.test(match[1]!)) {
+    const token = match[1];
+
+    if (token === undefined || !PLAIN_INTEGER.test(token)) {
       return false;
     }
   }
@@ -110,22 +85,33 @@ function amountsAreIntegers(rawBody: string): boolean {
   return true;
 }
 
-function isPaymentEvent(value: unknown): value is PaymentEvent {
-  if (typeof value !== "object" || value === null) {
-    return false;
+function resolveInitialProcessingOutcome(
+  modeMismatch: boolean,
+  tenantId: string | null,
+  accountId: string | null,
+) {
+  if (modeMismatch) {
+    return { outcome: "mode_mismatch" };
   }
 
-  const event = value as Record<string, unknown>;
+  if (tenantId) {
+    return {};
+  }
 
-  return (
-    typeof event.id === "string" &&
-    typeof event.type === "string" &&
-    typeof event.created === "number" &&
-    typeof event.livemode === "boolean" &&
-    (event.account === undefined ||
-      event.account === null ||
-      typeof event.account === "string")
-  );
+  return {
+    outcome: accountId ? "unknown_account" : "not_a_connected_event",
+  };
+}
+
+function resolveIgnoredOutcome(
+  modeMismatch: boolean,
+  accountId: string | null,
+): string {
+  if (modeMismatch) {
+    return "ignored_mode_mismatch";
+  }
+
+  return accountId ? "ignored_unknown_account" : "ignored";
 }
 
 function retryLater(eventId: string, outcome: string) {
@@ -147,10 +133,7 @@ export function createStripePaymentEventsWebhookHandler(
 
   const createVerifier =
     deps.createVerifier ??
-    (() =>
-      createStripeClient(
-        "sk_test_webhook_verify_only",
-      ) as unknown as PaymentEventVerifier);
+    (() => createStripeClient("sk_test_webhook_verify_only"));
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();
@@ -172,7 +155,7 @@ export function createStripePaymentEventsWebhookHandler(
       );
     }
 
-    let verified: unknown;
+    let verified: Stripe.Event | PaymentEvent;
 
     try {
       verified = createVerifier().webhooks.constructEvent(
@@ -187,14 +170,16 @@ export function createStripePaymentEventsWebhookHandler(
       );
     }
 
-    if (!isPaymentEvent(verified)) {
+    const parsedEvent = paymentEventSchema.safeParse(verified);
+
+    if (!parsedEvent.success) {
       return NextResponse.json(
         { error: "payment_event_malformed" },
         { status: 400 },
       );
     }
 
-    const event = verified;
+    const event = parsedEvent.data;
 
     if (!amountsAreIntegers(rawBody)) {
       return NextResponse.json(
@@ -203,19 +188,17 @@ export function createStripePaymentEventsWebhookHandler(
       );
     }
 
-    const { client: adminClient, error: adminError } = resolveAdminClient();
+    const { client: db, error: adminError } = resolveAdminClient();
 
-    if (!adminClient) {
+    if (!db) {
       return NextResponse.json(
         { error: adminError ?? "Database unavailable." },
         { status: 503 },
       );
     }
 
-    const db = adminClient as unknown as PaymentEventsDatabase;
-
     const accountId =
-      typeof event.account === "string" && CONNECTED_ACCOUNT.test(event.account)
+      event.account && CONNECTED_ACCOUNT.test(event.account)
         ? event.account
         : null;
 
@@ -247,17 +230,13 @@ export function createStripePaymentEventsWebhookHandler(
         provider_account_id: accountId,
         event_created_at: new Date(event.created * 1000).toISOString(),
         payload_sha256: createHash("sha256").update(rawBody).digest("hex"),
-        raw_payload: JSON.parse(rawBody) as Record<string, unknown>,
+        raw_payload: toJson(JSON.parse(rawBody)) ?? {},
         processing_status: tenantId ? "received" : "ignored",
-        processing_outcome: modeMismatch
-          ? { outcome: "mode_mismatch" }
-          : tenantId
-            ? {}
-            : {
-                outcome: accountId
-                  ? "unknown_account"
-                  : "not_a_connected_event",
-              },
+        processing_outcome: resolveInitialProcessingOutcome(
+          modeMismatch,
+          tenantId,
+          accountId,
+        ),
       })
       .select("id, tenant_id")
       .single();
@@ -288,11 +267,7 @@ export function createStripePaymentEventsWebhookHandler(
       return NextResponse.json({
         received: true,
         eventId: event.id,
-        outcome: modeMismatch
-          ? "ignored_mode_mismatch"
-          : accountId
-            ? "ignored_unknown_account"
-            : "ignored",
+        outcome: resolveIgnoredOutcome(modeMismatch, accountId),
       });
     }
 
@@ -301,14 +276,18 @@ export function createStripePaymentEventsWebhookHandler(
       p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
     });
 
-    if (claim.error || !claim.data) {
+    const parsedClaim = claimPaymentOutcomeSchema.safeParse(claim.data);
+
+    if (claim.error || !parsedClaim.success) {
       return retryLater(event.id, "claim_failed");
     }
 
-    if (claim.data.claimed !== true) {
-      const outcome = String(claim.data.outcome ?? "skipped");
+    const claimData = parsedClaim.data;
 
-      if (claim.data.terminal === true) {
+    if (claimData.claimed !== true) {
+      const outcome = claimData.outcome ?? "skipped";
+
+      if (claimData.terminal === true) {
         return NextResponse.json({
           received: true,
           eventId: event.id,
@@ -319,7 +298,7 @@ export function createStripePaymentEventsWebhookHandler(
       return retryLater(event.id, outcome);
     }
 
-    const attempt = Number(claim.data.attempt);
+    const attempt = claimData.attempt ?? Number.NaN;
 
     const applied = await db.rpc(
       isDeferredEventType(event.type)
@@ -343,12 +322,11 @@ export function createStripePaymentEventsWebhookHandler(
       return retryLater(event.id, "apply_failed");
     }
 
-    const cancelOperation = applied.data?.cancel_operation_id;
+    const parsedApplied = applyPaymentOutcomeSchema.safeParse(applied.data);
 
-    if (
-      typeof cancelOperation === "string" &&
-      OPERATION_ID.test(cancelOperation)
-    ) {
+    const cancelOperation = parsedApplied.data?.cancel_operation_id;
+
+    if (cancelOperation && OPERATION_ID.test(cancelOperation)) {
       await Promise.resolve()
         .then(() => sendCancel(cancelOperation))
         .catch(() => undefined);
@@ -357,7 +335,7 @@ export function createStripePaymentEventsWebhookHandler(
     return NextResponse.json({
       received: true,
       eventId: event.id,
-      outcome: String(applied.data?.outcome ?? "applied"),
+      outcome: parsedApplied.data?.outcome ?? "applied",
     });
   };
 }

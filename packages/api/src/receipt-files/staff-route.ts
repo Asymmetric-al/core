@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -39,6 +40,14 @@ const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   template_unknown:
     "The receipt file is not made: its template version is not known.",
 };
+
+const pendingReasonSchema = z.enum([
+  "awaiting_safe_reissue",
+  "awaiting_render",
+  "renderer_not_configured",
+  "render_failed",
+  "template_unknown",
+]);
 
 const positiveInt = z
   .union([z.number(), z.string().regex(/^\d+$/)])
@@ -88,10 +97,10 @@ async function contributionIdOf(
   return id;
 }
 
-function pendingReason(value: unknown): ReceiptFilePendingReason {
-  return typeof value === "string" && Object.hasOwn(PENDING_MESSAGES, value)
-    ? (value as ReceiptFilePendingReason)
-    : "awaiting_render";
+function pendingReason(value: Json | undefined): ReceiptFilePendingReason {
+  const parsed = pendingReasonSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "awaiting_render";
 }
 
 function isUnavailableReason(
@@ -105,7 +114,7 @@ function isUnavailableReason(
 }
 
 export function receiptFileWaitingReason(
-  fileRow: Record<string, unknown> | null,
+  fileRow: { status?: Json; pending_reason?: Json } | null,
   renderingOn: boolean,
 ): ReceiptFilePendingReason {
   const reason =
@@ -201,7 +210,7 @@ function mapStaffProjectionRow(row: StaffProjectionRow): CurrentReceiptFile {
     };
   }
 
-  const effectiveRow: Record<string, unknown> = {
+  const effectiveRow = {
     status: row.file_status ?? "pending",
     pending_reason: row.pending_reason ?? "awaiting_render",
   };

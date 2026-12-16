@@ -22,7 +22,7 @@ export function commonMoneyCurrency(
   for (const row of rows) {
     if (
       knownCurrency(row.currency) !== currency ||
-      row.amount == null ||
+      row.amount === null ||
       !Number.isSafeInteger(row.amount) ||
       row.amount < 0
     ) {

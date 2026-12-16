@@ -24,10 +24,10 @@ const pageSchema = z
 type Binding = z.infer<typeof pageSchema>[number];
 
 interface Worker {
-  rpc(
+  rpc: (
     name: "website_recheck_page" | "record_website_recheck",
     args: Record<string, string | boolean | null>,
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 }
 
 async function frontServes(binding: Binding) {
@@ -102,7 +102,7 @@ export async function recheckPage(
         )
       : await client.rpc("website_recheck_page", { p_after: after });
 
-  if (error) {
+  if (error !== null) {
     throw new Error("Website recheck listing unavailable");
   }
 
@@ -132,14 +132,19 @@ export async function recheckPage(
                 ...result,
               });
 
-        if (saved.error || typeof saved.data !== "boolean") {
+        if (
+          saved.error !== null ||
+          !z.boolean().safeParse(saved.data).success
+        ) {
           throw new Error("Website recheck record unavailable");
         }
       }),
     );
   }
 
-  return page.length === 20 ? page[19]!.generation : null;
+  const lastBinding = page.at(19);
+
+  return page.length === 20 && lastBinding ? lastBinding.generation : null;
 }
 
 export const websiteRecheck = inngest.createFunction(

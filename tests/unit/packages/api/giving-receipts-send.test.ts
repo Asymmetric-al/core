@@ -39,6 +39,7 @@ import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
+  reviewReceiptResend,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
@@ -77,6 +78,7 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
+  resendAuthorized?: unknown;
   corrections?: Record<string, unknown>[];
   adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
@@ -115,6 +117,10 @@ function buildAdmin(options?: {
   };
 
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === "receipt_resend_authorized") {
+      return { data: options?.resendAuthorized, error: null };
+    }
+
     if (name === "record_mail_suppression_audit") {
       suppressionAuditMock(args);
 
@@ -206,6 +212,43 @@ function buildAdmin(options?: {
     gift: giftRow,
   };
 }
+
+describe("reviewReceiptResend", () => {
+  function review(resendAuthorized: unknown) {
+    return reviewReceiptResend({
+      supabaseAdmin: buildAdmin({ resendAuthorized }).client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+      donorId: gift.donorId,
+      resendOf: "delivery",
+      expectedSource: { purpose: "receipt", id: gift.id },
+      latest: {
+        id: "delivery",
+        status: "unknown",
+        recipient_id: gift.donorId,
+        purpose: "receipt",
+        source_id: gift.id,
+        idempotency_key: "original",
+        resend_of: null,
+        error_code: null,
+        metadata: {},
+      },
+    });
+  }
+
+  it.each(
+    [false, null, "false", "true", 1, {}, ["true"]].map((value) => ({ value })),
+  )("keeps delivery unresolved for %j", async ({ value }) => {
+    await expect(review(value)).rejects.toThrow("Delivery is unresolved");
+  });
+
+  it("accepts a literal authorization for the unresolved delivery", async () => {
+    await expect(review(true)).resolves.toMatchObject({
+      reconciled: true,
+      inProgress: false,
+    });
+  });
+});
 
 describe("sendStagedGiftReceipt consent gate", () => {
   beforeEach(() => {

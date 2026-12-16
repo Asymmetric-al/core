@@ -318,7 +318,8 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
           file,
           readFileSync(file, "utf-8"),
         )) {
-          offenders.push(`${relative(ROOT, file)}: ${spec}`);
+          const filename = relative(ROOT, file).replaceAll(sep, "/");
+          offenders.push(`${filename}: ${spec}`);
         }
       }
     }

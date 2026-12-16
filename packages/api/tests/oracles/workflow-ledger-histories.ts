@@ -50,6 +50,7 @@ export type Request = {
   kind: "request";
   rivalDelivers?: boolean;
   preexisting?: boolean;
+  resumeMessageId?: string;
   storedOnly?: "disabled" | "future";
   fault?: "insert" | "read" | "update";
   area?: "donations";

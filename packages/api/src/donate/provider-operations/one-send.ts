@@ -1,35 +1,26 @@
+import type { Stripe } from "stripe";
+import { z } from "zod";
+
 export const ONE_SEND_REFUSED = "ASYM_ONE_SEND_REFUSED";
 
 export type OneSendHeaders = Record<string, string | string[]>;
 
-export type OneSendResponse = {
-  getStatusCode(): number;
-  getHeaders(): OneSendHeaders;
-  getRawResponse(): unknown;
-  toStream(streamCompleteCallback: () => void): unknown;
-  toJSON(): Promise<unknown>;
-};
+type StripeClientConfig = NonNullable<ConstructorParameters<typeof Stripe>[1]>;
 
-export type OneSendTransport = {
-  getClientName(): string;
-  makeRequest(
-    host: string,
-    port: string,
-    path: string,
-    method: string,
-    headers: Record<string, string | number | string[]>,
-    requestData: string,
-    protocol: string,
-    timeout: number,
-  ): Promise<OneSendResponse>;
-};
+export type OneSendTransport = NonNullable<StripeClientConfig["httpClient"]>;
+
+export type OneSendResponse = Awaited<
+  ReturnType<OneSendTransport["makeRequest"]>
+>;
 
 export type OneSend = {
   client: OneSendTransport;
-  status(): number | undefined;
-  headers(): OneSendHeaders | undefined;
-  calls(): number;
+  status: () => number | undefined;
+  headers: () => OneSendHeaders | undefined;
+  calls: () => number;
 };
+
+const plainObjectSchema = z.object({}).loose();
 
 export function createOneSend(transport: OneSendTransport): OneSend {
   let calls = 0;
@@ -80,7 +71,11 @@ export function createOneSend(transport: OneSendTransport): OneSend {
         async toJSON() {
           const parsed: unknown = await response.toJSON();
 
-          if (parsed !== null && typeof parsed !== "object") {
+          if (
+            parsed !== null &&
+            !Array.isArray(parsed) &&
+            !plainObjectSchema.safeParse(parsed).success
+          ) {
             throw new TypeError("Provider JSON response body was a primitive.");
           }
 

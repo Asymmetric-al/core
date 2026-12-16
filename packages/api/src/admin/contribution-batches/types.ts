@@ -1,3 +1,9 @@
+import { z } from "zod";
+
+export const batchPayloadSchema = z.record(z.string(), z.unknown());
+
+export type ContributionBatchPayload = z.infer<typeof batchPayloadSchema>;
+
 export type ContributionBatchExecutionMode = "immediate" | "background";
 
 export type ContributionBatchStatus =

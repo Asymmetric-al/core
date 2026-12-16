@@ -1,4 +1,6 @@
+import type { JsonObject } from "@asym/database/types";
 import { NonRetriableError } from "inngest";
+import { z } from "zod";
 
 import { defaultMailDependencies } from "../../email/gateway";
 import type { MailDependencies } from "../../email/gateway";
@@ -24,6 +26,8 @@ function mailScheduleClient(): MailScheduleClient {
   return requireWorkflowAdminClient("mail_schedule");
 }
 
+const mailScheduleErrorSchema = z.object({ error: z.string() });
+
 async function runWithAdminClient() {
   const client = mailScheduleClient();
 
@@ -33,18 +37,18 @@ async function runWithAdminClient() {
   });
 }
 
-export async function mailScheduleHandler(
-  run: () => Promise<unknown> = runWithAdminClient,
-) {
-  const result = await run();
+type MailScheduleResult =
+  | Awaited<ReturnType<typeof runWithAdminClient>>
+  | JsonObject;
 
-  if (
-    typeof result === "object" &&
-    result !== null &&
-    "error" in result &&
-    typeof result.error === "string"
-  ) {
-    throw new Error(result.error);
+export async function mailScheduleHandler(
+  run: () => Promise<MailScheduleResult> = runWithAdminClient,
+): Promise<MailScheduleResult> {
+  const result = await run();
+  const parsedError = mailScheduleErrorSchema.safeParse(result);
+
+  if (parsedError.success) {
+    throw new Error(parsedError.data.error);
   }
 
   return result;
@@ -60,7 +64,7 @@ export const mailSchedule = inngest.createFunction(
   async () => await mailScheduleHandler(),
 );
 
-function resendRef(data: unknown, eventId: string | undefined) {
+function resendRef(data: JsonObject, eventId: string | undefined) {
   const envelope = receiptResendEvent.safeParse(data);
 
   if (
@@ -80,7 +84,7 @@ function resendRef(data: unknown, eventId: string | undefined) {
 }
 
 export async function processReceiptResend(
-  data: unknown,
+  data: JsonObject,
   eventId: string | undefined,
   deps: { client?: MailScheduleClient; mail?: MailDependencies } = {},
 ) {
@@ -138,14 +142,22 @@ export async function processReceiptResend(
   }
 
   try {
-    const receipt = await sendStagedGiftReceipt({
+    const input: Parameters<typeof sendStagedGiftReceipt>[0] = {
       supabaseAdmin: client,
       tenantId: ref.tenantId,
       stagedGiftId: ref.stagedGiftId,
       dispatchDonationId: donationId,
-      ...(resendOf ? { resendOf } : {}),
-      ...(deps.mail ? { mail: deps.mail } : {}),
-    });
+    };
+
+    if (resendOf) {
+      input.resendOf = resendOf;
+    }
+
+    if (deps.mail) {
+      input.mail = deps.mail;
+    }
+
+    const receipt = await sendStagedGiftReceipt(input);
 
     return receipt.status;
   } catch (error) {
