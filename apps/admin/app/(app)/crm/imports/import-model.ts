@@ -111,9 +111,11 @@ export function importNotFound(status: number | undefined): boolean {
 }
 
 export interface PendingImportStart {
-  key: string;
+  source: string;
+  file: File;
   requestId: string;
   batchId: string | null;
+  uploadFailed?: boolean;
 }
 
 export function pendingImportStart(
@@ -122,28 +124,48 @@ export function pendingImportStart(
   file: File,
   newId: () => string,
 ): PendingImportStart {
-  const key = `${source}:${file.name}:${file.size}:${file.lastModified}`;
+  if (
+    current?.file === file &&
+    current.source === source &&
+    !current.uploadFailed
+  ) {
+    return current;
+  }
 
-  return current?.key === key
-    ? current
-    : { key, requestId: newId(), batchId: null };
+  return { source, file, requestId: newId(), batchId: null };
 }
 
 export async function startImportCheck(
-  api: Pick<ImportApi, "issue_import_upload" | "start_import_dry_run">,
+  api: Pick<
+    ImportApi,
+    "issue_import_upload" | "start_import_dry_run" | "read_import_batch"
+  >,
   put: (signedUrl: string, file: Blob) => Promise<void>,
   pending: PendingImportStart,
-  source: string,
-  file: Blob,
 ): Promise<Status> {
   if (pending.batchId === null) {
     const upload = await api.issue_import_upload({
-      p_source: source,
+      p_source: pending.source,
       p_request_id: pending.requestId,
     });
 
-    await put(upload.signedUrl, file);
+    try {
+      await put(upload.signedUrl, pending.file);
+    } catch (error) {
+      pending.uploadFailed = true;
+      throw error;
+    }
+
     pending.batchId = upload.batch_id;
+  } else {
+    const batch = await api.read_import_batch({
+      p_batch_id: pending.batchId,
+      p_after: 0,
+    });
+
+    if (batch.state !== "uploading") {
+      return batch;
+    }
   }
 
   return api.start_import_dry_run({ p_batch_id: pending.batchId });

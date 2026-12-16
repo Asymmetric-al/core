@@ -118,8 +118,6 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
         importApi,
         putImportFile,
         pending.current,
-        slug,
-        file,
       );
 
       queryClient.setQueryData(importBatchQueryKey(started.batch_id), started);
@@ -157,6 +155,7 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
             <FieldLabel htmlFor={sourceId}>Source system</FieldLabel>
             <Input
               id={sourceId}
+              disabled={busy}
               value={source}
               autoComplete="off"
               maxLength={100}
@@ -173,6 +172,7 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
             <FieldLabel htmlFor={fileId}>Import file</FieldLabel>
             <Input
               id={fileId}
+              disabled={busy}
               type="file"
               accept=".ndjson,.jsonl,application/x-ndjson"
               aria-invalid={fileError ? true : undefined}

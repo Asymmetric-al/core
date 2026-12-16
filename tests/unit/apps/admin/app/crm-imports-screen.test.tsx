@@ -123,14 +123,14 @@ describe("AL-2686 the import screen", () => {
     const file = new File(['{"kind":"donor"}\n'], "history.ndjson");
 
     const first = pendingImportStart(null, "old-crm", file, () => "r1");
-    await expect(
-      startImportCheck(api, put, first, "old-crm", file),
-    ).rejects.toThrow("Import unavailable.");
+    await expect(startImportCheck(api, put, first)).rejects.toThrow(
+      "Import unavailable.",
+    );
 
     const again = pendingImportStart(first, "old-crm", file, () => "r2");
-    await expect(
-      startImportCheck(api, put, again, "old-crm", file),
-    ).resolves.toMatchObject({ state: "validating" });
+    await expect(startImportCheck(api, put, again)).resolves.toMatchObject({
+      state: "validating",
+    });
 
     expect(issue).toHaveBeenCalledOnce();
     expect(put).toHaveBeenCalledOnce();
@@ -187,13 +187,13 @@ describe("AL-2686 the import screen", () => {
         read_import_batch: vi.fn(async () => status({ state })),
       };
 
-      await expect(
-        startImportCheck(api, put, pending, "crm", file),
-      ).rejects.toThrow("Lost response");
+      await expect(startImportCheck(api, put, pending)).rejects.toThrow(
+        "Lost response",
+      );
       const retry = pendingImportStart(pending, "crm", file, () => "r2");
-      await expect(
-        startImportCheck(api, put, retry, "crm", file),
-      ).resolves.toEqual(status({ state }));
+      await expect(startImportCheck(api, put, retry)).resolves.toEqual(
+        status({ state }),
+      );
       expect(api.read_import_batch.mock.calls).toEqual([
         [{ p_batch_id: BATCH_ID, p_after: 0 }],
       ]);
@@ -225,12 +225,12 @@ describe("AL-2686 the import screen", () => {
       .mockRejectedValueOnce(new Error("Lost storage response"))
       .mockResolvedValueOnce(undefined);
 
-    await expect(
-      startImportCheck(api, put, pending, "crm", file),
-    ).rejects.toThrow("Lost storage response");
+    await expect(startImportCheck(api, put, pending)).rejects.toThrow(
+      "Lost storage response",
+    );
     expect(api.start_import_dry_run).not.toHaveBeenCalled();
     const again = pendingImportStart(pending, "crm", file, () => "r2");
-    await startImportCheck(api, put, again, "crm", file);
+    await startImportCheck(api, put, again);
     expect(api.issue_import_upload.mock.calls).toEqual([
       [{ p_source: "crm", p_request_id: "r1" }],
       [{ p_source: "crm", p_request_id: "r2" }],
