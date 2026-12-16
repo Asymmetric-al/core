@@ -115,7 +115,7 @@ export function MetricCard({
       <CardHeader
         className={cn(
           "min-w-0 grid-cols-1 gap-1",
-          alignRows && "row-span-2 grid-rows-subgrid",
+          alignRows && "@container-normal row-span-2 grid-rows-subgrid",
         )}
       >
         {/* The icon shares the label's row. A CardAction would switch the

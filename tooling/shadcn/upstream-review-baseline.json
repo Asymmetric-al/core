@@ -703,9 +703,9 @@
       "path": "components/shadcn/alert-dialog.tsx",
       "diffComponent": "alert-dialog",
       "owners": ["alert-dialog"],
-      "localSha256": "da1c0b108c6ca4a783ca3a6682d04de20b2e670452ae7cb0a4150d52db3c958b",
-      "diffSha256": "8e96a4b8121305d781e5bc5f0858275a994c00e8ff1133ad0d01c7cfafb0981e",
-      "reason": "Preserve Core viewport-owned modal backdrop, close/action composition and duration tokens; upstream changes modal geometry and action wrappers. Core preserves functional className state callbacks through mergeBaseUIClassName. Its portal accepts a container and class so staff verification can conceal other portals and preserve mounted work.",
+      "localSha256": "bbc5546268e33be44adc17fd7b1c26ea361e0c84beb51d1c2dd9c70f3e3d40c5",
+      "diffSha256": "950baf77954ab0da1bea4c7c2eca9f9a3769630d58f36179432b7fcb7b9907f3",
+      "reason": "Preserve Core viewport-owned modal backdrop, close/action composition and duration tokens; upstream changes modal geometry and action wrappers. Core preserves functional className state callbacks through mergeBaseUIClassName. Its portal accepts a container and class so staff verification can conceal other portals and preserve mounted work. The scrollable option limits tall dialogs to the viewport and lets their contents scroll.",
       "proofs": [
         "packages/ui/components/shadcn/alert-dialog.tsx",
         "docs/ai/rules/frontend.md"
@@ -771,9 +771,9 @@
       "path": "components/shadcn/breadcrumb.tsx",
       "diffComponent": "breadcrumb",
       "owners": ["breadcrumb"],
-      "localSha256": "cfbc7f08f36c3ff2c509446f6fe678fd114600429079468ef6a100bc27ef76c8",
-      "diffSha256": "576712ab114ef937073c14de5b657d449596140ea09da6321b1a435d0bd1e7c3",
-      "reason": "Preserve native breadcrumb navigation/current-page semantics and shared layout; upstream changes import/icon and presentation details.",
+      "localSha256": "71949c65f4b6992f1deacd7710c2876c384209aeee236b899c58f94a35d55a14",
+      "diffSha256": "edd36ad91a691efb1a2aada61e265f93a85c0fe24175c85b4665973cb20242fd",
+      "reason": "Preserve native breadcrumb navigation/current-page semantics and shared layout; upstream changes import/icon and presentation details. Links and the current page can opt into truncate to fit narrow navigation bars.",
       "proofs": [
         "packages/ui/components/shadcn/breadcrumb.tsx",
         "docs/ai/rules/frontend.md"
@@ -886,9 +886,9 @@
       "path": "components/shadcn/checkbox.tsx",
       "diffComponent": "checkbox",
       "owners": ["checkbox"],
-      "localSha256": "ad974bc5490c3d9dea24716dcaa5c8c2a00d5cc3c055ae82ceb2cbe7ba4d4163",
-      "diffSha256": "00fdacb641aae2bb4386209463d857deb054af56a77084a73380f3b4c1739029",
-      "reason": "Preserve controlled Base UI checkbox state and Core indicator presentation; upstream changes sizes, border and icon styling. Core preserves functional className state callbacks through mergeBaseUIClassName. The mixed state now renders MinusIcon through the Base UI Indicator callback, retaining controlled/indeterminate semantics and functional className forwarding.",
+      "localSha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e",
+      "diffSha256": "7f9425ae0fae04fa164256e6aaa5670a69551fabf836c348ad12052d496f118b",
+      "reason": "Preserve controlled Base UI checkbox state and Core indicator presentation; upstream changes sizes, border and icon styling. Core preserves functional className state callbacks through mergeBaseUIClassName. The mixed state now renders MinusIcon through the Base UI Indicator callback, retaining controlled/indeterminate semantics and functional className forwarding. The expandTouchTarget option enlarges the touch area without resizing the indicator.",
       "proofs": [
         "packages/ui/components/shadcn/checkbox.tsx",
         "docs/ai/rules/frontend.md"
@@ -912,9 +912,9 @@
       "path": "components/shadcn/combobox.tsx",
       "diffComponent": "combobox",
       "owners": ["combobox"],
-      "localSha256": "a13cc150c43228f57b50d1a18883c1bd6ce8bff97356212229fa81d8ea24f80b",
-      "diffSha256": "3319eb3fed28364827a584b2ce88dc87d5bed11e0245656d9e9d1a3751bac52f",
-      "reason": "Preserve current public Combobox parts, inputStyles, accessible label precedence and state callbacks; upstream moves to InputGroup composition and changes input/trigger APIs. Core preserves functional className state callbacks through mergeBaseUIClassName. Public imports remain compatible through the typed entrypoint. React implementation and CVA helpers are separately guarded; canonical upstream diffs use the exact private implementation in a disposable source view.",
+      "localSha256": "11c26415b5363db86ee72c77a7a7080be88cb232b3eb2c92a1f44e56f42b762b",
+      "diffSha256": "d1ced5136aed73dec783439a9f9b1e21f7a05fda2bd070ca5f87c4aed3180d64",
+      "reason": "Preserve current public Combobox parts, inputStyles, accessible label precedence and state callbacks; upstream moves to InputGroup composition and changes input/trigger APIs. Core preserves functional className state callbacks through mergeBaseUIClassName. Public imports remain compatible through the typed entrypoint. React implementation and CVA helpers are separately guarded; canonical upstream diffs use the exact private implementation in a disposable source view. The width option lets a popup follow the trigger width or use the wider layout.",
       "proofs": [
         "packages/ui/components/shadcn/combobox-component.tsx",
         "docs/ai/rules/frontend.md",
@@ -928,9 +928,9 @@
       "path": "components/shadcn/command.tsx",
       "diffComponent": "command",
       "owners": ["command"],
-      "localSha256": "add6d4f25e461e45cf4c8c25dcd646912c4108dbcdecd2315bc7bbf1fb95d54c",
-      "diffSha256": "1dac6f59cb56c37e5b952bea39b155d757a3f78dac1bb4f5adfb38466fdab5e2",
-      "reason": "Preserve automatic inner Command, commandLabel naming, existing CommandInput props and instant modal motion; upstream changes the composition API and defaults. The existing focus boundary also cancels ring offset inside clipped popovers; the search glyph is the shared Lucide icon. CommandDialog turns off cmdk vimBindings so Ctrl+K, which opens and closes the palettes through the shared shortcut owner, is not taken as a Ctrl+J/K item key in the search box; the arrow keys still move.",
+      "localSha256": "abec3155583ba0f811a38906a1c8cbd5cc45b1de8b14c9c87616ad3a01fc648b",
+      "diffSha256": "163db5f9b3acde0786a11aeee21142b60e8769341a585d38e4cce6124c83532a",
+      "reason": "Preserve automatic inner Command, commandLabel naming, existing CommandInput props and instant modal motion; upstream changes the composition API and defaults. The existing focus boundary also cancels ring offset inside clipped popovers; the search glyph is the shared Lucide icon. CommandDialog turns off cmdk vimBindings so Ctrl+K, which opens and closes the palettes through the shared shortcut owner, is not taken as a Ctrl+J/K item key in the search box; the arrow keys still move. CommandDialog caps its height and uses a flex column so the list can scroll with the close button beside the search field.",
       "proofs": [
         "packages/ui/components/shadcn/command.tsx",
         "docs/ai/rules/frontend.md",
@@ -957,9 +957,9 @@
       "path": "components/shadcn/dialog.tsx",
       "diffComponent": "dialog",
       "owners": ["command", "dialog"],
-      "localSha256": "91d77a99cdc21ccc50653db1df2a165bdc513e7b5440aade359a3e6421f30350",
-      "diffSha256": "52d8b7913dbc89e2a0d45ec3b6f32510ec44d2e612fef8e21ed26839927de03d",
-      "reason": "Preserve scrollable public prop, viewport scroll ownership, state callbacks and duration-modal tokens; stock overwrite changes popup/backdrop behavior. Core preserves functional className state callbacks through mergeBaseUIClassName.",
+      "localSha256": "9101a0f268933d953b583c472498724550c1fdcbbf80e7c6bd22f69f66fdc7d3",
+      "diffSha256": "5f9702424e0978321ba63a840efa0b9396999ce5b5fd6c247450036f4c48b038",
+      "reason": "Preserve scrollable public prop, viewport scroll ownership, state callbacks and duration-modal tokens; stock overwrite changes popup/backdrop behavior. Core preserves functional className state callbacks through mergeBaseUIClassName. A single grid column keeps wide content within the dialog.",
       "proofs": [
         "packages/ui/components/shadcn/dialog.tsx",
         "docs/ai/rules/frontend.md",
@@ -1086,8 +1086,8 @@
       "path": "components/shadcn/item.tsx",
       "diffComponent": "item",
       "owners": ["item"],
-      "localSha256": "7e715d7fdf972b23b3730389ae8b42ac6b915e23ce1181f0e8609f1a41bb2558",
-      "diffSha256": "64101f941e48fb6f7bc3d16d41ae6cdf4b3adffe2353fdc3cb559cceab9a0477",
+      "localSha256": "da298da16182c5144ad933057560218572e056a456232891ddab7780430cc8e9",
+      "diffSha256": "0347739860507bf27b4114331479269ea6f81baaa564d467d90a0852426a7de2",
       "reason": "Preserve shared Item compound layout and separator ownership; upstream changes sizes, radii and import/presentation details. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
         "packages/ui/components/shadcn/item.tsx",
@@ -1224,8 +1224,8 @@
       "diffComponent": "scroll-area",
       "owners": ["scroll-area"],
       "localSha256": "d11290c8e08e783ca546ed9eccadc919871d0e5e404d6c678200ca2c67ef7452",
-      "diffSha256": "8012d18a1eeb72f60210d2b213292dd18cff20a1688bb8e44925d95ccf054514",
-      "reason": "Preserve state callbacks and current orientation scrollbar ownership; upstream changes orientation attributes, imports and visuals. Core preserves functional className state callbacks through mergeBaseUIClassName and adds an opt-in edgeFade=\"x\" viewport mask (scroll-fade-x utility in globals.css, removed on focus-visible) for horizontally scrolling rows.",
+      "diffSha256": "3a354bd07c2abb26b939f3c47dcec3c6ce0885d2a4f7a54f611e49c342708dd3",
+      "reason": "Preserve state callbacks and current orientation scrollbar ownership; upstream changes orientation attributes, imports and visuals. Core preserves functional className state callbacks through mergeBaseUIClassName and adds an opt-in edgeFade=\"x\" viewport mask (scroll-fade-x utility in globals.css, removed on focus-visible) for horizontally scrolling rows. Use viewportProps for the accessible name, focus and ref on the scrolling element. The scrollbars option selects the axes and contentClassName sizes the observed content.",
       "proofs": [
         "packages/ui/components/shadcn/scroll-area.tsx",
         "docs/ai/rules/frontend.md"
@@ -1236,9 +1236,9 @@
       "path": "components/shadcn/select.tsx",
       "diffComponent": "select",
       "owners": ["select"],
-      "localSha256": "fb209fa51b85e406b428984281c792df7bb3786ae15c57ef4aaed14b72b2749b",
-      "diffSha256": "d67ae306d50df1c05f7a97e4cb2f9df32cfaaccf404c57b66fe1d96343bd2f23",
-      "reason": "Preserve typed nullable Select root, SelectControlLabel and below-trigger positioning default; upstream removes those seams and enables overlapping alignItemWithTrigger. Core preserves functional className state callbacks through mergeBaseUIClassName. Select shares its trigger through context so the listbox, which Base UI leaves unnamed, takes the trigger's aria-label or aria-labelledby (else the trigger id) unless the caller named it; SelectTrigger still forwards the caller's ref.",
+      "localSha256": "fc520210ea4472aef65584d1047e29ee4e8c6732552a477efa4d1c6a71166d01",
+      "diffSha256": "17984b9c8004aa030667c8451989f723bfd9a10760bb8e913fd80336c69263f8",
+      "reason": "Preserve typed nullable Select root, SelectControlLabel and below-trigger positioning default; upstream removes those seams and enables overlapping alignItemWithTrigger. Core preserves functional className state callbacks through mergeBaseUIClassName. Select shares its trigger through context so the listbox, which Base UI leaves unnamed, takes the trigger's aria-label or aria-labelledby (else the trigger id) unless the caller named it; SelectTrigger still forwards the caller's ref. The trigger context shares wrapLabels so long values can wrap in both the trigger and popup.",
       "proofs": [
         "packages/ui/components/shadcn/select.tsx",
         "docs/ai/rules/frontend.md",
@@ -1278,9 +1278,9 @@
       "path": "components/shadcn/sidebar.tsx",
       "diffComponent": "sidebar",
       "owners": ["sidebar"],
-      "localSha256": "1f60c7f693c634550e31340d691a45d1cbc4cdd39ab251d4c25b0947f78c693e",
-      "diffSha256": "77f927579fbe7362fddeaa7730c1a398975d7182d4298aa986e3ef1fac8b76eb",
-      "reason": "Preserve shared responsive hook/rail/button/link semantics and Core drawer ownership; upstream changes helper ownership and Sidebar presentation/composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Mobile navigation exposes a visible close button; collapsed-only tooltips are disabled on mobile so Escape reaches the owning sheet. The Ctrl/Cmd+B toggle registers through the shared useShortcut owner (described as Toggle sidebar, with the phone sheet as its overlay so the same keys close it) instead of a local keydown listener, and SidebarTrigger exposes aria-keyshortcuts from useShortcutHint.",
+      "localSha256": "1354545eb28091eec6eabbb0e8de8b6330563a4e99aa170465c7c0dd1154110c",
+      "diffSha256": "b7f1739ebcc995f5293aeefd7b8a4781e25b9bdf0db1be470056e9fe2f9ba096",
+      "reason": "Preserve shared responsive hook/rail/button/link semantics and Core drawer ownership; upstream changes helper ownership and Sidebar presentation/composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Mobile navigation exposes a visible close button; collapsed-only tooltips are disabled on mobile so Escape reaches the owning sheet. The Ctrl/Cmd+B toggle registers through the shared useShortcut owner (described as Toggle sidebar, with the phone sheet as its overlay so the same keys close it) instead of a local keydown listener, and SidebarTrigger exposes aria-keyshortcuts from useShortcutHint. Use splitAction for menu items with separate navigation and expansion controls.",
       "proofs": [
         "packages/ui/components/shadcn/sidebar.tsx",
         "docs/ai/rules/frontend.md",
@@ -1372,9 +1372,9 @@
       "path": "components/shadcn/tabs.tsx",
       "diffComponent": "tabs",
       "owners": ["tabs"],
-      "localSha256": "26b4ee5bed9594610bba3616121172ebf0aa01ba2422ade766dd9e826a45ee1e",
-      "diffSha256": "387064eae3cac24f4ed7068540169d790b4e49c3ba960cfbca6f00227e057576",
-      "reason": "Preserve Base UI orientation and current compound tabs API/state callbacks; upstream changes root/orientation handling and tab presentation. Core preserves functional className state callbacks through mergeBaseUIClassName. Public imports remain compatible through the typed entrypoint. React implementation and CVA helpers are separately guarded; canonical upstream diffs use the exact private implementation in a disposable source view.",
+      "localSha256": "e62976953f16116e8decf585ecd0e2b7a44bf5ccae77d1f853d1fa5f7e9987f6",
+      "diffSha256": "ed9698bbdc4f94c9c78656076affc2d7c8d7cfab5ab77e3345fbbedb3e2f917e",
+      "reason": "Preserve Base UI orientation and current compound tabs API/state callbacks; upstream changes root/orientation handling and tab presentation. Core preserves functional className state callbacks through mergeBaseUIClassName. Public imports remain compatible through the typed entrypoint. React implementation and CVA helpers are separately guarded; canonical upstream diffs use the exact private implementation in a disposable source view. The touchSize option gives tab lists comfortable and compact layouts on coarse pointers.",
       "proofs": [
         "packages/ui/components/shadcn/tabs-component.tsx",
         "docs/ai/rules/frontend.md",
@@ -1401,8 +1401,8 @@
       "path": "components/shadcn/toggle-group.tsx",
       "diffComponent": "toggle-group",
       "owners": ["toggle-group"],
-      "localSha256": "2e6cda52e6503f561ea0a91f9c7fd92dd14cf773e7d8d418dd6b0ee460d49e48",
-      "diffSha256": "d37d40e87f2fa6d719a9b91c80951288421b036b2149515cfe6d5cf779e0fc86",
+      "localSha256": "e17d8d741b152f29d4f981f8c081eea3ba553096f5215bb2a3b1d5e3ab7bc50b",
+      "diffSha256": "3ccfd49134ce59bc7a4750272143e5bc1afbd9252649e7165d6e5cfab5d703be",
       "reason": "Preserve current shared ToggleGroup context/value/orientation contract; upstream introduces new orientation defaults and presentation requiring consumer review. Core preserves functional className state callbacks through mergeBaseUIClassName. A single-select group starts its roving tab stop on the pressed, enabled item through data-composite-item-active, as Base UI Tabs and RadioGroup do, and remounts its items when a value set from outside the group moves while focus is elsewhere, so the tab stop follows it; presses inside the group and multi-select groups keep Base UI's placement.",
       "proofs": [
         "packages/ui/components/shadcn/toggle-group.tsx",
@@ -1511,7 +1511,7 @@
     },
     {
       "path": "components/shadcn/button-variants.ts",
-      "localSha256": "f8fef935fda3950da244b613742377add61e8cc5ea4d02a0f7d554ffbbacd9cc",
+      "localSha256": "4489abcaa51a4f148f0376eaec3a8a6ef1a6a933fa7b80a830e9fa2ec3fbd9ef",
       "reason": "Typed public entrypoint or CVA helper for a mapped Core component. Preserve existing public imports, styles, native/ref/ARIA forwarding and implementation boundaries.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
@@ -1714,7 +1714,7 @@
     },
     {
       "path": "components/shadcn/searchable-select.tsx",
-      "localSha256": "961ed53779810f6f1054cd3099fbb4037f79a0ee49ea3eeeac9b342379a05457",
+      "localSha256": "a7b80caadc19ffcf7b91abf9f2d145bcc110d273a05cdb2cc80e0f8b5d00fea4",
       "reason": "Core SearchableSelect options API and Base UI Combobox accessible composition; not present in the official installed-component inventory. Preserve its shared public seam and assess changes through Core tests.",
       "proofs": [
         "packages/ui/components/shadcn/searchable-select.tsx",
@@ -1723,7 +1723,7 @@
     },
     {
       "path": "components/shadcn/tabs-variants.ts",
-      "localSha256": "d1509d8c08bda518e6ece85ea6c24caf4eac438af2ebf045e95b2920a707ab12",
+      "localSha256": "7baa100490f8cc5c42d25d0c6f28c626d7adca223f80f9bc8d85bac0d5cabfad",
       "reason": "Typed public entrypoint or CVA helper for a mapped Core component. Preserve existing public imports, styles, native/ref/ARIA forwarding and implementation boundaries.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
@@ -1870,7 +1870,7 @@
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "localSha256": "5cfce78de3b58079c6de3970f210908387088e997e0354f2da296ac4520bd2bf",
+      "localSha256": "c28294472056679e4158fa3425604db29abdca2b99ce72524cee359b56eddee3",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/filter-bar.tsx",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57",
+      "localSha256": "8bc795a5203675c667b662dea262c8d05baaf7f0d1b8b9ffdf2afef759819e6b",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -1933,7 +1933,7 @@
     },
     {
       "path": "packages/ui/components/primitives/page-shell.tsx",
-      "localSha256": "5fe7055da4d17bc27efa8164a6d74d4702f8d360b98fd9c6df35e9fca5f677ab",
+      "localSha256": "1f1b617c8bb3321b23cf206d10db22c52cbfd1f9e1be1df62a86c01a8bea3c2e",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/page-shell.tsx",
@@ -2022,8 +2022,8 @@
     },
     {
       "path": "packages/ui/components/shadcn/button-variants.ts",
-      "localSha256": "f8fef935fda3950da244b613742377add61e8cc5ea4d02a0f7d554ffbbacd9cc",
-      "reason": "Independently required public entrypoint and CVA helper supporting a mapped shared component; editable registry coverage cannot omit it. The named icon-touch size uses the existing spacing-11 target for the preserved 44px touch floor; other size values remain unchanged.",
+      "localSha256": "4489abcaa51a4f148f0376eaec3a8a6ef1a6a933fa7b80a830e9fa2ec3fbd9ef",
+      "reason": "Independently required public entrypoint and CVA helper supporting a mapped shared component; editable registry coverage cannot omit it. The named icon-touch size uses the existing spacing-11 target for the preserved 44px touch floor. The multiline and inline sizes support wrapping actions and controls within text.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
         "tests/unit/scripts/design-system-health.test.ts",
@@ -2089,8 +2089,8 @@
     },
     {
       "path": "packages/ui/components/shadcn/tabs-variants.ts",
-      "localSha256": "d1509d8c08bda518e6ece85ea6c24caf4eac438af2ebf045e95b2920a707ab12",
-      "reason": "Independently required public entrypoint and CVA helper supporting a mapped shared component; editable registry coverage cannot omit it.",
+      "localSha256": "7baa100490f8cc5c42d25d0c6f28c626d7adca223f80f9bc8d85bac0d5cabfad",
+      "reason": "Independently required public entrypoint and CVA helper supporting a mapped shared component; editable registry coverage cannot omit it. The touchSize variants share the minimum list height and let compact tabs use narrower padding on coarse pointers.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
         "tests/unit/scripts/design-system-health.test.ts",
@@ -2160,7 +2160,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "localSha256": "c2137e72a678f6ca25e0027e6d207d464c62aa5df0ee99569448fc1edcd162e2",
+      "localSha256": "449588840111a7dd65ce5f56d5d83f3e2cee99e3a8b2e43213141c0b2aa027a5",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": ["packages/ui/styles/globals.css", "docs/ai/rules/frontend.md"]
     }
@@ -2188,7 +2188,7 @@
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "sha256": "5cfce78de3b58079c6de3970f210908387088e997e0354f2da296ac4520bd2bf"
+      "sha256": "c28294472056679e4158fa3425604db29abdca2b99ce72524cee359b56eddee3"
     },
     {
       "path": "packages/ui/components/primitives/image-cropper-helpers.ts",
@@ -2208,7 +2208,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57"
+      "sha256": "8bc795a5203675c667b662dea262c8d05baaf7f0d1b8b9ffdf2afef759819e6b"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2216,7 +2216,7 @@
     },
     {
       "path": "packages/ui/components/primitives/page-shell.tsx",
-      "sha256": "5fe7055da4d17bc27efa8164a6d74d4702f8d360b98fd9c6df35e9fca5f677ab"
+      "sha256": "1f1b617c8bb3321b23cf206d10db22c52cbfd1f9e1be1df62a86c01a8bea3c2e"
     },
     {
       "path": "packages/ui/components/primitives/responsive-container.tsx",
@@ -2244,7 +2244,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/alert-dialog.tsx",
-      "sha256": "da1c0b108c6ca4a783ca3a6682d04de20b2e670452ae7cb0a4150d52db3c958b"
+      "sha256": "bbc5546268e33be44adc17fd7b1c26ea361e0c84beb51d1c2dd9c70f3e3d40c5"
     },
     {
       "path": "packages/ui/components/shadcn/alert.tsx",
@@ -2264,7 +2264,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/breadcrumb.tsx",
-      "sha256": "cfbc7f08f36c3ff2c509446f6fe678fd114600429079468ef6a100bc27ef76c8"
+      "sha256": "71949c65f4b6992f1deacd7710c2876c384209aeee236b899c58f94a35d55a14"
     },
     {
       "path": "packages/ui/components/shadcn/button-component.tsx",
@@ -2296,7 +2296,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/checkbox.tsx",
-      "sha256": "ad974bc5490c3d9dea24716dcaa5c8c2a00d5cc3c055ae82ceb2cbe7ba4d4163"
+      "sha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e"
     },
     {
       "path": "packages/ui/components/shadcn/collapsible.tsx",
@@ -2304,11 +2304,11 @@
     },
     {
       "path": "packages/ui/components/shadcn/combobox-component.tsx",
-      "sha256": "a13cc150c43228f57b50d1a18883c1bd6ce8bff97356212229fa81d8ea24f80b"
+      "sha256": "11c26415b5363db86ee72c77a7a7080be88cb232b3eb2c92a1f44e56f42b762b"
     },
     {
       "path": "packages/ui/components/shadcn/command.tsx",
-      "sha256": "add6d4f25e461e45cf4c8c25dcd646912c4108dbcdecd2315bc7bbf1fb95d54c"
+      "sha256": "abec3155583ba0f811a38906a1c8cbd5cc45b1de8b14c9c87616ad3a01fc648b"
     },
     {
       "path": "packages/ui/components/shadcn/context-menu.tsx",
@@ -2324,7 +2324,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
-      "sha256": "91d77a99cdc21ccc50653db1df2a165bdc513e7b5440aade359a3e6421f30350"
+      "sha256": "9101a0f268933d953b583c472498724550c1fdcbbf80e7c6bd22f69f66fdc7d3"
     },
     {
       "path": "packages/ui/components/shadcn/drawer.tsx",
@@ -2388,7 +2388,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/item.tsx",
-      "sha256": "7e715d7fdf972b23b3730389ae8b42ac6b915e23ce1181f0e8609f1a41bb2558"
+      "sha256": "da298da16182c5144ad933057560218572e056a456232891ddab7780430cc8e9"
     },
     {
       "path": "packages/ui/components/shadcn/kbd.tsx",
@@ -2464,11 +2464,11 @@
     },
     {
       "path": "packages/ui/components/shadcn/searchable-select.tsx",
-      "sha256": "961ed53779810f6f1054cd3099fbb4037f79a0ee49ea3eeeac9b342379a05457"
+      "sha256": "a7b80caadc19ffcf7b91abf9f2d145bcc110d273a05cdb2cc80e0f8b5d00fea4"
     },
     {
       "path": "packages/ui/components/shadcn/select.tsx",
-      "sha256": "fb209fa51b85e406b428984281c792df7bb3786ae15c57ef4aaed14b72b2749b"
+      "sha256": "fc520210ea4472aef65584d1047e29ee4e8c6732552a477efa4d1c6a71166d01"
     },
     {
       "path": "packages/ui/components/shadcn/separator.tsx",
@@ -2480,7 +2480,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/sidebar.tsx",
-      "sha256": "1f60c7f693c634550e31340d691a45d1cbc4cdd39ab251d4c25b0947f78c693e"
+      "sha256": "1354545eb28091eec6eabbb0e8de8b6330563a4e99aa170465c7c0dd1154110c"
     },
     {
       "path": "packages/ui/components/shadcn/skeleton.tsx",
@@ -2508,7 +2508,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/tabs-component.tsx",
-      "sha256": "26b4ee5bed9594610bba3616121172ebf0aa01ba2422ade766dd9e826a45ee1e"
+      "sha256": "e62976953f16116e8decf585ecd0e2b7a44bf5ccae77d1f853d1fa5f7e9987f6"
     },
     {
       "path": "packages/ui/components/shadcn/tanstack-form.tsx",
@@ -2528,7 +2528,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/toggle-group.tsx",
-      "sha256": "2e6cda52e6503f561ea0a91f9c7fd92dd14cf773e7d8d418dd6b0ee460d49e48"
+      "sha256": "e17d8d741b152f29d4f981f8c081eea3ba553096f5215bb2a3b1d5e3ab7bc50b"
     },
     {
       "path": "packages/ui/components/shadcn/toolbar.tsx",
@@ -2568,7 +2568,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "sha256": "c2137e72a678f6ca25e0027e6d207d464c62aa5df0ee99569448fc1edcd162e2"
+      "sha256": "449588840111a7dd65ce5f56d5d83f3e2cee99e3a8b2e43213141c0b2aa027a5"
     },
     {
       "path": "tests/e2e/ui-sdk-pattern-conformance.spec.ts",

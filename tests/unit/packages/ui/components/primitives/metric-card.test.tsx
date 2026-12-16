@@ -74,6 +74,7 @@ describe("MetricGrid", () => {
     const header = card.querySelector("[data-slot=card-header]");
     expect(header?.className).toContain("row-span-2");
     expect(header?.className).toContain("grid-rows-subgrid");
+    expect(header?.className).toContain("@container-normal");
     expect(card.querySelector("[data-slot=card-content]")?.className).toContain(
       "h-full",
     );
