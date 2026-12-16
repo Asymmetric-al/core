@@ -47,6 +47,7 @@ import {
   canReverse,
   canStop,
   formatImportTotal,
+  importProblemMessage,
   importProgressText,
   problemText,
   resumablePhase,
@@ -395,6 +396,7 @@ function BatchActions({ status }: { status: Status }) {
 
 export function ImportBatchPanel({ status }: { status: Status }) {
   const progress = importProgressText(status);
+  const problem = importProblemMessage(status);
 
   return (
     <Card>
@@ -423,11 +425,8 @@ export function ImportBatchPanel({ status }: { status: Status }) {
                 : "The import reported a problem"}
             </AlertTitle>
             <AlertDescription>
-              {status.problem === "row_too_large_remaining_rows_unchecked" ? (
-                <p>
-                  A row exceeded the read limit. Later rows were not checked.
-                  Shorten the row and start a new import.
-                </p>
+              {problem ? (
+                <p>{problem}</p>
               ) : (
                 <>
                   <code className="font-mono text-xs">{status.problem}</code>

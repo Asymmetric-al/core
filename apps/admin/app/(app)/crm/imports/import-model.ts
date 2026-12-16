@@ -224,6 +224,24 @@ export function formatImportTotal(
   };
 }
 
+export function importProblemMessage(status: Status): string | null {
+  if (status.problem === "row_too_large_remaining_rows_unchecked") {
+    return "A row exceeded the read limit. Later rows were not checked. Shorten the row and start a new import.";
+  }
+
+  if (status.problem === "gift_total_overflow") {
+    if (status.state === "rejected") {
+      return "These gifts would put a donor’s total or a monthly giving total over the limit. Nothing was posted. Check the amounts and existing gifts, then check the file again.";
+    }
+
+    if (status.state === "paused" && status.phase === "apply") {
+      return "Giving totals changed after the file check. Posting more gifts would exceed the limit. Any gifts already posted stay on record. Review existing gifts before you resume or stop this import.";
+    }
+  }
+
+  return null;
+}
+
 export function problemText(code: string): string {
   return code.replaceAll("_", " ");
 }
