@@ -580,7 +580,7 @@ describe.skipIf(!ADMIN_URL)(
       const theirs = await seedGiftTargets(db, w.B);
 
       async function snapshot() {
-        return one<{ rows: unknown }>(
+        return await one<{ rows: unknown }>(
           `SELECT jsonb_build_object(
                     'donors', (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM public.donors AS d WHERE d.tenant_id = $1),
                     'missionaries', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.missionaries AS m WHERE m.tenant_id = $1),

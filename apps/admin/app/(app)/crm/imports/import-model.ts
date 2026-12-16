@@ -168,7 +168,7 @@ export async function startImportCheck(
     }
   }
 
-  return api.start_import_dry_run({ p_batch_id: pending.batchId });
+  return await api.start_import_dry_run({ p_batch_id: pending.batchId });
 }
 
 export function canStop(status: Status): boolean {

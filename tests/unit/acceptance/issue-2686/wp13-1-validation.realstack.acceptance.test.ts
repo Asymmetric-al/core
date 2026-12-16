@@ -521,12 +521,12 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       [name],
     );
 
-    const result = await callAsActor(
-      db,
-      world.A.admin,
-      "select name from storage.objects where bucket_id='core-imports' and name=$1",
-      [name],
-    );
+    const readObject =
+      "select name from storage.objects where bucket_id='core-imports' and name=$1";
+
+    const stored = await db.query<{ name: string }>(readObject, [name]);
+    expect(stored.rows).toEqual([{ name }]);
+    const result = await callAsActor(db, world.A.admin, readObject, [name]);
 
     if (result.ok) {
       expect(result.rows).toEqual([]);
