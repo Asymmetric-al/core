@@ -2,6 +2,9 @@ import { serverEnv } from "@asym/env";
 
 import {
   ACCOUNT_READ_DEADLINE_MS,
+  DATABASE_CALL_DEADLINE_MS,
+  INLINE_SEND_BUDGET_MS,
+  boundedScheduleRpc,
   runMoneySchedule,
   sendOneOperation,
 } from "../../donate/money-schedule";
@@ -321,12 +324,22 @@ export const recurringAdapter = () =>
   createStripeRecurringAdapter({ secretKey: testKey() });
 
 export const recurringDispatch: RecurringDispatchPort = {
-  sendOperation: (opId) =>
-    runRecurringOperation({
-      rpc: scheduleRpc(),
-      adapter: recurringAdapter(),
+  sendOperation(opId) {
+    const deadline = performance.now() + INLINE_SEND_BUDGET_MS;
+
+    const rpc = boundedScheduleRpc(scheduleRpc(), () =>
+      Math.min(DATABASE_CALL_DEADLINE_MS, deadline - performance.now()),
+    );
+
+    const adapter = recurringAdapter();
+
+    return runRecurringOperation({
+      rpc,
+      adapter,
       opId,
-    }),
+      budgetMs: deadline - performance.now(),
+    });
+  },
 };
 
 async function runWithAdminClient() {

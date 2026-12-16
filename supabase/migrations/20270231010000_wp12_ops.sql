@@ -437,6 +437,8 @@ BEGIN
   UNION ALL
   (SELECT CASE WHEN e.event_type LIKE 'invoice.%' THEN 'invoice_event' ELSE 'subscription_event' END,
           e.id,e.tenant_id,jsonb_build_object('provider_account_id',e.provider_account_id,
+            'event_type',e.event_type,
+            'has_subscription',COALESCE(jsonb_typeof(e.raw_payload#>'{data,object,parent,subscription_details,subscription}')='string',false),
             'invoice_id',CASE WHEN e.event_type LIKE 'invoice.%' THEN e.raw_payload#>>'{data,object,id}' END)
      FROM public.stripe_connect_events e
     WHERE e.tenant_id IS NOT NULL AND NOT e.livemode AND e.event_type = ANY (public.recurring_event_types())

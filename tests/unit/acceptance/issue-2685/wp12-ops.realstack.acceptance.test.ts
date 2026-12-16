@@ -349,6 +349,20 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         pi: "in_A",
       });
 
+      const paid = await storeEvent(db, A, {
+        type: "invoice.paid",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              id: "in_B",
+              object: "invoice",
+              parent: { subscription_details: { subscription: "sub_A" } },
+            },
+          },
+        }),
+      });
+
       await role(db, "service_role");
       expect(
         (
@@ -364,8 +378,20 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             kind: "invoice_event",
             id: event.id,
             detail: expect.objectContaining({
+              event_type: "invoice.payment_failed",
               invoice_id: "in_A",
               provider_account_id: A.account,
+              has_subscription: false,
+            }),
+          }),
+          expect.objectContaining({
+            kind: "invoice_event",
+            id: paid.id,
+            detail: expect.objectContaining({
+              event_type: "invoice.paid",
+              invoice_id: "in_B",
+              provider_account_id: A.account,
+              has_subscription: true,
             }),
           }),
         ]),
