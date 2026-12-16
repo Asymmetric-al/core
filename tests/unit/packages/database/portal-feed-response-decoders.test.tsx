@@ -254,6 +254,37 @@ describe("donor portal save receipt", () => {
 });
 
 describe("missionary portal: the partial snapshots the endpoint sends stay whole", () => {
+  it.each([null, "2026-10-05T02:21:00.123456+00:00"])(
+    "keeps a task whose timestamps are %s",
+    async (timestamp) => {
+      const portal = {
+        tasks: [
+          {
+            id: "task-1",
+            donor_id: null,
+            title: "Follow up",
+            description: null,
+            task_type: "to_do",
+            status: "not_started",
+            priority: "none",
+            sort_key: 1,
+            due_date: null,
+            completed_at: null,
+            is_auto_generated: false,
+            created_at: timestamp,
+            updated_at: timestamp,
+            donor: null,
+          },
+        ],
+      };
+
+      respondWith({ portal });
+      await expect(fetchMissionaryPortalSnapshot()).resolves.toStrictEqual(
+        portal,
+      );
+    },
+  );
+
   it.each([
     [
       "no support and a profile with a name only",

@@ -22,8 +22,8 @@ export type MissionaryPortalTask = {
   due_date: string | null;
   completed_at: string | null;
   is_auto_generated: boolean;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
   donor: {
     id: string;
     name: string;
@@ -120,8 +120,8 @@ const missionaryPortalTaskSchema: z.ZodType<MissionaryPortalTask> =
     due_date: z.string().nullable(),
     completed_at: z.string().nullable(),
     is_auto_generated: z.boolean(),
-    created_at: z.string(),
-    updated_at: z.string(),
+    created_at: z.string().nullable(),
+    updated_at: z.string().nullable(),
     donor: z
       .looseObject({
         id: z.string(),
