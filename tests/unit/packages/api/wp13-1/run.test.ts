@@ -173,12 +173,44 @@ describe("import schedule", () => {
     }
   });
 
-  it("leaves failed reads unacknowledged and hides provider details", async () => {
+  it("leaves a failed claim unacknowledged and still validates the next organization's batch", async () => {
+    const { db, store } = ports();
+
+    const other: Claim = {
+      ...claim,
+      batch_id: randomUUID(),
+      object_key: `${randomUUID()}/${randomUUID()}/input.ndjson`,
+    };
+
+    const queue = [claim, other];
+
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+      p_phase === "validate" ? (queue.shift() ?? null) : null,
+    );
+    vi.mocked(store.read).mockRejectedValueOnce(new Error("raw signed URL"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 1,
+    });
+    expect(store.read).toHaveBeenCalledWith(other, 262_144);
+    expect(db.stage_import_chunk).toHaveBeenCalledOnce();
+    expect(db.stage_import_chunk).toHaveBeenCalledWith(
+      expect.objectContaining({ p_batch_id: other.batch_id }),
+    );
+  });
+
+  it("stops after three failed claims without throwing or returning provider details", async () => {
     const { db, store } = ports();
     vi.mocked(store.read).mockRejectedValue(new Error("raw signed URL"));
-    await expect(runImports(db, store)).rejects.toThrow(
-      /^import_chunk_failed$/,
-    );
+    vi.mocked(db.apply_import_chunk).mockRejectedValue(new Error("raw"));
+    vi.mocked(db.reverse_import_chunk).mockRejectedValue(new Error("raw"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 3,
+    });
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
     expect(db.stage_import_chunk).not.toHaveBeenCalled();
   });
 });
