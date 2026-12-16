@@ -379,6 +379,17 @@ function requestInput(command: Request): FixtureInput {
   const tenantId = entryAt(tenants, command.tenant);
   const idempotencyKey = requestKey(command);
 
+  if (command.receiptBinding) {
+    return {
+      tenantId,
+      idempotencyKey,
+      productArea: "contributions",
+      workflowName: "contributions/receipt-resend.requested",
+      subject: { type: "staged_gift", id: command.receiptBinding.giftId },
+      context: command.receiptBinding.decision,
+    };
+  }
+
   if (command.resumeMessageId !== undefined) {
     return {
       tenantId,
@@ -1171,7 +1182,10 @@ function checkEnvelopes(
     return incomplete;
   }
 
-  const recorded = new Map<string, FixtureInput>();
+  const recorded = new Map<
+    string,
+    { input: FixtureInput; route: FixtureContext }
+  >();
 
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = entryAt(plan, i);
@@ -1183,20 +1197,37 @@ function checkEnvelopes(
       !recorded.has(commandKey(cmd)) &&
       step.rows.some((row) => rowKey(row) === commandKey(cmd))
     ) {
-      recorded.set(
-        commandKey(cmd),
+      const input =
         forbidden(cmd.payload) && !cmd.preexisting
           ? { ...origin, context: {} }
-          : origin,
+          : origin;
+
+      recorded.set(commandKey(cmd), {
+        input,
+        route: cmd.receiptBinding ? {} : input.context,
+      });
+    }
+
+    if (
+      cmd.kind === "request" &&
+      cmd.receiptBinding &&
+      step.calls.length !== 1
+    ) {
+      return violation(
+        "history",
+        "stored receipt handoff missing or repeated",
+        law,
       );
     }
 
     for (const { input, row } of step.calls) {
-      const source = row && recorded.get(rowKey(row));
+      const planEntry = row && recorded.get(rowKey(row));
 
-      if (!row || !source) {
+      if (!row || !planEntry) {
         return violation("history", "envelope has no originating request", law);
       }
+
+      const source = planEntry.input;
 
       const expected = {
         tenantId: source.tenantId,
@@ -1222,7 +1253,7 @@ function checkEnvelopes(
           "history",
           law,
           { ...input.envelope, context: input.envelope.context ?? {} },
-          expected,
+          { ...expected, context: planEntry.route },
         ) ??
         differs("history", law, input.name, source.workflowName);
 
@@ -1286,11 +1317,11 @@ const recordedEnvelopeHistories = {
   ...payloadHistories,
   fixedSeeds: [...payloadHistories.fixedSeeds, 0],
   fixed: [],
-  states: ["stored routing context"],
+  states: ["stored routing context", "stored receipt decision"],
   constructed: [
     {
       name: "stored routing fields",
-      enters: ["stored routing context"],
+      enters: ["stored routing context", "stored receipt decision"],
       build: (base: PayloadHistory): PayloadHistory => ({
         commands: base.commands,
         payload: "routing",
@@ -1299,16 +1330,41 @@ const recordedEnvelopeHistories = {
   ],
 };
 
-function envelopeStates(plan: History, trace: Trace) {
-  const context = readRun(trace).steps.at(-1)?.calls[0]?.row?.context;
-  const cmd = plan.at(-1);
+function resolveRecordedEnvelope(history: PayloadHistory): History {
+  return resolvePayload({
+    ...history,
+    commands: [
+      ...history.commands,
+      {
+        ...request(1, 4, "accept", "empty"),
+        preexisting: true,
+        receiptBinding: {
+          giftId: "88888888-8888-4888-8888-888888888888",
+          decision: { intent: "copy", receiptReason: "money" },
+        },
+      },
+    ],
+  });
+}
 
-  return cmd?.kind === "request" &&
-    cmd.preexisting &&
-    context instanceof Object &&
-    Object.keys(context).length > 0
-    ? ["stored routing context"]
-    : [];
+function envelopeStates(plan: History, trace: Trace) {
+  return readRun(trace).steps.flatMap((step, i) => {
+    const cmd = entryAt(plan, i);
+    const context = step.calls[0]?.row?.context;
+
+    if (
+      cmd.kind !== "request" ||
+      !cmd.preexisting ||
+      !(context instanceof Object) ||
+      Object.keys(context).length === 0
+    ) {
+      return [];
+    }
+
+    return [
+      cmd.receiptBinding ? "stored receipt decision" : "stored routing context",
+    ];
+  });
 }
 
 function resolvePayload(history: PayloadHistory): History {
@@ -3405,7 +3461,7 @@ oracleProperty({
     statement:
       "For every send, the event identifies the originating tenant, workflow, subject and request, and carries the schema version and safe routing context recorded for that handoff.",
     authority: [IDENTIFIERS, RECORD, ISOLATION].join("\n"),
-    limits: `The grammar uses schema version one, synthetic identifiers and scalar routing context. Empty and omitted context denote the same envelope. Valid supplied routing fields come from the originating request, including when the row is recovered.${
+    limits: `The grammar uses schema version one, synthetic identifiers and scalar routing context. Empty and omitted context denote the same envelope. Valid supplied routing fields come from the originating request, including when the row is recovered. The stored receipt decision carries product intent and a reason, neither of which routes the event. The check covers the handoff, not the SQL that authorizes the copy.${
       SIMULATION
     }`,
   },
@@ -3414,12 +3470,21 @@ oracleProperty({
     "src/workflows/ledger.ts#dispatchLedgerRequest",
   ],
   histories: recordedEnvelopeHistories,
-  resolve: resolvePayload,
+  resolve: resolveRecordedEnvelope,
   model: firstRequests,
   reached: envelopeStates,
   driver: runDispatch,
   check: checkEnvelopes,
   calibrations: [
+    {
+      name: "forward the copy decision as routing context",
+      law: "row envelope",
+      history: { constructed: "stored routing fields" },
+      corrupt: changeTrace((steps) => {
+        const call = entryAt(defined(steps.at(-2)).calls, 0);
+        call.input.envelope.context = { intent: "copy" };
+      }),
+    },
     {
       name: "fabricate matching stored and sent routes",
       law: "row envelope",
