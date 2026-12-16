@@ -6,15 +6,26 @@ import {
 } from "../../../../../../packages/api/src/donate/recurring-operations/stripe-adapter";
 
 const stripe = vi.hoisted(() => ({
-  products: { create: vi.fn() },
+  products: { create: vi.fn(), retrieve: vi.fn() },
+  events: { list: vi.fn() },
   customers: { create: vi.fn() },
-  subscriptions: { create: vi.fn(), update: vi.fn(), cancel: vi.fn() },
+  subscriptions: {
+    create: vi.fn(),
+    retrieve: vi.fn(),
+    update: vi.fn(),
+    cancel: vi.fn(),
+  },
   subscriptionItems: { list: vi.fn() },
   invoices: { retrieve: vi.fn(), update: vi.fn() },
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
 }));
 
-const clients = vi.hoisted(() => vi.fn(() => stripe));
+const clients = vi.hoisted(() =>
+  vi.fn(
+    (_key: string, _limits: { httpClient: ReturnType<typeof createOneSend> }) =>
+      stripe,
+  ),
+);
 
 vi.mock("../../../../../../packages/api/src/stripe/client", () => ({
   createStripeClient: clients,
@@ -28,6 +39,13 @@ const group = "11111111-1111-4111-8111-111111111111";
 const line = "22222222-2222-4222-8222-222222222222";
 const fee = "33333333-3333-4333-8333-333333333333";
 const input = { account: "acct_A", timeoutMs: 5000 };
+
+const monthlyProduct = {
+  id: "prod_AsymMonthlyGiftA",
+  name: "Monthly gift",
+  active: true,
+  livemode: false,
+};
 
 const options = expect.objectContaining({
   stripeAccount: input.account,
@@ -57,7 +75,7 @@ const item = (id: string, lineId: string, amount: number) => ({
     livemode: false,
     unit_amount: amount,
     currency: "usd",
-    product: "prod_1",
+    product: monthlyProduct.id,
   },
 });
 
@@ -75,6 +93,20 @@ const subscription = {
     has_more: false,
     data: [item("si_2", fee, 3000), item("si_1", line, 2000)],
   },
+};
+
+const created = {
+  id: "evt_1",
+  type: "customer.subscription.created",
+  account: input.account,
+  livemode: false,
+  request: { idempotency_key: request.idempotencyKey },
+  data: { object: { ...subscription, latest_invoice: "in_1" } },
+};
+
+const retry = {
+  ...request,
+  params: { ...request.params, recovering: true },
 };
 
 const adapter = createStripeRecurringAdapter({ secretKey: "" });
@@ -99,12 +131,18 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2027-01-31T12:00:00Z"));
   stripe.subscriptionItems.list.mockReset();
-  stripe.products.create.mockResolvedValue({ id: "prod_1", livemode: false });
+  stripe.products.create.mockReset().mockResolvedValue(monthlyProduct);
+  stripe.products.retrieve.mockReset().mockResolvedValue(monthlyProduct);
+  stripe.events.list
+    .mockReset()
+    .mockResolvedValue({ data: [], has_more: false });
   stripe.customers.create.mockResolvedValue({ id: "cus_1", livemode: false });
   stripe.subscriptions.create.mockResolvedValue(subscription);
+  stripe.subscriptions.retrieve.mockReset().mockResolvedValue(subscription);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -133,17 +171,13 @@ it("checks the date again after preparing a customer before the first subscripti
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
-it("can recover yesterday's uncertain create with the identical Stripe key and body", async () => {
+it("retries a same-day uncertain create with the identical Stripe key and body", async () => {
   stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
   expect(await adapter.createSubscription(request)).toMatchObject({
     result: "unknown",
   });
-  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
 
-  const result = await adapter.createSubscription({
-    ...request,
-    params: { ...request.params, recovering: true },
-  });
+  const result = await adapter.createSubscription(retry);
 
   expect(result).toMatchObject({
     result: "succeeded",
@@ -157,6 +191,400 @@ it("can recover yesterday's uncertain create with the identical Stripe key and b
     stripeAccount: "acct_A",
     idempotencyKey: request.idempotencyKey,
   });
+});
+
+it("keeps the same product and subscription body when another checkout's 24-hour key expires during recovery", async () => {
+  const earlier = "44444444-4444-4444-8444-444444444444";
+  const cached = new Map<string, { id: string; expires: number }>();
+  const products = new Set<string>();
+
+  stripe.products.create.mockImplementation(
+    async (
+      { id }: { id?: string },
+      { idempotencyKey }: { idempotencyKey: string },
+    ) => {
+      const prior = cached.get(idempotencyKey);
+
+      if (prior && prior.expires > Date.now()) {
+        return { ...monthlyProduct, id: prior.id };
+      }
+
+      const next = id ?? `prod_${products.size + 1}`;
+
+      if (products.has(next)) {
+        throw Object.assign(new Error("Already exists"), {
+          type: "StripeInvalidRequestError",
+          code: "resource_already_exists",
+          statusCode: 400,
+        });
+      }
+
+      products.add(next);
+      cached.set(idempotencyKey, {
+        id: next,
+        expires: Date.now() + 86_400_000,
+      });
+
+      return { ...monthlyProduct, id: next };
+    },
+  );
+
+  vi.setSystemTime(new Date("2027-01-30T12:00:00Z"));
+  stripe.customers.create.mockRejectedValueOnce(new Error("interrupted"));
+  expect(
+    await adapter.createSubscription({
+      ...request,
+      idempotencyKey: `rec:${earlier}:create_subscription`,
+      params: {
+        ...request.params,
+        group_id: earlier,
+        anchor_date: "2027-01-30",
+      },
+    }),
+  ).toMatchObject({ result: "unknown" });
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+
+  vi.setSystemTime(new Date("2027-01-31T11:59:00Z"));
+  stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
+  expect(await adapter.createSubscription(request)).toMatchObject({
+    result: "unknown",
+  });
+  expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+  vi.setSystemTime(new Date("2027-01-31T12:02:00Z"));
+  const restarted = createStripeRecurringAdapter({ secretKey: "" });
+  const result = await restarted.createSubscription(retry);
+
+  expect(stripe.subscriptions.create).toHaveBeenCalledTimes(2);
+  const [first, second] = stripe.subscriptions.create.mock.calls;
+  expect(second?.[0]).toEqual(first?.[0]);
+  expect(products.size).toBe(1);
+  expect(result).toMatchObject({
+    result: "succeeded",
+    productId: monthlyProduct.id,
+  });
+  expect(stripe.products.retrieve).toHaveBeenCalledWith(
+    monthlyProduct.id,
+    {},
+    options,
+  );
+  expect(stripe.products.retrieve.mock.calls[0]?.[2]).not.toHaveProperty(
+    "idempotencyKey",
+  );
+  expect(
+    stripe.products.create.mock.calls.map(([, opts]) => opts.idempotencyKey),
+  ).toEqual([
+    `rec:${earlier}:create_product`,
+    `rec:${group}:create_product`,
+    `rec:${group}:create_product`,
+  ]);
+
+  for (const [, opts] of stripe.subscriptions.create.mock.calls) {
+    expect(opts.idempotencyKey).toBe(request.idempotencyKey);
+  }
+});
+
+it("accepts a provisioned account product without recreating it and rejects foreign product evidence", async () => {
+  const params = { ...request.params, recurring_product_id: "prod_existing" };
+
+  const rows = subscription.items.data.map((row) => ({
+    ...row,
+    price: { ...row.price, product: "prod_existing" },
+  }));
+
+  stripe.subscriptions.create.mockResolvedValueOnce({
+    ...subscription,
+    items: { has_more: false, data: rows },
+  });
+  expect(
+    await adapter.createSubscription({ ...request, params }),
+  ).toMatchObject({
+    result: "succeeded",
+    productId: "prod_existing",
+  });
+  expect(stripe.products.create).not.toHaveBeenCalled();
+  expect(stripe.products.retrieve).not.toHaveBeenCalled();
+
+  for (const invalid of [
+    { id: "prod_other" },
+    { livemode: true },
+    { active: false },
+    { name: "Unrelated" },
+  ]) {
+    stripe.products.create.mockRejectedValueOnce({
+      type: "StripeInvalidRequestError",
+      code: "resource_already_exists",
+      statusCode: 400,
+    });
+    stripe.products.retrieve.mockResolvedValueOnce({
+      ...monthlyProduct,
+      ...invalid,
+    });
+    expect(await adapter.createSubscription(request)).toEqual({
+      result: "unknown",
+      errorCode: "stripe_unconfirmed",
+    });
+  }
+
+  expect(stripe.products.retrieve).toHaveBeenCalledTimes(4);
+  expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+});
+
+it("never writes on a later day when an expired claim has no matching Stripe create", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+  stripe.subscriptions.create.mockResolvedValue({
+    ...subscription,
+    billing_cycle_anchor: Date.now() / 1000,
+  });
+  stripe.events.list.mockResolvedValueOnce({
+    data: [{ ...created, request: { idempotency_key: "other" } }],
+    has_more: false,
+  });
+
+  const result = await adapter.createSubscription(retry);
+
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  expect(stripe.products.create).not.toHaveBeenCalled();
+  expect(stripe.customers.create).not.toHaveBeenCalled();
+  expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+  expect(result).toEqual({
+    result: "unknown",
+    errorCode: "stripe_unconfirmed",
+  });
+});
+
+it.each(["product", "customer"])(
+  "does not post a subscription when a same-day recovery crosses midnight during %s preparation",
+  async (step) => {
+    const prepare = step === "product" ? stripe.products : stripe.customers;
+
+    prepare.create.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+
+      return step === "product"
+        ? monthlyProduct
+        : { id: "cus_1", livemode: false };
+    });
+
+    expect(await adapter.createSubscription(retry)).toEqual({
+      result: "unknown",
+      errorCode: "stripe_unconfirmed",
+    });
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+
+    if (step === "product") {
+      expect(stripe.customers.create).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it.each([
+  {
+    when: "2027-01-31T23:59:59Z",
+    recovering: true,
+    sends: 1,
+    result: "succeeded",
+  },
+  {
+    when: "2027-02-01T00:00:00Z",
+    recovering: true,
+    sends: 0,
+    result: "unknown",
+  },
+  {
+    when: "2027-02-01T00:00:00Z",
+    recovering: false,
+    sends: 0,
+    result: "refused",
+  },
+])(
+  "checks the date at transport time for an SDK request queued on the agreed day at $when (recovering $recovering)",
+  async ({ when, recovering, sends, result }) => {
+    const transport = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", transport);
+
+    stripe.subscriptions.create.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date(when));
+      const http = clients.mock.calls.at(-1)![1].httpClient;
+
+      await http.makeRequest(
+        "example.test",
+        "443",
+        "/v1/subscriptions",
+        "POST",
+        {},
+        "",
+        "https",
+        5000,
+      );
+
+      return subscription;
+    });
+
+    const outcome = await adapter.createSubscription(
+      recovering ? retry : request,
+    );
+
+    expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+    expect(transport).toHaveBeenCalledTimes(sends);
+    expect(outcome.result).toBe(result);
+  },
+);
+
+it("recovers a lost reply after midnight only from the exact connected create event and original invoice", async () => {
+  stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
+  expect(await adapter.createSubscription(request)).toMatchObject({
+    result: "unknown",
+  });
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+  stripe.events.list
+    .mockResolvedValueOnce({
+      data: [{ ...created, id: "evt_2", request: null }],
+      has_more: true,
+    })
+    .mockResolvedValueOnce({ data: [created], has_more: false });
+
+  expect(await adapter.createSubscription(retry)).toEqual({
+    result: "succeeded",
+    providerObjectId: "sub_1",
+    subscriptionId: "sub_1",
+    customerId: "cus_1",
+    productId: monthlyProduct.id,
+    latestInvoiceId: "in_1",
+    paymentIntentId: "pi_1",
+    status: "incomplete",
+    items: [
+      { lineId: line, itemId: "si_1", priceId: "price_1" },
+      { lineId: fee, itemId: "si_2", priceId: "price_1" },
+    ],
+  });
+  expect(stripe.products.create).toHaveBeenCalledOnce();
+  expect(stripe.customers.create).toHaveBeenCalledOnce();
+  expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+  expect(stripe.events.list).toHaveBeenCalledTimes(2);
+  expect(stripe.events.list).toHaveBeenLastCalledWith(
+    {
+      type: "customer.subscription.created",
+      created: { gte: Date.parse("2027-01-31T00:00:00Z") / 1000 },
+      limit: 100,
+      starting_after: "evt_2",
+    },
+    options,
+  );
+  expect(stripe.subscriptions.retrieve).toHaveBeenCalledExactlyOnceWith(
+    "sub_1",
+    { expand: ["latest_invoice.payments"] },
+    options,
+  );
+
+  for (const [, opts] of stripe.events.list.mock.calls) {
+    expect(opts).not.toHaveProperty("idempotencyKey");
+  }
+
+  expect(stripe.subscriptions.retrieve.mock.calls[0]?.[2]).not.toHaveProperty(
+    "idempotencyKey",
+  );
+});
+
+it("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed without another send", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+  const unconfirmed = { result: "unknown", errorCode: "stripe_unconfirmed" };
+
+  for (const data of [
+    [],
+    [{ ...created, account: "acct_B" }],
+    [{ ...created, livemode: true }],
+    [{ ...created, type: "customer.subscription.updated" }],
+    [
+      {
+        ...created,
+        data: { object: { ...created.data.object, livemode: true } },
+      },
+    ],
+    [
+      created,
+      {
+        ...created,
+        id: "evt_2",
+        data: { object: { ...subscription, id: "sub_2" } },
+      },
+    ],
+  ]) {
+    stripe.events.list.mockResolvedValueOnce({ data, has_more: false });
+    expect(await adapter.createSubscription(retry)).toEqual(unconfirmed);
+  }
+
+  expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+
+  stripe.events.list.mockResolvedValue({ data: [created], has_more: false });
+
+  for (const evidence of [
+    { id: "sub_2" },
+    { customer: "cus_2" },
+    { livemode: true },
+    { billing_cycle_anchor: Date.parse("2027-02-01T00:00:00Z") / 1000 },
+    { latest_invoice: { ...subscription.latest_invoice, id: "in_2" } },
+    {
+      items: {
+        has_more: false,
+        data: [item("si_1", line, 3000), item("si_2", fee, 2000)],
+      },
+    },
+    {
+      items: {
+        has_more: false,
+        data: subscription.items.data.map((row) => ({
+          ...row,
+          price: { ...row.price, product: "prod_other" },
+        })),
+      },
+    },
+  ]) {
+    stripe.subscriptions.retrieve.mockResolvedValueOnce({
+      ...subscription,
+      ...evidence,
+    });
+    expect(await adapter.createSubscription(retry)).toEqual(unconfirmed);
+  }
+
+  expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(7);
+
+  for (const known of [
+    { customer_id: "cus_2" },
+    { recurring_product_id: "prod_other" },
+  ]) {
+    expect(
+      await adapter.createSubscription({
+        ...retry,
+        params: { ...retry.params, ...known },
+      }),
+    ).toEqual(unconfirmed);
+  }
+
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+});
+
+it("spends only the remaining lease on recovery and never treats an incomplete event scan as proof", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+  let budget = 1234;
+
+  stripe.events.list.mockImplementationOnce(async () => {
+    budget = 0;
+
+    return { data: [created], has_more: true };
+  });
+
+  expect(
+    await adapter.createSubscription({ ...retry, remainingMs: () => budget }),
+  ).toEqual({
+    result: "unknown",
+    errorCode: "stripe_unconfirmed",
+  });
+  expect(stripe.events.list).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ timeout: 1234, stripeAccount: input.account }),
+  );
+  expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -251,7 +679,7 @@ it("verifies the changed item outside the embedded page by its frozen item ID", 
     params: {
       sub_id: sub.id,
       currency: "usd",
-      recurring_product_id: "prod_1",
+      recurring_product_id: monthlyProduct.id,
       items: [{ ...last, item_id: "si_10" }],
     },
   });
@@ -362,9 +790,9 @@ it("uses one connected call per key and binds the returned items by line, indepe
     ]),
   });
   expect(stripe.products.create).toHaveBeenCalledWith(
-    { name: "Monthly gift" },
+    { id: monthlyProduct.id, name: "Monthly gift" },
     expect.objectContaining({
-      idempotencyKey: "acct:acct_A:false:recurring_product",
+      idempotencyKey: `rec:${group}:create_product`,
       stripeAccount: "acct_A",
     }),
   );
@@ -388,7 +816,7 @@ it("uses one connected call per key and binds the returned items by line, indepe
         {
           metadata: { asym_line: line },
           price_data: {
-            product: "prod_1",
+            product: monthlyProduct.id,
             currency: "usd",
             unit_amount: 2000,
             recurring: { interval: "month" },
@@ -397,7 +825,7 @@ it("uses one connected call per key and binds the returned items by line, indepe
         {
           metadata: { asym_line: fee },
           price_data: {
-            product: "prod_1",
+            product: monthlyProduct.id,
             currency: "usd",
             unit_amount: 3000,
             recurring: { interval: "month" },
@@ -412,13 +840,7 @@ it("uses one connected call per key and binds the returned items by line, indepe
     }),
   );
   expect(
-    new Set(
-      vi
-        .mocked(clients)
-        .mock.calls.map(
-          (args: unknown[]) => (args[1] as { httpClient: unknown }).httpClient,
-        ),
-    ).size,
+    new Set(clients.mock.calls.map(([, limits]) => limits.httpClient)).size,
   ).toBe(3);
 });
 
@@ -433,7 +855,7 @@ it("requires an exact subscription item mapping and does not repeat customer cre
       params: {
         ...request.params,
         customer_id: "cus_1",
-        recurring_product_id: "prod_1",
+        recurring_product_id: monthlyProduct.id,
       },
     }),
   ).toMatchObject({ result: "unknown" });
@@ -445,7 +867,7 @@ it("changes only the named item without proration, then saves a card without bil
   const params = {
     sub_id: "sub_1",
     currency: "usd",
-    recurring_product_id: "prod_1",
+    recurring_product_id: monthlyProduct.id,
     items: [{ line_id: line, item_id: "si_1", amount_cents: 4000 }],
   };
 
@@ -465,7 +887,7 @@ it("changes only the named item without proration, then saves a card without bil
         {
           id: "si_1",
           price_data: {
-            product: "prod_1",
+            product: monthlyProduct.id,
             currency: "usd",
             unit_amount: 4000,
             recurring: { interval: "month" },
@@ -476,8 +898,13 @@ it("changes only the named item without proration, then saves a card without bil
     options,
   );
   stripe.setupIntents.retrieve.mockResolvedValue(verifiedSetup);
+  const cardKey = `rec:${group}:pm:55555555-5555-4555-8555-555555555555:set_pm`;
   expect(
-    await adapter.setPaymentMethod({ ...request, params: cardChange }),
+    await adapter.setPaymentMethod({
+      ...request,
+      idempotencyKey: cardKey,
+      params: cardChange,
+    }),
   ).toMatchObject({ result: "succeeded" });
   expect(stripe.setupIntents.retrieve).toHaveBeenCalledWith(
     "seti_1",
@@ -487,7 +914,11 @@ it("changes only the named item without proration, then saves a card without bil
   expect(stripe.subscriptions.update).toHaveBeenLastCalledWith(
     "sub_1",
     { proration_behavior: "none", default_payment_method: "pm_1" },
-    options,
+    expect.objectContaining({
+      stripeAccount: input.account,
+      maxNetworkRetries: 0,
+      idempotencyKey: cardKey,
+    }),
   );
   expect(stripe.invoices.update).not.toHaveBeenCalled();
 });
