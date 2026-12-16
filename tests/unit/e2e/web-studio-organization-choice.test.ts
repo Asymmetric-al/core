@@ -77,7 +77,11 @@ function fakeChooserPage() {
     },
   };
 
-  const request = (url: string, navigation: boolean, frame: object) => ({
+  const request = (
+    url: string,
+    navigation: boolean,
+    frame: typeof mainFrame,
+  ) => ({
     url: () => url,
     method: () => "GET",
     isNavigationRequest: () => navigation,
@@ -142,11 +146,7 @@ function fakeChooserPage() {
     load() {
       events.emit("load", page);
     },
-    readSession({
-      status = 200,
-      frame = mainFrame as object,
-      origin = ORIGIN,
-    } = {}) {
+    readSession({ status = 200, frame = mainFrame, origin = ORIGIN } = {}) {
       const read = request(`${origin}${SESSION_READ}`, false, frame);
       events.emit("request", read);
       events.emit("response", {

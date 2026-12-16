@@ -1,9 +1,10 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
+import type { Database } from "../../../../packages/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
@@ -26,7 +27,7 @@ type QueryCall =
 function createSupabaseStub(data: unknown[]) {
   const calls: QueryCall[] = [];
 
-  const client = createClient("https://example.test", "unit-test", {
+  const client = createClient<Database>("https://example.test", "unit-test", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: async () => Response.json(data) },
   });
@@ -34,12 +35,15 @@ function createSupabaseStub(data: unknown[]) {
   const table = client.from("posts");
   const query = table.select("*");
 
-  vi.spyOn(client, "from").mockImplementation((tableName) => {
+  const postsClient: { from: (name: "posts") => typeof table } = client;
+  const postsTable: { select: (columns?: "*") => typeof query } = table;
+
+  vi.spyOn(postsClient, "from").mockImplementation((tableName) => {
     calls.push(["from", tableName]);
 
     return table;
   });
-  vi.spyOn(table, "select").mockImplementation((columns) => {
+  vi.spyOn(postsTable, "select").mockImplementation((columns) => {
     if (columns === undefined) {
       throw new Error("Expected an explicit projection");
     }
@@ -84,15 +88,30 @@ function createSupabaseStub(data: unknown[]) {
   return { calls, client };
 }
 
-function createQueryCallback(
-  query: Record<string, unknown>,
-): QueryOnceCallback {
+function createQueryCallback(query: CollectionQuery): QueryOnceCallback {
   return (() => ({
     _getQuery: () => query,
   })) as unknown as QueryOnceCallback;
 }
 
-function createCollectionQuery(overrides: Record<string, unknown> = {}) {
+interface CollectionQuery {
+  from: { type: string; collection: { id: string } };
+  where?: readonly object[];
+  orderBy?: readonly object[];
+  limit?: number;
+  offset?: number;
+  singleResult?: boolean;
+  distinct?: boolean;
+  select?: object;
+  join?: readonly object[];
+  fnWhere?: () => object;
+  fnHaving?: () => object;
+  fnSelect?: () => object;
+}
+
+function createCollectionQuery(
+  overrides: Partial<CollectionQuery> = {},
+): CollectionQuery {
   return {
     from: {
       type: "collectionRef",
@@ -558,7 +577,10 @@ describe("querySupabaseCollectionOnce", () => {
     },
   );
 
-  const unsupportedWhereCases: [string, Record<string, unknown>][] = [
+  const unsupportedWhereCases: [
+    string,
+    { type: string; name: string; args: object[] },
+  ][] = [
     [
       "or",
       {
@@ -710,7 +732,7 @@ describe("querySupabaseCollectionOnce", () => {
     );
   });
 
-  const delegatedQueryCases: [string, Record<string, unknown>][] = [
+  const delegatedQueryCases: [string, CollectionQuery][] = [
     [
       "projection selects",
       createCollectionQuery({
@@ -761,21 +783,32 @@ describe("querySupabaseCollectionOnce", () => {
   );
 
   it("exposes the helper through the @asym/database package export map", async () => {
-    const packageDir = path.resolve(__dirname, "../../../../packages/database");
+    const packageDir = path.resolve(
+      import.meta.dirname,
+      "../../../../packages/database",
+    );
 
-    const packageJson = JSON.parse(
-      readFileSync(path.join(packageDir, "package.json"), "utf-8"),
-    ) as {
-      exports?: Record<string, { types?: string; default?: string }>;
-    };
+    const packageJson = z
+      .object({
+        exports: z.object({
+          "./collections/query-once": z.object({
+            types: z.string(),
+            default: z.string(),
+          }),
+        }),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(packageDir, "package.json"), "utf-8"),
+        ),
+      );
 
     const exportEntry = packageJson.exports?.["./collections/query-once"];
     expect(exportEntry?.default).toBe("./collections/query-once.ts");
     expect(exportEntry?.types).toBe("./collections/query-once.ts");
 
-    const exportedModule = (await import(
-      pathToFileURL(path.join(packageDir, "collections/query-once.ts")).href
-    )) as Record<string, unknown>;
+    const exportedModule =
+      await import("../../../../packages/database/collections/query-once.ts");
 
     expect(exportedModule.querySupabaseCollectionOnce).toBeTypeOf("function");
   });
@@ -783,7 +816,7 @@ describe("querySupabaseCollectionOnce", () => {
   it("stays a server module: no client directive, and its client type comes from the server client module", () => {
     const source = readFileSync(
       path.resolve(
-        __dirname,
+        import.meta.dirname,
         "../../../../packages/database/collections/query-once.ts",
       ),
       "utf-8",
@@ -797,20 +830,8 @@ describe("querySupabaseCollectionOnce", () => {
   it("parses real @tanstack/db query builders on the fast path (IR contract guard)", async () => {
     // Import @tanstack/db through its resolved real path so the test shares
     // the exact module instance the helper uses (Bun isolated-linker layout).
-    const tanstackDbDir = realpathSync(
-      path.resolve(
-        __dirname,
-        "../../../../packages/database/node_modules/@tanstack/db",
-      ),
-    );
-
-    const tanstackDb = (await import(
-      pathToFileURL(path.join(tanstackDbDir, "dist/esm/index.js")).href
-    )) as {
-      createCollection: (options: unknown) => unknown;
-      localOnlyCollectionOptions: (config: unknown) => unknown;
-      eq: (left: unknown, right: unknown) => unknown;
-    };
+    const tanstackDb =
+      await import("../../../../packages/database/node_modules/@tanstack/db/dist/esm/index.js");
 
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
 
@@ -827,23 +848,12 @@ describe("querySupabaseCollectionOnce", () => {
       }),
     );
 
-    const callback = ((queryBuilder: {
-      from(source: unknown): {
-        where(predicate: unknown): {
-          orderBy(
-            selector: unknown,
-            direction: "asc" | "desc",
-          ): { limit(count: number): unknown };
-        };
-      };
-    }) =>
+    const callback = (queryBuilder: Parameters<QueryOnceCallback>[0]) =>
       queryBuilder
         .from({ post: postsCollection })
-        .where(({ post }: { post: PostRow }) =>
-          tanstackDb.eq(post.status, "published"),
-        )
-        .orderBy(({ post }: { post: PostRow }) => post.created_at, "desc")
-        .limit(3)) as unknown as QueryOnceCallback;
+        .where(({ post }) => tanstackDb.eq(post.status, "published"))
+        .orderBy(({ post }) => post.created_at, "desc")
+        .limit(3);
 
     const result = await querySupabaseCollectionOnce(callback, client);
 

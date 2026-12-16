@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 
 import YearOverYearChart from "../../../apps/missionary/app/analytics/analytics-charts";
 import GivingBreakdownView from "../../../packages/missionary/internal/charts/giving-breakdown-view";
@@ -41,31 +41,32 @@ beforeAll(() => {
     element.classList.contains("recharts-responsive-container") ||
     element.classList.contains("recharts-wrapper");
 
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const [width, height] = sized(this) ? [600, 300] : [0, 0];
+  HTMLElement.prototype.getBoundingClientRect =
+    function getBoundingClientRect() {
+      const [width, height] = sized(this) ? [600, 300] : [0, 0];
 
-    return {
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: width,
-      bottom: height,
-      width,
-      height,
-      toJSON() {},
-    } as DOMRect;
-  };
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: height,
+        width,
+        height,
+        toJSON() {},
+      };
+    };
 
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
-    get() {
+    get(this: HTMLElement) {
       return sized(this) ? 600 : 0;
     },
   });
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
-    get() {
+    get(this: HTMLElement) {
       return sized(this) ? 300 : 0;
     },
   });
@@ -74,22 +75,24 @@ beforeAll(() => {
 afterEach(() => cleanup());
 
 /** The plotted area: drawn for sighted people, hidden from screen readers. */
-function expectHiddenPlot(container: HTMLElement) {
-  const svg = container.querySelector("svg.recharts-surface");
-  expect(svg).not.toBeNull();
-  expect(svg!.getAttribute("aria-hidden")).toBe("true");
+function expectHiddenPlot(svg: Element | null) {
+  assert.isNotNull(svg);
+  expect(svg.getAttribute("aria-hidden")).toBe("true");
   // Nothing hidden from screen readers may take keyboard focus.
-  expect(svg!.hasAttribute("tabindex")).toBe(false);
-  expect(svg!.hasAttribute("role")).toBe(false);
+  expect(svg.hasAttribute("tabindex")).toBe(false);
+  expect(svg.hasAttribute("role")).toBe(false);
 }
 
 /** Hovers the first month and returns the tooltip's text. */
 async function firstMonthTooltip(container: HTMLElement) {
-  fireEvent.mouseMove(container.querySelector(".recharts-wrapper")!, {
+  const chart = container.querySelector(".recharts-wrapper");
+  assert.isNotNull(chart);
+  fireEvent.mouseMove(chart, {
     clientX: 150,
     clientY: 150,
   });
-  const tooltip = container.querySelector(".recharts-tooltip-wrapper")!;
+  const tooltip = container.querySelector(".recharts-tooltip-wrapper");
+  assert.isNotNull(tooltip);
   await waitFor(() => expect(tooltip.textContent).not.toBe(""));
 
   return tooltip.textContent;
@@ -137,7 +140,9 @@ describe("Home giving chart data alternative", () => {
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
 
-    expectHiddenPlot(container);
+    const svg = container.querySelector("svg.recharts-surface");
+    expect(svg).not.toBeNull();
+    expectHiddenPlot(svg);
   });
 
   it("lists each month's amounts by kind of gift in a visually hidden table", () => {
@@ -176,7 +181,8 @@ describe("Home giving chart data alternative", () => {
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
 
-    const legend = container.querySelector(".recharts-legend-wrapper")!;
+    const legend = container.querySelector(".recharts-legend-wrapper");
+    assert.isNotNull(legend);
     expect(legend.closest("[aria-hidden]")).toBeNull();
     expect(legend.textContent).toContain("Recurring");
     expect(legend.textContent).toContain("One-time");
@@ -204,7 +210,9 @@ describe("Analytics year-over-year chart", () => {
       <YearOverYearChart currency="USD" data={months} />,
     );
 
-    expectHiddenPlot(container);
+    const svg = container.querySelector("svg.recharts-surface");
+    expect(svg).not.toBeNull();
+    expectHiddenPlot(svg);
   });
 
   it("shows exact amounts with cents in the tooltip", async () => {

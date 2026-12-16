@@ -180,7 +180,7 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(name.getAttribute("aria-invalid")).toBe("true");
     const errorId = name.getAttribute("aria-errormessage");
     assert.isNotNull(errorId);
-    expect(document.getElementById(errorId)).not.toBeNull();
+    expect(document.querySelector(`[id="${errorId}"]`)).not.toBeNull();
     expect(
       screen
         .getByRole("button", { name: "Add Partner" })

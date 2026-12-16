@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function createFetchMock() {
-  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+  return vi.fn(async (_input: string | URL, _init?: RequestInit) => ({
     ok: true,
     json: async () => ({
       configured: true,

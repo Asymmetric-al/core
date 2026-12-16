@@ -668,8 +668,8 @@ function lookup(object: ExprValue, key: string, node: ExprNode): ExprValue {
 
   const folded = foldOrdinalIgnoreCase(key);
 
-  const match = Object.keys(object).find(
-    (candidate) => foldOrdinalIgnoreCase(candidate) === folded,
+  const match = Object.entries(object).find(
+    ([candidate]) => foldOrdinalIgnoreCase(candidate) === folded,
   );
 
   if (match === undefined) {
@@ -678,7 +678,7 @@ function lookup(object: ExprValue, key: string, node: ExprNode): ExprValue {
     );
   }
 
-  return object[match]!;
+  return match[1];
 }
 
 const contextObjectCache = new WeakMap<EvalContext, WeakSet<object>>();
@@ -754,8 +754,8 @@ export function evaluateExpression(
     case "ident": {
       const name = foldOrdinalIgnoreCase(node.name);
 
-      const root = Object.keys(ctx.contexts).find(
-        (key) => foldOrdinalIgnoreCase(key) === name,
+      const root = Object.entries(ctx.contexts).find(
+        ([key]) => foldOrdinalIgnoreCase(key) === name,
       );
 
       if (root === undefined) {
@@ -764,7 +764,7 @@ export function evaluateExpression(
         );
       }
 
-      return ctx.contexts[root]!;
+      return root[1];
     }
 
     case "member": {

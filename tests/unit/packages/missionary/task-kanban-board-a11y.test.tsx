@@ -237,7 +237,10 @@ test("tells keyboard users that the left and right arrows change column", async 
 
   const descriptionId = handle.getAttribute("aria-describedby");
   assert.isNotNull(descriptionId);
-  const instructions = document.getElementById(descriptionId)?.textContent;
+
+  const instructions = document.querySelector(
+    `[id="${descriptionId}"]`,
+  )?.textContent;
 
   expect(instructions).toMatch(/left and right arrow keys/i);
   expect(instructions).toMatch(/column/i);

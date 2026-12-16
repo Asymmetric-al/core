@@ -22,7 +22,7 @@ const LOCATION = {
   updated_at: "2026-09-15T12:00:00.000Z",
 };
 
-const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
+const fetchMock = vi.fn(async (_input: string | URL) => ({
   ok: true,
   status: 200,
   json: async () => ({
@@ -110,13 +110,14 @@ test("hydrates the server's loading state without a mismatch, then loads in the 
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
   });
-  container = document.createElement("div");
-  container.innerHTML = html;
-  document.body.append(container);
+  const host = document.createElement("div");
+  container = host;
+  host.innerHTML = html;
+  document.body.append(host);
 
   const recoverableErrors: unknown[] = [];
   await act(async () => {
-    root = hydrateRoot(container as HTMLDivElement, <LocationsProbe />, {
+    root = hydrateRoot(host, <LocationsProbe />, {
       onRecoverableError: (error) => {
         recoverableErrors.push(error);
       },

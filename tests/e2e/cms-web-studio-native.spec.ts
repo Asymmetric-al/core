@@ -490,7 +490,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       page,
     }) => {
       await signInAsAdmin(page);
-      const scripts = Promise.withResolvers<void>();
+      const scripts = Promise.withResolvers<undefined>();
       await page.route(
         (url) => url.pathname.endsWith(".js"),
         async (route) => {
@@ -517,7 +517,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .soft(page.getByRole("table"))
           .toHaveCount(0, { timeout: 3000 });
       } finally {
-        scripts.resolve();
+        scripts.resolve(undefined);
       }
 
       await page.waitForLoadState("load");
@@ -617,7 +617,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
               nodes.every(
                 (node) =>
                   node.scrollWidth <= node.clientWidth + 1 &&
-                  Array.from(node.children).every(
+                  [...node.children].every(
                     (child) => child.scrollWidth <= child.clientWidth + 1,
                   ),
               ),

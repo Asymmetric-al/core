@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const canonicalRoot = "docs/ai/skills";
@@ -99,13 +100,15 @@ function isExplicitOnly(skill: string): boolean {
   );
 }
 
-type Manifest = {
-  source: string;
-  reviewedCommit: string;
-  files: Record<string, string>;
-  modifiedFiles: Record<string, string>;
-  patchedFiles?: Record<string, string>;
-};
+const fileHashes = z.record(z.string(), z.string());
+
+const manifestSchema = z.object({
+  source: z.string(),
+  reviewedCommit: z.string(),
+  files: fileHashes,
+  modifiedFiles: fileHashes,
+  patchedFiles: fileHashes.optional(),
+});
 
 const PATCH_NOTICE = /\n(?:<!-- |# |\/\/ )Modified by Asymmetric-al\/core: /;
 
@@ -136,10 +139,12 @@ function withoutCoreAdaptation(source: string): string {
   return source.replace(MODIFIED_NOTICE, "").replaceAll(SCANNER_COMMENT, "");
 }
 
-function manifest(skill: string): Manifest {
-  return JSON.parse(
-    read(`${canonicalRoot}/${skill}/references/upstream-manifest.json`),
-  ) as Manifest;
+function manifest(skill: string) {
+  return manifestSchema.parse(
+    JSON.parse(
+      read(`${canonicalRoot}/${skill}/references/upstream-manifest.json`),
+    ),
+  );
 }
 
 const loopScripts = path.join(

@@ -125,14 +125,13 @@ function compileVirtualFixture(sourceText: string) {
       return ts.createSourceFile(fileName, sourceText, languageVersion, true);
     }
 
-    if (
+    const skipDependency =
       normalized.includes("/node_modules/") &&
-      !/\/(?:@supabase|typescript\/lib)\//.test(normalized)
-    ) {
-      return undefined;
-    }
+      !/\/(?:@supabase|typescript\/lib)\//.test(normalized);
 
-    return originalGetSourceFile(fileName, languageVersion, ...rest);
+    return skipDependency
+      ? undefined
+      : originalGetSourceFile(fileName, languageVersion, ...rest);
   };
 
   host.resolveModuleNameLiterals = (imports, containingFile) =>
@@ -164,7 +163,10 @@ function compileVirtualFixture(sourceText: string) {
   return { diagnostics, sourceFile };
 }
 
-function lineRangeForFunction(sourceFile: ts.SourceFile, name: string) {
+function lineRangeForFunction(
+  sourceFile: ts.SourceFile,
+  name: string,
+): { startLine: number; endLine: number } {
   let range: { startLine: number; endLine: number } | null = null;
 
   const visit = (node: ts.Node) => {
@@ -181,7 +183,7 @@ function lineRangeForFunction(sourceFile: ts.SourceFile, name: string) {
 
   visit(sourceFile);
 
-  if (!range) {
+  if (range === null) {
     throw new Error(`Function ${name} not found in virtual fixture.`);
   }
 
@@ -841,7 +843,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       expect(jsonValue).toEqual({ nested: [1, "two", true, null] });
       expect(toJson(undefined)).toBeNull();
       expect(toJsonObject({ a: 1, b: "ok" })).toEqual({ a: 1, b: "ok" });
-      expect(() => toJsonObject([1, 2])).toThrow();
+      expect(() => toJsonObject([1, 2])).toThrow(z.ZodError);
       expect(toJsonArray([1, "two"])).toEqual([1, "two"]);
 
       const args = rpcArgs("web_studio_live_site_pages", {

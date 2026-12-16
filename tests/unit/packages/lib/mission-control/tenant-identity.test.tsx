@@ -27,7 +27,7 @@ describe("Mission Control tenant identity", () => {
     const state = createMCBootstrapState({
       ...signedInAdmin,
       tenant: null,
-    } as Parameters<typeof createMCBootstrapState>[0]);
+    });
 
     expect(state.tenant).toEqual({ id: "tenant-9", name: "", slug: "" });
   });
@@ -46,7 +46,7 @@ describe("Mission Control tenant identity", () => {
       ...signedInAdmin,
       tenantId: null,
       tenant: null,
-    } as Parameters<typeof createMCBootstrapState>[0]);
+    });
 
     const wrapper = ({ children }: PropsWithChildren) => (
       <MCProvider initialState={initialState}>{children}</MCProvider>

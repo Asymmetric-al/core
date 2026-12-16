@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { isString } from "../helpers/workflow-values";
 import http from "node:http";
 
 import { Client } from "pg";
@@ -38,14 +39,14 @@ export async function loadFixture() {
   };
 
   const rows = () =>
-    Object.entries(calls).map(([fn, calls]) => ({ fn, calls }));
+    Object.entries(calls).map(([fn, count]) => ({ fn, calls: count }));
 
   function read(fn: Role, n: number) {
     calls[fn] += n;
   }
 
   const server = http.createServer((req, res) => {
-    const path = new URL(req.url!, "http://localhost").pathname;
+    const path = new URL(String(req.url), "http://localhost").pathname;
 
     if (path === "/counter" || path === "/marker") {
       res.end(
@@ -83,23 +84,24 @@ export async function loadFixture() {
       res.end();
     } else {
       const warm = fixture.pages++ === 0;
-      read(
-        "admit_public_request",
-        warm
-          ? fixture.warmReads
-          : fixture.withdrawn
-            ? fixture.refusedReads
-            : fixture.pageReads,
-      );
+      let reads = fixture.warmReads;
+
+      if (!warm) {
+        reads = fixture.withdrawn ? fixture.refusedReads : fixture.pageReads;
+      }
+
+      read("admit_public_request", reads);
 
       const respond = () => {
-        res.writeHead(
-          warm
-            ? 200
-            : fixture.withdrawn
-              ? fixture.refusedStatus
-              : fixture.pageStatus,
-        );
+        let status = 200;
+
+        if (!warm) {
+          status = fixture.withdrawn
+            ? fixture.refusedStatus
+            : fixture.pageStatus;
+        }
+
+        res.writeHead(status);
         res.flushHeaders();
 
         const html = `<a href="/privacy">Privacy</a>${Array.from(
@@ -129,7 +131,7 @@ export async function loadFixture() {
   await once(server, "listening");
   const address = server.address();
 
-  if (!address || typeof address === "string") {
+  if (address === null || isString(address)) {
     throw new Error("Expected a TCP port.");
   }
 

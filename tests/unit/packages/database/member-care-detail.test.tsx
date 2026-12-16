@@ -145,7 +145,9 @@ test("refreshes the profile, overview and last contact after logging contact", a
         });
       }
 
-      throw new Error(`Unexpected request: ${input}`);
+      throw new Error(
+        `Unexpected request: ${input instanceof Request ? input.url : input.toString()}`,
+      );
     },
   );
 

@@ -42,11 +42,11 @@ export type Workflows = Record<string, WorkflowDocument>;
  * by the workflow that emits each. Production-only contexts are out of scope:
  * `e2e-gate` needs jobs that are advisory on develop by design.
  */
-export const REQUIRED_CHECKS: Readonly<Record<string, readonly string[]>> = {
+export const REQUIRED_CHECKS = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
   [API_CONTRACT]: ["api-contract"],
-};
+} as const;
 
 type Gate = {
   workflow: string;
@@ -66,7 +66,7 @@ type Gate = {
 };
 
 /** Gate jobs and the jobs each one exists to gate. */
-export const GATES: Readonly<Record<string, Gate>> = {
+export const GATES = {
   "ci-gate": {
     workflow: CI,
     gates: "every-other-job",
@@ -77,18 +77,18 @@ export const GATES: Readonly<Record<string, Gate>> = {
     gates: SMOKE_GATE_NEEDS,
     failsUnlessAllSucceed: true,
   },
-};
+} satisfies Readonly<Record<string, Gate>>;
 
 /** The required jobs that exist plus every job they need, transitively. */
-function closure(jobs: WorkflowJobs, roots: readonly string[]): string[] {
-  const seen = new Set<string>();
+function closure(jobs: WorkflowJobs, roots: readonly string[]) {
+  const seen = new Map<string, WorkflowJob>();
 
   const visit = (id: string) => {
     if (seen.has(id) || !jobs[id]) {
       return;
     }
 
-    seen.add(id);
+    seen.set(id, jobs[id]);
 
     for (const need of needsList(jobs[id])) {
       visit(need);
@@ -97,7 +97,13 @@ function closure(jobs: WorkflowJobs, roots: readonly string[]): string[] {
 
   roots.forEach(visit);
 
-  return [...seen].sort();
+  return [...seen.entries()].sort(([a], [b]) => {
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  });
 }
 
 /** Same-repo events whose results branch protection on `develop` reads. */
@@ -629,13 +635,13 @@ export function requiredCheckProblems(workflows: Workflows): string[] {
     for (const id of required) {
       if (!jobs[id]) {
         problems.push(`${file}: required job ${id} is missing`);
-      } else if (!GATES[id]) {
+      } else if (!Object.hasOwn(GATES, id)) {
         problems.push(...skipProblems(file, id, jobs[id]));
       }
     }
 
-    for (const id of closure(jobs, required)) {
-      problems.push(...blockingProblems(file, id, jobs[id]!));
+    for (const [id, job] of closure(jobs, required)) {
+      problems.push(...blockingProblems(file, id, job));
     }
   }
 

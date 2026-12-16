@@ -25,8 +25,8 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-function echoFetch(body: (url: URL) => unknown) {
-  return vi.fn(async (input: RequestInfo | URL) => {
+function echoFetch<T>(body: (url: URL) => T) {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
 
     return { ok: true, status: 200, json: async () => body(url) };

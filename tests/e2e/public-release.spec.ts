@@ -216,6 +216,35 @@ test.afterAll(async () => {
   await db?.end();
 });
 
+async function withTemporaryMenu(
+  items: { label: string; href: string }[],
+  inspect: () => Promise<void>,
+) {
+  await setMenu("withdrawn");
+
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      body: { label: "Main", items },
+    },
+  );
+
+  try {
+    await inspect();
+  } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    );
+    await setMenu("live");
+  }
+}
+
 test("the donor optimizer accepts a bundled PNG and rejects custody media before fetching it", async () => {
   const optimize = (path: string) =>
     rawGet(
@@ -1015,35 +1044,6 @@ test("at phone width the menu opens from the keyboard as a dialog of plain links
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
 });
-
-async function withTemporaryMenu(
-  items: { label: string; href: string }[],
-  inspect: () => Promise<void>,
-) {
-  await setMenu("withdrawn");
-
-  const tempMenu = await insertRelease(
-    db,
-    { user: world.user, assignment: world.assignment },
-    {
-      tenant: world.tenant,
-      site: world.site,
-      path: null,
-      kind: "navigation",
-      body: { label: "Main", items },
-    },
-  );
-
-  try {
-    await inspect();
-  } finally {
-    await db.query(
-      "DELETE FROM public.site_release_heads WHERE release_id = $1",
-      [tempMenu],
-    );
-    await setMenu("live");
-  }
-}
 
 test("at short phone height a 12-link mobile menu scrolls so the last link is reachable", async ({
   page,

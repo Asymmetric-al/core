@@ -54,13 +54,21 @@ function renderMissionControl() {
     canManageMembers: true,
     currentMembershipId: "00000000-0000-4000-9000-0000000000m1",
     tenant: null,
-  } as Parameters<typeof createMCBootstrapState>[0]);
+  });
 
   const wrapper = ({ children }: PropsWithChildren) => (
     <MCProvider initialState={initialState}>{children}</MCProvider>
   );
 
   return renderHook(() => useMC(), { wrapper });
+}
+
+function publishState(state: Parameters<NonNullable<typeof h.onState>>[0]) {
+  if (h.onState === null) {
+    throw new TypeError("The session listener is missing");
+  }
+
+  h.onState(state);
 }
 
 beforeEach(() => {
@@ -72,7 +80,7 @@ describe("Mission Control when the session's person changes", () => {
   it("keeps the person while the session is theirs", () => {
     const { result } = renderMissionControl();
 
-    act(() => h.onState!({ user: { id: FIRST }, loading: false }));
+    act(() => publishState({ user: { id: FIRST }, loading: false }));
 
     expect(result.current.user?.id).toBe(FIRST);
     expect(result.current.capabilities).toEqual([
@@ -90,7 +98,7 @@ describe("Mission Control when the session's person changes", () => {
     const { result } = renderMissionControl();
     expect(result.current.user?.id).toBe(FIRST);
 
-    act(() => h.onState!({ user: { id: SECOND }, loading: false }));
+    act(() => publishState({ user: { id: SECOND }, loading: false }));
 
     expect(result.current.user).toBeNull();
     expect(result.current.capabilities).toEqual([]);
@@ -102,13 +110,13 @@ describe("Mission Control when the session's person changes", () => {
   it("clears capabilities when an active browser session signs out", () => {
     const { result } = renderMissionControl();
 
-    act(() => h.onState!({ user: { id: FIRST }, loading: false }));
+    act(() => publishState({ user: { id: FIRST }, loading: false }));
     expect(result.current.capabilities).toEqual([
       "care.access",
       "people.manage_members",
     ]);
 
-    act(() => h.onState!({ user: null, loading: false }));
+    act(() => publishState({ user: null, loading: false }));
 
     expect(result.current.user).toBeNull();
     expect(result.current.capabilities).toEqual([]);
@@ -119,7 +127,7 @@ describe("Mission Control when the session's person changes", () => {
   it("preserves server-bootstrapped capabilities when no browser session existed (httpOnly E2E bypass)", () => {
     const { result } = renderMissionControl();
 
-    act(() => h.onState!({ user: null, loading: false }));
+    act(() => publishState({ user: null, loading: false }));
 
     expect(result.current.user).toBeNull();
     expect(result.current.capabilities).toEqual([

@@ -118,7 +118,9 @@ describe("workspace package export boundaries", () => {
       expect((await resolve("@asym/fixture/public"))?.id).toBe(
         path.join(dir, "public.js"),
       );
-      await expect(resolve("@asym/fixture/private")).rejects.toThrow();
+      await expect(resolve("@asym/fixture/private")).rejects.toThrow(
+        /private|Failed to resolve entry for package/i,
+      );
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });
@@ -241,8 +243,12 @@ test.each(exportCases)(
         ).trim();
 
       if (expected === null) {
-        await expect(resolved).rejects.toThrow();
-        expect(nodeResolve).toThrow();
+        await expect(resolved).rejects.toThrow(
+          /private|Failed to resolve entry for package/i,
+        );
+        expect(nodeResolve).toThrow(
+          /ERR_PACKAGE_PATH_NOT_EXPORTED|ERR_MODULE_NOT_FOUND/,
+        );
       } else {
         expect((await resolved)?.id).toBe(path.join(dir, expected));
 

@@ -9,6 +9,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRecord } from "../../../packages/api/src/shared/json-coerce";
 
 import { GET } from "../../../packages/api/src/donations";
 import {
@@ -17,19 +18,30 @@ import {
 } from "../../../scripts/verify/field-policy-census.mjs";
 import { membershipsForRole } from "../../fixtures/auth-memberships";
 
+import { isString } from "../helpers/workflow-values";
+import { jsonObjectSchema } from "../../../packages/database/types/json";
+import type { JsonObject } from "../../../packages/database/types/json";
 import type * as AuthModule from "../../../packages/auth/context";
 import type { AuthContext } from "../../../packages/auth/context";
 
 const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
-type Row = Record<string, unknown>;
+interface DonationState {
+  auth: AuthContext | null;
+  tables: Map<string, JsonObject[]>;
+  requests: URL[];
+  methods: string[];
+  rpcBodies: { fn: string; body: JsonObject }[];
+  failDonations: boolean;
+  failLinks: boolean;
+}
 
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
-  tables: new Map<string, Row[]>(),
-  requests: [] as URL[],
-  methods: [] as string[],
-  rpcBodies: [] as { fn: string; body: Record<string, unknown> }[],
+const s = vi.hoisted((): DonationState => ({
+  auth: null,
+  tables: new Map<string, JsonObject[]>(),
+  requests: [],
+  methods: [],
+  rpcBodies: [],
   /** Makes every donations request fail with develop's real PGRST200 body. */
   failDonations: false,
   failLinks: false,
@@ -43,7 +55,8 @@ vi.mock("@asym/auth/context", async (orig) => ({
 vi.mock("@asym/database/supabase/admin", () => {
   /** Serves `s.tables` by path; an object Accept header means `.single()`. */
   const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
+    const url = new URL(input instanceof Request ? input.url : input);
+
     s.requests.push(url);
     s.methods.push(init?.method ?? "GET");
 
@@ -68,13 +81,12 @@ vi.mock("@asym/database/supabase/admin", () => {
       );
     }
 
-    const table = url.pathname.split("/").pop()!;
+    const table = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
 
     if (url.pathname.endsWith("/rpc/donor_own_donations")) {
-      const parsedBody =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
+      const parsedBody = isString(init?.body)
+        ? jsonObjectSchema.parse(JSON.parse(init.body))
+        : {};
 
       s.rpcBodies.push({ fn: "donor_own_donations", body: parsedBody });
       const hasDonor = (s.tables.get("donors") ?? []).length > 0;
@@ -90,7 +102,7 @@ vi.mock("@asym/database/supabase/admin", () => {
       const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
 
       const matched = POLICY_ROWS.filter(
-        (r: Record<string, unknown>) =>
+        (r: { record_type: string; surface: string }) =>
           (!recordType || r.record_type === recordType) &&
           (!surface || r.surface === surface),
       );
@@ -102,12 +114,14 @@ vi.mock("@asym/database/supabase/admin", () => {
 
     for (const [param, rawVal] of url.searchParams.entries()) {
       if (rawVal.startsWith("in.(") && rawVal.endsWith(")")) {
-        const values = rawVal
-          .slice(4, -1)
-          .split(",")
-          .map((v) => v.replaceAll(/^"|"$/g, ""));
+        const values = new Set(
+          rawVal
+            .slice(4, -1)
+            .split(",")
+            .map((v) => v.replaceAll(/^"|"$/g, "")),
+        );
 
-        rows = rows.filter((row) => values.includes(String(row[param] ?? "")));
+        rows = rows.filter((row) => values.has(String(row[param] ?? "")));
       } else if (
         (table === "account_links" || table === "donors") &&
         rawVal.startsWith("eq.")
@@ -143,7 +157,11 @@ vi.mock("@asym/database/supabase/admin", () => {
 vi.mock(
   "../../../packages/api/src/shared/request-session-client",
   async (orig) => {
-    const actual = await orig<Record<string, unknown>>();
+    const actual =
+      await orig<
+        typeof import("../../../packages/api/src/shared/request-session-client")
+      >();
+
     const { getAdminClient } = await import("@asym/database/supabase/admin");
 
     return {
@@ -152,8 +170,6 @@ vi.mock(
     };
   },
 );
-
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const T = "tenant-a";
 const date = "2026-10-24T00:00:00.000Z";
@@ -179,7 +195,7 @@ const missionary = {
   updated_at: date,
 };
 
-const donation = (id: string, donor: Row) => ({
+const donation = (id: string, donor: typeof profiled) => ({
   id,
   tenant_id: T,
   donor_id: donor.id,
@@ -194,7 +210,7 @@ const donation = (id: string, donor: Row) => ({
 
 const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 
-const as = (profileId: string, role: string): AuthContext => {
+const as = (profileId: string, role: AuthContext["role"]): AuthContext => {
   const memberships = membershipsForRole(role, T);
   const first = memberships[0];
   assert.isDefined(first);
@@ -203,7 +219,7 @@ const as = (profileId: string, role: string): AuthContext => {
     userId: profileId,
     email: null,
     tenantId: T,
-    role: role as AuthContext["role"],
+    role,
     memberships,
     assignment: {
       assignmentId: `assignment-${profileId}`,
@@ -242,9 +258,7 @@ describe("#2269 REST /api/donations (U)", () => {
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      donations: Record<string, unknown>[];
-    };
+    const body: unknown = await res.json();
 
     expect(body).toEqual({
       donations: [
@@ -265,7 +279,18 @@ describe("#2269 REST /api/donations (U)", () => {
         }),
       ],
     });
-    expect("status" in body.donations[0]!).toBe(false);
+
+    if (!isRecord(body) || !Array.isArray(body.donations)) {
+      throw new TypeError("Expected donations");
+    }
+
+    const first: unknown = body.donations[0];
+
+    if (!isRecord(first)) {
+      throw new TypeError("Expected a donation");
+    }
+
+    expect("status" in first).toBe(false);
     expect(
       s.requests.some((u) => u.pathname.endsWith("/rpc/donor_own_donations")),
     ).toBe(true);

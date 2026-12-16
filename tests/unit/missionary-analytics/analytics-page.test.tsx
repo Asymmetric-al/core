@@ -6,8 +6,23 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
+
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED", "false");
+});
+
+afterAll(() => vi.unstubAllEnvs());
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -17,10 +32,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: mocks.auth,
   useDonationMetrics: mocks.metrics,
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
@@ -188,9 +199,11 @@ describe("missionary analytics", () => {
     ).toEqual(["recurring", "one-time", "offline"]);
     // Each part is as wide as its share of the total.
     expect(
-      [...bar.children].map((part) =>
-        (part as HTMLElement).style.getPropertyValue("--share"),
-      ),
+      [...bar.children].map((part) => {
+        assert.instanceOf(part, HTMLElement);
+
+        return part.style.getPropertyValue("--share");
+      }),
     ).toEqual(["50%", "12.5%", "37.5%"]);
   });
 

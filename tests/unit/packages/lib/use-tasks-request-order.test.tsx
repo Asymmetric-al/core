@@ -35,10 +35,13 @@ function pendingResponse() {
 }
 
 function response(tasks: Task[]) {
-  return new Response(JSON.stringify({ tasks }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(
+    { tasks },
+    {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    },
+  );
 }
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -234,7 +237,13 @@ test("ignores an older failure while the newest refresh is pending", async () =>
   });
   await act(async () => {
     older.resolve(
-      new Response(JSON.stringify({ error: "Older failure" }), { status: 500 }),
+      Response.json(
+        { error: "Older failure" },
+        {
+          status: 500,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
+      ),
     );
     await first;
   });
@@ -264,9 +273,13 @@ test("preserves the newest error when an older success arrives afterward", async
   });
   await act(async () => {
     newer.resolve(
-      new Response(JSON.stringify({ error: "Current failure" }), {
-        status: 500,
-      }),
+      Response.json(
+        { error: "Current failure" },
+        {
+          status: 500,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
+      ),
     );
     await second;
   });

@@ -11,13 +11,17 @@ type PullRequestTrigger = {
 export function matchesPathPattern(pattern: string, file: string): boolean {
   const source = pattern
     .split(/(\*\*|\*)/)
-    .map((part) =>
-      part === "**"
-        ? ".*"
-        : part === "*"
-          ? "[^/]*"
-          : part.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&"),
-    )
+    .map((part) => {
+      if (part === "**") {
+        return ".*";
+      }
+
+      if (part === "*") {
+        return "[^/]*";
+      }
+
+      return part.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&");
+    })
     .join("");
 
   return new RegExp(`^${source}$`).test(file);

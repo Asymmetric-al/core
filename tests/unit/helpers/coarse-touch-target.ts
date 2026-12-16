@@ -12,7 +12,7 @@ interface CssNode {
   prop?: string;
   value?: string;
   parent?: CssNode;
-  walkDecls(callback: (decl: CssNode) => void): void;
+  walkDecls: (callback: (decl: CssNode) => void) => void;
 }
 
 export interface TouchTargetSizes {
@@ -25,7 +25,7 @@ const rootRequire = createRequire(path.join(repoRoot, "package.json"));
 
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
-) as { parse(css: string): CssNode };
+) as { parse: (css: string) => CssNode };
 
 const globals = postcss.parse(
   readFileSync(path.join(repoRoot, "packages/ui/styles/globals.css"), "utf-8"),
@@ -73,11 +73,13 @@ function context(decl: CssNode) {
   let selector = "";
 
   for (const part of selectors) {
-    selector = selector
-      ? part.includes("&")
-        ? part.replaceAll("&", `:is(${selector})`)
-        : `${selector} ${part}`
-      : part;
+    if (!selector) {
+      selector = part;
+    } else if (part.includes("&")) {
+      selector = part.replaceAll("&", `:is(${selector})`);
+    } else {
+      selector = `${selector} ${part}`;
+    }
   }
 
   return { selector, coarse: media.some((m) => m.includes("pointer: coarse")) };
@@ -130,8 +132,8 @@ export async function touchTargetSizes(
     const value = raw.trim();
     const token = /^var\((--[\w-]+)\)$/.exec(value);
 
-    if (token) {
-      return toPx(tokens.get(token[1]!) ?? "");
+    if (token?.[1] !== undefined) {
+      return toPx(tokens.get(token[1]) ?? "");
     }
 
     const spacing = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(value);
@@ -160,17 +162,11 @@ export async function touchTargetSizes(
 
   for (const sheet of [globals, utilities]) {
     sheet.walkDecls((decl) => {
-      const key =
-        decl.prop === "min-width"
-          ? "minWidth"
-          : decl.prop === "min-height"
-            ? "minHeight"
-            : null;
-
-      if (!key) {
+      if (decl.prop !== "min-width" && decl.prop !== "min-height") {
         return;
       }
 
+      const key = decl.prop === "min-width" ? "minWidth" : "minHeight";
       const { selector, coarse } = context(decl);
 
       if (!selector || !matches(target, selector)) {

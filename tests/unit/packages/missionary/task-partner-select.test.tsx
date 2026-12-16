@@ -18,8 +18,6 @@ import type { Task } from "../../../../packages/missionary/types";
 import type * as ComboboxModule from "@asym/ui/components/shadcn/combobox";
 import type { ComponentProps } from "react";
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
-
 const { emitChanges } = vi.hoisted(() => ({
   emitChanges: new Map<string, (value: string | null) => void>(),
 }));
@@ -96,6 +94,17 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
 );
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (input !== "/api/auth/session?profile=1") {
+        throw new Error("Unexpected task dialog request");
+      }
+
+      return Response.json({ user: null, profile: null }, { status: 401 });
+    }),
+  );
+
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),

@@ -239,7 +239,7 @@ export type WorkflowDocument = {
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
 export function parseWorkflowSource(source: string): WorkflowDocument {
   const bun = globalThis.Bun as
-    | { YAML: { parse(input: string): unknown } }
+    | { YAML: { parse: (input: string) => unknown } }
     | undefined;
 
   if (bun?.YAML) {
@@ -2168,11 +2168,8 @@ export function ciGatePolicyFailsWhenHeavyNeedsSkipped(
 
 export function ciGateFailsClosedWhenHeavyNeedsSkippedOnFork(
   job: WorkflowJob,
-  requiredNeeds?: readonly string[],
+  heavyNeedIds: readonly string[] = DEFAULT_CI_GATE_HEAVY_NEEDS,
 ): boolean {
-  const heavyNeedIds =
-    requiredNeeds === undefined ? DEFAULT_CI_GATE_HEAVY_NEEDS : requiredNeeds;
-
   if (heavyNeedIds.length === 0) {
     return false;
   }

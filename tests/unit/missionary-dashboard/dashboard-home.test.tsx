@@ -152,7 +152,28 @@ const snapshot = {
   ],
 };
 
-function setup(overrides: Record<string, unknown> = {}) {
+type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
+  support: Omit<
+    typeof snapshot.support,
+    "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
+  > & {
+    goalCurrency: string | null;
+    recurringCurrency: string | null;
+    recurringMonthlyCents: number | null;
+    monthlyPartnerCount?: number;
+  };
+  recentGifts: (Omit<(typeof snapshot.recentGifts)[number], "currency"> & {
+    currency: string | null;
+  })[];
+};
+
+function setup(
+  overrides: {
+    data?: DashboardData | undefined;
+    error?: Error;
+    isLoading?: boolean;
+  } = {},
+) {
   mocks.query.mockReturnValue({
     data: snapshot,
     isLoading: false,
@@ -184,10 +205,10 @@ function setup(overrides: Record<string, unknown> = {}) {
   });
 }
 
+const defaultProps = { missionaryId: "explicit-fixture" };
+
 function show(
-  props: React.ComponentProps<typeof DashboardHome> = {
-    missionaryId: "explicit-fixture",
-  },
+  props: React.ComponentProps<typeof DashboardHome> = defaultProps,
 ) {
   return render(
     <MotionProvider>

@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const send = vi.fn<typeof fetch>();
 
 function answer(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status });
+  return Response.json(body, {
+    status,
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+  });
 }
 
 const { fetchDonorWallet, openDonorBillingPortal } =

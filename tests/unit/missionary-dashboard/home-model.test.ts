@@ -6,6 +6,18 @@ import {
   recentGifts,
 } from "../../../packages/missionary/components/home/home-model";
 
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+
+type HomeFields = Pick<
+  MissionaryPortalSnapshot,
+  "donorRelationships" | "recentGifts"
+> & {
+  tasks: Pick<
+    MissionaryPortalSnapshot["tasks"][number],
+    "id" | "title" | "status" | "priority" | "due_date"
+  >[];
+};
+
 const NOW = new Date(2026, 10, 10, 12);
 
 test("retains gift currency in home cards and thank-you prompts", () => {
@@ -13,7 +25,7 @@ test("retains gift currency in home cards and thank-you prompts", () => {
     ["JPY", "¥1,000"],
     ["BHD", "BHD 1.000"],
     [null, "their gift"],
-  ]) {
+  ] as const) {
     const source = snapshot({
       recentGifts: [
         {
@@ -40,7 +52,9 @@ test("retains gift currency in home cards and thank-you prompts", () => {
   }
 });
 
-const partner = (overrides: Record<string, unknown>) => ({
+const partner = (
+  overrides: Partial<HomeFields["donorRelationships"][number]>,
+): HomeFields["donorRelationships"][number] => ({
   id: "p",
   displayName: "Partner",
   email: null,
@@ -59,7 +73,7 @@ const partner = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const snapshot = (overrides: Record<string, unknown> = {}) =>
+const snapshot = (overrides: Partial<HomeFields> = {}) =>
   ({
     donorRelationships: [
       partner({

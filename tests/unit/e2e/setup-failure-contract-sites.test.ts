@@ -1,18 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as CmsHelpers from "../../e2e/cms-skip-if-no-payload";
 import type { Page } from "@playwright/test";
 
 const pw = vi.hoisted(() => {
-  class Skipped extends Error {}
+  class SkippedError extends Error {
+    override name = "SkippedError";
+  }
 
   type Body = (fixtures: { page: unknown }) => Promise<void>;
 
   const cases = new Map<string, Body>();
 
-  const skip = vi.fn((condition?: unknown, description?: string) => {
+  const skip = vi.fn((condition?: boolean, description?: string) => {
     if (condition) {
-      throw new Skipped(String(description));
+      throw new SkippedError(String(description));
     }
   });
 
@@ -27,11 +37,11 @@ const pw = vi.hoisted(() => {
     },
   );
 
-  const expect = () => {
+  const productAssertion = () => {
     throw new Error("the setup branch reached a product assertion");
   };
 
-  return { Skipped, cases, skip, test, expect };
+  return { Skipped: SkippedError, cases, skip, test, expect: productAssertion };
 });
 
 vi.mock("@playwright/test", () => ({ test: pw.test, expect: pw.expect }));
@@ -45,7 +55,12 @@ function caseTitled(pattern: RegExp) {
   const titles = [...pw.cases.keys()].filter((title) => pattern.test(title));
   expect(titles, String(pattern)).toHaveLength(1);
 
-  return pw.cases.get(titles[0]!)!;
+  const [title] = titles;
+  assert.isDefined(title);
+  const body = pw.cases.get(title);
+  assert.isDefined(body);
+
+  return body;
 }
 
 function locator(visible: boolean) {
@@ -81,15 +96,17 @@ function webStudioPage(state: {
   } as unknown as Page;
 }
 
-async function outcome(run: () => Promise<unknown>) {
+async function outcome<Result>(run: () => Promise<Result>) {
   try {
     await run();
 
     return { kind: "passed" as const, message: "" };
   } catch (error) {
+    assert.instanceOf(error, Error);
+
     return {
       kind: error instanceof pw.Skipped ? ("skipped" as const) : "failed",
-      message: (error as Error).message,
+      message: error.message,
     };
   }
 }
@@ -174,12 +191,11 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
 });
 
 describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
-  const serverError = () =>
-    ({
-      goto: vi.fn(async () => ({ status: () => 503 })),
-      content: async () => "<html><body></body></html>",
-      locator: () => ({ innerText: async () => "" }),
-    }) as unknown as Page;
+  const serverError = () => ({
+    goto: vi.fn(async () => ({ status: () => 503 })),
+    content: async () => "<html><body></body></html>",
+    locator: () => ({ innerText: async () => "" }),
+  });
 
   it("skips without the CMS flag, even under CI, and fails with the flag before any isolation assertion", async () => {
     await import("../../e2e/cms-tenant-isolation.spec");
@@ -222,7 +238,7 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
       on: vi.fn(),
       waitForResponse: vi.fn(),
       goto,
-    } as unknown as Page;
+    };
 
     return { page, goto };
   };

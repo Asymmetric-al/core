@@ -28,7 +28,7 @@ vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-const tasks: Task[] = [
+const tasks: [Task, ...Task[]] = [
   {
     id: "a",
     title: "Call Anna",
@@ -78,13 +78,13 @@ const tasks: Task[] = [
 const fetchMock = vi.fn<typeof fetch>();
 
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
-async function loadedTasks(rows = tasks) {
+async function loadedTasks(rows: Task[] = tasks) {
   fetchMock.mockResolvedValueOnce(json({ tasks: rows }));
   const hook = renderHook(() => useTasks({ autoFetch: false }));
   await act(async () => {
@@ -233,21 +233,21 @@ test("does not submit a missing task", async () => {
 test("persists a filtered move after the last shown sibling in the full column", async () => {
   const rows: Task[] = [
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "a",
       title: "Visible A",
       task_type: "call",
       sort_key: 100,
     },
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "b",
       title: "Hidden B",
       task_type: "email",
       sort_key: 200,
     },
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "c",
       title: "Visible C",
       task_type: "call",
@@ -425,7 +425,7 @@ test.each(
   "preserves $name through the $filter filter and actual HTTP hook",
   async (scenario) => {
     const rows: Task[] = scenario.rows.map((row) => ({
-      ...tasks[0]!,
+      ...tasks[0],
       id: row.id,
       title: `${row.shown ? "Shown" : "Hidden"} ${row.id}`,
       task_type: row.shown ? "call" : "email",

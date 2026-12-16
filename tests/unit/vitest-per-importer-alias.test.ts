@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { isString } from "./helpers/workflow-values";
 import {
   discoverAtAliasWorkspaces,
   findWorkspaceForImporter,
@@ -15,7 +16,15 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const tempDirs: string[] = [];
 
-function makeFixtureRoot(workspaces: Record<string, object | string>): string {
+type FixtureConfig =
+  | string
+  | {
+      compilerOptions: { paths?: { "@/*": string[] }; strict?: boolean };
+    };
+
+function makeFixtureRoot(
+  workspaces: Record<`${"apps" | "packages"}/${string}`, FixtureConfig>,
+): string {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "at-alias-"));
   tempDirs.push(fixtureRoot);
 
@@ -23,8 +32,7 @@ function makeFixtureRoot(workspaces: Record<string, object | string>): string {
     const workspaceDir = path.join(fixtureRoot, workspacePath);
     fs.mkdirSync(workspaceDir, { recursive: true });
 
-    const content =
-      typeof tsconfig === "string" ? tsconfig : JSON.stringify(tsconfig);
+    const content = isString(tsconfig) ? tsconfig : JSON.stringify(tsconfig);
 
     fs.writeFileSync(path.join(workspaceDir, "tsconfig.json"), content);
   }

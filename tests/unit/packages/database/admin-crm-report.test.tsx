@@ -34,7 +34,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 }
 
 function reportFetch() {
-  return vi.fn(async (input: RequestInfo | URL) => {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
 
     return {
@@ -131,7 +131,7 @@ describe("useAdminCrmReport", () => {
     const fetchMock = reportFetch();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: string | URL) => {
         if (new URL(String(input), "http://x").searchParams.has("dateFrom")) {
           await new Promise<void>((resolve) => {
             release = resolve;

@@ -204,7 +204,7 @@ describe("qa smoke preview deployment workflow", () => {
   });
 
   it("keeps the per-pull-request group, which cancels, for pull requests without a migration", () => {
-    const deployJobText = workflow.replace(/\n  preview-database:.*$/su, "");
+    const deployJobText = workflow.replace(/\n {2}preview-database:.*$/su, "");
     expect(workflow).not.toMatch(/^concurrency:/m);
     expect(deployJobText).toContain(
       `group: qa-smoke-preview-\${{ github.event.pull_request.number || inputs.pr_number }}`,

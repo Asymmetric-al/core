@@ -18,7 +18,11 @@ const RECORDS = [
 
 function recordsFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = new URL(String(input), "http://localhost");
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      "http://localhost",
+    );
+
     const statuses = url.searchParams.getAll("status");
 
     const rows = statuses.length
@@ -45,7 +49,10 @@ class CaptureErrors extends React.Component<
   { children: React.ReactNode; errors: Error[] },
   BoundaryState
 > {
-  state: BoundaryState = { error: null };
+  constructor(props: { children: React.ReactNode; errors: Error[] }) {
+    super(props);
+    this.state = { error: null };
+  }
 
   static getDerivedStateFromError(error: Error): BoundaryState {
     return { error };
@@ -85,7 +92,7 @@ async function expectRows(
   });
 }
 
-let consoleError: ReturnType<typeof vi.spyOn>;
+let consoleError: { mockRestore: () => void };
 
 beforeEach(() => {
   getQueryClient().clear();
@@ -222,6 +229,7 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     expect(entries()).toHaveLength(2);
     expect(entries().at(-1)?.queryKey).toBe(raw);
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 
   it("returns to every record when a column filter is cleared", async () => {
@@ -241,6 +249,7 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await expectRows(rows, errors, ["rec-1"]);
     act(() => result.current.onFiltersChange([]));
     await expectRows(rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 
   it("goes back to a filter it already showed", async () => {
@@ -261,6 +270,7 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await expectRows(rows, errors, ["rec-1"]);
     act(() => result.current.onFiltersChange(LAPSED));
     await expectRows(rows, errors, ["rec-2", "rec-4"]);
+    expect(errors).toEqual([]);
   });
 
   it("mounts again over cached records without inserting a row twice", async () => {
@@ -284,5 +294,6 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     });
 
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../fixtures/auth-memberships";
 
+import type * as RequestSessionModule from "../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../packages/auth/context";
 import type { AuthContext } from "../../packages/auth/context";
 
@@ -21,7 +22,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<typeof RequestSessionModule>()),
     createRequestSessionClient: async () => ({
       rpc: mocks.rpc,
       from: mocks.from,

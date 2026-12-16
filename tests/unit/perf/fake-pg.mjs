@@ -7,8 +7,12 @@ if (new URL(origin).hostname !== "127.0.0.1") {
 }
 
 class Client {
-  async connect() {}
-  async end() {}
+  connect() {
+    return Promise.resolve();
+  }
+  end() {
+    return Promise.resolve();
+  }
   async query(sql) {
     const path = sql.includes("platform.environment_kind")
       ? "/marker"

@@ -1,11 +1,12 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { isString } from "../helpers/workflow-values";
 import defaultConfig, {
   getDefaultProjectTestIgnore,
 } from "../../../playwright.config";
@@ -59,14 +60,24 @@ describe("the on-mode proof runs only through its own command and configuration"
     expect(getDefaultProjectTestIgnore(true)).toContain(PROOF_SPECS);
     expect(getDefaultProjectTestIgnore(false)).toContain(PROOF_SPECS);
 
-    for (const project of defaultConfig.projects ?? []) {
-      if (project.testMatch) {
-        expect(JSON.stringify(project.testMatch), project.name).not.toMatch(
-          /n2-on/,
-        );
-      } else {
-        expect(project.testIgnore, project.name).toContain(PROOF_SPECS);
-      }
+    const projects = defaultConfig.projects ?? [];
+
+    const explicit = projects.filter(
+      (project) => project.testMatch !== undefined && project.testMatch !== "",
+    );
+
+    const implicit = projects.filter(
+      (project) => project.testMatch === undefined || project.testMatch === "",
+    );
+
+    for (const project of explicit) {
+      expect(JSON.stringify(project.testMatch), project.name).not.toMatch(
+        /n2-on/,
+      );
+    }
+
+    for (const project of implicit) {
+      expect(project.testIgnore, project.name).toContain(PROOF_SPECS);
     }
   });
 
@@ -91,11 +102,15 @@ describe("the on-mode proof runs only through its own command and configuration"
   });
 
   it("is started only by its package script", () => {
-    const scripts = (
-      JSON.parse(
-        readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
-      ) as { scripts: Record<string, string> }
-    ).scripts;
+    const { scripts } = z
+      .object({
+        scripts: z.record(z.string(), z.string()),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
+        ),
+      );
 
     expect(
       Object.entries(scripts).filter(([, command]) =>
@@ -298,7 +313,13 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     await new Promise<void>((resolve) => {
       holder.listen(0, "localhost", () => resolve());
     });
-    const { port } = holder.address() as AddressInfo;
+    const address = holder.address();
+
+    if (address === null || isString(address)) {
+      throw new Error("Expected the loopback listener to have a TCP address");
+    }
+
+    const { port } = address;
     await expect(assertPortsFree([port])).rejects.toThrow(
       new RegExp(`port ${port} is in use`),
     );

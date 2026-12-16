@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { z } from "zod";
 
 import { loadFixture } from "./load-fixture";
 
@@ -54,7 +55,14 @@ async function command(database: string, extra: string[] = []) {
     child.once("close", resolve);
   });
 
-  return { code, stdout, stderr, report: JSON.parse(stdout) };
+  const report = z
+    .looseObject({
+      breaches: z.array(z.string()).optional(),
+      thumbnails: z.number().optional(),
+    })
+    .parse(JSON.parse(stdout));
+
+  return { code, stdout, stderr, report };
 }
 
 test("refuses a shared remote counter before requesting the origin and redacts the target", async () => {

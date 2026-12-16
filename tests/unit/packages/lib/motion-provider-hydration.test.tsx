@@ -10,9 +10,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
 import { MotionPreset } from "../../../../packages/ui/components/primitives/motion-preset";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ANSWER = "Every gift is received and receipted.";
 

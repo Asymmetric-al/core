@@ -121,7 +121,7 @@ export function createReleaseSandbox({
   const bunLog = path.join(root, "bun.log");
   const gitLog = path.join(root, "git.log");
 
-  const env: Record<string, string> = {
+  const env = {
     PATH: bin,
     HOME: root,
     GIT_CONFIG_NOSYSTEM: "1",

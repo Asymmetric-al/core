@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
+import { z } from "zod";
 
 import { observeDirectoryPrefetch } from "./browser-prefetch.mjs";
 import { directoryPath } from "./directory";
@@ -9,7 +10,15 @@ import { seedDirectory } from "./seed-directory";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import { releaseOrigin } from "../e2e/helpers/public-release";
 
-import type { runLoad } from "./load";
+const reads = z.object({ readsPerRequest: z.number() });
+
+const loadReport = z.object({
+  passed: z.boolean(),
+  thumbnails: z.number(),
+  page: z.object({ admitted: reads }),
+  image: reads,
+  prefetch: reads,
+});
 
 test("the directory meets its budgets before and after withdrawal with one admission read per page", async ({
   page,
@@ -44,7 +53,7 @@ test("the directory meets its budgets before and after withdrawal with one admis
 
     process.stdout.write(live.stdout ?? "");
     expect(live.status, live.stderr || live.error?.message).toBe(0);
-    const report: Awaited<ReturnType<typeof runLoad>> = JSON.parse(live.stdout);
+    const report = loadReport.parse(JSON.parse(live.stdout));
     expect(report.passed).toBe(true);
     expect(report.thumbnails).toBe(24);
     expect(report.page.admitted.readsPerRequest).toBe(1);

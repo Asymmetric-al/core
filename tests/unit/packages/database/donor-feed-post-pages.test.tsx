@@ -23,7 +23,10 @@ function respondWith(pages: { id: string }[][]) {
 
     const page = pages[offset / DONOR_FEED_PAGE_SIZE] ?? [];
 
-    return new Response(JSON.stringify({ posts: page }), { status: 200 });
+    return Response.json(
+      { posts: page },
+      { status: 200, headers: { "content-type": "text/plain;charset=UTF-8" } },
+    );
   });
 
   vi.stubGlobal("fetch", fetchMock);
@@ -92,7 +95,8 @@ describe("useDonorFeedPostPages", () => {
       post(i),
     );
 
-    const last = full.at(-1)!;
+    const last = full.at(-1);
+    assert.isDefined(last);
     // Newest first, by offset: an update published after the first page
     // loaded moves that page's last update to the start of the next one.
     respondWith([full, [last, post(100)]]);
@@ -122,7 +126,10 @@ describe("useDonorFeedPostPages", () => {
       const { result } = renderPages();
       await waitFor(() => expect(result.current.data).toHaveLength(1));
       fetchMock.mockResolvedValue(
-        new Response(JSON.stringify({ error: "Denied" }), { status }),
+        Response.json(
+          { error: "Denied" },
+          { status, headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
       );
       await act(async () => {
         await client.refetchQueries({ queryKey: [DONOR_FEED_POSTS_QUERY_KEY] });
@@ -247,9 +254,13 @@ describe("useDonorFeedPostPages", () => {
 
     await act(async () => {
       answer(
-        new Response(JSON.stringify({ posts: [post(1), post(2)] }), {
-          status: 200,
-        }),
+        Response.json(
+          { posts: [post(1), post(2)] },
+          {
+            status: 200,
+            headers: { "content-type": "text/plain;charset=UTF-8" },
+          },
+        ),
       );
     });
     await waitFor(() => expect(result.current.isFetching).toBe(false));

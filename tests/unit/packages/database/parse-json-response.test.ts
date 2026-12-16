@@ -4,7 +4,7 @@ import { parseJsonResponse } from "../../../../packages/database/http/parse-json
 import { readErrorMessage } from "../../../../packages/lib/http/fetch-result";
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -14,19 +14,21 @@ describe("packages/database parseJsonResponse", () => {
   it("checks response.ok before reading the body", async () => {
     const events: string[] = [];
 
-    const response = {
-      get ok() {
+    class ObservedResponse extends Response {
+      override get ok() {
         events.push("ok");
 
-        return false;
-      },
-      status: 403,
-      async json() {
+        return super.ok;
+      }
+
+      override async json() {
         events.push("json");
 
         return { error: "Nope" };
-      },
-    } as Response;
+      }
+    }
+
+    const response = new ObservedResponse(null, { status: 403 });
 
     await expect(parseJsonResponse(response)).rejects.toThrow("Nope");
     expect(events).toEqual(["ok", "json"]);

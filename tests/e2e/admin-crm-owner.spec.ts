@@ -193,7 +193,7 @@ test.describe("CRM touch controls", () => {
     await page.route("**/api/admin/crm/records?*", (route) =>
       route.fulfill({ json: list(row) }),
     );
-    const scripts = Promise.withResolvers<void>();
+    const scripts = Promise.withResolvers<undefined>();
     await page.route(
       (url) => url.pathname.endsWith(".js"),
       async (route) => {
@@ -217,7 +217,7 @@ test.describe("CRM touch controls", () => {
         )
         .toBeVisible({ timeout: 2000 });
     } finally {
-      scripts.resolve();
+      scripts.resolve(undefined);
     }
 
     await expect(

@@ -9,14 +9,15 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const require = createRequire(import.meta.url);
 const playwrightModule = require.resolve("@playwright/test");
 const playwrightCli = require.resolve("@playwright/test/cli");
-const smokeConfig = resolve("playwright.development-smoke.config.ts");
+const smokeConfig = path.resolve("playwright.development-smoke.config.ts");
 
 const sentinels = {
   email: "artifact+canary@example.test",
@@ -25,15 +26,18 @@ const sentinels = {
 };
 
 function createFailingFixture(directory: string, encoded = false) {
-  writeFileSync(join(directory, "package.json"), '{"private":true}\n');
+  writeFileSync(path.join(directory, "package.json"), '{"private":true}\n');
   writeFileSync(
-    join(directory, "playwright.config.ts"),
+    path.join(directory, "playwright.config.ts"),
     `import config from ${JSON.stringify(smokeConfig)};
 export default { ...config, testDir: ${JSON.stringify(directory)} };`,
   );
-  writeFileSync(join(directory, "outside-evidence.txt"), sentinels.password);
   writeFileSync(
-    join(directory, "admin.artifact-path.spec.ts"),
+    path.join(directory, "outside-evidence.txt"),
+    sentinels.password,
+  );
+  writeFileSync(
+    path.join(directory, "admin.artifact-path.spec.ts"),
     `import playwright from ${JSON.stringify(playwrightModule)};
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -100,7 +104,7 @@ function runFixture(
     QA_TEST_EMAIL: sentinels.email,
     QA_TEST_PASSWORD: sentinels.password,
     VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: sentinels.bypass,
-    OUTSIDE_EVIDENCE_PATH: join(directory, "outside-evidence.txt"),
+    OUTSIDE_EVIDENCE_PATH: path.join(directory, "outside-evidence.txt"),
   };
 
   // Never inherit real QA or provider credentials into the subprocess.
@@ -133,7 +137,7 @@ function runFixture(
       playwrightCli,
       "test",
       "--config",
-      join(directory, "playwright.config.ts"),
+      path.join(directory, "playwright.config.ts"),
       "--project",
       "development-admin",
     ],
@@ -152,16 +156,16 @@ function runFixture(
     expect(result.stdout + result.stderr).not.toContain(secret);
   }
 
-  expect(readFileSync(join(directory, "outside-evidence.txt"), "utf-8")).toBe(
-    sentinels.password,
-  );
+  expect(
+    readFileSync(path.join(directory, "outside-evidence.txt"), "utf-8"),
+  ).toBe(sentinels.password);
 }
 
 function files(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
+    const file = path.join(directory, entry.name);
 
-    return entry.isDirectory() ? files(path) : [path];
+    return entry.isDirectory() ? files(file) : [file];
   });
 }
 
@@ -171,16 +175,19 @@ function expectSafeArtifacts(
   output: string,
   encoded = false,
 ) {
-  const reportDirectory = resolve(directory, report);
-  const outputDirectory = resolve(directory, output);
-  expect(existsSync(join(reportDirectory, "sanitized/index.html"))).toBe(true);
+  const reportDirectory = path.resolve(directory, report);
+  const outputDirectory = path.resolve(directory, output);
+  expect(existsSync(path.join(reportDirectory, "sanitized/index.html"))).toBe(
+    true,
+  );
   const paths = [...files(reportDirectory), ...files(outputDirectory)];
 
   // Reject opaque binary/compressed attachments instead of trusting a raw grep.
-  for (const path of paths) {
-    expect([".html", ".json", ".md"]).toContain(extname(path));
-    const contents = readFileSync(path, "utf-8");
-    expect(contents).not.toMatch(/<script|data:|base64|PK\u0003\u0004/u);
+  for (const file of paths) {
+    expect([".html", ".json", ".md"]).toContain(path.extname(file));
+    const contents = readFileSync(file, "utf-8");
+    expect(contents).not.toMatch(/<script|data:|base64/u);
+    expect(contents).not.toContain("PK\u0003\u0004");
 
     for (const secret of Object.values(sentinels)) {
       expect(contents).not.toContain(secret);
@@ -192,13 +199,25 @@ function expectSafeArtifacts(
     expect(contents).not.toContain("?token=");
   }
 
-  const bundle = JSON.parse(
-    readFileSync(join(reportDirectory, "sanitized/results.json"), "utf-8"),
-  );
+  const bundle = z
+    .object({
+      status: z.string(),
+      tests: z.array(z.looseObject({ duration: z.number() })),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          path.join(reportDirectory, "sanitized/results.json"),
+          "utf-8",
+        ),
+      ),
+    );
 
   expect(bundle.status).toBe("failed");
   expect(bundle.tests).toHaveLength(1);
-  expect(bundle.tests[0]).toMatchObject({
+  const [record] = bundle.tests;
+  assert.isDefined(record);
+  expect(record).toMatchObject({
     title: "preserves a failed auth check with safe evidence",
     project: "development-admin",
     status: "failed",
@@ -231,17 +250,17 @@ function expectSafeArtifacts(
           ],
     },
   });
-  expect(bundle.tests[0].duration).toBeGreaterThan(0);
-  const evidence = paths.filter((path) => path.endsWith("evidence.json"));
+  expect(record.duration).toBeGreaterThan(0);
+  const evidence = paths.filter((file) => file.endsWith("evidence.json"));
   expect(evidence).toHaveLength(1);
   const evidence1 = evidence[0];
   assert.isDefined(evidence1);
-  expect(JSON.parse(readFileSync(evidence1, "utf-8"))).toEqual(bundle.tests[0]);
+  expect(JSON.parse(readFileSync(evidence1, "utf-8"))).toEqual(record);
 }
 
 describe("development smoke artifact output", () => {
   it("redacts URL and base64 canaries placed in retained fields", () => {
-    const directory = mkdtempSync(join(tmpdir(), "core-smoke-encoded-"));
+    const directory = mkdtempSync(path.join(tmpdir(), "core-smoke-encoded-"));
 
     try {
       createFailingFixture(directory, true);
@@ -259,33 +278,33 @@ describe("development smoke artifact output", () => {
 
   it("leaves no uploadable bundle when reporter completion fails", () => {
     const directory = mkdtempSync(
-      join(tmpdir(), "core-smoke-reporter-failure-"),
+      path.join(tmpdir(), "core-smoke-reporter-failure-"),
     );
 
     try {
       createFailingFixture(directory);
       writeFileSync(
-        join(directory, "crashing-reporter.ts"),
-        `import SafeReporter from ${JSON.stringify(resolve("tests/e2e/development-smoke/safe-reporter.ts"))};
+        path.join(directory, "crashing-reporter.ts"),
+        `import SafeReporter from ${JSON.stringify(path.resolve("tests/e2e/development-smoke/safe-reporter.ts"))};
 export default class extends SafeReporter { onEnd() { throw new Error("Controlled reporter completion failure"); } }`,
       );
       writeFileSync(
-        join(directory, "playwright.config.ts"),
+        path.join(directory, "playwright.config.ts"),
         `import config from ${JSON.stringify(smokeConfig)};
-export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JSON.stringify(join(directory, "crashing-reporter.ts"))},{outputFolder:"playwright-report/pr-preview-smoke-admin"}]]};`,
+export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JSON.stringify(path.join(directory, "crashing-reporter.ts"))},{outputFolder:"playwright-report/pr-preview-smoke-admin"}]]};`,
       );
       runFixture(directory, {
         report: "playwright-report/pr-preview-smoke-admin",
         output: "test-results/pr-preview-smoke-admin",
       });
       expect(
-        files(join(directory, "test-results")).some((path) =>
-          readFileSync(path, "utf-8").includes(sentinels.password),
+        files(path.join(directory, "test-results")).some((file) =>
+          readFileSync(file, "utf-8").includes(sentinels.password),
         ),
       ).toBe(true);
       expect(
         existsSync(
-          join(
+          path.join(
             directory,
             "playwright-report/pr-preview-smoke-admin/sanitized/index.html",
           ),
@@ -293,7 +312,7 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
       ).toBe(false);
       expect(
         existsSync(
-          join(
+          path.join(
             directory,
             "playwright-report/pr-preview-smoke-admin/sanitized/results.json",
           ),
@@ -310,19 +329,21 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
   ])(
     "rejects workspace output roots before startup cleanup: %j",
     (override) => {
-      const directory = mkdtempSync(join(tmpdir(), "core-smoke-root-guard-"));
+      const directory = mkdtempSync(
+        path.join(tmpdir(), "core-smoke-root-guard-"),
+      );
 
       try {
         createFailingFixture(directory);
 
         const config = readFileSync(
-          join(directory, "playwright.config.ts"),
+          path.join(directory, "playwright.config.ts"),
           "utf-8",
         );
 
         runFixture(directory, override, false);
         expect(
-          readFileSync(join(directory, "playwright.config.ts"), "utf-8"),
+          readFileSync(path.join(directory, "playwright.config.ts"), "utf-8"),
         ).toBe(config);
       } finally {
         rmSync(directory, { recursive: true, force: true });
@@ -332,7 +353,9 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
   );
 
   it("retains safe failures from separate workflow-selected surface paths", () => {
-    const directory = mkdtempSync(join(tmpdir(), "core-preview-artifacts-"));
+    const directory = mkdtempSync(
+      path.join(tmpdir(), "core-preview-artifacts-"),
+    );
 
     try {
       createFailingFixture(directory);
@@ -358,7 +381,7 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
 
   it("keeps safe local defaults when overrides are blank", () => {
     const directory = mkdtempSync(
-      join(tmpdir(), "core-development-artifacts-"),
+      path.join(tmpdir(), "core-development-artifacts-"),
     );
 
     try {

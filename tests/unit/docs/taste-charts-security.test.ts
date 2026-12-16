@@ -18,7 +18,7 @@ type ChartApi = {
       format: (value: number) => string;
       tickFormat: (value: number) => string;
     },
-  ) => unknown;
+  ) => void;
   ring: (
     el: HTMLElement,
     options: { value: number; label: string; sub: string },
@@ -59,7 +59,7 @@ function chart() {
   }
 
   const el = document.createElement("div");
-  document.body.appendChild(el);
+  document.body.append(el);
   Object.defineProperty(el, "clientWidth", { value: 600 });
 
   return { charts: chartWindow.Charts, el };

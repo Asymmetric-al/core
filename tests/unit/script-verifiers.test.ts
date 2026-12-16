@@ -13,6 +13,7 @@ import {
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
@@ -849,10 +850,10 @@ describe("sync-agent-skills", () => {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "vitest");
       await expect(
         access(path.join(runtimeSkillRoot, "GENERATION.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         access(path.join(runtimeSkillRoot, "references/core-cli.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         readFile(path.join(runtimeSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toContain("description: Core Vitest");
@@ -912,7 +913,7 @@ describe("sync-agent-skills", () => {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "sample-skill");
       await expect(
         access(path.join(runtimeSkillRoot, "STALE.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         readFile(path.join(runtimeSkillRoot, "CURRENT.md"), "utf-8"),
       ).resolves.toBe("current companion\n");
@@ -967,7 +968,7 @@ describe("sync-agent-skills", () => {
 
       await expect(
         access(path.join(mirrorSkillRoot, "STALE.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         readFile(path.join(mirrorSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toBe(
@@ -1026,7 +1027,7 @@ describe("sync-agent-skills", () => {
 
       await expect(
         access(path.join(retiredSkillRoot, "SKILL.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
@@ -1398,14 +1399,14 @@ describe("refresh-upstream-skills", () => {
           CORE_SKILLS_FAIL_REFRESH_STAGING_COPY_ONCE: "1",
         },
       ),
-    ).toThrow();
+    ).toThrow(/simulated staging copy failure/);
 
     await expect(
       readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Existing skill");
     await expect(
       access(path.join(canonicalRoot, "PARTIAL.md")),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/ENOENT/);
   });
 
   it("does not treat destination collisions as cross-device refresh moves", async () => {
@@ -1535,7 +1536,9 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(path.join(backupRoot, "KEEP.md"), "utf-8"),
     ).resolves.toBe("keep backup\n");
-    await expect(access(path.join(backupRoot, "SKILL.md"))).rejects.toThrow();
+    await expect(access(path.join(backupRoot, "SKILL.md"))).rejects.toThrow(
+      /ENOENT/,
+    );
   });
 
   it("fails a focused Emil Kowalski refresh before mutation when a source is missing", async () => {
@@ -2913,16 +2916,20 @@ describe("data-boundary-check", () => {
 
       expect(copied).toContain("pragma: allowlist secret");
 
-      const jsonCopy = JSON.parse(
-        await readFile(
-          path.join(
-            tempRoot,
-            runtimeRoot,
-            "claude-handoff/assets/examples.json",
+      const jsonCopy = z
+        .object({ input: z.string() })
+        .parse(
+          JSON.parse(
+            await readFile(
+              path.join(
+                tempRoot,
+                runtimeRoot,
+                "claude-handoff/assets/examples.json",
+              ),
+              "utf-8",
+            ),
           ),
-          "utf-8",
-        ),
-      );
+        );
 
       expect(jsonCopy.input).toBe(originalJsonInput);
       expect(jsonCopy.input).not.toContain("pragma: allowlist secret");

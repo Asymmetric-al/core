@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { useDonationMetrics } from "@asym/lib/hooks/use-donation-metrics";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
@@ -35,7 +36,7 @@ const NOT_SET_UP_BODY = {
 };
 
 const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -112,10 +113,12 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
   });
 
   it("fix round C5: the pages' query client never retries the not-set-up answer, and still retries a failure (red: three retries, about seven seconds, before the notice)", () => {
-    const retry = getQueryClient().getDefaultOptions().queries?.retry as (
-      failures: number,
-      error: unknown,
-    ) => boolean;
+    const retry = z
+      .function({
+        input: [z.number(), z.instanceof(Error)],
+        output: z.boolean(),
+      })
+      .parse(getQueryClient().getDefaultOptions().queries?.retry);
 
     expect(
       retry(

@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -70,11 +71,11 @@ const LIVE_INSTRUCTION_GLOBS = [
 ] as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
 function walkMarkdownFiles(relativeDir: string): string[] {
-  const absoluteDir = join(REPO_ROOT, relativeDir);
+  const absoluteDir = path.join(REPO_ROOT, relativeDir);
 
   if (!existsSync(absoluteDir)) {
     return [];
@@ -84,7 +85,7 @@ function walkMarkdownFiles(relativeDir: string): string[] {
 
   const visit = (current: string, relative: string) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const nextAbsolute = join(current, entry.name);
+      const nextAbsolute = path.join(current, entry.name);
       const nextRelative = relative ? `${relative}/${entry.name}` : entry.name;
 
       if (entry.isDirectory()) {
@@ -105,10 +106,12 @@ function walkMarkdownFiles(relativeDir: string): string[] {
 
 describe("OpenSpec pin and local CLI", () => {
   it("pins @fission-ai/openspec exactly at the reviewed stable version", () => {
-    const packageJson = JSON.parse(readRepoFile("package.json")) as {
-      scripts: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
+    const packageJson = z
+      .object({
+        scripts: z.record(z.string(), z.string()),
+        devDependencies: z.record(z.string(), z.string()),
+      })
+      .parse(JSON.parse(readRepoFile("package.json")));
 
     expect(packageJson.devDependencies["@fission-ai/openspec"]).toBe(
       PINNED_OPENSPEC_VERSION,
@@ -135,13 +138,14 @@ describe("OpenSpec pin and local CLI", () => {
       `reviewedCommit: "${PINNED_OPENSPEC_COMMIT}"`,
     );
 
-    const selected = refreshScript.match(
-      /const openspecSkillNames = \[([\s\S]*?)\];/,
+    const selected = /const openspecSkillNames = \[([\s\S]*?)\];/.exec(
+      refreshScript,
     );
 
     expect(selected).not.toBeNull();
+    assert.isDefined(selected?.[1]);
     expect(
-      [...selected![1].matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+      [...selected[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]),
     ).toEqual(SELECTED_OPENSPEC_SKILLS);
   });
 });
@@ -151,19 +155,19 @@ describe("OpenSpec current-instruction hygiene", () => {
     const livePaths = [
       ...LIVE_INSTRUCTION_GLOBS,
       ...walkMarkdownFiles("docs/ai/skills").filter(
-        (path) =>
-          path.startsWith("docs/ai/skills/openspec/") ||
-          path.includes("openspec-"),
+        (entry) =>
+          entry.startsWith("docs/ai/skills/openspec/") ||
+          entry.includes("openspec-"),
       ),
       ...walkMarkdownFiles("openspec/changes").filter(
-        (path) => !path.includes("/archive/"),
+        (entry) => !entry.includes("/archive/"),
       ),
     ];
 
     const offenders: string[] = [];
 
     for (const relativePath of livePaths) {
-      if (!existsSync(join(REPO_ROOT, relativePath))) {
+      if (!existsSync(path.join(REPO_ROOT, relativePath))) {
         continue;
       }
 
@@ -248,7 +252,7 @@ describe("OpenSpec skill provenance", () => {
     for (const root of ["docs/ai/skills", ...GENERATED_SKILL_ROOTS]) {
       expect(
         existsSync(
-          join(REPO_ROOT, root, "openspec/references/without-skills.md"),
+          path.join(REPO_ROOT, root, "openspec/references/without-skills.md"),
         ),
       ).toBe(false);
     }
@@ -270,10 +274,24 @@ describe("OpenSpec skill provenance", () => {
 
     const routes = [
       ...operative.matchAll(/^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|$/gm),
-    ].map((row) => row[1]);
+    ].map((row) => {
+      assert.isDefined(row[1]);
 
-    expect(routes.sort()).toEqual(
-      SELECTED_OPENSPEC_SKILLS.filter((name) => name !== "openspec").sort(),
+      return row[1];
+    });
+
+    const compare = (a: string, b: string) => {
+      if (a === b) {
+        return 0;
+      }
+
+      return a < b ? -1 : 1;
+    };
+
+    expect(routes.sort(compare)).toEqual(
+      SELECTED_OPENSPEC_SKILLS.filter((name) => name !== "openspec").sort(
+        compare,
+      ),
     );
     expect(operative).toContain("one artifact at a time");
     expect(operative).toContain("archive one named, accepted change at a time");
@@ -407,21 +425,27 @@ describe("OpenSpec skill provenance", () => {
   );
 
   it("records the pinned source review for the eight OpenSpec skills in the source audit", () => {
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      skills: {
-        name: string;
-        examinedRef: string;
-        lockHash: string;
-        adaptations: string[];
-        reviewEvidence: { examinedRef: string }[];
-      }[];
-    };
+    const audit = z
+      .object({
+        skills: z.array(
+          z.object({
+            name: z.string(),
+            examinedRef: z.string().nullish(),
+            lockHash: z.string().nullish(),
+            adaptations: z.array(z.string()),
+            reviewEvidence: z.array(
+              z.object({ examinedRef: z.string().nullish() }),
+            ),
+          }),
+        ),
+      })
+      .parse(JSON.parse(readRepoFile("docs/ai/skill-source-audit.json")));
 
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<string, { computedHash: string } | undefined>;
-    };
+    const lock = z
+      .object({
+        skills: z.record(z.string(), z.object({ computedHash: z.string() })),
+      })
+      .parse(JSON.parse(readRepoFile("skills-lock.json")));
 
     for (const skillName of SELECTED_OPENSPEC_SKILLS) {
       const record = audit.skills.find((skill) => skill.name === skillName);
@@ -442,12 +466,12 @@ describe("OpenSpec skill provenance", () => {
 
   it("does not import the rejected OpenSpec workflows", () => {
     for (const skillName of FORBIDDEN_OPENSPEC_SKILLS) {
-      expect(existsSync(join(REPO_ROOT, `docs/ai/skills/${skillName}`))).toBe(
-        false,
-      );
+      expect(
+        existsSync(path.join(REPO_ROOT, `docs/ai/skills/${skillName}`)),
+      ).toBe(false);
 
       for (const generatedRoot of GENERATED_SKILL_ROOTS) {
-        expect(existsSync(join(REPO_ROOT, generatedRoot, skillName))).toBe(
+        expect(existsSync(path.join(REPO_ROOT, generatedRoot, skillName))).toBe(
           false,
         );
       }

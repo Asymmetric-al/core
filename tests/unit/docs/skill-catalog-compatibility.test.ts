@@ -12,7 +12,8 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = process.cwd();
 const temporaryRoots: string[] = [];
@@ -44,9 +45,13 @@ describe("integrated catalog Core contracts", () => {
   it("uses byte-exact pinned upstream fixtures", async () => {
     const fixtureRoot = path.join(root, "tests/fixtures/skills/emil-upstream");
 
-    const provenance = JSON.parse(
-      await readFile(path.join(fixtureRoot, "provenance.json"), "utf-8"),
-    ) as { files: Record<string, string> };
+    const provenance = z
+      .object({ files: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(fixtureRoot, "provenance.json"), "utf-8"),
+        ),
+      );
 
     for (const [file, expected] of Object.entries(provenance.files)) {
       expect(
@@ -59,6 +64,8 @@ describe("integrated catalog Core contracts", () => {
   });
 
   it("resolves every relative Markdown file link in the Playwright reference pack", async () => {
+    const links: { file: string; target: string }[] = [];
+
     const visit = async (directory: string): Promise<void> => {
       for (const entry of await readdir(directory, { withFileTypes: true })) {
         const file = path.join(directory, entry.name);
@@ -69,7 +76,9 @@ describe("integrated catalog Core contracts", () => {
           const body = await readFile(file, "utf-8");
 
           for (const match of body.matchAll(/\]\(([^)]+)\)/g)) {
-            const target = match[1]!.split("#")[0]!;
+            const [, link] = match;
+            assert.isDefined(link);
+            const [target] = link.split("#");
 
             if (
               !target ||
@@ -80,16 +89,20 @@ describe("integrated catalog Core contracts", () => {
               continue;
             }
 
-            expect(
-              existsSync(path.resolve(path.dirname(file), target)),
-              `${file}: ${target}`,
-            ).toBe(true);
+            links.push({ file, target });
           }
         }
       }
     };
 
     await visit(path.join(root, "docs/ai/skills/playwright-best-practices"));
+
+    for (const { file, target } of links) {
+      expect(
+        existsSync(path.resolve(path.dirname(file), target)),
+        `${file}: ${target}`,
+      ).toBe(true);
+    }
   });
 
   it("keeps design-pack recipes within the existing UI owners", async () => {

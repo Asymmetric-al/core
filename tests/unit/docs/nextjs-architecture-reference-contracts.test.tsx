@@ -19,8 +19,14 @@ const root = "docs/ai/skills/nextjs-app-architecture/";
 const read = (file: string) => readFileSync(root + file, "utf-8");
 const load = createRequire(import.meta.url);
 
+interface RecipeExports {
+  PendingHint?: unknown;
+  OptimisticToggle?: unknown;
+  LikeButton?: unknown;
+}
+
 function recipe<Props extends object>(
-  name: string,
+  name: keyof RecipeExports,
   pending = false,
   options: { source?: string; fetch?: typeof fetch } = {},
 ) {
@@ -34,7 +40,7 @@ function recipe<Props extends object>(
     throw new Error(`Missing executable recipe: ${name}`);
   }
 
-  const exports: Record<string, unknown> = {};
+  const exports: RecipeExports = {};
 
   const compiled = ts.transpileModule(block[1], {
     compilerOptions: {
@@ -52,12 +58,15 @@ function recipe<Props extends object>(
       }
 
       if (module === "react" || module === "react/jsx-runtime") {
-        return load(module);
+        const dependency: unknown = load(module);
+
+        return dependency;
       }
 
       throw new Error(`Unexpected recipe import: ${module}`);
     },
   });
+
   const component = exports[name];
 
   if (typeof component !== "function") {
@@ -229,7 +238,7 @@ describe("Next.js architecture executable reference contracts", () => {
     };
 
     const host = ts.createCompilerHost(options);
-    const original = host.getSourceFile;
+    const original = host.getSourceFile.bind(host);
     host.getSourceFile = (file, version, onError, createNew) =>
       file === filename
         ? ts.createSourceFile(file, source, version)

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ withEve: vi.fn((config) => config) }));
+const mocks = vi.hoisted(() => ({
+  withEve: vi.fn((config: unknown) => config),
+}));
 
 vi.mock("@next/env", () => ({ loadEnvConfig: vi.fn() }));
 
