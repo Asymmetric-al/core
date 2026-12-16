@@ -2,7 +2,15 @@
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   ImportRequestError,
@@ -92,7 +100,10 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       importApi.read_import_batch({ p_batch_id: BATCH_ID, p_after: 50 }),
     ).resolves.toEqual(status());
 
-    const [input, init] = fetchMock.mock.calls[0]!;
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const request = fetchMock.mock.calls[0];
+    assert.isDefined(request);
+    const [input, init] = request;
 
     const url = new URL(input, "http://localhost");
 
@@ -121,7 +132,10 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       state: "committing",
     });
 
-    const [input, init] = fetchMock.mock.calls[0]!;
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const request = fetchMock.mock.calls[0];
+    assert.isDefined(request);
+    const [input, init] = request;
 
     expect(new URL(input, "http://localhost").pathname).toBe(
       "/api/admin/crm/imports",
@@ -191,7 +205,10 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
 
     await putImportFile(SIGNED_URL, file);
 
-    const [input, init] = fetchMock.mock.calls[0]!;
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const request = fetchMock.mock.calls[0];
+    assert.isDefined(request);
+    const [input, init] = request;
 
     expect(input).toBe(SIGNED_URL);
     expect(init.method).toBe("PUT");

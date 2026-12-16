@@ -5,7 +5,13 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { FileRow, Summary } from "@asym/database/types";
+import type {
+  FileRow,
+  ImportWorkerFileRow,
+  ImportFundFileRow,
+  ImportDonorFileRow,
+  Summary,
+} from "@asym/database/types";
 
 import {
   ADMIN_URL,
@@ -29,7 +35,7 @@ const MIGRATION = join(
   "supabase/migrations/20270242010000_al2686_wp13_people.sql",
 );
 
-type StagedRow = { row: FileRow; id: string };
+type StagedRow<Row extends FileRow = FileRow> = { row: Row; id: string };
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
@@ -200,13 +206,13 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error("reverse did not finish");
     }
 
-    async function one<T = Record<string, unknown>>(
+    async function one<T extends pg.QueryResultRow = Record<string, unknown>>(
       sql: string,
       params: unknown[],
     ): Promise<T | undefined> {
       await resetRole(db);
 
-      return (await db.query(sql, params)).rows[0] as T | undefined;
+      return (await db.query<T>(sql, params)).rows[0];
     }
 
     async function attempt(
@@ -227,8 +233,8 @@ describe.skipIf(!ADMIN_URL)(
 
     function worker(
       externalId: string,
-      extra: Partial<FileRow & { kind: "worker" }> = {},
-    ): StagedRow {
+      extra: Partial<ImportWorkerFileRow> = {},
+    ): StagedRow<ImportWorkerFileRow> {
       return {
         id: randomUUID(),
         row: {
@@ -237,11 +243,14 @@ describe.skipIf(!ADMIN_URL)(
           external_id: externalId,
           legal_name: `Legal ${externalId}`,
           ...extra,
-        } as FileRow,
+        },
       };
     }
 
-    function donor(externalId: string, email: string | null): StagedRow {
+    function donor(
+      externalId: string,
+      email: string | null,
+    ): StagedRow<ImportDonorFileRow> {
       return {
         id: randomUUID(),
         row: {
@@ -254,7 +263,10 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    function fund(externalId: string): StagedRow {
+    function fund(
+      externalId: string,
+      extra: Partial<ImportFundFileRow> = {},
+    ): StagedRow<ImportFundFileRow> {
       return {
         id: randomUUID(),
         row: {
@@ -263,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
           external_id: externalId,
           name: `Fund ${externalId}`,
           restriction_class: "purpose_restricted",
+          ...extra,
         },
       };
     }
@@ -515,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const changed: StagedRow = {
         id: giver.id,
-        row: { ...giver.row, name: "Someone else" } as FileRow,
+        row: { ...giver.row, name: "Someone else" },
       };
 
       const third = await seedCommittingBatch(w.A, "legacy-crm", [changed]);
@@ -599,16 +612,11 @@ describe.skipIf(!ADMIN_URL)(
         [{ ...worker("w-theirs"), id: theirs.worker }, "target_conflict"],
         [{ ...fund("f-theirs"), id: theirs.fund }, "target_conflict"],
         [
-          worker("w-entity", { legal_entity_id: w.B.entity } as Partial<
-            FileRow & { kind: "worker" }
-          >),
+          worker("w-entity", { legal_entity_id: w.B.entity }),
           "legal_entity_not_found",
         ],
         [
-          {
-            ...fund("f-entity"),
-            row: { ...fund("f-entity").row, legal_entity_id: w.B.entity },
-          } as StagedRow,
+          fund("f-entity", { legal_entity_id: w.B.entity }),
           "legal_entity_not_found",
         ],
       ];
