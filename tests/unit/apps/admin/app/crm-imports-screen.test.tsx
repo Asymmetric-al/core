@@ -97,6 +97,29 @@ afterEach(() => {
 });
 
 describe("AL-2686 the import screen", () => {
+  it("shows every minor unit when the dry run exceeds the safe integer range", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            expected: {
+              ...SUMMARY,
+              totals: {
+                [`${ENTITY_ID}/usd`]: "9223999999999990776",
+                [`${ENTITY_ID}/jpy`]: "9007199254740993",
+                [`${ENTITY_ID}/kwd`]: "7",
+              },
+            },
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("$92,239,999,999,999,907.76")).toBeTruthy();
+    expect(screen.getByText("¥9,007,199,254,740,993")).toBeTruthy();
+    expect(screen.getByText("KWD 0.007")).toBeTruthy();
+  });
+
   it("reads a refused batch, 403 as the route answers or 404, as not found", () => {
     expect(importNotFound(403)).toBe(true);
     expect(importNotFound(404)).toBe(true);
