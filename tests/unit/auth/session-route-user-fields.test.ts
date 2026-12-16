@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { GET } from "../../../packages/api/src/auth/session";
 
 const OTHER_ORGANIZATION = "00000000-0000-0000-0000-00000000000a";
@@ -44,7 +45,11 @@ describe("AL-2671 N6 PR 1 addendum 1, A3: the session route names the user's fie
     async (path) => {
       const response = await GET(new Request(`http://localhost:3000${path}`));
       const text = await response.text();
-      const body = JSON.parse(text) as { user: Record<string, unknown> };
+
+      const body = z
+        .object({ user: z.record(z.string(), z.string()) })
+        .parse(JSON.parse(text));
+
       expect(Object.keys(body.user).sort()).toEqual(NAMED);
       expect(body.user).toEqual({
         id: PROVIDER_USER.id,

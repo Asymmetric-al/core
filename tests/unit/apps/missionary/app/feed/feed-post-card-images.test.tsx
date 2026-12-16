@@ -4,17 +4,6 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@asym/ui/components/ministry-update", () => ({
-  MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
-  ReactionBar: () => <button type="button">Love 0</button>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
-
 const { PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
 
@@ -70,13 +59,11 @@ function post(overrides: Partial<Post>): Post {
     post_author_public_name: "Anna Lee",
     media: [],
     ...overrides,
-  } as unknown as Post;
+  };
 }
 
 const sources = () =>
-  Array.from(document.querySelectorAll("img")).map((img) =>
-    img.getAttribute("src"),
-  );
+  [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
 
 function show(entry: Post) {
   render(
@@ -96,7 +83,7 @@ test("WP7 2a: shows an update's custody photos at the missionary app's own addre
         { url: `/api/media/${PHOTO_A}`, type: "image" },
         { url: `/api/media/${PHOTO_B}?variant=w960`, type: "image" },
       ],
-    } as Partial<Post>),
+    }),
   );
   expect(sources()).toEqual([
     new URL(`/missionary/api/media/${PHOTO_A}`, document.baseURI).href,
@@ -115,7 +102,7 @@ test("WP7 2a: shows no photo frame when every photo of an update has an old web 
         { url: "https://images.unsplash.com/photo-1", type: "image" },
         { url: "https://example.test/editor-images/a.png", type: "image" },
       ],
-    } as Partial<Post>),
+    }),
   );
   expect(sources()).toEqual([]);
   expect(screen.queryByText("Photo unavailable")).toBeNull();

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import {
   FormField,
@@ -21,20 +21,22 @@ test("associates a profile field's label, help, and validation error with its co
 
   const control = screen.getByRole("textbox", { name: "First name" });
   expect(screen.getByLabelText("First name")).toBe(control);
-  expect(
-    document.getElementById(control.getAttribute("aria-describedby")!)
-      ?.textContent,
-  ).toBe("Shown to supporters");
+  const helpId = control.getAttribute("aria-describedby");
+  assert.isNotNull(helpId);
+  expect(document.getElementById(helpId)?.textContent).toBe(
+    "Shown to supporters",
+  );
   rerender(
     <FormField label="First name" error="Name is too long">
       <Input />
     </FormField>,
   );
   expect(control.getAttribute("aria-invalid")).toBe("true");
-  expect(
-    document.getElementById(control.getAttribute("aria-errormessage")!)
-      ?.textContent,
-  ).toBe("Name is too long");
+  const errorId = control.getAttribute("aria-errormessage");
+  assert.isNotNull(errorId);
+  expect(document.getElementById(errorId)?.textContent).toBe(
+    "Name is too long",
+  );
 });
 
 test("labels the native textarea through the same shared field relationships", () => {
@@ -45,10 +47,9 @@ test("labels the native textarea through the same shared field relationships", (
   );
   const control = screen.getByRole("textbox", { name: "About you" });
   expect(control.getAttribute("aria-invalid")).toBe("true");
-  expect(
-    document.getElementById(control.getAttribute("aria-describedby")!)
-      ?.textContent,
-  ).toBe("Add more detail");
+  const errorId = control.getAttribute("aria-describedby");
+  assert.isNotNull(errorId);
+  expect(document.getElementById(errorId)?.textContent).toBe("Add more detail");
 });
 
 test("exposes the selected profile preview and preserves the requested mode", () => {

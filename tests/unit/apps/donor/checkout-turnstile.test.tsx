@@ -167,16 +167,16 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
   async function loadWithoutTheApi() {
     const current = scripts();
     expect(current).toHaveLength(1);
+    const [script] = current;
+    assert.isDefined(script);
     await act(async () => {
-      const current2 = current[0];
-      assert.isDefined(current2);
-      current2.dispatchEvent(new Event("load"));
+      script.dispatchEvent(new Event("load"));
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
     });
 
-    return current[0]!;
+    return script;
   }
 
   it("a script that loads without defining the check's API is a failed load: its tag is removed and the next attempt requests the script again", async () => {

@@ -87,24 +87,25 @@ describe.each([
       const response = await proxy(request);
 
       const rewrite = response.headers.get("x-middleware-rewrite");
-
-      if (rewrite !== null) {
-        expect(new URL(rewrite, ORIGIN).origin, rewrite).toBe(ORIGIN);
-      }
-
       const location = response.headers.get("location");
 
-      if (location !== null) {
-        expect(new URL(location, ORIGIN).origin, location).toBe(ORIGIN);
+      for (const target of [rewrite, location]) {
+        if (target === null) {
+          continue;
+        }
+
+        expect(new URL(target, ORIGIN).origin, target).toBe(ORIGIN);
       }
 
       // A response that forwards the caller's cookies does so only to a
       // rewrite on this origin.
-      if (response.headers.get("x-middleware-request-cookie") !== null) {
-        expect(
-          rewrite === null || new URL(rewrite, ORIGIN).origin === ORIGIN,
-        ).toBe(true);
+      if (response.headers.get("x-middleware-request-cookie") === null) {
+        return;
       }
+
+      expect(
+        rewrite === null || new URL(rewrite, ORIGIN).origin === ORIGIN,
+      ).toBe(true);
     },
   );
 });

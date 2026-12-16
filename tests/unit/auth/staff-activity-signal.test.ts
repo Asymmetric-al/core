@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+const session = vi.hoisted(() => ({
+  rpc: vi.fn<
+    (
+      name: string,
+      args: { p_touch?: boolean; p_tenant_id?: string | null },
+    ) => Promise<{ data: object; error: null }>
+  >(),
+  signOut: vi.fn(),
+}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -263,9 +271,9 @@ const REFUSED_BEFORE_THE_CHECK = new Set([
 ]);
 
 function touches(): boolean[] {
-  return session.rpc.mock.calls
-    .filter(([name]) => name === "check_staff_session")
-    .map(([, args]) => (args as { p_touch?: boolean }).p_touch !== false);
+  return session.rpc.mock.calls.flatMap(([name, args]) =>
+    name === "check_staff_session" ? [args.p_touch !== false] : [],
+  );
 }
 
 describe.each([false, true])(
@@ -382,8 +390,8 @@ describe("a request the activity handler does not answer renews nothing", () => 
       expect(response.status).toBe(404);
       expect(touches()).not.toContain(true);
 
-      for (const [, , touch] of bearer.mock.calls) {
-        expect(touch).toBe(false);
+      for (const call of bearer.mock.calls) {
+        expect(call[2]).toBe(false);
       }
     },
   );
@@ -405,8 +413,8 @@ describe("a request the activity handler does not answer renews nothing", () => 
       );
       expect(touches()).not.toContain(true);
 
-      for (const [, , touch] of bearer.mock.calls) {
-        expect(touch).toBe(false);
+      for (const call of bearer.mock.calls) {
+        expect(call[2]).toBe(false);
       }
     },
   );

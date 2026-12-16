@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import type { ComponentType } from "react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeAll, expect, test, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };
 
@@ -192,7 +192,9 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
   state.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 

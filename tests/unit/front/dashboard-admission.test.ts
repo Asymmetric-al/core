@@ -2,7 +2,15 @@ import { randomBytes } from "node:crypto";
 
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
@@ -448,10 +456,10 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       label,
     ).toBe("one.asymmetric.al");
     const overridden = res.headers.get("x-middleware-override-headers");
-    expect(overridden, label).not.toBeNull();
-    expect(overridden!.split(","), label).toContain("host");
-    expect(overridden!.split(","), label).not.toContain(FRONT_STAMP_HEADER);
-    expect(overridden!.split(","), label).not.toContain(FRONT_ORIGIN_HEADER);
+    assert.isNotNull(overridden, label);
+    expect(overridden.split(","), label).toContain("host");
+    expect(overridden.split(","), label).not.toContain(FRONT_STAMP_HEADER);
+    expect(overridden.split(","), label).not.toContain(FRONT_ORIGIN_HEADER);
     expect(
       res.headers.get(`x-middleware-request-${FRONT_STAMP_HEADER}`),
       label,
@@ -574,7 +582,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             "x-asym-front-custom": "forged",
             "x-vercel-protection-bypass": "health-bypass",
           },
-          ...(method === "POST" ? { body: "{}" } : {}),
+          body: method === "POST" ? "{}" : undefined,
         }),
       );
 
@@ -618,7 +626,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           method,
           ...(method === "POST" || method === "PUT"
             ? { headers: { "content-type": "application/json" }, body: "{}" }
-            : {}),
+            : undefined),
         }),
       );
 
@@ -633,11 +641,11 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       "/api/cms/public/a/%2e%2e/b",
       "/api/cms/public/a%5cb",
     ]) {
-      const rawReq = {
-        method: "GET",
-        headers: new Headers(),
-        nextUrl: { pathname: unnormalized },
-      } as unknown as NextRequest;
+      const rawReq = adminRequest("/");
+      Object.defineProperty(rawReq.nextUrl, "pathname", {
+        value: unnormalized,
+        configurable: true,
+      });
 
       await expect(
         admitFromFront(rawReq, {
@@ -664,7 +672,6 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             "x-asym-front-origin": "https://evil.example.test",
             "x-vercel-protection-bypass": "health-bypass",
           },
-          ...(method === "POST" ? { body: "{}" } : {}),
         }),
       );
 
@@ -692,7 +699,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           method,
           ...(method === "POST"
             ? { headers: { "content-type": "application/json" }, body: "{}" }
-            : {}),
+            : undefined),
         }),
       );
 

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
@@ -191,6 +199,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
 
   it("home-a, a home name, refuses every account path before the lookup too", async () => {
     await expectAccountPathsRefused(HOME_A);
+    expect(state.lookupClients).toBe(0);
   });
 });
 
@@ -236,6 +245,7 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       ),
       "bare-b /checkout",
     );
+    expect(state.lookups).toEqual([BARE_B]);
   });
 
   it.each([
@@ -252,6 +262,7 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
 
       for (const path of GIVING_PATHS) {
         await expectRefused(await proxy(donorRequest(SITE_A, path)), path);
+        expect(state.sessionReads, path).toBe(0);
       }
     },
   );
@@ -278,7 +289,9 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     );
 
     expect(res.status).toBe(307);
-    const location = new URL(res.headers.get("location")!);
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    const location = new URL(redirect);
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toContain("/checkout");
   });
@@ -307,7 +320,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
                   origin: `http://${HOME_A}`,
                   "sec-fetch-site": "same-origin",
                 }
-              : {}),
+              : undefined),
           },
         }),
       );

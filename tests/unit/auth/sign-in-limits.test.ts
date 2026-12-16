@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { signInAccountKey } from "../../../packages/api/src/auth/sign-in-answers";
 import {
   clearSignInAccount,
@@ -22,9 +22,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
 const WINDOW = "2026-11-28T12:00:00+00:00";
 
 function databaseRpcRefusingBlankKeys(answer: string | null) {
-  return async (name: string, args: Record<string, unknown>) => {
-    const account = String(args.p_account ?? "").trim();
-    const address = String(args.p_address ?? "").trim();
+  return async (
+    name: string,
+    args: { p_account?: string; p_address?: string },
+  ) => {
+    const account = (args.p_account ?? "").trim();
+    const address = (args.p_address ?? "").trim();
     const needsAddress = name !== "clear_sign_in_account";
 
     if (
@@ -130,7 +133,8 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       address: "198.51.100.7",
       window,
     });
-    await settleSignInAttempt(reservation!, "accepted");
+    assert.isNotNull(reservation);
+    await settleSignInAttempt(reservation, "accepted");
     expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",

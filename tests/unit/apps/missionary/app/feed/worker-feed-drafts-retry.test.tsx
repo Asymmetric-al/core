@@ -36,7 +36,7 @@ const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -77,7 +77,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   fetchMock.mockImplementation(async (input) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : String(input);
 
     if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: [] });

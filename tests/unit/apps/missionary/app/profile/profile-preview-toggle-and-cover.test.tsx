@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 const { initialProfile } =
   await import("../../../../../../apps/missionary/app/profile/profile-model");
@@ -86,7 +86,8 @@ test("keeps the sliding pill and the quiet icon buttons", () => {
   render(<Preview onChange={vi.fn<() => void>()} />);
   const { group, mobile, desktop } = previewButtons();
   // The pill slides behind the group inside the same muted frame.
-  const frame = group.parentElement!;
+  const frame = group.parentElement;
+  assert.isNotNull(frame);
   expect(frame.className).toMatch(/\bbg-muted\b/);
   expect(frame.className).toMatch(/\brounded-lg\b/);
   expect(frame.querySelector(".bg-card.rounded-md.shadow-sm")).not.toBeNull();

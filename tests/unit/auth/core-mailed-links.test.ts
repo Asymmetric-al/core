@@ -119,7 +119,7 @@ function ask(
     role?: string;
     path?: string;
     headers?: Record<string, string>;
-    body?: Record<string, unknown>;
+    body?: { tenant: string; tenantId: string; site: string };
   } = {},
 ) {
   const host = options.host ?? "give.asymmetric.al";
@@ -235,10 +235,11 @@ describe.each([
     expect(mailedUnder()).toEqual([TENANT_A]);
     const firstCall = h.deliver.mock.calls[0];
     assert.isDefined(firstCall);
-    expect(firstCall[0]).toEqual({
+    const { requestId, ...envelope } = firstCall[0];
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT_A,
       purpose: "auth_recovery",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER, email: "person@example.test" },
     });
   });

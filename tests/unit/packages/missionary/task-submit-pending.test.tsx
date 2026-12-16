@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import type { Task } from "../../../../packages/missionary/types";
 
@@ -21,16 +21,28 @@ import type { Task } from "../../../../packages/missionary/types";
  * table write's result before.
  */
 const mutation = vi.hoisted(() => ({
-  write: vi.fn(),
-  single: vi.fn(),
+  write:
+    vi.fn<
+      (request: {
+        method: string | undefined;
+        path: string;
+        body: unknown;
+      }) => void
+    >(),
+  single:
+    vi.fn<
+      () => Promise<
+        { data: Task; error: null } | { data: null; error: { message: string } }
+      >
+    >(),
 }));
 
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" } }),
 }));
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (path: string, init: RequestInit = {}) => {
+beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     if (path.startsWith("/api/missionary/donors")) {
       return Response.json({
         donors: [{ id: "partner-1", name: "Existing partner" }],
@@ -39,25 +51,20 @@ vi.mock("@asym/database/own-api", () => ({
       });
     }
 
-    mutation.write({
-      method: init.method,
-      path,
-      body: JSON.parse(String(init.body)),
-    });
+    const body: unknown = JSON.parse(await new Response(init.body).text());
+    mutation.write({ method: init.method, path, body });
 
-    const { data, error } = (await mutation.single()) as {
-      data: unknown;
-      error: { message: string } | null;
-    };
+    const { data, error } = await mutation.single();
 
     return error
       ? Response.json({ error: error.message }, { status: 500 })
       : Response.json({ task: data });
-  },
-}));
+  });
+});
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { POST } from "../../../packages/api/src/auth/password";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
@@ -100,7 +101,7 @@ function provider(keySet: () => Response) {
       }
 
       if (url.endsWith("/auth/v1/user") && method === "PUT") {
-        saves.push(String(init?.body ?? ""));
+        saves.push(z.string().parse(init?.body ?? ""));
 
         return Response.json(USER);
       }

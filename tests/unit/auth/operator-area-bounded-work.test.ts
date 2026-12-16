@@ -59,7 +59,7 @@ const FORM_BOUND = 400;
 const CHARACTER_FACTOR = 200;
 const REPEATS = 2000;
 
-const SHAPES: [string, (repeats: number) => string][] = [
+const PATH_CASES: [string, (repeats: number) => string][] = [
   [
     "a tenant address with overlapping operator roots after decoding",
     (n) => `/${UPPER}/api/operator/%64omains${".rsc".repeat(n)}`,
@@ -121,7 +121,7 @@ const MODES = [
 function requestFor(base: string, path: string) {
   return new NextRequest(`http://${OPS}${base}${path}`, {
     headers: { host: OPS },
-    ...(base ? { nextConfig: { basePath: base } } : {}),
+    nextConfig: base ? { basePath: base } : undefined,
   });
 }
 
@@ -172,9 +172,9 @@ describe.each(MODES)(
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
     });
 
-    it.each(SHAPES)(
+    it.each(PATH_CASES)(
       `%s, ${REPEATS} times: at most ${FORM_BOUND} address calls and ${CHARACTER_FACTOR} input units passed per path unit, the same forms at twice the length`,
-      async (_shape, build) => {
+      async (_description, build) => {
         const path = build(REPEATS);
         const once = await measure(mode.base, path);
         expect(once.forms).toBeLessThanOrEqual(FORM_BOUND);

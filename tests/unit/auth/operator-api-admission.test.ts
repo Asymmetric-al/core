@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { admitOperatorArea } from "../../../packages/auth/operator-area";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
@@ -75,12 +83,12 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
         ENV,
       );
 
-      expect(response).not.toBeNull();
-      expect(response!.headers.get("x-middleware-next")).toBe("1");
-      expect(response!.headers.get("cache-control")).toContain("no-store");
-      expect(response!.headers.get("referrer-policy")).toBe("no-referrer");
+      assert.isNotNull(response);
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 
-      const forwarded = [...response!.headers.keys()].filter((name) =>
+      const forwarded = [...response.headers.keys()].filter((name) =>
         name.startsWith("x-middleware-request-x-asym-"),
       );
 

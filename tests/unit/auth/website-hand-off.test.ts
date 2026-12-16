@@ -1,25 +1,37 @@
 import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  calls: [] as { fn: string; args: Record<string, unknown> }[],
-  answer: (() => ({ data: [], error: null })) as (args: {
-    p_site_id: string;
-    p_host: string | null;
-  }) => { data: unknown; error: unknown },
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+type HandOffArgs = { p_site_id: string; p_host: string | null };
+
+type HandOffState = {
+  clients: { url: string; key: string }[];
+  calls: { fn: string; args: HandOffArgs }[];
+  answer: (args: HandOffArgs) => { data: unknown; error: unknown };
+};
+
+const state = vi.hoisted((): HandOffState => ({
+  clients: [],
+  calls: [],
+  answer: () => ({ data: [], error: null }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      state.calls.push({ fn, args });
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (url: string, key: string) => {
+    state.clients.push({ url, key });
 
-      if (fn !== "check_website_hand_off") {
-        throw new Error(fn);
-      }
+    return {
+      rpc: async (fn: string, args: HandOffArgs) => {
+        state.calls.push({ fn, args });
 
-      return state.answer(args as { p_site_id: string; p_host: null });
-    },
-  }),
+        if (fn !== "check_website_hand_off") {
+          throw new Error(fn);
+        }
+
+        return state.answer(args);
+      },
+    };
+  },
 }));
 
 const handOff = await import("../../../packages/api/src/auth/website-hand-off");
@@ -41,16 +53,19 @@ function bound(siteId: string, host: string | null) {
 }
 
 beforeEach(() => {
+  state.clients = [];
   state.calls = [];
   state.answer = ({ p_site_id, p_host }) => ({
     data: bound(p_site_id, p_host),
     error: null,
   });
+
+  return stubSupabasePublicEnv();
 });
 
 function get(host: string, path: string, cookie?: string) {
   return new Request(`https://${host}${path}`, {
-    headers: { host, ...(cookie ? { cookie } : {}) },
+    headers: { host, ...(cookie ? { cookie } : undefined) },
   });
 }
 
@@ -75,7 +90,12 @@ function entryCookie(response: Response): string | null {
 }
 
 function cookiePair(response: Response): string {
-  return entryCookie(response)!.split(";", 1)[0]!;
+  const header = entryCookie(response);
+  assert.isNotNull(header);
+  const [pair] = header.split(";", 1);
+  assert.isDefined(pair);
+
+  return pair;
 }
 
 function expectCoreRedirect(response: Response, location: string) {
@@ -200,7 +220,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     );
 
     expectCoreRedirect(response, "/login");
-    const cookie = entryCookie(response)!;
+    const cookie = entryCookie(response);
     expect(cookie).not.toBeNull();
     expect(cookie).toMatch(/; Path=\//);
     expect(cookie).toMatch(/; HttpOnly/);
@@ -220,6 +240,15 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
       get(CORE, handOffPath(SITE_A, RETURN, "portal")),
     );
 
+    expect(state.calls).toEqual([
+      {
+        fn: "check_website_hand_off",
+        args: { p_site_id: SITE_A, p_host: null },
+      },
+    ]);
+    expect(state.clients).toEqual([
+      { url: "https://example.supabase.co", key: "anon-key" },
+    ]);
     expectCoreRedirect(response, "/donor-dashboard");
   });
 
@@ -273,7 +302,8 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
   }
 
   function destination(response: Response) {
-    const location = response.headers.get("location")!;
+    const location = response.headers.get("location");
+    assert.isNotNull(location);
     const url = new URL(location, `https://${CORE}`);
 
     return {

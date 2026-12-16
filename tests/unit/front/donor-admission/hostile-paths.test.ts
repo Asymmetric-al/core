@@ -1,9 +1,17 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
@@ -322,16 +330,16 @@ describe("on: hostile paths", () => {
     const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
     const req = createRequire(import.meta.url);
 
-    const nextDir = path.dirname(
+    const nextDir = nodePath.dirname(
       req.resolve("next/package.json", { paths: [donorDir, repoRoot] }),
     );
 
     const { getRouteRegex } = req(
-      path.join(nextDir, "dist/shared/lib/router/utils/route-regex.js"),
+      nodePath.join(nextDir, "dist/shared/lib/router/utils/route-regex.js"),
     ) as { getRouteRegex: (route: string) => { re: RegExp } };
 
     const filesystemSource = readFileSync(
-      path.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),
+      nodePath.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),
       "utf-8",
     );
 
@@ -415,38 +423,30 @@ describe("on: hostile paths", () => {
 
     for (const { path: hostilePath, expectedClass, reason } of hostileTable) {
       const normalized = normalizeDonorPath(hostilePath);
-      expect(normalized, reason).not.toBeNull();
-      expect(classifyDonorPath(normalized!), reason).toBe(expectedClass);
+      assert.isNotNull(normalized, reason);
+      expect(classifyDonorPath(normalized), reason).toBe(expectedClass);
 
-      state.userId = null;
+      const website = expectedClass === "website";
+      state.userId = website ? null : USER_D;
 
-      if (expectedClass === "website") {
-        for (const host of [SITE_A, BARE_B]) {
-          state.lookups = [];
-          state.sessionReads = 0;
-          await expectRefused(
-            await donorModule.proxy(donorRequest(host, hostilePath)),
-            `${host} ${hostilePath}: ${reason}, only the catch-all answers it`,
-          );
-          expect(state.lookups, hostilePath).toEqual([]);
-          expect(state.sessionReads, hostilePath).toBe(0);
-        }
-      } else {
-        state.userId = USER_D;
+      if (!website) {
         state.rows = [D_A, D_B];
+      }
 
-        for (const host of [SITE_A, BARE_B]) {
-          state.lookups = [];
-          state.sessionReads = 0;
-          await expectRefused(
-            await donorModule.proxy(
-              donorRequest(host, hostilePath, { headers: { [NAME]: TA } }),
-            ),
-            `${host} ${hostilePath}: ${reason}`,
-          );
-          expect(state.lookups, hostilePath).toEqual([]);
-          expect(state.sessionReads, hostilePath).toBe(0);
-        }
+      for (const host of [SITE_A, BARE_B]) {
+        state.lookups = [];
+        state.sessionReads = 0;
+
+        const request = website
+          ? donorRequest(host, hostilePath)
+          : donorRequest(host, hostilePath, { headers: { [NAME]: TA } });
+
+        await expectRefused(
+          await donorModule.proxy(request),
+          `${host} ${hostilePath}: ${reason}${website ? ", only the catch-all answers it" : ""}`,
+        );
+        expect(state.lookups, hostilePath).toEqual([]);
+        expect(state.sessionReads, hostilePath).toBe(0);
       }
     }
   });

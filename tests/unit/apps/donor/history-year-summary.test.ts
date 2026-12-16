@@ -1,23 +1,39 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
+import type { DonorHistoryTransaction as Transaction } from "@asym/database/hooks";
+import { describe, expect, it } from "vitest";
 
 const { yearSummary } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content");
 
-const gift = (recipient: string, amount: number, status = "Paid") =>
-  ({ recipient, amount, status }) as never;
+const gift = (
+  date: string,
+  recipient: string,
+  amount: number,
+  status: Transaction["status"] = "Paid",
+): Transaction => ({
+  id: date,
+  date,
+  recipient,
+  amount,
+  status,
+  type: "One-Time",
+  method: "Card",
+  fund: null,
+});
+
+const unpaid: Transaction["status"][] = ["Processing", "Failed", "Refunded"];
 
 // The total sits right above this sentence, so the sentence says what the
 // number doesn't: how many gifts, and to whom.
 describe("yearSummary", () => {
-  it.each(["Processing", "Failed", "Refunded"])(
+  it.each(unpaid)(
     "acknowledges a %s record even when no gift counts toward the paid total",
     (status) => {
       expect(
-        yearSummary([gift("Community Water", 15, status)], "2026", "2026"),
+        yearSummary(
+          [gift("2026-11-05", "Community Water", 15, status)],
+          "2026",
+          "2026",
+        ),
       ).toBe("No paid gifts in 2026.");
     },
   );
@@ -25,9 +41,9 @@ describe("yearSummary", () => {
   it("counts the gifts and names who they went to, without repeating the total", () => {
     const summary = yearSummary(
       [
-        gift("Jordan Hale", 50),
-        gift("Jordan Hale", 50),
-        gift("Nairobi Water Wells", 34),
+        gift("2026-10-01", "Jordan Hale", 50),
+        gift("2026-10-05", "Jordan Hale", 50),
+        gift("2026-10-10", "Nairobi Water Wells", 34),
       ],
       "2026",
       "2026",
@@ -40,8 +56,8 @@ describe("yearSummary", () => {
   });
 
   it("uses the past tense for an earlier year", () => {
-    expect(yearSummary([gift("Jordan Hale", 50)], "2025", "2026")).toBe(
-      "1 gift to Jordan Hale in 2025.",
-    );
+    expect(
+      yearSummary([gift("2025-10-01", "Jordan Hale", 50)], "2025", "2026"),
+    ).toBe("1 gift to Jordan Hale in 2025.");
   });
 });

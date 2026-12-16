@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { POST } from "../../../packages/api/src/auth/sign-in";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -25,7 +34,10 @@ vi.mock("next/headers", () => ({
 vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => {
-    const actual = await importActual<Record<string, unknown>>();
+    const actual =
+      await importActual<
+        typeof import("../../../packages/api/src/identity/sign-in-limits")
+      >();
 
     return {
       ...actual,
@@ -59,10 +71,9 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
     }
 
     if (url.includes("/auth/v1/token?grant_type=password")) {
-      const body = JSON.parse(String(init?.body)) as {
-        email: string;
-        password: string;
-      };
+      const body = z
+        .object({ email: z.string(), password: z.string() })
+        .parse(JSON.parse(z.string().parse(init?.body)));
 
       const email = body.email.toLowerCase();
 
@@ -138,7 +149,11 @@ beforeEach(() => {
   fixture.writes.length = 0;
   fixture.take
     .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
+    .mockImplementation(
+      async (
+        key: import("../../../packages/api/src/identity/sign-in-limits").SignInLimitKey,
+      ) => ({ ...key, window: WINDOW }),
+    );
   fixture.settle.mockReset().mockResolvedValue(undefined);
   provider = fakeInstalledPasswordGrant();
   vi.stubGlobal("fetch", provider);
@@ -417,9 +432,9 @@ describe("the provider sign-in call carries the visitor address (N4 2a, invarian
       ),
     );
 
-    expect(call).toBeDefined();
+    assert.isDefined(call);
 
-    return new Headers(call![1]?.headers);
+    return new Headers(call[1]?.headers);
   };
 
   it("forwards the visitor address with the secret key when the key is set", async () => {

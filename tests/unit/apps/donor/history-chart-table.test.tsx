@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,7 +10,6 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
 import {
   afterAll,
   afterEach,
@@ -46,6 +46,14 @@ const fixture = vi.hoisted(() => ({
 
 const originalTz = process.env.TZ;
 
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      {children}
+    </ViewTransitionRouteLayerContext>
+  );
+}
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({
     data: fixture.data,
@@ -60,28 +68,12 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
 // The plotted chart loads on demand; a stand-in keeps the graphic's place.
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
 }));
 
 beforeAll(() => {
@@ -148,7 +140,7 @@ test("uses the retained amount after a partial refund and qualifies an incomplet
   fixture.data = [
     gift({ amount: 80, refundedAmount: 12.25, olderGiftsOmitted: true }),
   ];
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.getByText(/older gifts may be missing/i)).toBeTruthy();
   expect(screen.getByText("$67.75")).toBeTruthy();
   expect(
@@ -162,7 +154,7 @@ test("keeps amounts from different currencies separate", () => {
     gift({ id: "us", amount: 50, currency: "USD" }),
     gift({ id: "ca", amount: 45, currency: "CAD" }),
   ];
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.queryByText("$95.00")).toBeNull();
   expect(screen.getAllByText("CA$45.00").length).toBeGreaterThan(0);
 });
@@ -170,7 +162,7 @@ test("keeps amounts from different currencies separate", () => {
 test("offers the export for its eligible gifts and does not promise a download for an excluded gift", () => {
   fixture.donorName = null;
   fixture.data = [gift({ statementYear: null })];
-  const view = render(<DonorHistoryPage />);
+  const view = render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(
     screen.queryByRole("button", { name: `Download ${year} giving activity` }),
   ).toBeNull();
@@ -189,7 +181,7 @@ test("lists a gift's statement year among the Year choices and adds no year for 
     gift({ id: "no-statement", statementYear: null }),
     gift({ id: "unset-statement" }),
   ];
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   fireEvent.click(screen.getByRole("combobox", { name: "Year" }));
   expect(
     screen.getAllByRole("option").map((option) => option.textContent),
@@ -201,12 +193,12 @@ test("lists a gift's statement year among the Year choices and adds no year for 
 test("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
   fixture.data = [];
   fixture.donorName = "  Avery Donor  ";
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.getByText("Giving activity for Avery Donor.")).toBeTruthy();
 });
 
 test("lets donors open every month’s exact paid amount from the chart", () => {
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
 
   const trigger = screen.getByRole("button", { name: "Monthly amounts" });
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -236,7 +228,7 @@ test("lets donors open every month’s exact paid amount from the chart", () => 
 });
 
 test("hides the plotted graphic from assistive tech instead of wrapping it in an image role", () => {
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
 
   expect(
     screen.queryByRole("img", { name: `Paid gifts by month in ${year}` }),
@@ -263,7 +255,7 @@ test("keeps the hidden chart out of the tab order", () => {
 test("offers no table when there is nothing to chart", () => {
   fixture.donorName = null;
   fixture.data = [];
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
 
   expect(screen.getByText(`Nothing to chart for ${year}.`)).toBeTruthy();
   expect(
@@ -274,7 +266,7 @@ test("offers no table when there is nothing to chart", () => {
 test("counts date-only New Year's gifts in the selected year", () => {
   fixture.donorName = null;
   fixture.data = [gift({ id: "new-year", date: `${year}-01-01`, amount: 10 })];
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
 
   expect(screen.getAllByText("$10.00").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Monthly amounts" }));
@@ -290,11 +282,15 @@ test("counts date-only New Year's gifts in the selected year", () => {
 });
 
 test("keeps the year summary short on phones so the records start sooner", () => {
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
 
-  const chartArea = screen
+  const graphic = screen
     .getByTestId("monthly-giving-chart")
-    .closest('[aria-hidden="true"]')!.parentElement!;
+    .closest('[aria-hidden="true"]');
+
+  assert.isNotNull(graphic);
+  const chartArea = graphic.parentElement;
+  assert.isNotNull(chartArea);
 
   // A shorter chart on phones; full height from sm up.
   expect(chartArea.className).toMatch(/(^|\s)h-28(\s|$)/);

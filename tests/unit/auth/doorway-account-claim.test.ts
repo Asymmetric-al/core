@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
   newLandingId,
@@ -16,7 +24,7 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   calls: [] as {
     name: string;
-    args: Record<string, unknown>;
+    args: { p_tenant_id: string; p_token: string };
     headers: Record<string, string>;
   }[],
 }));
@@ -35,7 +43,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     auth: {
       getUser: async () => ({ data: { user: h.user.current }, error: null }),
     },
-    rpc: (name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: { p_tenant_id: string; p_token: string }) => {
       const call = { name, args, headers: {} as Record<string, string> };
       h.calls.push(call);
 
@@ -113,7 +121,13 @@ const opening = (awaitsConfirmation = false) => ({
 });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
-const producer = () => doorwayProducer("account_claim")!;
+
+function producer() {
+  const result = doorwayProducer("account_claim");
+  assert.isDefined(result);
+
+  return result;
+}
 
 const clearsLanding = (response: Response) =>
   response.headers

@@ -13,16 +13,23 @@ import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
-const fixture = vi.hoisted(() => ({
-  snapshotError: null as Error | null,
-  pending: false,
-  desktop: false,
-  mutateAsync: vi.fn(),
-  givingPreferences: {
+const fixture = vi.hoisted(() => {
+  const givingPreferences: {
+    causes: string[];
+    defaultAnonymousToRecipient?: boolean;
+  } = {
     causes: ["water"],
     defaultAnonymousToRecipient: false,
-  } as Record<string, unknown>,
-}));
+  };
+
+  return {
+    snapshotError: null as Error | null,
+    pending: false,
+    desktop: false,
+    mutateAsync: vi.fn(),
+    givingPreferences,
+  };
+});
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
@@ -55,17 +62,9 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => fixture.desktop,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
 }));
 
 afterEach(() => {
@@ -118,7 +117,8 @@ test("retains profile fields after route eviction without retaining credentials"
 test("stops unload protection when profile edits return to the saved values", () => {
   render(<DonorSettingsPage />);
   const firstName = screen.getByRole("textbox", { name: "First name" });
-  const originalName = (firstName as HTMLInputElement).value;
+  assert.instanceOf(firstName, HTMLInputElement);
+  const originalName = firstName.value;
   fireEvent.change(firstName, { target: { value: "Unsaved name" } });
   const dirtyUnload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(dirtyUnload);
@@ -266,7 +266,8 @@ test("does not save from Enter while a profile save is pending", () => {
 
   expect(firstName.form).not.toBeNull();
   pressEnterIn(firstName);
-  fireEvent.submit(firstName.form!);
+  assert.isNotNull(firstName.form);
+  fireEvent.submit(firstName.form);
   expect(fixture.mutateAsync).not.toHaveBeenCalled();
 });
 
@@ -490,11 +491,11 @@ test("keeps unsaved profile edits when the donor checks another tab", async () =
   });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
-  await waitFor(() =>
-    expect(
-      (screen.getByLabelText("First name") as HTMLInputElement).value,
-    ).toBe("Ava"),
-  );
+  await waitFor(() => {
+    const firstName = screen.getByLabelText("First name");
+    assert.instanceOf(firstName, HTMLInputElement);
+    expect(firstName.value).toBe("Ava");
+  });
 });
 
 test("purges private retained fields after a snapshot read denial", async () => {

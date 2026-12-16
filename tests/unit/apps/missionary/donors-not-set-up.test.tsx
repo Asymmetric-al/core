@@ -41,7 +41,6 @@ const fixture = vi.hoisted(() => {
     updatedAt: 1,
     refetch: vi.fn(async () => {}),
     refetchInBackground: vi.fn(async () => {}),
-    invalidate: vi.fn(async () => {}),
     toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   };
 });
@@ -64,10 +63,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "unset-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
-
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: fixture.invalidate,
 }));
 
 vi.mock("sonner", () => ({ toast: fixture.toast }));
@@ -159,7 +154,6 @@ beforeEach(() => {
   fixture.error = null;
   fixture.updatedAt = 1;
   fixture.refetch.mockReset().mockImplementation(async () => {});
-  fixture.invalidate.mockReset().mockImplementation(async () => {});
 
   for (const fn of Object.values(fixture.toast)) {
     fn.mockReset();

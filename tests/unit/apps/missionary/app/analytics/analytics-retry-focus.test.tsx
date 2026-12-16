@@ -21,7 +21,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function metrics(state: Record<string, unknown>) {
+function metrics(state: { isLoading?: boolean; error?: Error }) {
   mocks.metrics.mockReturnValue({
     gifts: [],
     isLoading: false,

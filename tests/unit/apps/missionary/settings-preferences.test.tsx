@@ -1,30 +1,28 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import SettingsPage from "../../../../apps/missionary/app/settings/page-client";
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
-afterEach(cleanup);
-
-test("distinguishes an account lookup in progress from an unavailable sign-in email", async () => {
+beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => Response.json({ user: null })),
   );
+});
 
-  try {
-    render(<SettingsPage />);
-    expect(screen.getByText("Loading…")).toBeTruthy();
-    await screen.findByText("Unavailable");
-    expect(screen.queryByText("Loading…")).toBeNull();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+test("distinguishes an account lookup in progress from an unavailable sign-in email", async () => {
+  render(<SettingsPage />);
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  await screen.findByText("Unavailable");
+  expect(screen.queryByText("Loading…")).toBeNull();
 });
 
 test("offers only settings that really work", () => {

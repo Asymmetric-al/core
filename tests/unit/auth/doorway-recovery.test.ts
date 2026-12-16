@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
 import {
   landingDigest,
@@ -20,11 +21,29 @@ const h = vi.hoisted(() => ({
   sets: [] as {
     name: string;
     value: string;
-    options?: Record<string, unknown>;
+    options?: Partial<
+      import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+    >;
   }[],
-  open: vi.fn(),
+  open: vi.fn<
+    (
+      ...args: Parameters<
+        typeof import("../../../packages/api/src/identity/protected-links").openProtectedLanding
+      >
+    ) => Promise<
+      | {
+          status: "sealed" | "session";
+          recipientUserId: string;
+          sealed: Buffer;
+        }
+      | { status: "refused" }
+    >
+  >(),
   confirm: vi.fn(),
-  stash: vi.fn(),
+  stash:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").stashProtectedLandingSession
+    >(),
   consume: vi.fn(),
   advance: vi.fn(),
   redeem: vi.fn(),
@@ -36,7 +55,13 @@ const h = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string, options?: Record<string, unknown>) => {
+    set: (
+      name: string,
+      value: string,
+      options?: Partial<
+        import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+      >,
+    ) => {
       h.sets.push({ name, value, options });
 
       if (value) {
@@ -66,7 +91,9 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../packages/api/src/identity/sign-in-limits")
+    >()),
     clearSignInAccount: h.clear,
   }),
 );
@@ -134,7 +161,7 @@ function provider(
       const call = {
         method: init?.method ?? "GET",
         url,
-        body: String(init?.body ?? ""),
+        body: z.string().parse(init?.body ?? ""),
         auth: new Headers(init?.headers).get("authorization") ?? "",
       };
 
@@ -214,7 +241,13 @@ const keyOf = (landing: string) => ({
 const form = (password: string) =>
   new URLSearchParams({ step: "password", password });
 
-const sealedFor = (landing: string) => ({
+type SealedOpening = {
+  status: "sealed";
+  recipientUserId: string;
+  sealed: Buffer;
+};
+
+const sealedFor = (landing: string): SealedOpening => ({
   status: "sealed",
   recipientUserId: USER.id,
   sealed: sealWithLanding(HASH, landing, LINK),
@@ -232,7 +265,7 @@ const landingCleared = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
+  [...h.jar.keys()].filter((name) => name.includes("auth-token"));
 
 function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
   const held = {
@@ -331,7 +364,8 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect(h.redeem).toHaveBeenCalledWith("recovery", HASH, "198.51.100.40");
     expect(h.confirm).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
-    const save = calls.find((c) => c.method === "PUT")!;
+    const save = calls.find((c) => c.method === "PUT");
+    assert.isDefined(save);
     expect(save.auth, "the save rides the redeemed session").toBe(
       `Bearer ${redeemed.accessToken}`,
     );
@@ -770,7 +804,7 @@ describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a fail
     const [key, kind, recipient, stashed] = firstCall1;
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect([kind, recipient]).toEqual(["recovery", USER.id]);
-    expect((stashed as Buffer).indexOf(Buffer.from("otp-refresh"))).toBe(-1);
+    expect(stashed.indexOf(Buffer.from("otp-refresh"))).toBe(-1);
     expect(h.confirm).not.toHaveBeenCalled();
 
     provider();

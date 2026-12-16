@@ -1,4 +1,5 @@
 import {
+  assert,
   afterEach,
   beforeEach,
   describe,
@@ -134,7 +135,13 @@ const opening = (awaitsConfirmation: boolean) => ({
 });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
-const producer = () => doorwayProducer("invitation")!;
+
+function producer() {
+  const result = doorwayProducer("invitation");
+  assert.isDefined(result);
+
+  return result;
+}
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
@@ -517,6 +524,6 @@ describe("AL-2671 N4 2c item 41: the shared acceptance helper", () => {
     type Client = Parameters<typeof Accept.acceptMembershipInvitation>[0];
 
     expectTypeOf<Client>().not.toEqualTypeOf<unknown>();
-    expectTypeOf<Record<string, never>>().not.toMatchTypeOf<Client>();
+    expectTypeOf<Record<string, never>>().not.toExtend<Client>();
   });
 });

@@ -264,20 +264,23 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const firstCall1 = h.send.mock.calls[0];
     assert.isDefined(firstCall1);
     const [request, mail] = firstCall1;
-    expect(request).toEqual({
+    const { requestId, ...envelope } = request;
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_recovery",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER, email: "known@example.test" },
     });
     expect(JSON.stringify(request)).not.toContain(issued.selector);
     expect(mail.subject).toBe("Reset your password");
-    const url = /https:\/\/[^\s"<]+/.exec(mail.text)![0];
+    const url = /https:\/\/[^\s"<]+/.exec(mail.text)?.[0];
+    assert.isDefined(url);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
     expect(parsed.pathname).toBe(`/admin/auth/link/${issued.selector}`);
     expect(parsed.search).toBe("");
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
@@ -516,7 +519,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
 
     const issuedLink = () => {
-      const issued = h.issue.mock.calls.at(-1)![0];
+      const lastIssue = h.issue.mock.calls.at(-1);
+      assert.isDefined(lastIssue);
+      const issued = lastIssue[0];
 
       return [issued.selector, issued.verifierDigest];
     };

@@ -4,7 +4,7 @@ import {
   AuthSessionMissingError,
   AuthUnknownError,
 } from "@supabase/supabase-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   confirmOperatorSession,
@@ -91,7 +91,9 @@ function fakeClient(
           }
 
           const all =
-            factorReads.length > 1 ? factorReads.shift()! : factorReads[0]!;
+            factorReads.length > 1 ? factorReads.shift() : factorReads[0];
+
+          assert.isDefined(all);
 
           return {
             data: {
@@ -105,7 +107,8 @@ function fakeClient(
         }),
         getAuthenticatorAssuranceLevel: vi.fn(async () => {
           calls.push("getAuthenticatorAssuranceLevel");
-          const currentLevel = levels.length > 1 ? levels.shift()! : levels[0]!;
+          const currentLevel = levels.length > 1 ? levels.shift() : levels[0];
+          assert.isDefined(currentLevel);
 
           return {
             data: {
@@ -654,9 +657,9 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       (error: unknown) => error,
     );
 
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).not.toContain("owner@example.test");
-    expect((failure as Error).message).not.toContain("not-a-real-token");
+    assert(failure instanceof Error);
+    expect(failure.message).not.toContain("owner@example.test");
+    expect(failure.message).not.toContain("not-a-real-token");
   });
 
   it.each([

@@ -110,6 +110,12 @@ function staffRow(id: string, tenantId: string) {
   };
 }
 
+function followRedirect(pathname: string, base: string) {
+  expect(pathname.startsWith(base), pathname).toBe(true);
+
+  return pathname.slice(base.length) || "/";
+}
+
 async function visit(app: "admin" | "missionary", path: string) {
   const base = `/${app}`;
   vi.stubEnv("CORE_APP_BASE_PATH", base);
@@ -133,10 +139,13 @@ async function visit(app: "admin" | "missionary", path: string) {
 
     const location = response.headers.get("location");
 
-    if (location && response.status >= 300 && response.status < 400) {
-      const next = new URL(location, FRONT_ORIGIN).pathname;
-      expect(next.startsWith(base), location).toBe(true);
-      current = next.slice(base.length) || "/";
+    const next =
+      location && response.status >= 300 && response.status < 400
+        ? new URL(location, FRONT_ORIGIN).pathname
+        : null;
+
+    if (next !== null) {
+      current = followRedirect(next, base);
       continue;
     }
 

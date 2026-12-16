@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 // Use the app public ESM entry: Bun peer isolation gives the root a different context.
 import {
@@ -47,10 +55,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
-}));
-
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
@@ -166,7 +170,7 @@ describe("partner overview Post", () => {
   it("keeps focus on Post while saving, then returns it to the note field", async () => {
     const { save, note } = startPost();
     await act(async () => save.answer({ ok: true }));
-    expect((note as HTMLTextAreaElement).value).toBe("");
+    expect(note).toHaveProperty("value", "");
     expect(document.activeElement).toBe(note);
   });
 
@@ -195,11 +199,12 @@ describe("Log call dialog", () => {
     mocks.insertActivity.mockResolvedValueOnce({ ok: true });
     const dialog = await openDialog();
     const form = dialog.querySelector("form");
+    assert.isNotNull(form);
     expect(form).not.toBeNull();
     const save = within(dialog).getByRole("button", { name: "Save" });
     expect(save.getAttribute("type")).toBe("submit");
     await act(async () => {
-      fireEvent.submit(form!);
+      fireEvent.submit(form);
     });
     expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
       donorId: "donor-1",
@@ -211,12 +216,13 @@ describe("Log call dialog", () => {
   it("requires a note within the server's 4000-character limit", async () => {
     const dialog = await openDialog();
     const note = within(dialog).getByLabelText("Activity note");
-    expect((note as HTMLTextAreaElement).required).toBe(true);
+    expect(note).toHaveProperty("required", true);
     expect(note.getAttribute("maxlength")).toBe("4000");
     fireEvent.change(note, { target: { value: "   " } });
     const form = dialog.querySelector("form");
+    assert.isNotNull(form);
     await act(async () => {
-      fireEvent.submit(form!);
+      fireEvent.submit(form);
     });
     expect(mocks.insertActivity).not.toHaveBeenCalled();
   });
@@ -230,12 +236,13 @@ describe("Log call dialog", () => {
     saveButton.focus();
     fireEvent.click(saveButton);
     const form = dialog.querySelector("form");
+    assert.isNotNull(form);
     await waitFor(() => expect(document.activeElement).toBe(form));
-    expect(form?.tabIndex).toBe(-1);
+    expect(form.tabIndex).toBe(-1);
     const pending = within(dialog).getByRole("button", { name: "Saving" });
-    expect((pending as HTMLButtonElement).disabled).toBe(true);
+    expect(pending).toHaveProperty("disabled", true);
     await act(async () => {
-      fireEvent.submit(form!);
+      fireEvent.submit(form);
     });
     expect(mocks.insertActivity).toHaveBeenCalledOnce();
     await act(async () => save.answer({ ok: false, error: "Fixture" }));

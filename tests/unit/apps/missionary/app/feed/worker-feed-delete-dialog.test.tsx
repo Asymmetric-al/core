@@ -52,7 +52,7 @@ function post(id: string, title: string, status = "published") {
 }
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -88,7 +88,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   fetchMock.mockImplementation(async (input, init) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : String(input);
     const method = init?.method ?? "GET";
 
     if (url.startsWith("/api/posts?status=published")) {

@@ -28,9 +28,11 @@ const PROXIES = {
   admin: () => import("../../../apps/admin/proxy"),
   donor: () => import("../../../apps/donor/proxy"),
   missionary: () => import("../../../apps/missionary/proxy"),
-} as const;
+};
 
 type App = keyof typeof PROXIES;
+
+const APPS: App[] = ["admin", "donor", "missionary"];
 
 const RECOVERY_PATHS = Object.values(PASSWORD_RECOVERY_PATHS);
 
@@ -80,7 +82,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
+describe.each(APPS)("the %s proxy", (app) => {
   it.each(RECOVERY_PATHS)("serves %s to a signed-out visitor", async (path) => {
     const response = await visit(app, path);
     expect(response.headers.get("location")).toBeNull();

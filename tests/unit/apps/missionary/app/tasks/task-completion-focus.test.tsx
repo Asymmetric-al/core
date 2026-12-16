@@ -55,10 +55,6 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 function makeTask(id: string, title: string, sortKey: number): Task {
   return {
     id,

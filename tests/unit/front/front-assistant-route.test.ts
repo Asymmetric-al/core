@@ -105,10 +105,10 @@ function frontRequest(
     method,
     headers: {
       host,
-      ...(withBody ? { "content-type": "application/json" } : {}),
+      ...(withBody ? { "content-type": "application/json" } : undefined),
       ...options.headers,
     },
-    ...(withBody ? { body: "{}" } : {}),
+    body: withBody ? "{}" : undefined,
   });
 
   if (options.raw !== undefined) {
@@ -245,6 +245,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
       frontRequest(method, "/", { raw, headers: FORGED_HEADERS }),
     );
 
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, `${method} ${raw}`);
   });
 
@@ -258,6 +259,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
       rawPathRequest("one.asymmetric.al", raw),
     );
 
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, raw);
   });
 });
@@ -302,6 +304,7 @@ describe("other dashboard paths are routed as today", () => {
       await donorModule.proxy(frontRequest("POST", "/admin/eve/v1/session")),
       "short admin key",
     );
+    expect(network.fetchSpy).not.toHaveBeenCalled();
   });
 
   it("sends nothing to a dashboard with the switch off (an /admin address now answers the donor app's reserved 404 instead of reaching its auth proxy: N3 rest PR 1, F2)", async () => {

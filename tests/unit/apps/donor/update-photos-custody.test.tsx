@@ -36,17 +36,22 @@ test("WP7 2a: the featured update loads its custody photo from its own address, 
   const { container } = render(
     <FeaturedUpdateHero
       isLoading={false}
-      post={
-        {
-          id: "post-1",
-          title: "New classroom",
-          content: "<p>We opened it.</p>",
-          created_at: "2026-11-01T10:00:00.000Z",
-          media: [{ url: ADDRESS, type: "image" }],
-          author: null,
-          post_author_public_name: "Anna Lee",
-        } as unknown as Parameters<typeof FeaturedUpdateHero>[0]["post"]
-      }
+      post={{
+        id: "post-1",
+        tenant_id: "tenant-1",
+        ministry_assignment_id: "worker-1",
+        like_count: 0,
+        prayer_count: 0,
+        fires_count: 0,
+        comment_count: 0,
+        updated_at: "2026-11-01T10:00:00.000Z",
+        title: "New classroom",
+        content: "<p>We opened it.</p>",
+        created_at: "2026-11-01T10:00:00.000Z",
+        media: [{ url: ADDRESS, type: "image" }],
+        author: null,
+        post_author_public_name: "Anna Lee",
+      }}
     />,
   );
 

@@ -109,11 +109,13 @@ describe("on, on an organization's name: the document scope", () => {
 
   it("refuses a row of another sub-role, or of another organization than the name's", async () => {
     onName("/~finance");
-    await expect(
-      readDocumentScope(authFor(TA, "development")),
-    ).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TA, "development"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
     onName("");
-    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
   });
 
   it.each([
@@ -154,10 +156,12 @@ describe("on, on Core's name: the document scope comes from the organization's I
 
   it("refuses a row of another organization or sub-role than the ID prefix names", async () => {
     onCore(`/${TA}~finance`);
-    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow();
-    await expect(
-      readDocumentScope(authFor(TA, "development")),
-    ).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
+    await expect(readDocumentScope(authFor(TA, "development"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
   });
 
   it.each([

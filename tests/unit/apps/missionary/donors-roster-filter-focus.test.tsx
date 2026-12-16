@@ -43,10 +43,6 @@ vi.mock("@asym/lib/hooks", () => ({
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
 
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-
 function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
   return {
     id,
@@ -70,7 +66,7 @@ function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
     recurring_donations: [],
     has_active_pledge: false,
     ...overrides,
-  } as unknown as Donor;
+  };
 }
 
 beforeEach(() => {
@@ -276,6 +272,6 @@ describe("stat tiles that filter the roster", () => {
     fireEvent.click(monthly);
 
     expect(monthly.getAttribute("aria-pressed")).toBe("false");
-    expect((searchBox() as HTMLInputElement).value).toBe("Avery");
+    expect(searchBox()).toHaveProperty("value", "Avery");
   });
 });

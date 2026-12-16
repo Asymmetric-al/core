@@ -3,13 +3,21 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 
-const currencyState = vi.hoisted(() => ({
-  support: {
-    recurringMonthlyCents: 70_667 as number | null,
-    recurringCurrency: "USD" as string | null,
+type SupportSnapshot = {
+  recurringMonthlyCents: number | null;
+  recurringCurrency: string | null;
+  monthlyPartnerCount: number;
+};
+
+const currencyState = vi.hoisted(() => {
+  const support: SupportSnapshot = {
+    recurringMonthlyCents: 70_667,
+    recurringCurrency: "USD",
     monthlyPartnerCount: 7,
-  },
-}));
+  };
+
+  return { support };
+});
 
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({
@@ -22,7 +30,7 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     status: { isLoading: false, error: null },
-    donors: { all: new Array(15).fill({}), hasMore: false },
+    donors: { all: Array.from({ length: 15 }, () => ({})), hasMore: false },
     filters: { statusFilter: "All", pledgeFilter: "All" },
     actions: { applyStatFilter: vi.fn() },
     summary: {
@@ -37,12 +45,12 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   }),
 }));
 
-afterEach(cleanup);
-
 beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
 });
+
+afterEach(cleanup);
 
 describe("Partners summary", () => {
   it("does not replace unavailable snapshot money with roster sums", () => {

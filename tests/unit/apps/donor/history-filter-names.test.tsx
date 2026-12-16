@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
+
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      {children}
+    </ViewTransitionRouteLayerContext>
+  );
+}
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({
@@ -13,27 +21,11 @@ vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
 }));
 
 beforeEach(() => {
@@ -56,7 +48,7 @@ afterEach(() => {
 });
 
 test("names each filter menu button by its filter as well as its value", async () => {
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(
     screen.getByRole("button", { name: "Type: All types" }).textContent,
   ).toBe("Type");

@@ -233,7 +233,6 @@ async function expectRefusedFirst(
 ): Promise<void> {
   await expectRefused(response, label);
   expect(state.sessionReads, `${label}: a session was read`).toBe(0);
-  expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
 }
 
 afterEach(() => {
@@ -260,6 +259,7 @@ describe.each(["off", "on"] as const)(
               await donor.proxy(donorRequest(host, path, withCookies(init))),
               `${mode} donor ${host} ${init.method ?? "GET"} ${path} signedIn=${signedIn}`,
             );
+            expect(state.lookups, path).toEqual([]);
           }
         }
       },
@@ -279,6 +279,7 @@ describe.each(["off", "on"] as const)(
               await app.proxy(donorRequest(host, path, withCookies(init))),
               `${mode} ${name} ${host} ${path}`,
             );
+            expect(state.lookups, path).toEqual([]);
           }
         }
       },
@@ -360,11 +361,14 @@ describe.each(["off", "on"] as const)(
             }),
           );
 
-          if (mode === "on") {
-            await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
-          } else {
-            expect(response.status, `${name} ${origin}`).not.toBe(500);
+          expect(response.status, `${name} ${origin}`).not.toBe(500);
+
+          if (mode !== "on") {
+            continue;
           }
+
+          await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
+          expect(state.lookups, `${name} ${origin}`).toEqual([]);
         }
       }
     });
@@ -384,12 +388,14 @@ describe("change 5: the proof prompt has no organization's name to appear on", (
           ),
           `${mode} admin ${path}`,
         );
+        expect(state.lookups, path).toEqual([]);
       }
 
       await expectRefusedFirst(
         await donor.proxy(donorRequest(ACTIVE, "/admin")),
         `${mode} front /admin`,
       );
+      expect(state.lookups).toEqual([]);
     },
   );
 });

@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
@@ -60,19 +60,22 @@ const portal = {
 function serve(state: { failing: boolean }) {
   const fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith("/api/missionary/portal")) {
-      return new Response(JSON.stringify({ portal }), { status: 200 });
+      return Response.json({ portal }, { status: 200 });
     }
 
     return state.failing
-      ? new Response(JSON.stringify({ error: "Fixture failure" }), {
-          status: 500,
-        })
-      : new Response(
-          JSON.stringify({
+      ? Response.json(
+          { error: "Fixture failure" },
+          {
+            status: 500,
+          },
+        )
+      : Response.json(
+          {
             donors: [partner],
             hasMore: false,
             nextOffset: null,
-          }),
+          },
           { status: 200 },
         );
   });
@@ -134,9 +137,13 @@ const TILES = ["Partners", "Given, all time", "Monthly partners"] as const;
 
 /** A summary tile above the roster, found by its label. */
 function tile(label: (typeof TILES)[number] | "Need attention") {
-  return screen
+  const card = screen
     .getByText(label, { selector: '[data-slot="card-description"]' })
-    .closest<HTMLElement>('[data-slot="card"]')!;
+    .closest<HTMLElement>('[data-slot="card"]');
+
+  assert.isNotNull(card);
+
+  return card;
 }
 
 test("shows the loading list, not an empty one, while the first load waits offline", async () => {

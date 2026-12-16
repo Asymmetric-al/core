@@ -55,7 +55,10 @@ vi.mock("next/link", () => ({
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return { ...actual, loadDocument };
   },
@@ -123,6 +126,7 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     ];
 
     const view = await renderSection();
+    assert.isNotNull(view);
 
     expect(view).not.toBeNull();
     expect(state.hosts).toEqual([HOST]);
@@ -164,7 +168,7 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     ).toBe(`/checkout?fund_id=${BUILDING}`);
     expect(within(section).getAllByRole("link")).toHaveLength(2);
     expect(within(section).queryAllByRole("button")).toEqual([]);
-    expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+    expect(view.container.querySelectorAll("h1")).toHaveLength(0);
   });
 
   it("asks once, for the admitted name, which funds checkout takes a gift to now, and draws exactly those", async () => {
@@ -202,8 +206,9 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     ];
 
     const view = await renderSection();
+    assert.isNotNull(view);
 
-    const text = view!.container.textContent ?? "";
+    const text = view.container.textContent ?? "";
     expect(text).toContain("General Fund");
     expect(text).not.toContain("Internal care notes");
     expect(text).not.toContain("purpose_restricted");

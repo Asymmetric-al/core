@@ -117,10 +117,7 @@ function landingOf(
   );
 }
 
-function unseenSubtreeForwards(
-  rows: readonly Forward[],
-  base: string = "",
-): string[] {
+function unseenSubtreeForwards(rows: readonly Forward[], base = ""): string[] {
   const unseen: string[] = [];
 
   for (const row of rows) {
@@ -202,7 +199,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard catches a new subtree forward %s, which the return-address check does not see through (N4 1b, issue 2877 item 7)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(unseenSubtreeForwards([forward])).not.toEqual([]);
     },
   );
@@ -218,7 +215,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard fails on %s, which it cannot expand (fix round R8)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(() => unseenSubtreeForwards([forward])).toThrow(/cannot expand/);
     },
   );

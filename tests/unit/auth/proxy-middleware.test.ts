@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -26,37 +27,27 @@ vi.mock("@asym/database/supabase/config", () => ({
 }));
 
 const originalE2EAuthBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
 const originalE2ESecret = process.env.E2E_AUTH_SECRET;
 const originalE2EAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
 
-function createMockRequest(
+function proxyRequest(
   url: string,
   cookieMap?: Record<string, string>,
   hostHeader?: string,
 ) {
-  const nextUrl = new URL(url);
   const headers = new Headers();
 
   if (hostHeader) {
     headers.set("host", hostHeader);
   }
 
-  return {
-    headers,
-    url: nextUrl.href,
-    method: "GET",
-    nextUrl,
-    cookies: {
-      getAll: () => [],
-      set: vi.fn(),
-      get: vi.fn((name: string) =>
-        cookieMap && name in cookieMap
-          ? { name, value: cookieMap[name]! }
-          : undefined,
-      ),
-    },
-  };
+  const request = new NextRequest(url, { headers });
+
+  for (const [name, value] of Object.entries(cookieMap ?? {})) {
+    request.cookies.set(name, value);
+  }
+
+  return request;
 }
 
 async function invokeDonorProxy(
@@ -66,7 +57,7 @@ async function invokeDonorProxy(
 ) {
   const { proxy } = await import("../../../apps/donor/proxy");
 
-  return await proxy(createMockRequest(url, cookieMap, hostHeader) as never);
+  return await proxy(proxyRequest(url, cookieMap, hostHeader));
 }
 
 describe("apps/donor/proxy (auth middleware)", () => {
@@ -74,7 +65,6 @@ describe("apps/donor/proxy (auth middleware)", () => {
     vi.resetModules();
     vi.clearAllMocks();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = "proxy-middleware-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedCreateServerClient.mockReturnValue({
@@ -86,8 +76,8 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = originalE2ESecret;
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalE2EAllowlist;
     vi.restoreAllMocks();
@@ -200,7 +190,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
       keyType: "anon",
     });
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const cookieValue = await createE2EAuthCookieValue({
@@ -228,7 +218,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
       keyType: "anon",
     });
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 

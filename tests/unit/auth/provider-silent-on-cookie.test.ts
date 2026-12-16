@@ -40,7 +40,7 @@ const { POST: signOutOthers } =
 const ORIGIN = "http://localhost:3002";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
 
-const said = (error: () => unknown) => async () => ({
+const said = (error: () => Error) => async () => ({
   data: { user: null },
   error: error(),
 });

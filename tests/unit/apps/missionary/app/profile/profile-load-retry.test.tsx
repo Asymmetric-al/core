@@ -12,7 +12,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   DraftTestProvider,
@@ -62,7 +62,7 @@ const apiProfile = {
 };
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -330,7 +330,9 @@ test("lands on the unavailable notice when a background 401 removes the focused 
   fireEvent.change(phone, { target: { value: "555 0100" } });
 
   const bar = (await screen.findByText("You have unsaved changes."))
-    .parentElement as HTMLElement;
+    .parentElement;
+
+  assert.isNotNull(bar);
 
   within(bar).getByRole("button", { name: "Discard" }).focus();
 
@@ -369,7 +371,7 @@ test("keeps the editor, its actions and the unsaved-changes bar when a backgroun
   expect(fetchMock).toHaveBeenCalledTimes(2);
   // The loaded profile and the draft over it stay editable.
   expect(phone.isConnected).toBe(true);
-  expect((phone as HTMLInputElement).value).toBe("555 0100");
+  expect(phone).toHaveProperty("value", "555 0100");
   expect(document.activeElement).toBe(phone);
   expect(screen.getAllByRole("button", { name: "Save changes" })).toHaveLength(
     2,
@@ -410,9 +412,10 @@ test("retries a failed background refetch in place and keeps the draft", async (
     ),
   );
   expect(button.isConnected).toBe(false);
-  expect(
-    (screen.getByRole("textbox", { name: "Phone" }) as HTMLInputElement).value,
-  ).toBe("555 0100");
+  expect(screen.getByRole("textbox", { name: "Phone" })).toHaveProperty(
+    "value",
+    "555 0100",
+  );
   expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
 });
 

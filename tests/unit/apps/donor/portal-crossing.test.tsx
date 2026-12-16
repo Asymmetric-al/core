@@ -8,7 +8,15 @@ import {
 } from "@testing-library/react";
 import { isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * Council round 2 on slice B, BR2 (record D-41): every crossing of the donor
@@ -67,7 +75,10 @@ vi.mock("next/link", () => ({
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -85,7 +96,9 @@ async function documentLoadedAt(pathname: string) {
       ? ([{ name: `http://localhost:3005${pathname}` }] as PerformanceEntryList)
       : [],
   );
-  nav.pathname = pathname.split("?")[0]!;
+  const [path] = pathname.split("?");
+  assert.isDefined(path);
+  nav.pathname = path;
   window.history.replaceState(null, "", pathname);
 
   const navigation =
@@ -218,8 +231,9 @@ describe("crossing the donor portal's boundary", () => {
       );
 
       act(() => {
-        router!.replace("/donor-dashboard");
-        router!.refresh();
+        assert.isNotNull(router);
+        router.replace("/donor-dashboard");
+        router.refresh();
       });
 
       expect(loadDocument, screenPath).toHaveBeenCalledOnce();
@@ -252,7 +266,10 @@ describe("crossing the donor portal's boundary", () => {
     );
 
     act(() => screen.getByText("Pledges").click());
-    act(() => router!.push("/donor-dashboard/wallet"));
+    act(() => {
+      assert.isNotNull(router);
+      router.push("/donor-dashboard/wallet");
+    });
     expect(loadDocument).not.toHaveBeenCalled();
     expect(nav.push).toHaveBeenCalledWith("/donor-dashboard/wallet");
   });
@@ -276,7 +293,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
     return null;
   }
 
-  const type = node.type as { name?: string } | string;
+  const { type } = node;
 
   if (typeof type === "function" && type.name === name) {
     return node;

@@ -62,13 +62,13 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     const { POST } = await import("../../../packages/api/src/auth/signout");
 
     const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = input instanceof Request ? input.url : input.toString();
 
       if (url.endsWith("/auth/v1/logout?scope=local")) {
         return new Response(null, { status: 204 });
       }
 
-      return new Response(JSON.stringify({}), { status: 200 });
+      return Response.json({}, { status: 200 });
     });
 
     global.fetch = fetchSpy;
@@ -112,7 +112,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     const { POST } = await import("../../../packages/api/src/auth/signout");
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async (input: RequestInfo | URL) => {
-        const url = typeof input === "string" ? input : input.toString();
+        const url = input instanceof Request ? input.url : input.toString();
 
         if (url.includes("/auth/v1/logout")) {
           return new Response("", { status: 204 });
@@ -154,7 +154,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     const { POST } = await import("../../../packages/api/src/auth/signout");
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async (input: RequestInfo | URL) => {
-        const url = typeof input === "string" ? input : input.toString();
+        const url = input instanceof Request ? input.url : input.toString();
 
         if (url.includes("/auth/v1/logout")) {
           return new Response("", { status: 204 });
@@ -184,7 +184,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     const { POST } = await import("../../../packages/api/src/auth/signout");
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async (input: RequestInfo | URL) => {
-        const url = typeof input === "string" ? input : input.toString();
+        const url = input instanceof Request ? input.url : input.toString();
 
         if (url.includes("/auth/v1/logout")) {
           return new Response("", { status: 204 });

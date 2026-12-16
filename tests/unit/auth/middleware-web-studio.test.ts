@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
@@ -393,6 +393,9 @@ describe("Web Studio's pages", () => {
         },
       ];
 
+      const other = memberships[1];
+      assert.isDefined(other);
+
       const e2e = `${E2E_AUTH_COOKIE_NAMES.admin}=${await createE2EAuthCookieValue(
         {
           userId: "00000000-0000-4000-8000-0000000e2e30",
@@ -415,7 +418,7 @@ describe("Web Studio's pages", () => {
       const chosen = await adminProxy()(
         request("/web-studio", {
           ...host,
-          cookie: `${e2e}; ${await cookieFor(TB, memberships[1]!.id)}`,
+          cookie: `${e2e}; ${await cookieFor(TB, other.id)}`,
         }),
       );
 

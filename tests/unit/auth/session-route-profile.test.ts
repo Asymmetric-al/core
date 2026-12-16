@@ -16,18 +16,31 @@ const PROFILE = {
   avatar_url: null,
 };
 
-const h = vi.hoisted(() => ({
-  user: null as unknown,
-  clientScopes: [] as unknown[],
-  context: vi.fn(),
-  sessionClient: vi.fn(),
-  eq: vi.fn(),
-  select: vi.fn(),
-  from: vi.fn(),
-}));
+type SessionState = {
+  user: typeof USER | null;
+  clientScopes: Parameters<
+    typeof import("../../../packages/database/supabase/server").createClient
+  >[0][];
+};
+
+const h = vi.hoisted(() => {
+  const state: SessionState = {
+    user: null,
+    clientScopes: [],
+  };
+
+  return {
+    ...state,
+    context: vi.fn(),
+    sessionClient: vi.fn(),
+    eq: vi.fn(),
+    select: vi.fn(),
+    from: vi.fn(),
+  };
+});
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
+  createClient: async (scope: SessionState["clientScopes"][number]) => {
     h.clientScopes.push(scope);
 
     return {

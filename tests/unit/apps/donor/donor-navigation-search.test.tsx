@@ -10,7 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
@@ -92,9 +92,11 @@ test("names every portal section once and marks the current one", () => {
     name: "Donor workspace",
   });
 
+  assert.isDefined(tabs);
+  assert.isDefined(phone);
   // Below xl a tab shows its short name; its full name is the xl one.
   expect(
-    within(tabs!)
+    within(tabs)
       .getAllByRole("link")
       .map(
         (link) =>
@@ -108,17 +110,17 @@ test("names every portal section once and marks the current one", () => {
     "Payment methods",
   ]);
   expect(
-    within(phone!)
+    within(phone)
       .getAllByRole("link")
       .map((link) => link.textContent),
   ).toEqual(["Overview", "Updates", "Giving", "Recurring", "Payments"]);
   expect(
-    within(tabs!)
+    within(tabs)
       .getByRole("link", { name: /Giving history/ })
       .getAttribute("aria-current"),
   ).toBe("page");
   expect(
-    within(tabs!)
+    within(tabs)
       .getByRole("link", { name: "Overview" })
       .getAttribute("aria-current"),
   ).toBeNull();
@@ -237,7 +239,7 @@ test("leaves draft-editing and account-menu shortcuts with their current owner",
   expect(fireEvent.keyDown(draft, { key: "k", ctrlKey: true })).toBe(true);
   expect(fireEvent.keyDown(draft, { key: "k", metaKey: true })).toBe(true);
   expect(document.activeElement).toBe(draft);
-  expect((draft as HTMLInputElement).value).toBe("Unsaved profile");
+  expect(draft).toHaveProperty("value", "Unsaved profile");
   expect(screen.queryByRole("dialog", { name: "Donor navigation" })).toBeNull();
 
   fireEvent.click(

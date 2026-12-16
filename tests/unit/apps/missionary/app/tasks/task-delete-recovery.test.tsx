@@ -68,10 +68,6 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 beforeEach(() => {
   tasks.data = [task];
   tasks.deleteTask.mockReset().mockResolvedValue(true);

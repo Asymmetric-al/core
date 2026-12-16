@@ -333,12 +333,10 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       expect(response.status).toBe(status);
       const html = await response.text();
 
-      if (status === 401) {
-        expect(html).toContain("Sign in to continue");
-        expect(html).not.toContain('name="step" value="confirm"');
-      } else {
-        expect(html).toContain('name="step" value="confirm"');
-      }
+      expect(html.includes('name="step" value="confirm"')).toBe(status === 200);
+      expect(html).toContain(
+        status === 401 ? "Sign in to continue" : 'name="step" value="confirm"',
+      );
 
       expect(h.press).toHaveBeenCalledOnce();
     },
@@ -500,17 +498,15 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       expect(html).not.toContain(NEW);
       expect(landingCleared(response)).toBe(true);
 
-      if (applied === false) {
-        expect(h.finish).toHaveBeenCalledWith(
-          expect.anything(),
-          "address_change_new",
-          USER,
-          REQUEST,
-          false,
-        );
-      } else {
-        expect(h.finish).not.toHaveBeenCalled();
-      }
+      const declined = [
+        expect.anything(),
+        "address_change_new",
+        USER,
+        REQUEST,
+        false,
+      ];
+
+      expect(h.finish.mock.calls).toEqual(applied === false ? [declined] : []);
     }
 
     expect(new Set(bodies).size).toBe(1);
@@ -526,7 +522,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       oldEmail: OLD,
     });
     h.suppressed.mockResolvedValue(true);
-    await (await landed("address_change_current")).confirm();
+    await landed("address_change_current").confirm();
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
     expect(h.deliver).toHaveBeenCalledWith(
@@ -541,7 +537,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     h.suppressed.mockResolvedValue(false);
     h.sender.mockResolvedValue(null);
     h.deliver.mockClear();
-    await (await landed("address_change_current")).confirm();
+    await landed("address_change_current").confirm();
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
     expect(h.deliver).not.toHaveBeenCalled();
@@ -585,12 +581,12 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
 
   it("refuses a landing the records refuse (a moved name among them) before any provider call, and answers unavailable while the session cannot be read", async () => {
     h.record.mockResolvedValue({ status: "refused" });
-    const refused = await (await landed("address_change_new")).confirm();
+    const refused = await landed("address_change_new").confirm();
     expect(refused.status).toBe(410);
     expect(h.setAddress).not.toHaveBeenCalled();
     expect(h.finish).not.toHaveBeenCalled();
     h.sessionDown = true;
-    const down = await (await landed("address_change_new")).confirm();
+    const down = await landed("address_change_new").confirm();
     expect(down.status).toBe(503);
   });
 });

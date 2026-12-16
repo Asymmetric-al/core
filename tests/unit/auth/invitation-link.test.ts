@@ -198,12 +198,13 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     const firstCall = h.refuse.mock.calls[0];
     assert.isDefined(firstCall);
     const [asked] = firstCall;
-    expect(asked).toEqual({
+    const { requestId, ...envelope } = asked;
+    expect(requestId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_invitation",
-      requestId: expect.stringMatching(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-      ),
       recipient: { kind: "typed", id: STAFF, email: ADDRESS },
     });
     const callOrder = h.refuse.mock.invocationCallOrder[0];
@@ -243,12 +244,14 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     assert.isDefined(callOrder5);
     expect(callOrder4).toBeLessThan(callOrder5);
     expect(mail.subject).toBe("You’re invited to join Give Hope");
-    const url = /open this link: (\S+)/.exec(mail.text)![1]!;
+    const url = /open this link: (\S+)/.exec(mail.text)?.[1];
+    assert.isDefined(url);
     expect(mail.html).toContain(`href="${url}"`);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
     expect(parsed.pathname).toBe(`/admin/auth/link/${issued.selector}`);
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
@@ -291,7 +294,8 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     const firstCall4 = h.deliver.mock.calls[0];
     assert.isDefined(firstCall4);
 
-    const url = /open this link: (\S+)/.exec(firstCall4[1].text)![1]!;
+    const url = /open this link: (\S+)/.exec(firstCall4[1].text)?.[1];
+    assert.isDefined(url);
 
     expect(new URL(url).pathname).toBe(
       `/missionary/auth/link/${issued.selector}`,
@@ -396,7 +400,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
 
   describe("a link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
     const issuedLink = () => {
-      const issued = h.issue.mock.calls.at(-1)![0];
+      const lastIssue = h.issue.mock.calls.at(-1);
+      assert.isDefined(lastIssue);
+      const issued = lastIssue[0];
 
       return [issued.selector, issued.verifierDigest];
     };

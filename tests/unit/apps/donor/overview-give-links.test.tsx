@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
@@ -28,6 +28,14 @@ const gift = (id: string, missionary: typeof jordan) => ({
   fund: null,
 });
 
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      {children}
+    </ViewTransitionRouteLayerContext>
+  );
+}
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
     isLoading: false,
@@ -48,31 +56,12 @@ vi.mock("@asym/database/hooks", () => ({
   postTitle: () => "",
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: {
-    children?: React.ReactNode;
-    href: string;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 afterEach(cleanup);
 
 // Public missionary pages are still sample content, so a real missionary
 // has no page to visit; giving goes straight to checkout for their account.
 test("sends every give action to checkout for the real missionary account", () => {
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const again = screen.getByRole("link", { name: /^Give to .+ again$/ });
   expect(again.getAttribute("href")).toMatch(

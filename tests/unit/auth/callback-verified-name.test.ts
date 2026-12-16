@@ -93,7 +93,7 @@ function fakeAuthFetch(
   });
 }
 
-function callback(headers: Record<string, string>, next = "") {
+function exchangeCode(headers: Record<string, string>, next = "") {
   fixture.cookies.set(
     "sb-callback-fixture-auth-token-code-verifier",
     JSON.stringify("fixture-code-verifier"),
@@ -143,7 +143,7 @@ describe("on: the staff callback picks the home among the name's organization's 
       vi.stubEnv("CORE_APP_BASE_PATH", base);
       fixture.rows = [{ tenant: TA, role }];
 
-      const res = await callback({
+      const res = await exchangeCode({
         "x-asym-role-class": surface,
         "x-asym-name-tenant": TA,
       });
@@ -154,7 +154,7 @@ describe("on: the staff callback picks the home among the name's organization's 
 
   it("lands D, a donor in A and staff only in B, on the donor dashboard on A's name", async () => {
     fixture.rows = D;
-    const response = await callback({ "x-asym-name-tenant": TA });
+    const response = await exchangeCode({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/donor-dashboard");
   });
@@ -162,7 +162,7 @@ describe("on: the staff callback picks the home among the name's organization's 
   it("lands Q, staff in A, signing in with next=/donors/<id>, there: a safe next within the home of the class it picks (N4)", async () => {
     fixture.rows = Q;
 
-    const response = await callback(
+    const response = await exchangeCode(
       { "x-asym-name-tenant": TA },
       "/donors/7a1c0f3e-5b1d-4c43-9a51-2a4b7d0e8c11",
     );
@@ -174,14 +174,19 @@ describe("on: the staff callback picks the home among the name's organization's 
 
   it("lands D, a donor in A and staff only in B, on the donor dashboard whatever next says: next is a staff page, outside the donor class's home (guard)", async () => {
     fixture.rows = D;
-    const response = await callback({ "x-asym-name-tenant": TA }, "/donors");
+
+    const response = await exchangeCode(
+      { "x-asym-name-tenant": TA },
+      "/donors",
+    );
+
     expect(response.headers.get("location")).toBe("/donor-dashboard");
   });
 
   it("lands Q on the class home when next is refused (guard)", async () => {
     fixture.rows = Q;
 
-    const response = await callback(
+    const response = await exchangeCode(
       { "x-asym-name-tenant": TA },
       "/forgot-password",
     );
@@ -191,7 +196,7 @@ describe("on: the staff callback picks the home among the name's organization's 
 
   it("lands Q, staff in A, on /admin (guard)", async () => {
     fixture.rows = Q;
-    const response = await callback({ "x-asym-name-tenant": TA });
+    const response = await exchangeCode({ "x-asym-name-tenant": TA });
     expect(response.headers.get("location")).toBe("/admin");
   });
 
@@ -202,7 +207,7 @@ describe("on: the staff callback picks the home among the name's organization's 
     "falls back to next when the name state is %s, reading no row",
     async (_label, headers) => {
       fixture.rows = D;
-      const response = await callback(headers, "/donors");
+      const response = await exchangeCode(headers, "/donors");
       expect(response.headers.get("location")).toBe("/admin/donors");
       expect(fixture.rowReads).toBe(0);
     },
@@ -218,7 +223,7 @@ describe("on: the staff callback picks the home among the name's organization's 
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       fixture.rows = [];
 
-      const response = await callback(
+      const response = await exchangeCode(
         { "x-asym-role-class": "donor", "x-asym-name-tenant": TA },
         next,
       );
@@ -346,7 +351,7 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       fixture.rows = Q;
-      const response = await callback({}, "/donors/abc");
+      const response = await exchangeCode({}, "/donors/abc");
       expect(response.headers.get("location")).toBe("/donors/abc");
     });
   },
@@ -361,8 +366,10 @@ describe.each([
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     fixture.rows = D;
 
-    for (const headers of [{}, { "x-asym-name-tenant": TA }]) {
-      const response = await callback(headers);
+    const cases: Record<string, string>[] = [{}, { "x-asym-name-tenant": TA }];
+
+    for (const headers of cases) {
+      const response = await exchangeCode(headers);
       expect(response.headers.get("location")).toBe("/");
     }
   });

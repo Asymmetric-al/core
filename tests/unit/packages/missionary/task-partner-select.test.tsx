@@ -48,10 +48,19 @@ vi.mock("@asym/ui/components/shadcn/combobox", async (importOriginal) => {
   };
 });
 
-const donors = [
-  { id: "first", name: "Alex Smith", email: "first@example.test" },
-  { id: "second", name: "Alex Smith", email: "second@example.test" },
-];
+const firstDonor = {
+  id: "first",
+  name: "Alex Smith",
+  email: "first@example.test",
+};
+
+const secondDonor = {
+  id: "second",
+  name: "Alex Smith",
+  email: "second@example.test",
+};
+
+const donors = [firstDonor, secondDonor];
 
 function Example({
   initial = "",
@@ -122,7 +131,7 @@ describe("Task partner selection", () => {
     const task: Task = {
       id: "task-1",
       donor_id: "second",
-      donor: { ...donors[1]!, avatar_url: null },
+      donor: { ...secondDonor, avatar_url: null },
       title: "Follow up",
       task_type: "call",
       status: "not_started",
@@ -155,7 +164,7 @@ describe("Task partner selection", () => {
     const props = {
       donors: [],
       value: "second",
-      selectedPartner: donors[1],
+      selectedPartner: secondDonor,
       loading: true,
       onChange,
       onBlur,
@@ -177,7 +186,7 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         {...props}
         loading={false}
-        donors={[{ ...donors[1]!, name: "Updated partner" }]}
+        donors={[{ ...secondDonor, name: "Updated partner" }]}
       />,
     );
     expect(screen.getByRole("combobox").textContent).toContain(
@@ -190,7 +199,7 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         donors={[]}
         value="unresolved"
-        selectedPartner={donors[0]}
+        selectedPartner={firstDonor}
         loading
         onChange={vi.fn<() => void>()}
         open={false}
@@ -208,7 +217,7 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         donors={[]}
         value=""
-        selectedPartner={donors[0]}
+        selectedPartner={firstDonor}
         loading={false}
         onChange={vi.fn<() => void>()}
         open={false}

@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const navigation = vi.hoisted(() => ({
@@ -55,7 +55,8 @@ test("marks Settings as the current page in the header itself, not only inside a
   expect(settings.getAttribute("href")).toBe("/donor-dashboard/settings");
   expect(settings.getAttribute("aria-current")).toBe("page");
   // The current-page bar the section tabs use sits under it too.
-  expect(settings.parentElement!.className).toMatch(/after:bg-foreground/);
+  assert.isNotNull(settings.parentElement);
+  expect(settings.parentElement.className).toMatch(/after:bg-foreground/);
 
   // No section claims to be current while on Settings.
   for (const nav of screen.getAllByRole("navigation", {
@@ -78,7 +79,8 @@ test("leaves Settings unmarked on other pages", () => {
   });
 
   expect(settings.getAttribute("aria-current")).toBeNull();
-  expect(settings.parentElement!.className).not.toMatch(/after:bg-foreground/);
+  assert.isNotNull(settings.parentElement);
+  expect(settings.parentElement.className).not.toMatch(/after:bg-foreground/);
 });
 
 test("offers Settings once, so there is no unmarked copy in the account menu", async () => {
@@ -138,11 +140,13 @@ test("fits the header on tablets: short tab names and no brand name below xl", (
   render(<DonorPortalHeader />);
   const [tabs] = screen.getAllByRole("navigation", { name: "Donor workspace" });
 
-  for (const link of within(tabs!).getAllByRole("link")) {
+  assert.isDefined(tabs);
+
+  for (const link of within(tabs).getAllByRole("link")) {
     expect(link.className).toMatch(/whitespace-nowrap/);
   }
 
-  const giving = within(tabs!).getByRole("link", { name: /Giving history/ });
+  const giving = within(tabs).getByRole("link", { name: /Giving history/ });
   const [short, full] = [...giving.querySelectorAll("span")];
   expect(short?.textContent).toBe("Giving");
   expect(short?.className).toMatch(/xl:hidden/);
@@ -150,7 +154,7 @@ test("fits the header on tablets: short tab names and no brand name below xl", (
   expect(full?.className).toMatch(/hidden xl:inline/);
   // One-word tabs need no second name.
   expect(
-    within(tabs!).getByRole("link", { name: "Overview" }).querySelector("span"),
+    within(tabs).getByRole("link", { name: "Overview" }).querySelector("span"),
   ).toBeNull();
   const brand = screen.getByRole("link", { name: /donor portal/ });
   expect(brand.querySelector("span:last-child")?.className).toMatch(

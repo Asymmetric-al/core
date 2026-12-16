@@ -35,10 +35,6 @@ vi.mock("@asym/lib/hooks", async () => {
   };
 });
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -79,7 +75,11 @@ const snapshot = {
 
 const metric = { total: 0, change: null, trend: "neutral", data: [] };
 
-function portal(state: Record<string, unknown>) {
+function portal(state: {
+  data?: typeof snapshot;
+  isLoading?: boolean;
+  error?: Error;
+}) {
   mocks.query.mockReturnValue({
     data: undefined,
     isLoading: false,

@@ -320,7 +320,9 @@ describe("on: Web Studio's gate takes the name", () => {
       { nameTenantId: TA },
     );
 
-    const target = new URL(location(response)!, "http://localhost:3330");
+    const redirect = location(response);
+    assert.isNotNull(redirect);
+    const target = new URL(redirect, "http://localhost:3330");
     expect(target.pathname).toBe("/web-studio/organization");
     expect(target.searchParams.has("from")).toBe(false);
   });
@@ -411,7 +413,12 @@ describe("off: a client's name header changes no decision and is never forwarded
   it("keeps today's entry-link chooser address, with no refused=1, whatever cookie is carried", async () => {
     const cookie = await studioCookie(TB, P_DEV_B.id);
 
-    for (const headers of [{ cookie }, { cookie, [NAME]: TA }]) {
+    const cases: Record<string, string>[] = [
+      { cookie },
+      { cookie, [NAME]: TA },
+    ];
+
+    for (const headers of cases) {
       expect(
         location(
           await adminProxy(

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
@@ -27,6 +27,14 @@ const gift = (id: string, amount: number) => ({
   fund: null,
 });
 
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      {children}
+    </ViewTransitionRouteLayerContext>
+  );
+}
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
     isLoading: false,
@@ -47,33 +55,18 @@ vi.mock("@asym/database/hooks", () => ({
   postTitle: () => "",
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 afterEach(cleanup);
 
 const year = new Date().getFullYear();
 
 test("sets the two money summaries side by side on phones so the latest update starts sooner", () => {
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });
   const next = screen.getByRole("region", { name: "Next gift" });
   const supported = screen.getByRole("region", { name: "Who you support" });
-  const grid = given.parentElement!;
+  const grid = given.parentElement;
+  assert.isNotNull(grid);
   expect(next.parentElement).toBe(grid);
   expect(supported.parentElement).toBe(grid);
 
@@ -92,24 +85,26 @@ test("sets the two money summaries side by side on phones so the latest update s
 });
 
 test("tightens the page's vertical gaps on phones only", () => {
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const page = screen
     .getByRole("heading", { level: 1 })
     .closest(".flex-col.gap-4");
 
   expect(page).not.toBeNull();
-  expect(page!.classList.contains("sm:gap-6")).toBe(true);
+  assert.isNotNull(page);
+  expect(page.classList.contains("sm:gap-6")).toBe(true);
 });
 
 test("keeps every summary link reachable, in the card on wider screens and in the tab bar on phones", () => {
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });
   const link = within(given).getByRole("link", { name: "Giving history" });
   expect(link.getAttribute("href")).toBe("/donor-dashboard/history");
   // The phone tab bar already offers Giving and Recurring one tap away.
-  const action = link.closest('[data-slot="card-action"]')!;
+  const action = link.closest('[data-slot="card-action"]');
+  assert.isNotNull(action);
   expect(action.classList.contains("hidden")).toBe(true);
   expect(action.classList.contains("sm:flex")).toBe(true);
 });

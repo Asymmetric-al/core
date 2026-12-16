@@ -30,9 +30,11 @@ const PROXIES = {
   admin: () => import("../../../apps/admin/proxy"),
   donor: () => import("../../../apps/donor/proxy"),
   missionary: () => import("../../../apps/missionary/proxy"),
-} as const;
+};
 
 type App = keyof typeof PROXIES;
+
+const APPS: App[] = ["admin", "donor", "missionary"];
 
 /** The class each surface fixes (plan 5.1). */
 const SURFACE_CLASS: Record<App, string> = {
@@ -92,7 +94,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
+describe.each(APPS)("the %s proxy", (app) => {
   it.each(API_PATHS_WITH_EXTENSIONS)("runs on %s", async (url) => {
     const { config } = await PROXIES[app]();
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);

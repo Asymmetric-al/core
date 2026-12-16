@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
@@ -32,17 +32,9 @@ vi.mock("@asym/database/hooks", () => ({
   useUpdateDonorPortal: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
 }));
 
 afterEach(cleanup);
@@ -67,7 +59,8 @@ test("spaces the details form on one rhythm inside one field group", () => {
   const phone = screen.getByRole("textbox", { name: "Phone" });
   const group = firstName.closest('[data-slot="field-group"]');
   expect(group).not.toBeNull();
-  const contactGrid = firstName.closest(".grid")!;
+  const contactGrid = firstName.closest(".grid");
+  assert.isNotNull(contactGrid);
   expect(contactGrid.contains(phone)).toBe(true);
   expect(gaps(contactGrid)).toEqual(["gap-4"]);
 });

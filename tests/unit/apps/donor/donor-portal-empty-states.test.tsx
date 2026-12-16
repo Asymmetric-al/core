@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen } from "@testing-library/react";
-import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
@@ -13,17 +13,13 @@ const state = vi.hoisted(() => ({
   walletStatus: "not_linked" as "not_linked" | "linked",
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
       {children}
-    </a>
-  ),
-}));
+    </ViewTransitionRouteLayerContext>
+  );
+}
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
@@ -69,10 +65,6 @@ vi.mock("@asym/database/hooks", () => ({
   postTitle: () => "",
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
 afterEach(() => {
   cleanup();
   state.organizationWebsiteHost = null;
@@ -85,13 +77,13 @@ describe("donor portal empty states use the live organization website host", () 
 
   it("pledges empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<RecurringGiftsPage />);
+    render(<RecurringGiftsPage />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<RecurringGiftsPage />);
+    render(<RecurringGiftsPage />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -101,13 +93,13 @@ describe("donor portal empty states use the live organization website host", () 
   it("unlinked wallet empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {
     state.walletStatus = "not_linked";
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<WalletPage />);
+    render(<WalletPage />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<WalletPage />);
+    render(<WalletPage />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -116,13 +108,13 @@ describe("donor portal empty states use the live organization website host", () 
 
   it("dashboard overview empty state offers the live organization giving anchor when admitted and omits any broken link when absent", () => {
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<DonorDashboardMainBody />);
+    render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<DonorDashboardMainBody />);
+    render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -139,7 +131,7 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
   const LIVE_HOST = "harbor.example.org";
   const request = new Request("https://core.example.org/api/donor/portal");
 
-  const auth = {
+  const auth: AuthenticatedContext = {
     tenantId: "00000000-0000-4000-8000-000000000001",
     userId: "00000000-0000-4000-8000-000000000002",
     profileId: "00000000-0000-4000-8000-000000000003",
@@ -147,7 +139,7 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
     email: "donor@example.org",
     isAuthenticated: true,
     memberships: [],
-  } as unknown as AuthenticatedContext;
+  };
 
   const admittedHome = async () => ({
     kind: "admitted" as const,

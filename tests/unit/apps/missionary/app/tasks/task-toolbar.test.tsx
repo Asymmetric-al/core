@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -65,10 +65,6 @@ vi.mock("@asym/lib/hooks", () => ({
       dueToday: 0,
     },
   }),
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 afterEach(cleanup);
@@ -134,7 +130,9 @@ test("offers the two views as one named group with a single tab stop and arrow k
     "Board view",
     "List view",
   ]);
-  const [board, list] = views as [HTMLElement, HTMLElement];
+  const [board, list] = views;
+  assert.isDefined(board);
+  assert.isDefined(list);
   expect(views.filter((view) => view.tabIndex === 0)).toEqual([board]);
 
   act(() => board.focus());

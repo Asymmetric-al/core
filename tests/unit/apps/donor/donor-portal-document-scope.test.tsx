@@ -4,6 +4,7 @@ import { isValidElement, Suspense } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 import type * as AuthContextModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 import { PortalDocument } from "@asym/auth/portal-document";
@@ -86,7 +87,7 @@ function donorAuth(overrides: Partial<AuthContext> = {}): AuthContext {
     },
     assignmentDenial: null,
     ...overrides,
-  } as AuthContext;
+  };
 }
 
 /** Every element in `node`'s subtree, through `children` only. */
@@ -95,11 +96,11 @@ function elementsIn(node: ReactNode): ReactElement[] {
     return node.flatMap(elementsIn);
   }
 
-  if (!isValidElement(node)) {
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
     return [];
   }
 
-  const children = (node.props as { children?: ReactNode }).children;
+  const { children } = node.props;
 
   return [node, ...elementsIn(children)];
 }
@@ -110,18 +111,28 @@ function layoutTree() {
   const tree = DonorDashboardLayout({ children: page });
   const boundary = elementsIn(tree).find((el) => el.type === Suspense);
   expect(boundary, "the layout's Suspense boundary").toBeDefined();
-  const props = boundary!.props as { fallback: ReactNode; children: ReactNode };
-  const gate = props.children as ReactElement<{ children: ReactNode }>;
 
-  return { tree, boundary: boundary!, fallback: props.fallback, gate };
+  if (!isValidElement<React.SuspenseProps>(boundary)) {
+    throw new Error("Expected the layout Suspense boundary");
+  }
+
+  const { fallback, children: gate } = boundary.props;
+
+  if (!isValidElement<{ children: ReactNode }>(gate)) {
+    throw new Error("Expected the donor gate inside Suspense");
+  }
+
+  return { tree, boundary, fallback, gate };
 }
 
 async function openGate(gate: ReactElement<{ children: ReactNode }>) {
-  const render = gate.type as (props: {
-    children: ReactNode;
-  }) => Promise<ReactElement>;
+  const result = await resolveAsyncElement(gate);
 
-  return await render(gate.props);
+  if (!isValidElement<React.ComponentProps<typeof PortalDocument>>(result)) {
+    throw new Error("Expected the donor gate to render the portal document");
+  }
+
+  return result;
 }
 
 beforeEach(() => {
@@ -162,10 +173,7 @@ describe("the donor portal layout", () => {
     expect(h.auth).toHaveBeenCalledWith(undefined, { roleClass: "donor" });
     expect(document.type).toBe(PortalDocument);
 
-    const { scope, children } = document.props as {
-      scope: unknown;
-      children: ReactNode;
-    };
+    const { scope, children } = document.props;
 
     expect(scope).toEqual({
       userId: USER,
@@ -203,7 +211,7 @@ describe("the donor portal layout", () => {
   it.each([
     [
       "a signed-out visitor goes to sign in",
-      donorAuth({ isAuthenticated: false, userId: null } as never),
+      donorAuth({ isAuthenticated: false, userId: null }),
       "/login?next=/donor-dashboard",
     ],
     [
@@ -220,12 +228,12 @@ describe("the donor portal layout", () => {
           },
         ],
         assignment: null,
-      } as never),
+      }),
       "/no-access",
     ],
     [
       "a donor with live memberships in two tenants is refused until WP3",
-      donorAuth({ assignment: null } as never),
+      donorAuth({ assignment: null }),
       "/no-access",
     ],
   ])("%s", async (_case, auth, destination) => {

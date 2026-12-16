@@ -9,7 +9,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -47,13 +47,9 @@ vi.mock("@asym/lib/hooks", () => ({
 
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
-if (!Element.prototype.scrollIntoView) {
+if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
 }
-
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
 
 function SelectPartner() {
   const view = useDonorsPageViewFields();
@@ -248,7 +244,9 @@ test("reveals keyboard-focused detail tabs within their horizontal rail without 
   // clipped tabs (Giving at 390px) can be scrolled into view.
   const rail = screen
     .getByRole("tablist")
-    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+
+  assert.isNotNull(rail);
 
   expect(rail).toBeTruthy();
   expect(rail.className).toContain("scroll-fade-x");

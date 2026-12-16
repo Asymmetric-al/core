@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { DonorWallet } from "@asym/database/hooks";
 import {
   act,
   cleanup,
@@ -20,19 +21,31 @@ import {
 
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 
-const state = vi.hoisted(() => ({
-  wallet: {
+type WalletQueryState = {
+  isLoading: boolean;
+  isPaused: boolean;
+  error: Error | null;
+  data?: DonorWallet;
+  refetch: ReturnType<typeof vi.fn>;
+};
+
+const state = vi.hoisted(() => {
+  const wallet: WalletQueryState = {
     isLoading: false,
     // Offline, a load waits for the connection without fetching.
     isPaused: false,
-    error: null as Error | null,
-    data: undefined as unknown,
+    error: null,
+    data: undefined,
     refetch: vi.fn(),
-  },
-  portal: { mutateAsync: vi.fn(), isPending: false, error: null },
-  snapshotFailed: false,
-  gift: { amountCents: 3000, currency: "usd" },
-}));
+  };
+
+  return {
+    wallet,
+    portal: { mutateAsync: vi.fn(), isPending: false, error: null },
+    snapshotFailed: false,
+    gift: { amountCents: 3000, currency: "usd" },
+  };
+});
 
 vi.mock("@asym/database/hooks", () => ({
   // Like TanStack Query: pending while nothing has loaded or failed.
@@ -66,10 +79,6 @@ vi.mock("@asym/database/hooks", () => ({
             ],
           },
         },
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
 }));
 
 const assign = vi.fn();
@@ -477,7 +486,9 @@ describe("WalletPage", () => {
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view } = failToLoad({ cached: true });
     // A tap on Safari does not focus the button; nothing holds focus.
-    act(() => (document.activeElement as HTMLElement).blur());
+    const focused = document.activeElement;
+    assert.instanceOf(focused, HTMLElement);
+    act(() => focused.blur());
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(document.activeElement).toBe(document.body);
 

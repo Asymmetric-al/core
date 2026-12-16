@@ -45,7 +45,11 @@ beforeEach(() => {
 
   fixture.take
     .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+    .mockImplementation(
+      async (
+        key: import("../../../packages/api/src/identity/sign-in-limits").SignInLimitKey,
+      ) => ({ ...key, window: "w-1" }),
+    );
   fixture.settle.mockReset().mockResolvedValue(undefined);
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);

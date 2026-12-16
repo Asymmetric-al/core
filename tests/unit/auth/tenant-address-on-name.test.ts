@@ -186,7 +186,9 @@ describe("on: decisions over the name's rows", () => {
     };
   }
 
-  const P = [
+  type Assignment = ReturnType<typeof row>;
+
+  const P: [Assignment, Assignment, ...Assignment[]] = [
     row(TA, "staff", "development", 1),
     row(TA, "staff", "finance", 2),
     row(TB, "staff", "development", 3),
@@ -194,7 +196,7 @@ describe("on: decisions over the name's rows", () => {
     row(TB, "missionary", null, 5),
   ];
 
-  const Q = [row(TA, "staff", "member_care", 6)];
+  const Q: [Assignment] = [row(TA, "staff", "member_care", 6)];
   const decide = decideNameAddress;
   const list = listNameAddressChoices;
 
@@ -286,13 +288,13 @@ describe("on: decisions over the name's rows", () => {
     ).toEqual([
       {
         tenantId: TA,
-        assignmentId: P[1]!.assignmentId,
+        assignmentId: P[1].assignmentId,
         subRole: "finance",
         prefix: "/~finance",
       },
       {
         tenantId: TA,
-        assignmentId: P[0]!.assignmentId,
+        assignmentId: P[0].assignmentId,
         subRole: "development",
         prefix: "/~development",
       },
@@ -302,7 +304,7 @@ describe("on: decisions over the name's rows", () => {
     ).toEqual([
       {
         tenantId: TA,
-        assignmentId: Q[0]!.assignmentId,
+        assignmentId: Q[0].assignmentId,
         subRole: "member_care",
         prefix: "",
       },

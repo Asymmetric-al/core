@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
 import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
 
@@ -54,7 +54,8 @@ test("keeps the same story and focused action when a decorative image fails", ()
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = screen.getByRole("article");
   const action = screen.getByRole("link", { name: "Read the full update" });
-  const image = view.container.querySelector("img")!;
+  const image = view.container.querySelector("img");
+  assert.isNotNull(image);
   action.focus();
 
   fireEvent.error(image);
@@ -69,7 +70,8 @@ test("keeps the same story and focused action when a decorative image fails", ()
 
 test("lays every line of overlaid text on its own scrim, whatever the photo", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
-  const article = view.container.querySelector("article")!;
+  const article = view.container.querySelector("article");
+  assert.isNotNull(article);
   expect(article).not.toBeNull();
 
   const heading = screen.getByRole("heading", {
@@ -77,7 +79,8 @@ test("lays every line of overlaid text on its own scrim, whatever the photo", ()
   });
 
   const meta = screen.getByText(/Jordan Hale/);
-  const textBlock = heading.parentElement!;
+  const textBlock = heading.parentElement;
+  assert.isNotNull(textBlock);
   // The meta line, title, excerpt and button share one block...
   expect(textBlock.contains(meta)).toBe(true);
   expect(

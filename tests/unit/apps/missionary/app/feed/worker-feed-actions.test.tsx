@@ -2,7 +2,15 @@
 
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 
@@ -122,7 +130,9 @@ describe("worker feed actions", () => {
 
   it("loads a post’s title, audience and photos when editing it, so saving keeps them", async () => {
     const { result } = await ready();
-    act(() => result.current.handleEditDraft(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.handleEditDraft(post));
     expect(result.current.postTitle).toBe("New classroom");
     expect(result.current.postPrivacy).toBe("partners");
     expect(result.current.selectedMedia).toEqual(published.media);
@@ -209,7 +219,9 @@ describe("worker feed actions", () => {
   it("asks before replacing unsaved writing with another post", async () => {
     const { result } = await ready();
     act(() => result.current.setPostContent("<p>Half-written thoughts</p>"));
-    act(() => result.current.requestEditPost(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.requestEditPost(post));
     expect(result.current.pendingEdit?.id).toBe("post-1");
     expect(result.current.editingPostId).toBeNull();
     act(() => result.current.confirmEditPost());
@@ -219,7 +231,9 @@ describe("worker feed actions", () => {
 
   it("edits straight away when nothing is unsaved", async () => {
     const { result } = await ready();
-    act(() => result.current.requestEditPost(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.requestEditPost(post));
     expect(result.current.editingPostId).toBe("post-1");
     expect(result.current.pendingEdit).toBeNull();
   });

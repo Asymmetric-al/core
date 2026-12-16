@@ -1,4 +1,5 @@
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { GET } from "../../../packages/api/src/auth/session";
 
 const USER = {
@@ -77,9 +78,9 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
       new Request("http://localhost:3000/api/auth/session?profile=1"),
     );
 
-    const body = (await response.json()) as {
-      profile: Record<string, unknown>;
-    };
+    const body = z
+      .object({ profile: z.record(z.string(), z.string().nullable()) })
+      .parse(await response.json());
 
     expect(Object.keys(body.profile).sort()).toEqual(NAMED);
     expect(body.profile).not.toHaveProperty("tenant_id");

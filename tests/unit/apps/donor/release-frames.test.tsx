@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   DonorPolicyBoundary,
@@ -118,6 +126,7 @@ async function show(node: Promise<ReactNode>) {
 describe("AL-2680 WP7 4e: the worker frame", () => {
   it("reads the frame by host, path and release ID and shows the name, tagline, story and updates, with no heading of the first rank", async () => {
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(state.reads).toEqual([["worker", HOST, "/w-ok", R1]]);
     const frame = screen.getByRole("region", { name: "Alias ok" });
     expect(
@@ -140,7 +149,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
     expect(
       frame.querySelector('time[datetime="2026-12-01T10:00:00+00:00"]'),
     ).not.toBeNull();
-    expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+    expect(view.container.querySelectorAll("h1")).toHaveLength(0);
   });
 
   it("draws the approved photo and update images directly from the media route", async () => {
@@ -155,7 +164,8 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       ],
     };
     const view = await show(WorkerFrame(PROPS));
-    const images = [...view!.container.querySelectorAll("img")];
+    assert.isNotNull(view);
+    const images = [...view.container.querySelectorAll("img")];
     expect(
       images.map((image) => [
         image.getAttribute("src"),
@@ -170,13 +180,14 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
   it("shows an update's text as text: the only link is Give, and no image or embed is drawn", async () => {
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(screen.getByText("Visit our site <a href=x>here</a>")).toBeTruthy();
-    const links = view!.container.querySelectorAll("a");
+    const links = view.container.querySelectorAll("a");
     expect([...links].map((link) => link.getAttribute("href"))).toEqual([
       `/checkout?missionary_id=${WORKER}`,
     ]);
     expect(
-      view!.container.querySelector("img, iframe, video, embed, object"),
+      view.container.querySelector("img, iframe, video, embed, object"),
     ).toBeNull();
   });
 
@@ -194,8 +205,9 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
   it("offers no Give when checkout would not take the gift now, and keeps the rest", async () => {
     state.accepted = new Set();
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(screen.getByText("We dig wells.")).toBeTruthy();
-    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
   });
 
   it("names nobody when the frame has no name: a plain heading, and Give named for the page", async () => {
@@ -207,6 +219,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       updates: [],
     };
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(
       screen.getByRole("heading", { level: 2, name: "Support this work" }),
     ).toBeTruthy();
@@ -215,7 +228,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
         .getByRole("link", { name: "Give to Serving in the hills" })
         .getAttribute("href"),
     ).toBe(`/checkout?missionary_id=${WORKER}`);
-    expect(view!.container.textContent).not.toContain("Alias");
+    expect(view.container.textContent).not.toContain("Alias");
   });
 
   it("draws two updates of the same time as two, each by its own position, and an undated one without a date", async () => {
@@ -250,12 +263,15 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
     try {
       const view = await show(WorkerFrame(PROPS));
-      const items = view!.container.querySelectorAll("ol > li");
+      assert.isNotNull(view);
+      const items = view.container.querySelectorAll("ol > li");
       expect(
         [...items].map((item) => item.querySelector("h4")?.textContent),
       ).toEqual(["First", "Second", "Undated"]);
-      expect(items[2]!.querySelector("time")).toBeNull();
-      expect(view!.container.querySelectorAll("time")).toHaveLength(2);
+      const undated = items[2];
+      assert.isDefined(undated);
+      expect(undated.querySelector("time")).toBeNull();
+      expect(view.container.querySelectorAll("time")).toHaveLength(2);
       expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
     } finally {
       errors.mockRestore();
@@ -293,8 +309,9 @@ describe("AL-2680 WP7 4e: the project frame", () => {
   it("offers no Give when checkout would not take the gift now", async () => {
     state.accepted = new Set();
     const view = await show(ProjectFrame(PROJECT));
+    assert.isNotNull(view);
     expect(screen.getByText("Clean water")).toBeTruthy();
-    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
   });
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {

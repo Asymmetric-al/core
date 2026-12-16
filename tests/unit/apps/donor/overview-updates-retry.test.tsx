@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import {
   act,
   cleanup,
@@ -8,7 +9,6 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
@@ -37,6 +37,14 @@ const update = {
   created_at: "2026-01-29T09:00:00.000Z",
 };
 
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      {children}
+    </ViewTransitionRouteLayerContext>
+  );
+}
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
     isLoading: false,
@@ -59,22 +67,6 @@ vi.mock("@asym/database/hooks", () => ({
   postImages: () => [],
   postPlainText: (content: string) => content,
   postTitle: (post: typeof update) => post.title,
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
 }));
 
 function deferred<T>() {
@@ -109,7 +101,7 @@ function failToLoad() {
   feed.error = new Error("Offline fixture");
   feed.data = [];
 
-  return render(<DonorDashboardMainBody />);
+  return render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 }
 
 test("offers Try again where updates couldn’t load, and says so once", () => {
@@ -218,7 +210,7 @@ test("shows updates loading, not an empty feed, while a first load waits offline
   // Nothing has loaded or failed, and nothing is fetching.
   feed.isPending = true;
   feed.isPaused = true;
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   expect(
     latest().getByRole("status", {
       name: "Loading the latest ministry update",
@@ -271,7 +263,7 @@ test("moves focus to the heading when updates recover on their own while the lat
   // update is kept.
   feed.error = new Error("Offline fixture");
   feed.data = [update];
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
@@ -293,7 +285,7 @@ test("moves focus to the heading when updates recover on their own to an empty f
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh of a loaded, empty feed failed.
   feed.error = new Error("Offline fixture");
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
@@ -309,7 +301,7 @@ test("moves focus to the heading when updates recover on their own to an empty f
 
 test("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
   // A loaded, empty feed: the latest update offers only Go to Updates.
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const goToUpdates = latest().getByRole("link", { name: "Go to Updates" });
   act(() => goToUpdates.focus());
 

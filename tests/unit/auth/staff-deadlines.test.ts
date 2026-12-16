@@ -45,7 +45,7 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
-function answer(data: Record<string, unknown>) {
+function answer(data: typeof active | { state: "unrestricted" }) {
   session.rpc.mockImplementation(async (name: string) =>
     name === "check_staff_session"
       ? { data, error: null }

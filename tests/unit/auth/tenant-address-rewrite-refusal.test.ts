@@ -116,16 +116,15 @@ describe.each([
         new NextRequest(new URL(`/${TA}/x`, ORIGIN)),
       );
 
+      const rewrite = response.headers.get("x-middleware-rewrite");
       const location = response.headers.get("location");
 
-      if (location !== null) {
-        expect(new URL(location, ORIGIN).origin).toBe(ORIGIN);
-      }
+      for (const target of [rewrite, location]) {
+        if (target === null) {
+          continue;
+        }
 
-      const rewrite = response.headers.get("x-middleware-rewrite");
-
-      if (rewrite !== null) {
-        expect(new URL(rewrite, ORIGIN).origin).toBe(ORIGIN);
+        expect(new URL(target, ORIGIN).origin, target).toBe(ORIGIN);
       }
     },
   );

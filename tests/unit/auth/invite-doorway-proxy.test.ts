@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
@@ -72,9 +72,9 @@ describe.each([
 
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location")!).pathname).toBe(
-      `/invite/${SELECTOR}`,
-    );
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe(`/invite/${SELECTOR}`);
   });
 
   it("enforces same-origin JSON admission on POST /api/invitations/accept", async () => {

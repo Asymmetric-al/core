@@ -66,13 +66,16 @@ test("writes the history column headers in sentence case like the rest of the po
   const headers = await screen.findAllByRole("columnheader");
   const header1 = headers[0];
   assert.isDefined(header1);
-  const head = header1.closest("thead")!;
+  const head = header1.closest("thead");
+  assert.isNotNull(head);
 
   expect(head.querySelector(".uppercase")).toBeNull();
   expect(
     headers
       .map((header) => header.textContent?.trim())
-      .filter((text) => text && text !== "Receipt"),
+      .filter(
+        (text) => text !== undefined && text !== "" && text !== "Receipt",
+      ),
   ).toEqual(["Date", "Gift to", "Fund", "Amount", "Payment", "Status"]);
 });
 
@@ -98,5 +101,7 @@ test("names each sort control by its column and says how it is sorted", async ()
   ).toBe(amount);
 
   const date = screen.getByRole("button", { name: "Date" });
-  expect(within(date.closest("th")!).getByText("Date")).toBeTruthy();
+  const cell = date.closest("th");
+  assert.isNotNull(cell);
+  expect(within(cell).getByText("Date")).toBeTruthy();
 });

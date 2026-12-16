@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
@@ -60,7 +60,7 @@ const apiProfile = {
 };
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -110,7 +110,8 @@ async function loseWriteAccess() {
     name: "Phone",
   });
 
-  const form = phone.form!;
+  const form = phone.form;
+  assert.isNotNull(form);
   expect(phone.readOnly).toBe(false);
   expect(
     screen
@@ -119,9 +120,9 @@ async function loseWriteAccess() {
   ).toBeNull();
 
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Save changes" }).at(-1)!,
-  );
+  const save = screen.getAllByRole("button", { name: "Save changes" }).at(-1);
+  assert.isDefined(save);
+  fireEvent.click(save);
   const notice = await screen.findByText(/Your giving page is read-only/);
   expect(notice.id).not.toBe("");
 

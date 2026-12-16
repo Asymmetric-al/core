@@ -47,7 +47,7 @@ vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: fixture.invalidate,
 }));
 
-const partner = {
+const partner: Donor = {
   id: "retry-a",
   name: "Avery Stone",
   initials: "AS",
@@ -68,7 +68,7 @@ const partner = {
   activities: [],
   recurring_donations: [],
   has_active_pledge: false,
-} as unknown as Donor;
+};
 
 beforeEach(() => {
   fixture.rows = [];

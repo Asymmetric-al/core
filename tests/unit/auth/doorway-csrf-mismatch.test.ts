@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET, POST } from "../../../packages/api/src/auth/doorway";
 import {
   newLandingId,
@@ -45,9 +53,14 @@ async function pageCsrf(selector: string): Promise<string> {
 
   const line = page.headers
     .getSetCookie()
-    .find((cookie) => cookie.startsWith("asym_doorway_csrf="))!;
+    .find((cookie) => cookie.startsWith("asym_doorway_csrf="));
 
-  return line.slice("asym_doorway_csrf=".length).split(";")[0]!;
+  assert.isDefined(line);
+
+  const [value] = line.slice("asym_doorway_csrf=".length).split(";");
+  assert.isDefined(value);
+
+  return value;
 }
 
 function press(

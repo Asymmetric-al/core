@@ -509,7 +509,8 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
     await expect(pending).resolves.toEqual({ kind: "unavailable" });
     const call8 = calls[0];
     assert.isDefined(call8);
-    expect(call8.signal!.aborted).toBe(true);
+    assert.isDefined(call8.signal);
+    expect(call8.signal.aborted).toBe(true);
   });
 });
 

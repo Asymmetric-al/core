@@ -122,7 +122,7 @@ function reportInit(
   return {
     method: "POST",
     headers: {
-      ...(origin ? { origin } : {}),
+      ...(origin ? { origin } : undefined),
       "content-type": kind.type,
       cookie: COOKIES,
       ...extra,
@@ -186,7 +186,7 @@ type Entry = {
   label: string;
   app: keyof typeof routes;
   own: string;
-  send(path: string, init: Init): Promise<Response>;
+  send: (path: string, init: Init) => Promise<Response>;
 };
 
 async function stamped(
@@ -279,7 +279,7 @@ function report(
   return {
     method,
     headers: { "content-type": LEGACY.type, ...headers },
-    ...(method === "GET" || method === "HEAD" ? {} : { body }),
+    body: method === "GET" || method === "HEAD" ? undefined : body,
   };
 }
 
@@ -371,11 +371,18 @@ describe.each(["off", "on"] as const)(
           { referer: "https://elsewhere.example.test/x", cookie: COOKIES },
         ] as Record<string, string>[]) {
           state.sessionReads = 0;
+
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report(headers),
+          );
+
           await expectEmptyRefusal(
-            await entry.send(POLICY_REPORT_PATH, report(headers)),
+            response,
             403,
             `${mode} ${entry.label} ${JSON.stringify(headers)}`,
           );
+          expect(response.headers.get("location"), entry.label).toBeNull();
         }
       }
     });
@@ -405,18 +412,22 @@ describe.each(["off", "on"] as const)(
           "multipart/form-data; boundary=x",
         ]) {
           state.sessionReads = 0;
+
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report({
+              origin: entry.own,
+              cookie: COOKIES,
+              "content-type": type,
+            }),
+          );
+
           await expectEmptyRefusal(
-            await entry.send(
-              POLICY_REPORT_PATH,
-              report({
-                origin: entry.own,
-                cookie: COOKIES,
-                "content-type": type,
-              }),
-            ),
+            response,
             415,
             `${mode} ${entry.label} ${type}`,
           );
+          expect(response.headers.get("location"), entry.label).toBeNull();
         }
       }
     });
@@ -501,16 +512,17 @@ describe.each(["off", "on"] as const)(
 
         for (const kind of [LEGACY, BATCH]) {
           state.sessionReads = 0;
-          expectPassedOnAnonymously(
-            await proxy(
-              donorRequest(
-                host,
-                "/api/csp-report",
-                reportInit(`http://${host}`, kind),
-              ),
+
+          const response = await proxy(
+            donorRequest(
+              host,
+              "/api/csp-report",
+              reportInit(`http://${host}`, kind),
             ),
-            `${mode} ${app} ${kind.type}`,
           );
+
+          expectPassedOnAnonymously(response, `${mode} ${app} ${kind.type}`);
+          expect(response.headers.get("x-middleware-rewrite"), app).toBeNull();
         }
       },
     );

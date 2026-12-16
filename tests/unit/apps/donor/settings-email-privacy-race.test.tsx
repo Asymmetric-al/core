@@ -18,13 +18,18 @@ type PendingCall = {
   resolve: () => void;
 };
 
+type StoreState = {
+  donor: DonorState;
+  calls: PendingCall[];
+};
+
 const store = vi.hoisted(() => {
-  const state = {
+  const state: StoreState = {
     donor: {
       doNotEmail: false,
       givingPreferences: { defaultAnonymousToRecipient: false },
-    } satisfies DonorState,
-    calls: [] as PendingCall[],
+    },
+    calls: [],
   };
 
   return {
@@ -75,17 +80,9 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
 }));
 
 let DonorSettingsPage: ComponentType;

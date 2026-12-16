@@ -9,22 +9,19 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import type { ClientAuthState } from "@asym/auth/client-session";
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
 import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sidebar";
 
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn().mockResolvedValue(undefined),
-  subscribeToClientAuthState: (
-    onState: (state: {
-      user: { email: string } | null;
-      profile: Record<string, unknown> | null;
-      loading: boolean;
-    }) => void,
-  ) => {
+  subscribeToClientAuthState: (onState: (state: ClientAuthState) => void) => {
     onState({
-      user: { email: "jordan@example.org" },
+      user: { id: "user-jordan", email: "jordan@example.org" },
       profile: {
+        id: "profile-jordan",
+        user_id: "user-jordan",
         display_name: "Jordan Hale",
         first_name: "Jordan",
         last_name: "Hale",

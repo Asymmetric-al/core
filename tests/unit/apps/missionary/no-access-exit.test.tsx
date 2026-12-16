@@ -78,7 +78,10 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
   await act(async () => {
     const firstCall = session.signOut.mock.calls[0];
     assert.isDefined(firstCall);
-    firstCall[0]!.notify!("Unable to sign out. Try again.");
+    const [options] = firstCall;
+    assert.isDefined(options);
+    assert.isDefined(options.notify);
+    options.notify("Unable to sign out. Try again.");
     first.resolve({
       ok: false,
       message: "Unable to sign out. Try again.",
@@ -112,11 +115,12 @@ test("leaves successful redirect and session cleanup with the existing operation
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
   const firstCall1 = session.signOut.mock.calls[0];
   assert.isDefined(firstCall1);
-  const options = firstCall1[0]!;
+  const [options] = firstCall1;
+  assert.isDefined(options);
   expect(options.notify).toBeTypeOf("function");
   expect(options.redirect).toBeUndefined();
   expect(options.redirectTo).toBeUndefined();
-  expect(options.createClient).toBeUndefined();
+  expect(options).not.toHaveProperty("createClient");
   expect(options.signOutOnServer).toBeUndefined();
 
   await act(async () => {

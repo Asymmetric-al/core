@@ -346,21 +346,24 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     const firstCall1 = h.send.mock.calls[0];
     assert.isDefined(firstCall1);
     const [request, mail] = firstCall1;
-    expect(request).toEqual({
+    const { requestId, ...envelope } = request;
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_registration",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER, email: "new@example.test" },
     });
     expect(JSON.stringify(request)).not.toContain(issued.selector);
     expect(mail.subject).toBe("Finish creating your account");
-    const url = /open this link: (\S+)/.exec(mail.text)![1]!;
+    const url = /open this link: (\S+)/.exec(mail.text)?.[1];
+    assert.isDefined(url);
     expect(mail.html).toContain(`href="${url}"`);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
     expect(parsed.pathname).toBe(`/auth/link/${issued.selector}`);
     expect(parsed.search).toBe("");
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);

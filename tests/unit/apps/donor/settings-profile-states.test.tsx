@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
@@ -55,10 +55,6 @@ vi.mock("@asym/database/hooks", () => ({
     isPending: false,
     mutateAsync: fixture.mutateAsync,
   }),
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
 }));
 
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
@@ -347,7 +343,9 @@ test("moves focus into the tab once a tapped Try again loads the settings", asyn
   fixture.refetch.mockReturnValue(pending.promise);
   failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
@@ -362,7 +360,9 @@ test("leaves focus alone when the settings recover on their own after a retry th
   fixture.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 

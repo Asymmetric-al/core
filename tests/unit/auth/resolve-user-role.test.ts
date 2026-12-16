@@ -46,7 +46,7 @@ function fakeSupabase({
 }: {
   rows?: unknown;
   returnError?: unknown;
-  throwError?: unknown;
+  throwError?: Error;
   rpcCalls?: RpcCall[];
 }) {
   return {
@@ -370,24 +370,26 @@ describe("preview role-resolution diagnostics", () => {
     },
   );
 
-  it.each(["no assignment", "membership", "exception"])(
-    "preserves the denied %s result when logging throws",
-    async (kind) => {
-      vi.mocked(console.warn).mockImplementation(() => {
-        throw new Error("private sink detail");
-      });
+  it.each<"no assignment" | "membership" | "exception">([
+    "no assignment",
+    "membership",
+    "exception",
+  ])("preserves the denied %s result when logging throws", async (kind) => {
+    vi.mocked(console.warn).mockImplementation(() => {
+      throw new Error("private sink detail");
+    });
 
-      const supabase =
-        kind === "no assignment"
-          ? fakeSupabase({ rows: [] })
-          : kind === "membership"
-            ? fakeSupabase({ returnError: new Error("rpc down") })
-            : fakeSupabase({ throwError: new Error("rpc threw") });
+    const cases = {
+      "no assignment": { rows: [] },
+      membership: { returnError: new Error("rpc down") },
+      exception: { throwError: new Error("rpc threw") },
+    };
 
-      await expect(resolve(supabase)).resolves.toBeNull();
-      expect(console.warn).toHaveBeenCalledOnce();
-    },
-  );
+    const supabase = fakeSupabase(cases[kind]);
+
+    await expect(resolve(supabase)).resolves.toBeNull();
+    expect(console.warn).toHaveBeenCalledOnce();
+  });
 });
 
 // Council round 2, AR6: a failed membership read sends every person to

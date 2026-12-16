@@ -40,9 +40,7 @@ describe("donor mutation client", () => {
   it("posts donor activities through the missionary API boundary", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ ok: true }), { status: 201 }),
-      );
+      .mockResolvedValueOnce(Response.json({ ok: true }, { status: 201 }));
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -74,9 +72,12 @@ describe("donor mutation client", () => {
 
   it("returns API error messages for donor detail updates (the form sends no e-mail: fix round F17)", async () => {
     const send = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "Donor relationship not found" }), {
-        status: 404,
-      }),
+      Response.json(
+        { error: "Donor relationship not found" },
+        {
+          status: 404,
+        },
+      ),
     );
 
     vi.stubGlobal("fetch", send);

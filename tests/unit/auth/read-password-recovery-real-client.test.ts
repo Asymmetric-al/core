@@ -17,7 +17,7 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   connection: async () => undefined,
 }));
 
@@ -89,7 +89,7 @@ function provider(answer: (url: string) => Response | Promise<Response>) {
   );
 }
 
-const jwks = (key: Record<string, unknown>) =>
+const jwks = (key: import("node:crypto").JsonWebKey) =>
   Response.json({ keys: [{ kid, alg: "ES256", use: "sig", ...key }] });
 
 beforeEach(() => {

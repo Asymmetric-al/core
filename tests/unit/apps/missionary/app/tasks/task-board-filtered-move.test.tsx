@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
-import type { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
+import type { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
@@ -85,10 +85,6 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
       </div>
     );
   },
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 beforeEach(() => {

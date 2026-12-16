@@ -52,7 +52,11 @@ const adminModule = await import("../../../apps/admin/proxy");
 const ADMIN_INTERNAL = "http://localhost:25071";
 const MISSIONARY_INTERNAL = "http://localhost:25072";
 
-function row(overrides: Record<string, unknown>): Answer {
+function row(overrides: {
+  is_home?: boolean;
+  state?: string;
+  surfaces?: string[];
+}): Answer {
   return {
     data: [
       {

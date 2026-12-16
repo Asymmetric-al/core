@@ -4,22 +4,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@asym/ui/components/ministry-update", () => ({
-  MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
-  // Stands in for the real bar's buttons, which carry `describedBy`.
-  ReactionBar: ({ describedBy }: { describedBy?: string }) => (
-    <button type="button" aria-describedby={describedBy}>
-      Love 0
-    </button>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
-
 const { DraftPostCard, PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
 
@@ -70,7 +54,7 @@ function post(overrides: Partial<Post>): Post {
     post_author_public_name: "Anna Lee",
     media: [],
     ...overrides,
-  } as unknown as Post;
+  };
 }
 
 function renderCards(Card: typeof PublishedPostCard, posts: Post[]) {
@@ -159,7 +143,7 @@ test("names the photo carousel for its update", () => {
           type: "image",
         },
       ],
-    } as Partial<Post>),
+    }),
   ]);
 
   const carousel = screen.getByRole("region", {
@@ -202,7 +186,7 @@ test("names a published update's author by the post's public author name, and Un
       id: "b",
       title: "Clinic opening",
       post_author_public_name: null,
-    } as unknown as Partial<Post>),
+    }),
   ]);
   expect(screen.getByText("Anna Lee")).toBeTruthy();
   expect(screen.getByText("Unknown author")).toBeTruthy();

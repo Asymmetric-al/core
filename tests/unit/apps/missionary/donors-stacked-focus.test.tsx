@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -38,11 +38,7 @@ vi.mock("@asym/lib/hooks", () => ({
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
 
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-
-if (!Element.prototype.scrollIntoView) {
+if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
 }
 
@@ -68,7 +64,7 @@ function partner(id: string, name: string): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
-  } as unknown as Donor;
+  };
 }
 
 beforeEach(() => {
@@ -112,7 +108,13 @@ function matchesWidth(query: string, width: number) {
 }
 
 function rowFor(name: string) {
-  return screen.getByText(name).closest<HTMLElement>('button, [tabindex="0"]')!;
+  const row = screen
+    .getByText(name)
+    .closest<HTMLElement>('button, [tabindex="0"]');
+
+  assert.isNotNull(row);
+
+  return row;
 }
 
 // Below 1024px opening a partner hides the list (and the row that had focus);

@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSession } from "@asym/database/supabase/proxy";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+type SetCookies = (
+  cookies: { name: string; value: string }[],
+  headers: Record<string, string>,
+) => void;
+
+const { refresh } = vi.hoisted(() => ({
+  refresh: vi.fn<(write: SetCookies) => Promise<void>>(),
+}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
@@ -11,10 +18,7 @@ vi.mock("@supabase/ssr", () => ({
     _key: string,
     options: {
       cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
+        setAll: SetCookies;
       };
     },
   ) => ({ auth: { getSession: () => refresh(options.cookies.setAll) } }),

@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -35,7 +36,10 @@ vi.mock("next/headers", () => ({
 vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => {
-    const actual = await importActual<Record<string, unknown>>();
+    const actual =
+      await importActual<
+        typeof import("../../../packages/api/src/identity/sign-in-limits")
+      >();
 
     return {
       ...actual,
@@ -126,8 +130,12 @@ function sessionInJar(): { access_token: string } | null {
     return null;
   }
 
-  return JSON.parse(Buffer.from(value.slice(7), "base64url").toString());
+  return z
+    .object({ access_token: z.string() })
+    .parse(JSON.parse(Buffer.from(value.slice(7), "base64url").toString()));
 }
+
+const passwordBody = z.object({ password: z.string() });
 
 function fakeProvider(
   options: {
@@ -165,13 +173,15 @@ function fakeProvider(
       method: init?.method ?? "GET",
       url,
       auth: headers.get("authorization"),
-      body: String(init?.body ?? ""),
+      body: z.string().parse(init?.body ?? ""),
     };
 
     calls.push(call);
 
     if (url.includes("/auth/v1/token?grant_type=password")) {
-      const body = JSON.parse(call.body) as { email: string; password: string };
+      const body = passwordBody
+        .extend({ email: z.string() })
+        .parse(JSON.parse(call.body));
 
       if (options.checkRefusal) {
         return Response.json(
@@ -317,7 +327,7 @@ function fakeProvider(
         );
       }
 
-      stored = (JSON.parse(call.body) as { password: string }).password;
+      stored = passwordBody.parse(JSON.parse(call.body)).password;
 
       if (options.saveAnswer === "502 after saving") {
         return new Response("Bad Gateway", { status: 502 });
@@ -563,7 +573,9 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     expect(fixture.clear).toHaveBeenCalledWith(USER.email);
     expect(updates()).toHaveLength(1);
     expect(
-      verifications().map((call) => JSON.parse(call.body).password),
+      verifications().map(
+        (call) => passwordBody.parse(JSON.parse(call.body)).password,
+      ),
     ).toEqual([NEXT]);
   });
 
@@ -778,7 +790,9 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         );
 
         expect(plain).toHaveLength(1);
-        const plainHeaders = new Headers(plain[0]![1]?.headers);
+        const first = plain[0];
+        assert.isDefined(first);
+        const plainHeaders = new Headers(first[1]?.headers);
         expect(plainHeaders.get("sb-forwarded-for")).toBeNull();
         expect(plainHeaders.get("apikey")).toBeTruthy();
         expect(plainHeaders.get("apikey")).not.toBe("sb_secret_fixture");
@@ -793,7 +807,8 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       provider = fakeProvider({ refuseFreshSignIn: true });
       vi.stubGlobal("fetch", provider.fetch);
       withSession("recovery");
-      const held = fixture.cookies.get("sb-password-fixture-auth-token")!;
+      const held = fixture.cookies.get("sb-password-fixture-auth-token");
+      assert.isDefined(held);
       const first = await change({ newPassword: NEXT });
       expect(first.status).toBe(200);
       expect(logged.flat().join(" ")).toContain(

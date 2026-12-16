@@ -15,83 +15,12 @@ import type { PostComposerActions as PostComposerActionsComponent } from "../../
 
 let PostComposerActions: typeof PostComposerActionsComponent;
 
-vi.mock("@asym/lib/motion", async () => {
-  const ReactModule = await import("react");
-
-  const omitMotionProps = (props: Record<string, unknown>) => {
-    const {
-      animate,
-      exit,
-      initial,
-      transition,
-      whileHover,
-      whileTap,
-      ...domProps
-    } = props;
-
-    return domProps;
-  };
-
-  return {
-    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
-    LayoutGroup: ({ children }: { children: React.ReactNode }) => children,
-    motion: {
-      create:
-        (Component: React.ComponentType<React.PropsWithChildren>) =>
-        ({
-          children,
-          ...props
-        }: React.PropsWithChildren<Record<string, unknown>>) =>
-          ReactModule.createElement(
-            Component,
-            omitMotionProps(props),
-            children,
-          ),
-      div: ({
-        children,
-        ...props
-      }: React.PropsWithChildren<Record<string, unknown>>) =>
-        ReactModule.createElement("div", omitMotionProps(props), children),
-    },
-  };
-});
-
 vi.mock("next/dynamic", () => ({
   default: () =>
     function DynamicPlaceholder() {
       return null;
     },
 }));
-
-vi.mock("@asym/ui/components/shadcn/dropdown-menu", async () => {
-  const ReactModule = await import("react");
-
-  return {
-    DropdownMenu: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuContent: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuItem: ({
-      children,
-      ...props
-    }: React.PropsWithChildren<React.HTMLAttributes<HTMLDivElement>>) =>
-      ReactModule.createElement("div", props, children),
-    DropdownMenuSeparator: () => ReactModule.createElement("hr"),
-    DropdownMenuGroup: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuLabel: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuRadioGroup: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuRadioItem: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuTrigger: ({
-      render,
-    }: {
-      render: React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>;
-    }) => render,
-  };
-});
 
 beforeAll(async () => {
   const module =
@@ -238,7 +167,8 @@ test("names the attached-media removal action and preserves the remaining order"
   const firstCall = setSelectedMedia.mock.calls[0];
   assert.isDefined(firstCall);
 
-  const update = firstCall[0] as (items: (typeof first)[]) => (typeof first)[];
+  const [update] = firstCall;
+  assert.instanceOf(update, Function);
 
   expect(update([first, second])).toEqual([second]);
 });

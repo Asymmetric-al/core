@@ -4,21 +4,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@asym/ui/components/ministry-update", () => ({
-  MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
-  ReactionBar: () => (
-    <button type="button" aria-label="Love">
-      Love 0
-    </button>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
-
 const { PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
 
@@ -71,7 +56,7 @@ function post(overrides: Partial<Post>): Post {
     review_state: "approved",
     review_reason: null,
     ...overrides,
-  } as unknown as Post;
+  };
 }
 
 function renderCard(entry: Post, onWithdraw = vi.fn<() => void>()) {
@@ -135,8 +120,10 @@ describe("the author sees where each update stands in review (AL-2680, WP7 pull 
     await expect(menuItems()).resolves.toContain("Withdraw");
     cleanup();
 
-    for (const state of ["withdrawn", "rejected"]) {
-      renderCard(post({ review_state: state as never }));
+    const unavailable: Post["review_state"][] = ["withdrawn", "rejected"];
+
+    for (const state of unavailable) {
+      renderCard(post({ review_state: state }));
       await expect(menuItems()).resolves.not.toContain("Withdraw");
       cleanup();
     }

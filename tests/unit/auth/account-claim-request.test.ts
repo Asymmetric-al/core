@@ -9,6 +9,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isText } from "../../../packages/auth/guards";
 import {
   CLAIM_RECEIVED,
   POST,
@@ -51,14 +52,14 @@ const h = vi.hoisted(() => {
     answer: vi.fn(),
     calls: [] as {
       name: string;
-      args: Record<string, unknown>;
+      args: { p_tenant_id: string };
       headers: Record<string, string>;
     }[],
   };
 
   const client = () => ({
     auth: { getUser: state.getUser },
-    rpc: (name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: { p_tenant_id: string }) => {
       const call = { name, args, headers: {} as Record<string, string> };
       state.calls.push(call);
 
@@ -156,7 +157,7 @@ function ask(body: unknown = {}, headers: Record<string, string> = {}) {
         "x-forwarded-for": "198.51.100.23",
         ...headers,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isText(body) ? body : JSON.stringify(body),
     }),
   );
 }
@@ -323,7 +324,16 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       answers.push({
         status: response.status,
         body: await response.text(),
-        headers: [...response.headers.entries()].sort(),
+        headers: [...response.headers.entries()].sort((a, b) => {
+          const left = a.join(",");
+          const right = b.join(",");
+
+          if (left === right) {
+            return 0;
+          }
+
+          return left < right ? -1 : 1;
+        }),
       });
 
       for (const fn of work()) {
@@ -405,8 +415,12 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     await ask();
     await settle();
 
-    const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
-      fn.mock.invocationCallOrder[0]!;
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => {
+      const first = fn.mock.invocationCallOrder[0];
+      assert.isDefined(first);
+
+      return first;
+    };
 
     expect(order(h.take)).toBeLessThan(order(h.consent));
     expect(order(h.consent)).toBeLessThan(order(h.lease));
@@ -440,22 +454,25 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     assert.isDefined(firstCall2);
     const [request, mail, anchor] = firstCall2;
     expect(anchor).toEqual({ selector: issued.selector });
-    expect(request).toEqual({
+    const { requestId, ...envelope } = request;
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_account_claim",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER.id, email: ISSUED.email },
     });
     expect(mail.subject).toBe("Add your giving history to your account");
     expect(mail.text).toContain("Give Hope");
     expect(mail.text).toMatch(/one hour/);
-    const url = /open this link: (\S+)/.exec(mail.text)![1]!;
+    const url = /open this link: (\S+)/.exec(mail.text)?.[1];
+    assert.isDefined(url);
     expect(mail.html).toContain(`href="${url}"`);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://donor.example.test");
     expect(parsed.pathname).toBe(`/auth/link/${issued.selector}`);
     expect(parsed.search).toBe("");
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);

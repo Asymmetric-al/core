@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { SESSION_CACHE_CONTROL } from "../../../packages/database/session-cookie";
 import { POST as signOut } from "../../../packages/api/src/auth/signout";
@@ -37,7 +45,8 @@ function cleared(response: Response): Map<string, string> {
 
   for (const line of response.headers.getSetCookie()) {
     const [pair, ...attributes] = line.split(";").map((part) => part.trim());
-    const name = pair!.slice(0, pair!.indexOf("="));
+    assert.isDefined(pair);
+    const name = pair.slice(0, pair.indexOf("="));
 
     if (attributes.some((a) => /^max-age=0$/i.test(a))) {
       out.set(name, attributes.join("; ").toLowerCase());
@@ -96,7 +105,8 @@ describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session
       { OPERATIONS_NAMES: "ops.example.test" },
     );
 
-    const clears = cleared(response!);
+    assert.isNotNull(response);
+    const clears = cleared(response);
     expect([...clears.keys()].sort()).toEqual([SIGNAL, LEGACY].sort());
     expect(clears.get(LEGACY)).toContain("secure");
   });
@@ -117,7 +127,8 @@ describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session
       );
 
       expect(response?.status).toBe(status);
-      const clears = cleared(response!);
+      assert.isNotNull(response);
+      const clears = cleared(response);
       expect([...clears.keys()].sort()).toEqual([SIGNAL, LEGACY].sort());
       expect(clears.get(LEGACY)).toContain("secure");
       expect(response?.headers.get("cache-control")).toBe(

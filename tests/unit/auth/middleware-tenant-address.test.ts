@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   createE2EAuthCookieValue,
@@ -37,10 +45,23 @@ function row(
   };
 }
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
-  rpcError: null as unknown,
+type MiddlewareState = {
+  userId: string | null;
+  rows: ReturnType<typeof row>[];
+  rpcError: {
+    code: string;
+    message?: string;
+    details?: string;
+    hint?: string;
+  } | null;
+  rpcCalls: number;
+  refreshCookie: boolean;
+};
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
+  rpcError: null,
   rpcCalls: 0,
   refreshCookie: false,
 }));
@@ -77,7 +98,7 @@ vi.mock("@supabase/ssr", () => ({
       }
 
       return {
-        data: state.rpcError ? null : state.rows,
+        data: state.rpcError === null ? state.rows : null,
         error: state.rpcError,
       };
     },
@@ -518,6 +539,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     state.rows = [row(TA, "staff", "finance")];
     const first = await adminProxy()(request(`/${TA}/care`));
     const marker = forwarded(first, "x-asym-tenant-rewrite");
+    assert.isNotNull(marker);
     expect(marker).toMatch(/\S/);
 
     // What Next does with an external rewrite: fetch the inner path over HTTP
@@ -526,7 +548,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
       request("/care", {
         "x-asym-tenant": TA,
         "x-asym-address-prefix": `/${TA}`,
-        "x-asym-tenant-rewrite": marker!,
+        "x-asym-tenant-rewrite": marker,
       }),
     );
 
@@ -548,6 +570,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     state.rows = [row(TA, "staff", "finance")];
     const first = await adminProxy()(request(`/${TA}/care`));
     const marker = forwarded(first, "x-asym-tenant-rewrite");
+    assert.isNotNull(marker);
     expect(marker).toMatch(/\S/);
 
     vi.resetModules();
@@ -572,7 +595,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
       request("/care", {
         "x-asym-tenant": TA,
         "x-asym-address-prefix": `/${TA}`,
-        "x-asym-tenant-rewrite": marker!,
+        "x-asym-tenant-rewrite": marker,
       }),
     );
 

@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
@@ -41,11 +49,7 @@ vi.mock("@asym/lib/hooks", () => ({
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
 
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-
-if (!Element.prototype.scrollIntoView) {
+if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
 }
 
@@ -71,7 +75,7 @@ function partner(id: string, name: string): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
-  } as unknown as Donor;
+  };
 }
 
 function matchesWidth(query: string, width: number) {
@@ -150,8 +154,10 @@ describe("open partner in the desktop roster", () => {
         "true",
       ),
     );
-    const openRow = openControl("Roster Partner B").closest("tr")!;
-    const otherRow = openControl("Roster Partner A").closest("tr")!;
+    const openRow = openControl("Roster Partner B").closest("tr");
+    assert.isNotNull(openRow);
+    const otherRow = openControl("Roster Partner A").closest("tr");
+    assert.isNotNull(otherRow);
     expect(openControl("Roster Partner A").getAttribute("aria-current")).toBe(
       null,
     );
@@ -161,9 +167,11 @@ describe("open partner in the desktop roster", () => {
 
     // Like the Tasks page's active card, a primary edge rather than a solid
     // primary disc.
-    const avatar = openRow.querySelector('[data-slot="avatar"]')!;
+    const avatar = openRow.querySelector('[data-slot="avatar"]');
+    assert.isNotNull(avatar);
     expect(avatar.className).toContain("border-primary");
-    const fallback = openRow.querySelector('[data-slot="avatar-fallback"]')!;
+    const fallback = openRow.querySelector('[data-slot="avatar-fallback"]');
+    assert.isNotNull(fallback);
     expect(fallback.className).not.toContain("bg-primary");
 
     // Clicking a partner leaves no keyboard ring on its row.
@@ -186,7 +194,7 @@ describe("open partner in the desktop roster", () => {
     // The photo and initials stay out of the name; the partner's name leads.
     expect(openA.textContent).toContain("RO");
     // No second, unreachable row-by-row model competes with it.
-    expect(openA.closest("tr")!.tabIndex).toBe(-1);
+    expect(openA.closest("tr")).toHaveProperty("tabIndex", -1);
     act(() => openA.focus());
     fireEvent.click(openA);
     await waitFor(() =>
@@ -253,9 +261,13 @@ describe("open partner's giving summary", () => {
 
 describe("partner open on a phone", () => {
   function rowFor(name: string) {
-    return screen
+    const row = screen
       .getByText(name)
-      .closest<HTMLElement>('button, [tabindex="0"]')!;
+      .closest<HTMLElement>('button, [tabindex="0"]');
+
+    assert.isNotNull(row);
+
+    return row;
   }
 
   it("steps the summary aside for the open partner and restores it on Back", async () => {
@@ -270,16 +282,21 @@ describe("partner open on a phone", () => {
 
     const summary = screen.getByRole("button", {
       name: /Monthly partners/,
-    }).parentElement!;
+    }).parentElement;
+
+    assert.isNotNull(summary);
 
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
 
     // Totals carry cents, so the figures step down a size on phones to stay
     // inside two-up tiles.
-    const total = screen
+    const card = screen
       .getByText("Given, all time")
-      .closest('[data-slot="card"]')!
-      .querySelector('[data-slot="card-content"] p')!;
+      .closest('[data-slot="card"]');
+
+    assert.isNotNull(card);
+    const total = card.querySelector('[data-slot="card-content"] p');
+    assert.isNotNull(total);
 
     expect(total.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["text-xl", "sm:text-2xl"]),
@@ -321,8 +338,10 @@ describe("partner open on a phone", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Overview", "Tasks", "Contact", "Recurring", "Giving"]);
 
-    const railRoot = tablist.closest<HTMLElement>('[data-slot="scroll-area"]')!;
-    const frame = railRoot.parentElement!;
+    const railRoot = tablist.closest<HTMLElement>('[data-slot="scroll-area"]');
+    assert.isNotNull(railRoot);
+    const frame = railRoot.parentElement;
+    assert.isNotNull(frame);
     // Phones get a narrower inset so more of the rail shows.
     expect(frame.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["px-4", "sm:px-6"]),
@@ -334,11 +353,13 @@ describe("partner open on a phone", () => {
 
     expect(cues).toHaveLength(2);
     const [start, end] = cues;
+    assert.isDefined(start);
+    assert.isDefined(end);
     // Base UI marks the rail root while tabs are hidden past an edge.
-    expect(start!.className).toContain(
+    expect(start.className).toContain(
       "group-has-data-[overflow-x-start]/tab-rail:flex",
     );
-    expect(end!.className).toContain(
+    expect(end.className).toContain(
       "group-has-data-[overflow-x-end]/tab-rail:flex",
     );
 
@@ -347,7 +368,10 @@ describe("partner open on a phone", () => {
       expect(cue.className).toContain("pointer-events-none");
       // The fade is a transparency mask, so a bare chevron would sit on
       // half-faded tab text; a solid disc in the card colour keeps it clean.
-      const disc = cue.querySelector("svg")!.parentElement!;
+      const icon = cue.querySelector("svg");
+      assert.isNotNull(icon);
+      const disc = icon.parentElement;
+      assert.isNotNull(disc);
       expect(disc).not.toBe(cue);
       expect(disc.className.split(/\s+/)).toEqual(
         expect.arrayContaining(["rounded-full", "bg-card"]),
@@ -408,7 +432,9 @@ describe("partner open on a phone", () => {
 
     const rail = giving.closest<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
-    )!;
+    );
+
+    assert.isNotNull(rail);
 
     await waitFor(() => expect(rail.scrollLeft).toBeGreaterThan(0));
     expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(

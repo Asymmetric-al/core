@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
@@ -102,7 +110,9 @@ function expectRootRedirect(
   host: string,
 ) {
   expect(response.status).toBe(307);
-  const target = new URL(response.headers.get("location")!);
+  const redirect = response.headers.get("location");
+  assert.isNotNull(redirect);
+  const target = new URL(redirect);
   expect(target.host).toBe(host);
   expect(`${target.pathname}${target.search}`).toBe(location);
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -163,6 +173,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
       "/donor-dashboard",
       "give.asymmetric.al",
     );
+    expect(state.lookups).toEqual([]);
   });
 
   it("sends a signed-in person with no donor row to /no-access in one step", async () => {
@@ -174,6 +185,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
         "/no-access",
         "give.asymmetric.al",
       );
+      expect(state.lookups).toEqual([]);
     }
   });
 
@@ -186,9 +198,9 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     );
 
     expect(response.status).toBe(307);
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/no-access",
-    );
+    const redirect = response.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe("/no-access");
   });
 
   it("an organization's active name keeps its own answer for /, the empty 404 while releases are off, without a session read or a Core redirect", async () => {
@@ -228,5 +240,6 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
       "/login",
       "localhost:3005",
     );
+    expect(state.lookups).toEqual([]);
   });
 });

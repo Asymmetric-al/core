@@ -41,10 +41,6 @@ vi.mock("@asym/lib/hooks", () => ({
   useMediaQuery: () => false,
 }));
 
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function partner(anonymous: boolean): Donor {

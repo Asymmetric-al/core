@@ -224,7 +224,14 @@ function setCookies(response: Response): string[] {
 function cookieValue(response: Response, name: string): string | null {
   const line = setCookies(response).find((c) => c.startsWith(`${name}=`));
 
-  return line ? line.slice(name.length + 1).split(";")[0]! : null;
+  if (!line) {
+    return null;
+  }
+
+  const [value] = line.slice(name.length + 1).split(";");
+  assert.isDefined(value);
+
+  return value;
 }
 
 async function opened(selector: string) {
@@ -327,7 +334,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("keeps its bootstrap to four things: it reads the verifier from the fragment, rejects anything else, removes the fragment from history and puts the verifier in the form; it never submits, fetches or stores", async () => {
     const { selector } = newLinkSecrets();
     const html = await (await GET(request(selector), route(selector))).text();
-    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)?.[1];
+    assert.isDefined(script);
     expect(script).toContain("location.hash");
     expect(script).toContain("history.replaceState");
     expect(script).toContain('getElementById("verifier")');

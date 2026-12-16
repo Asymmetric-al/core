@@ -50,11 +50,13 @@ function stubProvider(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : null;
 
+      const body = z.string().parse(init?.body ?? "");
+
       const call: Call = {
-        url: request ? request.url : String(input),
+        url: input instanceof Request ? input.url : input.toString(),
         method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
         headers: new Headers(init?.headers ?? request?.headers),
-        body: init?.body ? JSON.parse(String(init.body)) : null,
+        body: body === "" ? null : z.json().parse(JSON.parse(body)),
       };
 
       calls.push(call);
@@ -67,7 +69,7 @@ function stubProvider(
 }
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -143,6 +145,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     });
     expect(calls).toHaveLength(1);
     const [call] = calls;
+    assert.isDefined(call);
     expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/generate_link`);
     expect(call.method).toBe("POST");
     expect(call.headers.get("apikey")).toBe(SECRET);
@@ -154,7 +157,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     });
 
     await links.generateProviderToken("recovery", "known@example.test", null);
-    expect(calls[1].headers.has("sb-forwarded-for")).toBe(false);
+    const second = calls[1];
+    assert.isDefined(second);
+    expect(second.headers.has("sb-forwarded-for")).toBe(false);
   });
 
   it("answers no token for an unknown address and unavailable when the provider fails, never throwing", async () => {
@@ -204,10 +209,12 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       refreshToken: "refresh-fixture",
       userId: USER_ID,
     });
-    expect(calls[0].url).toBe(`${URL_BASE}/auth/v1/verify`);
-    expect(calls[0].method).toBe("POST");
-    expect(calls[0].body).toEqual({ type: "recovery", token_hash: TOKEN_HASH });
-    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
+    const verify = calls[0];
+    assert.isDefined(verify);
+    expect(verify.url).toBe(`${URL_BASE}/auth/v1/verify`);
+    expect(verify.method).toBe("POST");
+    expect(verify.body).toEqual({ type: "recovery", token_hash: TOKEN_HASH });
+    expect(verify.headers.get("sb-forwarded-for")).toBe(VISITOR);
 
     stubProvider(() => json(403, { error_code: "otp_expired" }));
     await expect(
@@ -331,7 +338,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
     const calls = stubProvider(() => json(200, {}));
-    const forward = links.visitorForwardingFetch(VISITOR)!;
+    const forward = links.visitorForwardingFetch(VISITOR);
+    assert.isDefined(forward);
     expect(forward).toBeTypeOf("function");
 
     await forward(`${URL_BASE}/auth/v1/token?grant_type=password`, {
@@ -339,41 +347,50 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${PUBLIC_KEY}` },
       body: "{}",
     });
-    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
-    expect(calls[0].headers.get("apikey")).toBe(SECRET);
-    expect(calls[0].headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    const first = calls[0];
+    assert.isDefined(first);
+    expect(first.headers.get("sb-forwarded-for")).toBe(VISITOR);
+    expect(first.headers.get("apikey")).toBe(SECRET);
+    expect(first.headers.get("authorization")).toBe(`Bearer ${SECRET}`);
 
     await forward(`${URL_BASE}/auth/v1/user`, {
       method: "PUT",
       headers: { apikey: PUBLIC_KEY, Authorization: "Bearer user-session-jwt" },
       body: "{}",
     });
-    expect(calls[1].headers.get("authorization")).toBe(
-      "Bearer user-session-jwt",
-    );
-    expect(calls[1].headers.get("sb-forwarded-for")).toBe(VISITOR);
+    const second = calls[1];
+    assert.isDefined(second);
+    expect(second.headers.get("authorization")).toBe("Bearer user-session-jwt");
+    expect(second.headers.get("sb-forwarded-for")).toBe(VISITOR);
 
     await forward(`${URL_BASE}/rest/v1/profiles?select=id`, {
       headers: { apikey: PUBLIC_KEY },
     });
-    expect(calls[2].headers.get("apikey")).toBe(PUBLIC_KEY);
-    expect(calls[2].headers.has("sb-forwarded-for")).toBe(false);
+    const third = calls[2];
+    assert.isDefined(third);
+    expect(third.headers.get("apikey")).toBe(PUBLIC_KEY);
+    expect(third.headers.has("sb-forwarded-for")).toBe(false);
 
     await forward(`https://elsewhere.example/auth/v1/token`, {
       method: "POST",
       headers: { apikey: PUBLIC_KEY },
       body: "{}",
     });
-    expect(calls[3].headers.get("apikey")).toBe(PUBLIC_KEY);
+    const fourth = calls[3];
+    assert.isDefined(fourth);
+    expect(fourth.headers.get("apikey")).toBe(PUBLIC_KEY);
 
-    await expect(forward(`${URL_BASE}/auth/v1/admin/users`)).rejects.toThrow();
+    await expect(forward(`${URL_BASE}/auth/v1/admin/users`)).rejects.toThrow(
+      "Visitor forwarding refuses provider administration.",
+    );
     expect(calls).toHaveLength(4);
     expect(links.visitorForwardingFetch(null)).toBeUndefined();
   });
 
   it("AL-2910 (audit M-2): keeps the secret key to the GoTrue allowlist, refuses administration in any case and follows no redirect", async () => {
     const calls = stubProvider(() => json(200, {}));
-    const forward = links.visitorForwardingFetch(VISITOR)!;
+    const forward = links.visitorForwardingFetch(VISITOR);
+    assert.isDefined(forward);
 
     for (const path of ["admin", "admin/users", "ADMIN/users", "Admin/"]) {
       await expect(

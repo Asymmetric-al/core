@@ -1,7 +1,15 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
@@ -117,10 +125,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 
-function home(
-  tenantId: string,
-  overrides: Record<string, unknown> = {},
-): Answer {
+function home(tenantId: string): Answer {
   return {
     data: [
       {
@@ -130,7 +135,6 @@ function home(
         surfaces: ["website", "donor_account", "staff", "missionary"],
         state: "active",
         is_home: true,
-        ...overrides,
       },
     ],
     error: null,
@@ -244,9 +248,9 @@ describe.each([
       without.headers.get("set-cookie"),
     );
     expect(response.status).toBe(307);
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/choose-organization",
-    );
+    const redirect = response.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe("/choose-organization");
     expect(state.lookupClients).toBe(0);
   });
 });

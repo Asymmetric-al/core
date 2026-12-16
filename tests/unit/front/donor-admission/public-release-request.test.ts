@@ -19,7 +19,7 @@ import type { Answer } from "./fixtures";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type Call = { fn: string; args: { p_host: string; p_path: string | null } };
 
 const state = vi.hoisted(() => ({
   userId: null as string | null,
@@ -50,7 +50,7 @@ vi.mock("@supabase/ssr", () => ({
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    rpc: (fn: string, args: Record<string, unknown>) => {
+    rpc: (fn: string, args: Call["args"]) => {
       state.calls.push({ fn, args });
 
       return {
@@ -101,11 +101,17 @@ const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
 function nextParams(rawPathname: string): string[] | undefined {
   const params = catchAll(rawPathname);
 
-  if (!params) {
+  if (params === false) {
     throw new Error(`the catch-all does not match ${rawPathname}`);
   }
 
-  return params.cmsSlug as string[] | undefined;
+  const { cmsSlug } = params;
+
+  if (cmsSlug !== undefined && !Array.isArray(cmsSlug)) {
+    throw new TypeError("Expected catch-all segments");
+  }
+
+  return cmsSlug;
 }
 
 function rendererHeaders(request: Request, response: Response): Headers {

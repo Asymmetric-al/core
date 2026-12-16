@@ -1,37 +1,52 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
+
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 
-const state = vi.hoisted(() => ({
+type RedirectState = {
+  requestHeaders: Headers;
+  setCookies: ResponseCookie[];
+  signedIn: Awaited<
+    ReturnType<
+      typeof import("../../../packages/auth/context").getSignedInAssignments
+    >
+  >;
+};
+
+const state = vi.hoisted((): RedirectState => ({
   requestHeaders: new Headers(),
-  setCookies: [] as Record<string, unknown>[],
-  signedIn: {} as unknown,
+  setCookies: [],
+  signedIn: { kind: "signed_out" },
 }));
 
-class RedirectThrown extends Error {
-  constructor(
-    public readonly target: string,
-    public readonly permanent: boolean = false,
-  ) {
+class RedirectError extends Error {
+  readonly target: string;
+  readonly permanent: boolean;
+
+  constructor(target: string, permanent = false) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
+    this.permanent = permanent;
   }
 }
 
 vi.mock("next/headers", () => ({
   headers: async () => state.requestHeaders,
   cookies: async () => ({
-    set: (cookie: Record<string, unknown>) => state.setCookies.push(cookie),
+    set: (cookie: ResponseCookie) => state.setCookies.push(cookie),
   }),
 }));
 
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
-    throw new RedirectThrown(target, false);
+    throw new RedirectError(target, false);
   },
   permanentRedirect: (target: string) => {
-    throw new RedirectThrown(target, true);
+    throw new RedirectError(target, true);
   },
 }));
 
@@ -108,7 +123,7 @@ async function catchRedirect(fn: () => Promise<never>): Promise<string> {
   try {
     await fn();
   } catch (error) {
-    if (error instanceof RedirectThrown) {
+    if (error instanceof RedirectError) {
       return error.target;
     }
 
@@ -228,10 +243,12 @@ describe("WP7 item zero (#2839, 27 November 09:54): the organization choice mark
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", on ? "/admin" : "");
 
-      for (const headers of [
+      const cases: Record<string, string>[] = [
         { "next-action": "action-hash-123", "x-asym-name-tenant": TA },
         { "x-asym-name-tenant": TA },
-      ]) {
+      ];
+
+      for (const headers of cases) {
         state.requestHeaders = new Headers(headers);
         state.setCookies = [];
         await catchRedirect(() =>

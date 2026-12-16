@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 const LONG_NAME = "Grace Community Church of the Willamette Valley";
 
-const task = {
+const task: Task = {
   id: "task-partner-name",
   title: "Call Grace",
   task_type: "call",
@@ -25,10 +25,9 @@ const task = {
   donor: {
     id: "donor-grace",
     name: LONG_NAME,
-    email: null,
     avatar_url: null,
   },
-} as unknown as Task;
+};
 
 function renderBoard() {
   return render(

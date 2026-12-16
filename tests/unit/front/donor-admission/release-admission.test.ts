@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
@@ -16,7 +24,7 @@ import {
   UNKNOWN,
 } from "./fixtures";
 
-import type { Answer, Init } from "./fixtures";
+import type { AdmissionState, Answer, Init } from "./fixtures";
 
 vi.hoisted(() => {
   process.env.GUEST_GIVING_ENABLED = "true";
@@ -34,25 +42,32 @@ const GEN_A = 1;
 const FORGED = "00000000-0000-4000-8000-0000000000ff";
 const CORE = "localhost:25160";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type AdmissionArgs = { p_host: string; p_path: string | null };
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+type Call = { fn: string; args: { p_host: string; p_path?: string | null } };
+
+type RowOverrides = {
+  tenant_id?: null;
+  site_id?: string | null;
+  generation?: string | number | null;
+};
+
+type ReleaseState = AdmissionState & {
+  calls: Call[];
+  admit: (args: AdmissionArgs) => Answer | Promise<Answer>;
+};
+
+const state = vi.hoisted((): ReleaseState => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
-  calls: [] as Call[],
-  admit: (() => ({ data: [], error: null })) as (args: {
-    p_host: string;
-    p_path: string | null;
-  }) => Answer | Promise<Answer>,
+  answer: () => ({ data: [], error: null }),
+  calls: [],
+  admit: () => ({ data: [], error: null }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -75,11 +90,11 @@ vi.mock("@supabase/supabase-js", () => ({
     state.lookupClients += 1;
 
     return {
-      rpc: (fn: string, args: Record<string, unknown>) => {
+      rpc: (fn: string, args: Call["args"]) => {
         state.calls.push({ fn, args });
 
         if (fn === "resolve_verified_host") {
-          const host = String(args.p_host);
+          const host = args.p_host;
           state.lookups.push(host);
           const answer = state.answer(host, state.lookups.length);
 
@@ -90,9 +105,9 @@ vi.mock("@supabase/supabase-js", () => ({
           throw new Error(fn);
         }
 
-        const answer = state.admit(
-          args as { p_host: string; p_path: string | null },
-        );
+        const { p_path } = args;
+        assert.isDefined(p_path);
+        const answer = state.admit({ ...args, p_path });
 
         return { abortSignal: () => Promise.resolve(answer) };
       },
@@ -105,7 +120,7 @@ const donorModule = await import("../../../../apps/donor/proxy");
 function admitted(
   releaseId: string | null,
   listed: unknown = releaseId === null ? null : true,
-  extra: Record<string, unknown> = {},
+  extra: RowOverrides = {},
 ): Answer {
   return {
     data: [
@@ -176,7 +191,7 @@ describe.each([
   ["paths on", "1", TA],
 ] as const)(
   "release admission on, %s, on an organization's name",
-  (_label, paths, nameTenant) => {
+  (_mode, paths, nameTenant) => {
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     });
@@ -366,6 +381,7 @@ describe.each([
         ),
         "HEAD",
       );
+      expect(askedPaths()).toEqual(["/missing"]);
     });
 
     it("keeps the visitor's session out of the Site's not-found page and forwards their other cookies", async () => {
@@ -568,6 +584,7 @@ describe.each([
       const pending = donorModule.proxy(donorRequest(SITE_A, "/about-us"));
       await vi.advanceTimersByTimeAsync(3000);
       await expectRefused(await pending, "timeout", 503);
+      expect(state.sessionReads).toBe(0);
     });
 
     it.each([
@@ -719,7 +736,7 @@ describe("the admission parser carries whether the page is listed", () => {
     });
   });
 
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, RowOverrides]>([
     ["missing site_id", { site_id: undefined }],
     ["null site_id", { site_id: null }],
     ["non-canonical site_id", { site_id: "site-1" }],
@@ -849,9 +866,9 @@ describe("release admission off, /home on an organization's name", () => {
       const res = await donorModule.proxy(donorRequest(host, "/home"));
       await expectRefused(res, label, status);
 
-      if (status === 404) {
-        expect(res.headers.get("x-robots-tag"), label).toBe("noindex");
-      }
+      expect(res.headers.get("x-robots-tag"), label).toBe(
+        status === 404 ? "noindex" : null,
+      );
 
       expect(admissionReads(), label).toEqual([]);
     },
@@ -896,16 +913,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
       encoder.encode(`v1\n${host.trim().toLowerCase()}\n${pathname}`),
     );
 
-    let binary = "";
-
-    for (const byte of new Uint8Array(sig)) {
-      binary += String.fromCharCode(byte);
-    }
-
-    const b64url = btoa(binary)
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .replace(/=+$/, "");
+    const b64url = Buffer.from(sig).toString("base64url");
 
     return `v1.${b64url}`;
   }

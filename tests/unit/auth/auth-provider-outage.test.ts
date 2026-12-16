@@ -6,7 +6,15 @@ import {
   AuthUnknownError,
 } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as SupabaseSsr from "@supabase/ssr";
 import type * as SupabaseJs from "@supabase/supabase-js";
@@ -71,7 +79,7 @@ const { withOperation } =
 const { operatorSession } =
   await import("../../../packages/api/src/operator/mfa");
 
-const said = (error: () => unknown) => async () => ({
+const said = (error: () => Error) => async () => ({
   data: { user: null },
   error: error(),
 });
@@ -298,7 +306,7 @@ describe("the operator second-factor routes' session gate", () => {
     expect(answer).toBeInstanceOf(Response);
 
     if (!(answer instanceof Response)) {
-      throw new Error("Operator was admitted");
+      throw new TypeError("Operator was admitted");
     }
 
     expect(answer.status).toBe(503);
@@ -313,8 +321,8 @@ describe("the operator second-factor routes' session gate", () => {
   it("answers 401 instead of 503 when the provider throws a bad_jwt refusal", async () => {
     h.read.mockRejectedValue(new AuthApiError("bad jwt", 403, "bad_jwt"));
     const answer = await ask();
-    expect(answer).toBeInstanceOf(Response);
-    expect((answer as Response).status).toBe(401);
+    assert(answer instanceof Response);
+    expect(answer.status).toBe(401);
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
@@ -323,8 +331,8 @@ describe("the operator second-factor routes' session gate", () => {
     async (_silence, read) => {
       h.read.mockImplementation(read);
       const answer = await ask();
-      expect(answer).toBeInstanceOf(Response);
-      expect((answer as Response).status).toBe(503);
+      assert(answer instanceof Response);
+      expect(answer.status).toBe(503);
       expect(h.rpc).not.toHaveBeenCalled();
     },
   );
@@ -334,8 +342,8 @@ describe("the operator second-factor routes' session gate", () => {
     async (_answer, error) => {
       h.read.mockResolvedValue({ data: { user: null }, error: error() });
       const answer = await ask();
-      expect(answer).toBeInstanceOf(Response);
-      expect((answer as Response).status).toBe(401);
+      assert(answer instanceof Response);
+      expect(answer.status).toBe(401);
       expect(h.rpc).not.toHaveBeenCalled();
     },
   );

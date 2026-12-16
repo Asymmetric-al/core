@@ -11,26 +11,30 @@ import {
 import React from "react";
 import { afterEach, assert, expect, test, vi } from "vitest";
 
-const view = vi.hoisted(() => ({
-  canWrite: true,
-  editingPostId: null as string | null,
-  selectedMedia: [] as { url: string; type: "image" }[],
-  postContent: "",
-  editorProps: {} as { disabled?: boolean; readOnly?: boolean },
-  handlePost: vi.fn(),
-  setPostType: vi.fn(),
-  setPostTitle: vi.fn(),
-  setPostPrivacy: vi.fn(),
-  setSelectedMedia: vi.fn(),
-  cancelEditing: vi.fn(),
-  saveHold: null as {
-    message: string;
-    refreshing: boolean;
-    changed?: boolean;
-  } | null,
-  refreshHeldUpdate: vi.fn(),
-  pendingEdit: null as { id: string; title: string } | null,
-}));
+const view = vi.hoisted(() => {
+  const editorProps: { disabled?: boolean; readOnly?: boolean } = {};
+
+  return {
+    canWrite: true,
+    editingPostId: null as string | null,
+    selectedMedia: [] as { url: string; type: "image" }[],
+    postContent: "",
+    editorProps,
+    handlePost: vi.fn(),
+    setPostType: vi.fn(),
+    setPostTitle: vi.fn(),
+    setPostPrivacy: vi.fn(),
+    setSelectedMedia: vi.fn(),
+    cancelEditing: vi.fn(),
+    saveHold: null as {
+      message: string;
+      refreshing: boolean;
+      changed?: boolean;
+    } | null,
+    refreshHeldUpdate: vi.fn(),
+    pendingEdit: null as { id: string; title: string } | null,
+  };
+});
 
 // The editor loads lazily; the stand-in records its props and renders the
 // shared editor the dynamic import would load.
@@ -156,7 +160,8 @@ test("sets the read-only notice in the composer's content, in the card's muted s
   // Inside the content spacing, ahead of the controls it describes.
   const content = notice.closest('[data-slot="card-content"]');
   expect(content).not.toBeNull();
-  expect(content!.firstElementChild).toBe(notice);
+  assert.isNotNull(content);
+  expect(content.firstElementChild).toBe(notice);
   expect(notice.className.split(" ")).toEqual(
     expect.arrayContaining(["text-sm", "text-muted-foreground"]),
   );
@@ -219,13 +224,14 @@ test("keeps Save draft and Publish in the read-only editor, reachable but unusab
     );
 
     expect(extra).toHaveLength(0);
-    expect(action!.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
-    expect(action!.getAttribute("aria-disabled")).toBe("true");
-    expect(action!.disabled).toBe(false);
-    expect(describedBy(action!)).toContain(notice.id);
-    act(() => action!.focus());
+    assert.isDefined(action);
+    expect(action.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
+    expect(action.getAttribute("aria-disabled")).toBe("true");
+    expect(action.disabled).toBe(false);
+    expect(describedBy(action)).toContain(notice.id);
+    act(() => action.focus());
     expect(document.activeElement).toBe(action);
-    fireEvent.click(action!);
+    fireEvent.click(action);
   }
 
   expect(view.handlePost).not.toHaveBeenCalled();
@@ -357,13 +363,9 @@ test("says in the composer that a save went through and the update needs a refre
   expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
   view.saveHold = { message, refreshing: true };
   rerender(<WorkerFeed />);
-  expect(
-    (
-      screen.getByRole("button", {
-        name: "Refresh update",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+  const refresh = screen.getByRole("button", { name: "Refresh update" });
+  assert.instanceOf(refresh, HTMLButtonElement);
+  expect(refresh.disabled).toBe(true);
 });
 
 test("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
@@ -431,13 +433,12 @@ test.each([false, true])(
       expect(button.disabled, String(name)).toBe(true);
     }
 
-    expect(
-      (
-        screen.getByRole("button", {
-          name: changed ? "Reload update" : "Refresh update",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    const reload = screen.getByRole("button", {
+      name: changed ? "Reload update" : "Refresh update",
+    });
+
+    assert.instanceOf(reload, HTMLButtonElement);
+    expect(reload.disabled).toBe(false);
   },
 );
 

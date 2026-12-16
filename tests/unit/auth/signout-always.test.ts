@@ -38,17 +38,24 @@ function sessionCookie(tag: string): { value: string; token: string } {
   return { value: `base64-${base64url(JSON.stringify(session))}`, token };
 }
 
-const provider = vi.fn();
+const provider = vi.fn<typeof fetch>();
 
 function revoked(): string[] {
-  return provider.mock.calls
-    .filter(([input]) => String(input).includes("/auth/v1/logout"))
-    .map(([, init]) =>
-      new Headers((init as RequestInit | undefined)?.headers).get(
-        "authorization",
-      ),
-    )
-    .filter((value): value is string => value !== null);
+  const tokens: string[] = [];
+
+  for (const [input, init] of provider.mock.calls) {
+    const url = input instanceof Request ? input.url : input.toString();
+
+    if (url.includes("/auth/v1/logout")) {
+      const authorization = new Headers(init?.headers).get("authorization");
+
+      if (authorization !== null) {
+        tokens.push(authorization);
+      }
+    }
+  }
+
+  return tokens;
 }
 
 function clearedNames(response: Response): string[] {

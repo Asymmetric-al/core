@@ -48,7 +48,10 @@ const boundaries = vi.hoisted(() => {
 
       if (path.startsWith("/api/missionary/tasks")) {
         const method = (init.method ?? "GET").toLowerCase();
-        taskWrites[method as keyof typeof taskWrites]?.(path, init);
+
+        if (method === "post" || method === "patch" || method === "delete") {
+          taskWrites[method](path, init);
+        }
 
         return Response.json(
           { error: "Unexpected task write" },

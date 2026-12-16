@@ -28,7 +28,7 @@ const tasks = vi.hoisted(() => ({
   data: [] as Task[],
   notSetUp: false,
   loading: false,
-  deleteTask: (async () => true) as (id: string) => Promise<unknown>,
+  deleteTask: async (): Promise<boolean | "not_set_up"> => true,
 }));
 
 const task: Task = {
@@ -67,10 +67,6 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -100,8 +96,12 @@ test("shows the notice in place of a Tasks page in use, gives it focus, and keep
   expect(kept.every((node) => node.closest("[hidden]") !== null)).toBe(true);
 });
 
-const titleValue = () =>
-  (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value;
+const titleValue = () => {
+  const title = screen.getByRole("textbox", { name: /Title/ });
+  assert.instanceOf(title, HTMLInputElement);
+
+  return title.value;
+};
 
 test("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
   tasks.data = [];

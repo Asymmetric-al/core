@@ -1,7 +1,15 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
@@ -456,6 +464,7 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
       );
 
       const target = routed.headers.get("x-middleware-rewrite");
+      assert.isNotNull(target);
       expect(target).toBe(`${origin}/${app}/api/monitoring`);
       const headers = new Headers();
 
@@ -469,12 +478,12 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
         }
       }
 
-      headers.set("host", new URL(target!).host);
+      headers.set("host", new URL(target).host);
       vi.stubEnv("CORE_APP_BASE_PATH", `/${app}`);
       vi.stubEnv("FRONT_STAMP_KEY", key());
 
       const response = await route.POST(
-        new NextRequest(target!, {
+        new NextRequest(target, {
           method: "POST",
           headers,
           body: BODY,

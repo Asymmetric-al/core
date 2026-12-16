@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   QueryClient,
@@ -45,10 +53,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
-}));
-
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
@@ -185,7 +189,10 @@ function topBarNoteButton() {
 
   expect(buttons).toHaveLength(1);
 
-  return buttons[0]!;
+  const [button] = buttons;
+  assert.isDefined(button);
+
+  return button;
 }
 
 function openPartnerActions() {
@@ -199,8 +206,11 @@ function logItems() {
 }
 
 function composer() {
+  const note = screen.getByLabelText("Activity note");
+  assert.instanceOf(note, HTMLTextAreaElement);
+
   return {
-    note: screen.getByLabelText("Activity note") as HTMLTextAreaElement,
+    note,
     type: screen.getByRole("group", { name: "Activity type" }),
     post: screen.getByRole("button", { name: /Post/ }),
   };
@@ -356,7 +366,9 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
       target: { value: "Met for coffee" },
     });
     await act(async () => {
-      fireEvent.submit(dialog.querySelector("form")!);
+      const form = dialog.querySelector("form");
+      assert.isNotNull(form);
+      fireEvent.submit(form);
     });
     expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
       donorId: "named",
@@ -422,10 +434,9 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     await expectNothingOpenOnSecond();
     probe("Open call log");
     const reopened = await screen.findByRole("dialog", { name: "Log Call" });
-    expect(
-      (within(reopened).getByLabelText("Activity note") as HTMLTextAreaElement)
-        .value,
-    ).toBe("");
+    const note = within(reopened).getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("");
     expect(mocks.insertActivity).not.toHaveBeenCalled();
   });
 
@@ -454,9 +465,9 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
       target: { value: "Draft for the first partner" },
     });
     probe("Select second named partner");
-    expect(
-      (screen.getByLabelText("Activity note") as HTMLTextAreaElement).value,
-    ).toBe("");
+    const note = screen.getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("");
   });
 
   it("a refresh that still shows the same named partner keeps the open note and its draft (guard)", async () => {
@@ -465,10 +476,9 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     await act(async () => {});
     expect(state("Composer open")).toBe("true");
     const dialog = screen.getByRole("dialog", { name: "Log Call" });
-    expect(
-      (within(dialog).getByLabelText("Activity note") as HTMLTextAreaElement)
-        .value,
-    ).toBe("Spoke with the first partner");
+    const note = within(dialog).getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("Spoke with the first partner");
   });
 
   it.each([["Open edit", "Edit open", "Edit partner"]])(

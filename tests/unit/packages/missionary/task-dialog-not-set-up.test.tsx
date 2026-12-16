@@ -15,7 +15,7 @@ import { TaskDialog } from "../../../../packages/missionary/components/task-dial
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const boundary = vi.hoisted(() => ({
-  fetch: vi.fn(),
+  fetch: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
   success: vi.fn(),
   error: vi.fn(),
 }));
@@ -23,8 +23,6 @@ const boundary = vi.hoisted(() => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
 }));
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: boundary.fetch }));
 
 vi.mock("sonner", () => ({
   toast: { success: boundary.success, error: boundary.error },
@@ -50,8 +48,7 @@ const task: Task = {
 
 const reads = () =>
   boundary.fetch.mock.calls.filter(
-    ([, init]) =>
-      ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    ([, init]) => (init?.method ?? "GET") === "GET",
   );
 
 function Page({ task: edited }: { task?: Task }) {
@@ -78,12 +75,14 @@ function Page({ task: edited }: { task?: Task }) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", boundary.fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   boundary.fetch.mockReset();
   boundary.success.mockReset();
   boundary.error.mockReset();
@@ -100,7 +99,7 @@ test("2884 F5: a save refused as not set up hands the answer to the page with no
   saveRefused();
   render(<Page task={task} />);
   const title = await screen.findByRole("textbox", { name: /Title/ });
-  expect((title as HTMLInputElement).value).toBe("Call partner");
+  expect(title).toHaveProperty("value", "Call partner");
   fireEvent.change(title, { target: { value: "Call the Lees" } });
   const save = screen.getByRole("button", { name: "Update Task" });
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
@@ -113,9 +112,10 @@ test("2884 F5: a save refused as not set up hands the answer to the page with no
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   const back = await screen.findByRole("dialog", { name: "Edit Task" });
   expect(back).toBeTruthy();
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("Call the Lees");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "Call the Lees",
+  );
 });
 
 test("2884 F5: a new task's typed title comes back with the page, and only Cancel empties it (red: opening reset the form)", async () => {
@@ -129,16 +129,18 @@ test("2884 F5: a new task's typed title comes back with the page, and only Cance
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   await screen.findByRole("dialog", { name: "Create Task" });
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("Thank the Lees");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "Thank the Lees",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Open the dialog" }));
   await screen.findByRole("dialog", { name: "Create Task" });
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "",
+  );
 });
 
 test("2884 F4: the dialog's read of partners refused as not set up reaches the page's notice once and is not asked again (red: the read was asked again and again with the dialog open)", async () => {

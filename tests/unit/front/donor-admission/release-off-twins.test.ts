@@ -120,6 +120,16 @@ describe.each([
   ] as const)("%s: an organization's name answers as before", (_l, paths) => {
     const nameTenant = paths === "1" ? TA : null;
 
+    function expectPassed(res: Response, label: string) {
+      expect(res.status, label).toBe(200);
+      expect(res.headers.get("x-middleware-next"), label).toBe("1");
+      expect(res.headers.get("cache-control"), label).toBeNull();
+      expect(res.headers.get("location"), label).toBeNull();
+      expect(res.headers.get("set-cookie"), label).toBeNull();
+      expect(forwarded(res, NAME), label).toBe(nameTenant);
+      expect(forwarded(res, "x-asym-release-id"), label).toBeNull();
+    }
+
     async function answerOf(
       proxy: Awaited<ReturnType<typeof loadProxy>>,
       host: string,
@@ -133,18 +143,11 @@ describe.each([
       const label = `${init.method ?? "GET"} ${host}${path}`;
 
       if (expected === "pass") {
-        expect(res.status, label).toBe(200);
-        expect(res.headers.get("x-middleware-next"), label).toBe("1");
-        expect(res.headers.get("cache-control"), label).toBeNull();
-        expect(res.headers.get("location"), label).toBeNull();
-        expect(res.headers.get("set-cookie"), label).toBeNull();
-        expect(forwarded(res, NAME), label).toBe(nameTenant);
-        expect(forwarded(res, "x-asym-release-id"), label).toBeNull();
+        expectPassed(res, label);
       } else {
         await expectRefused(res, label, expected);
       }
 
-      expect(state.admissionReads, label).toBe(0);
       expect(state.sessionReads, label).toBe(0);
     }
 
@@ -164,6 +167,7 @@ describe.each([
       async (path) => {
         const proxy = await loadProxy(true);
         await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.admissionReads, path).toBe(0);
         expect(state.lookups, path).toEqual([]);
         expect(state.lookupClients, path).toBe(0);
       },
@@ -174,6 +178,7 @@ describe.each([
       async (path) => {
         const proxy = await loadProxy(true);
         await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.admissionReads, path).toBe(0);
         expect(state.lookups, path).toEqual([]);
         expect(state.lookupClients, path).toBe(0);
       },
@@ -191,6 +196,7 @@ describe.each([
     ])("giving open: %s%s", async (host, path, init, expected) => {
       const proxy = await loadProxy(true);
       await answerOf(proxy, host, path, init, expected);
+      expect(state.admissionReads, path).toBe(0);
     });
 
     it.each<[string, string, Init, Expected]>([
@@ -200,12 +206,14 @@ describe.each([
     ])("giving closed: %s%s", async (host, path, init, expected) => {
       const proxy = await loadProxy(false);
       await answerOf(proxy, host, path, init, expected);
+      expect(state.admissionReads, path).toBe(0);
     });
 
     it("an unavailable lookup answers 503", async () => {
       state.answer = () => ({ data: null, error: { message: "down" } });
       const proxy = await loadProxy(true);
       await answerOf(proxy, SITE_A, "/privacy", {}, 503);
+      expect(state.admissionReads).toBe(0);
     });
 
     it("the media route passes to its own handler with no lookup and no name, even while the lookup is down (AL-2680 WP7 4f part 1, N1)", async () => {

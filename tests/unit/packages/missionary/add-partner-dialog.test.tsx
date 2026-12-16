@@ -53,7 +53,7 @@ const UNCONFIRMED = [
 ] as const;
 
 function answer(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -151,9 +151,7 @@ describe("AddPartnerDialog public form behavior", () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await openDialog();
-      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
-        "",
-      );
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
       expect(boundary.fetch).not.toHaveBeenCalled();
     },
   );
@@ -180,9 +178,9 @@ describe("AddPartnerDialog public form behavior", () => {
     await screen.findByText("Name must be at least 2 characters");
     await screen.findByText("Location is required");
     expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(name.getAttribute("aria-errormessage")!),
-    ).not.toBeNull();
+    const errorId = name.getAttribute("aria-errormessage");
+    assert.isNotNull(errorId);
+    expect(document.getElementById(errorId)).not.toBeNull();
     expect(
       screen
         .getByRole("button", { name: "Add Partner" })
@@ -251,7 +249,8 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(JSON.stringify(boundary.error.mock.calls)).not.toMatch(
       /tenant_guard|missionary assignment/,
     );
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText("Name")).toHaveProperty(
+      "value",
       "Refused partner",
     );
     expect(onSuccess).not.toHaveBeenCalled();
@@ -325,7 +324,8 @@ describe("AddPartnerDialog public form behavior", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Repair" }));
     await screen.findByRole("dialog");
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText("Name")).toHaveProperty(
+      "value",
       "Unconnected partner",
     );
   });
@@ -407,7 +407,7 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(onSuccess).toHaveBeenCalledOnce();
     expect(boundary.success).toHaveBeenCalledWith("Partner added successfully");
     await openDialog();
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
   });
 
   it("parks focus on the form while adding, then returns it to Add Partner on failure", async () => {

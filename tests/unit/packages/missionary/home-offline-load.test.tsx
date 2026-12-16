@@ -41,10 +41,6 @@ vi.mock("@asym/lib/hooks", async () => {
   };
 });
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -100,13 +96,16 @@ function serve(state: { failing: boolean }) {
   const fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith("/api/missionary/portal")) {
       return state.failing
-        ? new Response(JSON.stringify({ error: "Fixture failure" }), {
-            status: 500,
-          })
-        : new Response(JSON.stringify({ portal: snapshot }), { status: 200 });
+        ? Response.json(
+            { error: "Fixture failure" },
+            {
+              status: 500,
+            },
+          )
+        : Response.json({ portal: snapshot }, { status: 200 });
     }
 
-    return new Response(JSON.stringify({ requests: [] }), { status: 200 });
+    return Response.json({ requests: [] }, { status: 200 });
   });
 
   vi.stubGlobal("fetch", fetchMock);

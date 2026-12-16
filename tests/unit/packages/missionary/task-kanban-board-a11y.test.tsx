@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 
@@ -61,9 +61,9 @@ function layout(element: Element): [number, number, number, number] {
   if (overlay) {
     const title = overlay.querySelector("h4")?.textContent;
 
-    const source = Array.from(
-      document.querySelectorAll("section[aria-label] h4"),
-    ).find((heading) => heading.textContent === title);
+    const source = [
+      ...document.querySelectorAll("section[aria-label] h4"),
+    ].find((heading) => heading.textContent === title);
 
     const card = source?.closest("section > div:last-child > div");
 
@@ -76,9 +76,9 @@ function layout(element: Element): [number, number, number, number] {
     return [0, 0, 1200, 1000];
   }
 
-  const column = Array.from(
-    document.querySelectorAll("section[aria-label]"),
-  ).indexOf(section);
+  const column = [...document.querySelectorAll("section[aria-label]")].indexOf(
+    section,
+  );
 
   const list = section.querySelector(":scope > div:last-child");
 
@@ -86,21 +86,18 @@ function layout(element: Element): [number, number, number, number] {
     return [column * 250, 60, 230, 900];
   }
 
-  const card = Array.from(list?.children ?? []).find((child) =>
-    child.contains(element),
-  );
+  const children = [...(list?.children ?? [])];
+  const index = children.findIndex((child) => child.contains(element));
 
-  if (!card) {
+  if (index === -1) {
     return [0, 0, 0, 0];
   }
-
-  const index = Array.from(list!.children).indexOf(card);
 
   return [column * 250 + 10, 70 + index * 110, 210, 100];
 }
 
 vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-  function (this: Element) {
+  function measureElement(this: Element) {
     const [x, y, width, height] = layout(this);
 
     return {
@@ -113,7 +110,7 @@ vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       right: x + width,
       bottom: y + height,
       toJSON: () => ({}),
-    } as DOMRect;
+    };
   },
 );
 
@@ -133,7 +130,7 @@ function makeTask(
     is_auto_generated: false,
     created_at: "2026-10-04T00:00:00Z",
     updated_at: "2026-10-04T00:00:00Z",
-  } as Task;
+  };
 }
 
 const initialTasks = [
@@ -192,11 +189,11 @@ function Board({
 
 // dnd-kit appends its live region to the body; the newest is this board's.
 function announcement() {
-  const regions = document.querySelectorAll(
-    'body > [role="status"][aria-live="polite"]',
-  );
+  const regions = [
+    ...document.querySelectorAll('body > [role="status"][aria-live="polite"]'),
+  ];
 
-  return regions[regions.length - 1]?.textContent ?? "";
+  return regions.at(-1)?.textContent ?? "";
 }
 
 function press(key: string) {
@@ -238,9 +235,9 @@ test("tells keyboard users that the left and right arrows change column", async 
     expect(handle.getAttribute("aria-describedby")).toBeTruthy(),
   );
 
-  const instructions = document.getElementById(
-    handle.getAttribute("aria-describedby")!,
-  )?.textContent;
+  const descriptionId = handle.getAttribute("aria-describedby");
+  assert.isNotNull(descriptionId);
+  const instructions = document.getElementById(descriptionId)?.textContent;
 
   expect(instructions).toMatch(/left and right arrow keys/i);
   expect(instructions).toMatch(/column/i);

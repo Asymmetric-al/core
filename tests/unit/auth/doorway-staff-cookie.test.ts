@@ -41,7 +41,7 @@ function press(origin: string, step: string, cookie: string | null) {
       origin,
       "sec-fetch-site": "same-origin",
       "content-type": "application/x-www-form-urlencoded",
-      ...(cookie ? { cookie } : {}),
+      ...(cookie ? { cookie } : undefined),
     },
     body: new URLSearchParams({ step, csrf: "csrf" }).toString(),
   });
@@ -56,7 +56,11 @@ function expectDoorwayHeaders(response: Response) {
   expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 }
 
-function staffSession(state: Record<string, unknown>) {
+function staffSession(
+  state:
+    | { state: "expired" }
+    | { state: "active"; user_id: string; session_id: string },
+) {
   h.rpc.mockImplementation(async (name: string) =>
     name === "check_staff_session"
       ? { data: state, error: null }

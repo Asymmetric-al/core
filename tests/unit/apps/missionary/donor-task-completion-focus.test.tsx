@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { ReactNode } from "react";
 
@@ -94,7 +94,8 @@ function task(id: string, title: string, status = "not_started"): FixtureTask {
 
 async function settleNext(ok = true) {
   await waitFor(() => expect(store.settle.length).toBeGreaterThan(0));
-  const settle = store.settle.shift()!;
+  const settle = store.settle.shift();
+  assert.isDefined(settle);
   await act(async () => settle(ok));
 }
 

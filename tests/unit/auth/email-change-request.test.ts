@@ -121,7 +121,7 @@ const CURRENT = "person@example.test";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 const ROLE_OF = { staff: "staff", missionary: "missionary", donor: "donor" };
 
-function holding(role: string, overrides: Record<string, unknown> = {}) {
+function holding(role: string, overrides: { userId?: string } = {}) {
   return {
     assignment: {
       userId: USER,
@@ -258,7 +258,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     const firstCall = h.send.mock.calls[0];
     assert.isDefined(firstCall);
 
-    const url = new URL(/open this link: (\S+)/.exec(firstCall[1].text)![1]!);
+    const href = /open this link: (\S+)/.exec(firstCall[1].text)?.[1];
+    assert.isDefined(href);
+    const url = new URL(href);
 
     expect(url.pathname.startsWith("/auth/link/")).toBe(true);
   });
@@ -512,10 +514,13 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         },
       });
       expect(JSON.stringify(send.request)).not.toContain(link.selector);
-      const url = new URL(/open this link: (\S+)/.exec(send.mail.text)![1]!);
+      const href = /open this link: (\S+)/.exec(send.mail.text)?.[1];
+      assert.isDefined(href);
+      const url = new URL(href);
       expect(url.origin).toBe("https://a.example.test");
       expect(url.pathname).toBe(`/admin/auth/link/${link.selector}`);
-      const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash)![1]!;
+      const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash)?.[1];
+      assert.isDefined(verifier);
       expect(
         link.verifierDigest.equals(verifierDigest(link.selector, verifier)),
       ).toBe(true);
@@ -726,7 +731,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
 
 describe("the same class as the review of pull request 2993: a change-of-address link whose own mail certainly did not go is ended", () => {
   const sideOf = (side: "current" | "fresh") => {
-    const link = h.issue.mock.calls.at(-1)![0][side];
+    const lastIssue = h.issue.mock.calls.at(-1);
+    assert.isDefined(lastIssue);
+    const link = lastIssue[0][side];
 
     return [link.selector, link.verifierDigest];
   };

@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
   newLandingId,
@@ -19,7 +20,10 @@ const h = vi.hoisted(() => ({
   timeline: [] as string[],
   open: vi.fn(),
   confirm: vi.fn(),
-  stash: vi.fn(),
+  stash:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").stashProtectedLandingSession
+    >(),
   consume: vi.fn(),
   advance: vi.fn(),
   redeem: vi.fn(),
@@ -56,7 +60,9 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../packages/api/src/identity/sign-in-limits")
+    >()),
     clearSignInAccount: h.clear,
   }),
 );
@@ -108,6 +114,8 @@ const jwt = (method: string) =>
 
 type Call = { method: string; url: string; body: string; auth: string };
 
+const passwordBody = z.object({ password: z.string() });
+
 function provider(
   refuse: string[] = [],
   options: { down?: string[]; signInDown?: boolean } = {},
@@ -121,7 +129,7 @@ function provider(
       const call = {
         method: init?.method ?? "GET",
         url,
-        body: String(init?.body ?? ""),
+        body: z.string().parse(init?.body ?? ""),
         auth: new Headers(init?.headers).get("authorization") ?? "",
       };
 
@@ -132,7 +140,7 @@ function provider(
       }
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-        const typed = (JSON.parse(call.body) as { password: string }).password;
+        const { password: typed } = passwordBody.parse(JSON.parse(call.body));
         h.timeline.push(
           typed === WEAK || typed === STRONG ? `save:${typed}` : "save:unkept",
         );
@@ -201,10 +209,15 @@ function context(landingId: string) {
 const form = (password: string) =>
   new URLSearchParams({ step: "password", password });
 
-const producer = () => doorwayProducer("registration")!;
+function producer() {
+  const result = doorwayProducer("registration");
+  assert.isDefined(result);
+
+  return result;
+}
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
+  [...h.jar.keys()].filter((name) => name.includes("auth-token"));
 
 const authSetCookies = (response: Response) =>
   response.headers
@@ -217,9 +230,11 @@ const landingCleared = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 const saves = (calls: Call[]) =>
-  calls
-    .filter((call) => call.method === "PUT")
-    .map((call) => (JSON.parse(call.body) as { password: string }).password);
+  calls.flatMap((call) =>
+    call.method === "PUT"
+      ? [passwordBody.parse(JSON.parse(call.body)).password]
+      : [],
+  );
 
 beforeEach(() => {
   const restorePublicEnv = stubSupabasePublicEnv(
@@ -307,7 +322,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     await producer().act(context(landing), form(WEAK));
     const firstCall = h.stash.mock.calls[0];
     assert.isDefined(firstCall);
-    const stashed = firstCall[3] as Buffer;
+    const stashed = firstCall[3];
+    assert.isTrue(Buffer.isBuffer(stashed));
     h.open.mockResolvedValue({
       status: "session",
       recipientUserId: USER.id,
@@ -398,7 +414,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
       h.open.mockResolvedValue({
         status: "session",
         recipientUserId: USER.id,
-        sealed: written!,
+        sealed: written,
       });
       provider();
       const retry = await producer().act(context(landing), form(STRONG));
@@ -421,7 +437,8 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
 
     const firstCall1 = h.stash.mock.calls[0];
     assert.isDefined(firstCall1);
-    const stashed = firstCall1[3] as Buffer;
+    const stashed = firstCall1[3];
+    assert.isTrue(Buffer.isBuffer(stashed));
     h.open.mockResolvedValue({
       status: "session",
       recipientUserId: USER.id,
@@ -469,7 +486,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     h.open.mockResolvedValue({
       status: "session",
       recipientUserId: USER.id,
-      sealed: written!,
+      sealed: written,
     });
     h.confirm.mockReset();
     h.confirm.mockResolvedValue(true);

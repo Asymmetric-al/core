@@ -7,10 +7,10 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Partner rows as the donor rows hook returns them.
-type Donor = Record<string, unknown>;
+import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({
   rows: [] as Donor[],
@@ -37,10 +37,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "load-more-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
-
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
 }));
 
 const { DonorsPageRoster } =
@@ -233,7 +229,8 @@ test("hands focus to the new partner's row in the wide table", () => {
   const { view } = startLoadingMore();
   expect(screen.getByRole("table")).toBeTruthy();
   arrive(view, [avery, blake, casey], true);
-  const focused = document.activeElement as HTMLElement;
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
   // The row's own partner button, found by the id the hand-off looks up.
   expect(focused.getAttribute("data-partner-id")).toBe("load-c");
   expect(focused.closest("tr")).not.toBeNull();
@@ -308,8 +305,8 @@ test.each([
     expect(rendered).not.toContain("new-0");
     const firstRenderedNew = rendered.find((id) => id?.startsWith("new-"));
     expect(firstRenderedNew).toBeDefined();
-    expect(
-      (document.activeElement as HTMLElement).getAttribute("data-partner-id"),
-    ).toBe(firstRenderedNew);
+    const focused = document.activeElement;
+    assert.instanceOf(focused, HTMLElement);
+    expect(focused.getAttribute("data-partner-id")).toBe(firstRenderedNew);
   },
 );
