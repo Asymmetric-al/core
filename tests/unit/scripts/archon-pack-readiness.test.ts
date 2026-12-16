@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FACTORY_MARKER,
@@ -949,11 +949,15 @@ describe("evaluateReadiness REPAIR", () => {
   it("waits for the resolution of a thread fixed by a later head", () => {
     expect(
       decide((input) => {
-        Object.assign(input.workItem.final!, { taskStatus: "DONE" });
+        const { final, reviews, acceptance } = input.workItem;
+        assert.isNotNull(final);
+        assert.isNotNull(reviews);
+        assert.isNotNull(acceptance);
+        Object.assign(final, { taskStatus: "DONE" });
 
-        for (const review of Object.values(input.workItem.reviews!)) {
-          Object.assign(review, {
-            acceptance: input.workItem.acceptance!.revision,
+        for (const report of Object.values(reviews)) {
+          Object.assign(report, {
+            acceptance: acceptance.revision,
           });
         }
 
@@ -1980,7 +1984,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
         input.reviewProviders = [byCheck];
         input.checkRuns = [
           ...(input.checkRuns ?? []),
-          appRun("coderabbitai", { conclusion } as Partial<CheckRun>),
+          appRun("coderabbitai", { conclusion }),
         ];
       });
 
@@ -2000,7 +2004,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
       input.reviews = [review(CURSOR, "COMMENTED", STALE_HEAD)];
       input.checkRuns = [
         ...(input.checkRuns ?? []),
-        appRun("cursor", { conclusion: "skipped" } as Partial<CheckRun>),
+        appRun("cursor", { conclusion: "skipped" }),
       ];
     });
 
@@ -2166,7 +2170,7 @@ describe("feedback identity", () => {
     isResolved: false,
     isOutdated: false,
     comments: { nodes },
-    ...(recent ? { recent: { nodes: recent } } : {}),
+    ...(recent && { recent: { nodes: recent } }),
   });
 
   it("names a thread's last comment, skipping the factory's own replies", () => {

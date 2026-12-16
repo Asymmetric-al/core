@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   createTrackedFixtureRows,
@@ -204,16 +204,15 @@ function fakeTable(table: string) {
     }),
   };
 
-  const row: FixtureRow = {
+  const identity = {
     id: "44444444-4444-4444-8444-444444444444",
     name: "SDK qualification owned run",
   };
 
-  if (table === "tenants") {
-    row.slug = "sdk-qualification-owned-run";
-  } else {
-    row.tenant_id = "22222222-2222-4222-8222-222222222222";
-  }
+  const row =
+    table === "tenants"
+      ? { ...identity, slug: "sdk-qualification-owned-run" }
+      : { ...identity, tenant_id: "22222222-2222-4222-8222-222222222222" };
 
   return { rows, admin, insert, read, remove, row };
 }
@@ -246,7 +245,8 @@ describe("ambiguous fixture table creation", () => {
     "recovers a committed %s row after a thrown lost response",
     async (table) => {
       const fixture = fakeTable(table);
-      const insert = fixture.insert.getMockImplementation()!;
+      const insert = fixture.insert.getMockImplementation();
+      assert.isDefined(insert);
       fixture.insert.mockImplementation(async (values) => {
         await insert(values);
         throw new Error("Synthetic table response loss");
@@ -269,7 +269,8 @@ describe("ambiguous fixture table creation", () => {
     "recovers a committed %s row after a resolved transport error",
     async (table) => {
       const fixture = fakeTable(table);
-      const insert = fixture.insert.getMockImplementation()!;
+      const insert = fixture.insert.getMockImplementation();
+      assert.isDefined(insert);
       fixture.insert.mockImplementation(async (values) => {
         await insert(values);
 
@@ -277,14 +278,14 @@ describe("ambiguous fixture table creation", () => {
       });
       const journal: object[] = [];
 
-      const result = await createTrackedFixtureRows(
+      const result: unknown = await createTrackedFixtureRows(
         fixture.admin,
         journal,
         table,
         [fixture.row],
       );
 
-      expect(result.error).not.toBeNull();
+      expect(result).toMatchObject({ error: { code: "" } });
 
       const failures = await runFixtureCleanup(
         fixtureTableCleanupOperations(fixture.admin, journal, table),
@@ -388,16 +389,18 @@ describe("ambiguous fixture table creation", () => {
   );
 });
 
+type FixtureMetadata = { tenant_id: string; sdk_qualification_run: string };
+
 type FixtureUser = {
   id: string;
   email: string;
-  app_metadata: Record<string, unknown>;
+  app_metadata: FixtureMetadata;
 };
 
 type CreateAttributes = {
   id?: string;
   email: string;
-  app_metadata: Record<string, unknown>;
+  app_metadata: FixtureMetadata;
 };
 
 type AuthResult = {
@@ -456,7 +459,8 @@ function fakeAuth() {
 describe("ambiguous fixture user creation", () => {
   it("recovers a committed user and profile when the creation response is lost", async () => {
     const fixture = fakeAuth();
-    const create = fixture.auth.createUser.getMockImplementation()!;
+    const create = fixture.auth.createUser.getMockImplementation();
+    assert.isDefined(create);
     fixture.auth.createUser.mockImplementation(async (attributes) => {
       await create(attributes);
       throw new Error("Synthetic lost creation response");
@@ -512,7 +516,7 @@ describe("ambiguous fixture user creation", () => {
     const journal: object[] = [];
     await expect(
       createTrackedFixtureUser(fixture.auth, journal, reservation),
-    ).rejects.toThrow();
+    ).rejects.toThrow("UUID already exists");
 
     const failures = await runFixtureCleanup(
       fixtureAuthUserCleanupOperations(fixture.auth, journal),
@@ -525,7 +529,8 @@ describe("ambiguous fixture user creation", () => {
 
   it("recovers a committed user when the SDK returns a retryable error result", async () => {
     const fixture = fakeAuth();
-    const create = fixture.auth.createUser.getMockImplementation()!;
+    const create = fixture.auth.createUser.getMockImplementation();
+    assert.isDefined(create);
     fixture.auth.createUser.mockImplementation(async (attributes) => {
       await create(attributes);
 
@@ -533,13 +538,13 @@ describe("ambiguous fixture user creation", () => {
     });
     const journal: object[] = [];
 
-    const result = await createTrackedFixtureUser(
+    const result: unknown = await createTrackedFixtureUser(
       fixture.auth,
       journal,
       reservation,
     );
 
-    expect(result.error).toEqual({ status: 0 });
+    expect(result).toHaveProperty("error", { status: 0 });
 
     const failures = await runFixtureCleanup(
       fixtureAuthUserCleanupOperations(fixture.auth, journal),
@@ -556,7 +561,7 @@ describe("ambiguous fixture user creation", () => {
     const journal: object[] = [];
     await expect(
       createTrackedFixtureUser(fixture.auth, journal, reservation),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Request timed out");
     const census = vi.fn();
 
     const failures = await runFixtureCleanup([
@@ -573,13 +578,13 @@ describe("ambiguous fixture user creation", () => {
     const fixture = fakeAuth();
     const journal: object[] = [];
 
-    const result = await createTrackedFixtureUser(
+    const result: unknown = await createTrackedFixtureUser(
       fixture.auth,
       journal,
       reservation,
     );
 
-    expect(result.data.user.id).toBe(reservation.id);
+    expect(result).toHaveProperty(["data", "user", "id"], reservation.id);
 
     const failures = await runFixtureCleanup(
       fixtureAuthUserCleanupOperations(fixture.auth, journal),

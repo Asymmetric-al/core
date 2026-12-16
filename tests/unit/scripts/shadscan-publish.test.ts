@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   publishSummary,
@@ -197,8 +198,10 @@ describe("Shadscan advisory reporting", () => {
   it("publishes each application's overall score, category scores and failing rule IDs", async () => {
     const request = commentRequest([]);
     await publishSummary(summary(), context(), request);
-    expect(request.mock.calls[1]?.[0]).toBe("POST");
-    const body = (request.mock.calls[1]?.[2] as { body: string }).body;
+    const comment = request.mock.calls[1];
+    assert.isDefined(comment);
+    expect(comment[0]).toBe("POST");
+    const { body } = z.object({ body: z.string() }).parse(comment[2]);
     expect(body).toContain("<!-- shadscan-report -->");
     expect(body).toContain(HEAD);
     // Overall, then foundation, interaction, states, accessibility, forms,
@@ -225,11 +228,11 @@ describe("Shadscan advisory reporting", () => {
   it("replaces a comment that showed earlier scores with unavailable evidence naming the head", async () => {
     const request = commentRequest();
     await publishUnavailable(context(), request, "the audit did not finish");
-    expect(request.mock.calls[1]?.[0]).toBe("PATCH");
-    expect(request.mock.calls[1]?.[1]).toBe(
-      "/repos/Asymmetric-al/core/issues/comments/2",
-    );
-    const body = (request.mock.calls[1]?.[2] as { body: string }).body;
+    const comment = request.mock.calls[1];
+    assert.isDefined(comment);
+    expect(comment[0]).toBe("PATCH");
+    expect(comment[1]).toBe("/repos/Asymmetric-al/core/issues/comments/2");
+    const { body } = z.object({ body: z.string() }).parse(comment[2]);
     expect(body).toContain("<!-- shadscan-report -->");
     expect(body).toContain("Audit evidence is unavailable");
     expect(body).toContain(HEAD);

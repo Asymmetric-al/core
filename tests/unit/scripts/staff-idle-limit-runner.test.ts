@@ -2,15 +2,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
+import manifest from "../../../package.json" with { type: "json" };
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import {
   clearBuildOutput,
@@ -61,14 +61,15 @@ describe("the staff idle limit runner", () => {
   });
 
   it("runs in the instant-nav job on its own scope decision, by its package script", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
-    expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
+    expect(manifest.scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
     );
 
-    const steps =
-      loadWorkflowJobs(".github/workflows/ci-integration.yml")["instant-nav"]!
-        .steps ?? [];
+    const steps = loadWorkflowJobs(".github/workflows/ci-integration.yml")[
+      "instant-nav"
+    ]?.steps;
+
+    assert.isDefined(steps);
 
     const guards = steps.find((s) => s.name === "Instant navigation guards");
 
@@ -78,7 +79,8 @@ describe("the staff idle limit runner", () => {
 
     expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
     expect(idle?.if).not.toContain("steps.scope.outputs.run");
-    expect(guards?.if).not.toContain("steps.scope.outputs.idle");
+    assert.isDefined(guards);
+    expect(guards.if).not.toContain("steps.scope.outputs.idle");
   });
 });
 

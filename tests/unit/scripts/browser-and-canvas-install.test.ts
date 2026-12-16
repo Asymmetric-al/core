@@ -129,10 +129,12 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
   ]);
 
   if (installSteps.length === 1) {
+    const [install] = installSteps;
+    assert.isDefined(install);
     expect(
       [undefined, "bash", "sh"],
       "combined install shell must stop on failure",
-    ).toContain(resolveRunSettings(installSteps[0]!).shell.value);
+    ).toContain(resolveRunSettings(install).shell.value);
   }
 }
 
@@ -158,8 +160,10 @@ test.each([
 
     const changed = original.replace(anchor, replacement);
     expect(changed).not.toBe(original);
-    const steps = workflowJobs(parseWorkflowSource(changed)).smoke!.steps!;
-    const install = steps.find((step) => step.name === "Install dependencies")!;
+    const steps = workflowJobs(parseWorkflowSource(changed)).smoke?.steps;
+    assert.isDefined(steps);
+    const install = steps.find((step) => step.name === "Install dependencies");
+    assert.isDefined(install);
     expect(() => expectInstallCommands([install])).toThrow(
       "combined install shell",
     );
@@ -171,7 +175,9 @@ test.each(installerJobs)(
   (workflow, name, browser) => {
     const steps = workflowJobs(
       loadWorkflowDocument(`.github/workflows/${workflow}.yml`),
-    )[name]!.steps!;
+    )[name]?.steps;
+
+    assert.isDefined(steps, name);
 
     const index = steps.findIndex(
       (step) => step.name === "Install dependencies",
@@ -188,15 +194,17 @@ test.each(installerJobs)(
 
     const installSteps = [install];
 
-    if (steps[index + 1]?.run === verifyCommand) {
-      installSteps.push(steps[index + 1]!);
+    const next = steps[index + 1];
+
+    if (next?.run === verifyCommand) {
+      installSteps.push(next);
     }
 
-    expect(stage).toBeDefined();
-    expect(steps.indexOf(stage!)).toBeLessThan(index);
+    assert.isDefined(stage);
+    expect(steps.indexOf(stage)).toBeLessThan(index);
     expectInstallCommands(installSteps);
 
-    for (const step of [stage!, ...installSteps]) {
+    for (const step of [stage, ...installSteps]) {
       expect(step.if).toBe(install.if);
       expect(step["continue-on-error"]).toBeUndefined();
     }

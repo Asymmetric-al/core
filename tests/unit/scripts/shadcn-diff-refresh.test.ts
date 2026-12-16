@@ -34,6 +34,13 @@ describe("targeted shadcn review refresh", () => {
   });
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
+  function registryFile() {
+    const file = input.baseline.files.find((entry) => entry.path === registry);
+    assert.isDefined(file, registry);
+
+    return file;
+  }
+
   it("refreshes all four local forms, including overlapping pins, without constructing a transport", () => {
     const args = [
       "--refresh-local",
@@ -57,8 +64,7 @@ describe("targeted shadcn review refresh", () => {
     const localOnly1 = input.baseline.localOnly[0];
     assert.isDefined(localOnly1);
     localOnly1.localSha256 = hash(`packages/ui/${adapter}`);
-    input.baseline.files.find((entry) => entry.path === registry)!.localSha256 =
-      hash(implementation);
+    registryFile().localSha256 = hash(implementation);
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(input.run(args).status).toBe(0);
@@ -83,11 +89,14 @@ describe("targeted shadcn review refresh", () => {
     )) {
       const request = `add ${component.name} --dry-run`;
       requests.push(request);
-      component.previewSha256 = sourceHash(input.responses[request]);
+      const preview = input.responses[request];
+      assert.isDefined(preview, request);
+      component.previewSha256 = sourceHash(preview);
     }
 
-    input.baseline.files.find((entry) => entry.path === registry)!.diffSha256 =
-      sourceHash(input.responses[diffRequest]);
+    const diff = input.responses[diffRequest];
+    assert.isDefined(diff, diffRequest);
+    registryFile().diffSha256 = sourceHash(diff);
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(
@@ -103,14 +112,17 @@ describe("targeted shadcn review refresh", () => {
     "leaves the original bytes on %s failure",
     (failure) => {
       if (failure === "transport") {
+        assert.isDefined(input.responses[diffRequest]);
         delete input.responses[diffRequest];
       } else if (failure === "inventory") {
-        input.responses["add dialog --dry-run"] = input.responses[
-          "add dialog --dry-run"
-        ]!.replace("overwrite", "create");
+        const preview = input.responses["add dialog --dry-run"];
+        assert.isDefined(preview);
+        input.responses["add dialog --dry-run"] = preview.replace(
+          "overwrite",
+          "create",
+        );
       } else {
-        input.baseline.files.find((entry) => entry.path === registry)!.owners =
-          ["button"];
+        registryFile().owners = ["button"];
         input.reset();
       }
 

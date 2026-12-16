@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -243,7 +243,8 @@ describe("the LOCK-REVIEWED header", () => {
       }CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n`,
     });
 
-    const file = paths["20270301010000_city_index.sql"]!;
+    const file = paths["20270301010000_city_index.sql"];
+    assert.isDefined(file);
     const logs: string[] = [];
     const errors: string[] = [];
 

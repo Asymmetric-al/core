@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
 import {
   createCliRunner,
@@ -132,6 +132,7 @@ function fixture() {
     ]),
   };
 
+  const names = ["button", "dialog"] as const;
   const diffs = { button: diff("button"), dialog: diff("dialog") };
 
   const review = {
@@ -143,10 +144,8 @@ function fixture() {
     schemaVersion: 2,
     cliVersion: SHADCN_CLI_VERSION,
     config,
-    components: ["button", "dialog"].map((name) =>
-      parseDryRun(previews[name as keyof typeof previews], name, root),
-    ),
-    files: ["button", "dialog"].map((name) => ({
+    components: names.map((name) => parseDryRun(previews[name], name, root)),
+    files: names.map((name) => ({
       path: `components/shadcn/${name}.tsx`,
       diffComponent: name,
       owners: name === "button" ? ["button", "dialog"] : ["dialog"],
@@ -154,7 +153,7 @@ function fixture() {
         sources[`packages/ui/components/shadcn/${name}.tsx`],
       ),
       diffSha256: parseFileDiff(
-        diffs[name as keyof typeof diffs],
+        diffs[name],
         name,
         `components/shadcn/${name}.tsx`,
         root,
@@ -194,12 +193,18 @@ function fixture() {
       });
     }
 
+    const name = names.find((component) => component === args[1]);
+
     if (args[2] === "--dry-run") {
-      return previews[args[1] as keyof typeof previews];
+      assert.isDefined(name, args[1]);
+
+      return previews[name];
     }
 
     if (args[2] === "--diff") {
-      return diffs[args[1] as keyof typeof diffs];
+      assert.isDefined(name, args[1]);
+
+      return diffs[name];
     }
 
     throw new Error("Unreviewed CLI mutation");
@@ -847,7 +852,8 @@ describe("shadcn upstream review gate", () => {
     "rejects empty, missing, unknown or duplicate inventory: %j",
     async (components) => {
       const input = fixture();
-      const original = input.runCli.getMockImplementation()!;
+      const original = input.runCli.getMockImplementation();
+      assert.isDefined(original);
       input.runCli.mockImplementation(async (args) =>
         args[0] === "info"
           ? JSON.stringify({
@@ -874,7 +880,8 @@ describe("shadcn upstream review gate", () => {
     "rejects deprecated, incomplete or duplicate preview output",
     async (output) => {
       const input = fixture();
-      const original = input.runCli.getMockImplementation()!;
+      const original = input.runCli.getMockImplementation();
+      assert.isDefined(original);
       input.runCli.mockImplementation(async (args) =>
         args[0] === "add" && args[1] === "button" && args[2] === "--dry-run"
           ? output
@@ -1086,7 +1093,8 @@ describe("shadcn upstream review gate", () => {
 
   it("bounds simultaneous registry reads to two and stops before diffs after preview failure", async () => {
     const input = fixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     let active = 0;
     let maximum = 0;
     input.runCli.mockImplementation(async (args) => {
@@ -1137,7 +1145,8 @@ describe("shadcn upstream review gate", () => {
       ),
     ).not.toThrow();
     const input = fixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     input.runCli.mockImplementation(async (args) =>
       args[0] === "info"
         ? "opaque-test-only-invalid-json"
@@ -1994,7 +2003,8 @@ describe("split TypeScript public component review", () => {
 
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
     const input = splitFixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     const before = sourceViewNames();
 
     let active = 0;

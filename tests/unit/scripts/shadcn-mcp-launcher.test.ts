@@ -9,7 +9,12 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import claude from "../../../.claude/settings.json" with { type: "json" };
+import manifest from "../../../package.json" with { type: "json" };
+import components from "../../../packages/ui/components.json" with { type: "json" };
 
 import {
   SHADCN_MCP_PACKAGE,
@@ -26,9 +31,12 @@ function read(relativePath: string) {
   return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
-function components() {
-  return JSON.parse(read("packages/ui/components.json"));
-}
+const pinned = manifest.devDependencies.shadcn;
+
+const cliBin = z.union([
+  z.string().transform((shadcn) => ({ shadcn })),
+  z.object({ shadcn: z.string() }),
+]);
 
 const studioParams = {
   email: `\${SHADCN_STUDIO_EMAIL}`,
@@ -36,7 +44,6 @@ const studioParams = {
 };
 
 describe("shadcn MCP launcher", () => {
-  const pinned = JSON.parse(read("package.json")).devDependencies.shadcn;
   const env = { SHADCN_STUDIO_EMAIL: "owner@example.test" };
 
   const options = {
@@ -91,7 +98,6 @@ describe("shadcn MCP launcher", () => {
 });
 
 describe("installed shadcn CLI detection", () => {
-  const pinned = JSON.parse(read("package.json")).devDependencies.shadcn;
   let fixture: string | undefined;
 
   afterEach(() => {
@@ -102,9 +108,12 @@ describe("installed shadcn CLI detection", () => {
     fixture = undefined;
   });
 
-  function installed(manifest: object, entryFile?: string) {
+  function installed(
+    pkg: { version: string; bin: z.input<typeof cliBin> },
+    entryFile?: string,
+  ) {
     fixture = mkdtempSync(path.join(os.tmpdir(), "shadcn-cli-"));
-    writeFileSync(path.join(fixture, "package.json"), JSON.stringify(manifest));
+    writeFileSync(path.join(fixture, "package.json"), JSON.stringify(pkg));
 
     if (entryFile) {
       mkdirSync(path.dirname(path.join(fixture, entryFile)), {
@@ -125,14 +134,12 @@ describe("installed shadcn CLI detection", () => {
   });
 
   it("rejects a stale version, a missing entry file, or no package", () => {
-    expect(
-      installedShadcnCli(installed({ version: "0.0.1", bin: "a.js" }, "a.js")),
-    ).toBeNull();
-    rmSync(fixture, { recursive: true, force: true });
-    expect(
-      installedShadcnCli(installed({ version: pinned, bin: "a.js" })),
-    ).toBeNull();
-    expect(installedShadcnCli(path.join(fixture!, "absent"))).toBeNull();
+    const stale = installed({ version: "0.0.1", bin: "a.js" }, "a.js");
+    expect(installedShadcnCli(stale)).toBeNull();
+    rmSync(stale, { recursive: true, force: true });
+    const missing = installed({ version: pinned, bin: "a.js" });
+    expect(installedShadcnCli(missing)).toBeNull();
+    expect(installedShadcnCli(path.join(missing, "absent"))).toBeNull();
   });
 
   it.skipIf(!existsSync(path.join(repoRoot, "node_modules/shadcn")))(
@@ -140,11 +147,13 @@ describe("installed shadcn CLI detection", () => {
     () => {
       const dir = path.join(repoRoot, "node_modules/shadcn");
 
-      const { bin } = JSON.parse(
-        readFileSync(path.join(dir, "package.json"), "utf-8"),
-      );
+      const { bin } = z
+        .object({ bin: cliBin })
+        .parse(
+          JSON.parse(readFileSync(path.join(dir, "package.json"), "utf-8")),
+        );
 
-      const entry = path.join(dir, typeof bin === "string" ? bin : bin.shadcn);
+      const entry = path.join(dir, bin.shadcn);
       expect(installedShadcnCli()).toBe(entry);
       expect(existsSync(entry)).toBe(true);
     },
@@ -152,7 +161,9 @@ describe("installed shadcn CLI detection", () => {
 });
 
 describe("registry environment", () => {
-  const components = JSON.stringify({
+  const shadcnSection = /^\[mcp_servers\.shadcn\]\r?\n([\s\S]*?)(?=^\[)/m;
+
+  const fixtureComponents = JSON.stringify({
     style: "base-maia",
     registries: {
       "@a": { url: "https://a.test/{name}", params: { key: `\${A_KEY}` } },
@@ -165,62 +176,66 @@ describe("registry environment", () => {
       registryEnvironment({
         env: { A_KEY: "from-env", PATH: "/bin" },
         envFile: 'A_KEY=from-file\nB_TOKEN="file token"\nSTRIPE_SECRET_KEY=x\n',
-        components,
+        components: fixtureComponents,
       }),
     ).toEqual({ A_KEY: "from-env", B_TOKEN: "file token", PATH: "/bin" });
   });
 
   it("passes the environment through when there is no .env.local", () => {
     const env = { A_KEY: "from-env" };
-    expect(registryEnvironment({ env, envFile: null, components })).toEqual(
-      env,
-    );
+    expect(
+      registryEnvironment({
+        env,
+        envFile: null,
+        components: fixtureComponents,
+      }),
+    ).toEqual(env);
   });
 
   it("is the shadcn entry for every agent client, never npx", () => {
-    expect(JSON.parse(read(".mcp.json")).mcpServers.shadcn).toEqual({
-      command: "bun",
-      args: [launcher],
-    });
+    expect(JSON.parse(read(".mcp.json"))).toHaveProperty(
+      ["mcpServers", "shadcn"],
+      {
+        command: "bun",
+        args: [launcher],
+      },
+    );
     // Cursor documents no stdio cwd, so it passes the project root explicitly.
-    expect(JSON.parse(read(".cursor/mcp.json")).mcpServers.shadcn).toEqual({
-      command: "bun",
-      args: [`\${workspaceFolder}/${launcher}`],
-    });
+    expect(JSON.parse(read(".cursor/mcp.json"))).toHaveProperty(
+      ["mcpServers", "shadcn"],
+      {
+        command: "bun",
+        args: [`\${workspaceFolder}/${launcher}`],
+      },
+    );
 
     const codex = read(".codex/config.toml");
 
-    const section = codex.match(
-      /^\[mcp_servers\.shadcn\]\r?\n([\s\S]*?)(?=^\[)/m,
-    );
+    const section = shadcnSection.exec(codex)?.[1];
+    assert.isDefined(section);
 
-    expect(section?.[1]).toMatch(/^command = "bun"$/m);
-    expect(section?.[1].replaceAll(/\s+/g, "")).toContain(
-      `args=["${launcher}",]`,
-    );
-    expect(section?.[1]).not.toMatch(/npx/);
+    expect(section).toMatch(/^command = "bun"$/m);
+    expect(section.replaceAll(/\s+/g, "")).toContain(`args=["${launcher}",]`);
+    expect(section).not.toMatch(/npx/);
   });
 
   it("gives Claude Code the same startup allowance as Codex for a cold bun x", () => {
+    const section = shadcnSection.exec(read(".codex/config.toml"))?.[1];
+    assert.isDefined(section);
+
     const codexSeconds = Number(
-      read(".codex/config.toml")
-        .match(/^\[mcp_servers\.shadcn\]\r?\n([\s\S]*?)(?=^\[)/m)?.[1]
-        .match(/^startup_timeout_sec = (\d+)$/m)?.[1],
+      /^startup_timeout_sec = (\d+)$/m.exec(section)?.[1],
     );
 
-    const claude = JSON.parse(read(".claude/settings.json"));
-
     expect(codexSeconds).toBeGreaterThanOrEqual(120);
-    expect(Number(claude.env?.MCP_TIMEOUT)).toBe(codexSeconds * 1000);
+    expect(Number(claude.env.MCP_TIMEOUT)).toBe(codexSeconds * 1000);
   });
 });
 
 describe("shadcn Studio registries", () => {
   it("keeps the Maia style and every existing registry", () => {
-    const config = components();
-
-    expect(config.style).toBe("base-maia");
-    expect(Object.keys(config.registries)).toEqual(
+    expect(components.style).toBe("base-maia");
+    expect(Object.keys(components.registries)).toEqual(
       expect.arrayContaining([
         "@shadcnblocks",
         "@ss-components",
@@ -236,7 +251,7 @@ describe("shadcn Studio registries", () => {
   });
 
   it("adds the owner-specified Studio namespaces", () => {
-    const { registries } = components();
+    const { registries } = components;
 
     expect(registries["@shadcn-studio"]).toBe(
       "https://shadcnstudio.com/r/{style}/{name}.json",

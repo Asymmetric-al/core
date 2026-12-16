@@ -14,7 +14,8 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   runCheck,
@@ -57,7 +58,7 @@ function fastClock(onSleep?: (count: number) => void) {
 }
 
 const reconciled = (ok: boolean) =>
-  vi.fn(async (_owner: Json) => ({
+  vi.fn(async (_owner: { attempt: string }) => ({
     ok,
     found: [],
     remaining: ok ? [] : ["x"],
@@ -83,7 +84,37 @@ const MICAIAH_CHECK = {
   mounts: [],
 };
 
-type Json = Record<string, unknown>;
+type ExecutorInput = {
+  attempt: string;
+  workspaceTarget: string;
+  network: string;
+  limits: { timeoutMs: number };
+  signal?: AbortSignal;
+};
+
+type ReceiptOverrides = {
+  status?: string;
+  exitCode?: number | null;
+  cleanupConfirmed?: boolean;
+  reusable?: boolean;
+  stdout?: string;
+  stderr?: string;
+  containerId?: string;
+};
+
+type SlotOwner = { pid: number; attempt: string; state?: string };
+
+const slotOwner = z.looseObject({
+  pid: z.number(),
+  attempt: z.string(),
+  state: z.string(),
+});
+
+function readOwner(dir: string) {
+  return slotOwner.parse(
+    JSON.parse(readFileSync(path.join(dir, "owner"), "utf-8")),
+  );
+}
 
 const roots: string[] = [];
 const inputs: PassThrough[] = [];
@@ -100,7 +131,7 @@ afterEach(() => {
   }
 });
 
-function defaultNodes(): Json {
+function defaultNodes() {
   return {
     scope: {
       role: "samson",
@@ -123,7 +154,13 @@ function factory({
   nodes = defaultNodes(),
   context,
   limits,
-}: { nodes?: Json; context?: unknown; limits?: Json } = {}) {
+}: {
+  nodes?: Record<string, { role: string; read?: string[]; check?: object }>;
+  context?:
+    | string
+    | { v: number; runId: string; nodes: ReturnType<typeof defaultNodes> };
+  limits?: { heavyCheckSlots?: number; checkQueueMs?: number };
+} = {}) {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-mcp-")),
   );
@@ -148,14 +185,11 @@ function factory({
         ),
   );
 
-  const config: Json = {
+  const config = {
     root,
     executor: { docker: "/usr/bin/docker", image: IMAGE },
+    ...(limits && { limits }),
   };
-
-  if (limits) {
-    config.limits = limits;
-  }
 
   return {
     root,
@@ -165,14 +199,14 @@ function factory({
   };
 }
 
-function session(node = "build", runId = RUN_ID): Record<string, string> {
+function session(node = "build", runId = RUN_ID) {
   return {
     WORKFLOW_ID: RUN_ID,
     ARCHON_NODE_EXECUTION: JSON.stringify({ runId, path: node }),
   };
 }
 
-function holdSlot(dir: string, owner?: string | Json) {
+function holdSlot(dir: string, owner?: string | SlotOwner) {
   mkdirSync(dir, { recursive: true });
 
   if (owner !== undefined) {
@@ -183,8 +217,8 @@ function holdSlot(dir: string, owner?: string | Json) {
   }
 }
 
-function passing(overrides: Json = {}) {
-  return vi.fn(async (_input: Json) => ({
+function passing(overrides: ReceiptOverrides = {}) {
+  return vi.fn(async (_input: ExecutorInput) => ({
     status: "passed",
     exitCode: 0,
     containerId: CONTAINER,
@@ -196,14 +230,23 @@ function passing(overrides: Json = {}) {
   }));
 }
 
+function firstInput(execute: { mock: { calls: [ExecutorInput][] } }) {
+  const call = execute.mock.calls[0];
+  assert.isDefined(call);
+
+  return call[0];
+}
+
 const ARGS = {
   command: ["bun", "run", "test:unit", "--", "packages/api/x.test.ts"],
   reason: "unit tests for the touched package",
 };
 
-function receipts(dir: string): Json[] {
-  return readdirSync(dir).map(
-    (name) => JSON.parse(readFileSync(path.join(dir, name), "utf-8")) as Json,
+function receipts(dir: string) {
+  const receipt = z.looseObject({ status: z.string() });
+
+  return readdirSync(dir).map((name) =>
+    receipt.parse(JSON.parse(readFileSync(path.join(dir, name), "utf-8"))),
   );
 }
 
@@ -465,7 +508,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
       execute,
     });
 
-    expect(execute.mock.calls[0][0]).toMatchObject({
+    expect(firstInput(execute)).toMatchObject({
       workspaceRoot: "/srv/core-factory/views",
       workspaceDirectory: `/srv/core-factory/views/${RUN_ID}/micaiah`,
       workspaceTarget: "/candidate",
@@ -489,7 +532,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
       execute,
     });
 
-    expect(execute.mock.calls[0][0].workspaceTarget).toBe("/candidate");
+    expect(firstInput(execute).workspaceTarget).toBe("/candidate");
   });
 
   it("denies network even when the context entry asks for it", async () => {
@@ -506,7 +549,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute });
 
-    expect(execute.mock.calls[0][0].network).toBe("none");
+    expect(firstInput(execute).network).toBe("none");
   });
 
   it("honours per-node resource settings recorded in the context", async () => {
@@ -530,7 +573,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute });
 
-    expect(execute.mock.calls[0][0]).toMatchObject({
+    expect(firstInput(execute)).toMatchObject({
       env: { CI: "1" },
       tmpfsMb: 256,
       limits: { cpus: 2, memoryMb: 4096, pids: 512 },
@@ -553,7 +596,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
       execute,
     });
 
-    expect(execute.mock.calls[0][0].limits.timeoutMs).toBe(expected);
+    expect(firstInput(execute).limits.timeoutMs).toBe(expected);
   });
 });
 
@@ -562,12 +605,12 @@ describe("runCheck records a receipt", () => {
   const END = new Date("2026-11-11T10:00:02.500Z");
   const EVIDENCE = `1794391200000-${process.pid}.json`;
 
-  function timed(overrides: Json = {}) {
+  function timed(overrides: ReceiptOverrides = {}) {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(START);
     const inner = passing(overrides);
 
-    return vi.fn(async (input: Json) => {
+    return vi.fn(async (input: ExecutorInput) => {
       vi.setSystemTime(END);
 
       return await inner(input);
@@ -643,7 +686,8 @@ describe("runCheck records a receipt", () => {
       execute: passing({ stdout }),
     });
 
-    expect(receipts(checksDir)[0].stdout).toBe(
+    expect(receipts(checksDir)[0]).toHaveProperty(
+      "stdout",
       "a".repeat(5536) + "b".repeat(60_000),
     );
   });
@@ -672,7 +716,7 @@ describe("runCheck records a receipt", () => {
       execute: passing(),
     });
 
-    expect(receipts(checksDir)[0].reason).toBe("r".repeat(400));
+    expect(receipts(checksDir)[0]).toHaveProperty("reason", "r".repeat(400));
   });
 
   it("records absent exit code and container id as null", async () => {
@@ -700,10 +744,10 @@ describe("runCheck records a receipt", () => {
 describe("runCheck check slots", () => {
   it("records this server, the attempt and its container in the slot while the check runs", async () => {
     const { config, slot } = factory();
-    let owner: Json | null = null;
+    let owner: ReturnType<typeof readOwner> | undefined;
 
-    const execute = vi.fn(async (_input: Json) => {
-      owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"));
+    const execute = vi.fn(async (_input: ExecutorInput) => {
+      owner = readOwner(slot(0));
 
       return {
         status: "passed",
@@ -715,7 +759,7 @@ describe("runCheck check slots", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute });
 
-    const attempt = execute.mock.calls[0][0].attempt as string;
+    const attempt = firstInput(execute).attempt;
     expect({ owner, attempt }).toEqual({
       owner: {
         pid: process.pid,
@@ -736,7 +780,7 @@ describe("runCheck check slots", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute });
 
-    expect(execute.mock.calls[0][0]).toMatchObject({
+    expect(firstInput(execute)).toMatchObject({
       runId: RUN_ID,
       issue: 12,
     });
@@ -825,10 +869,10 @@ describe("runCheck check slots", () => {
   it("uses the next configured slot when the first is held", async () => {
     const { config, slot } = factory({ limits: { heavyCheckSlots: 2 } });
     holdSlot(slot(0), String(process.pid));
-    let held: Json | null = null;
+    let heldPid: number | undefined;
 
     const execute = vi.fn(async () => {
-      held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf-8"));
+      heldPid = readOwner(slot(1)).pid;
 
       return {
         status: "passed",
@@ -841,7 +885,7 @@ describe("runCheck check slots", () => {
     await runCheck({ args: ARGS, env: session(), config, execute });
 
     expect({
-      pid: (held as Json | null)?.pid,
+      pid: heldPid,
       slot0: existsSync(slot(0)),
       slot1: existsSync(slot(1)),
     }).toEqual({ pid: process.pid, slot0: true, slot1: false });
@@ -910,8 +954,7 @@ describe("runCheck check slots", () => {
     expect({
       result,
       executed: execute.mock.calls.length,
-      kept: JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"))
-        .attempt,
+      kept: readOwner(slot(0)).attempt,
     }).toEqual({
       result: { isError: true, text: BUSY },
       executed: 0,
@@ -1006,9 +1049,7 @@ describe("runCheck check slots", () => {
       execute: passing(flags),
     });
 
-    expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
-    ).toBe("unconfirmed");
+    expect(readOwner(slot(0)).state).toBe("unconfirmed");
     expect(result.text).toContain("cleanup unconfirmed");
   });
 
@@ -1047,12 +1088,15 @@ describe("runCheck check slots", () => {
     expect(entries).toHaveLength(2);
 
     for (const name of entries) {
-      const entry = JSON.parse(
+      const entry: unknown = JSON.parse(
         readFileSync(path.join(artifacts, "round", name), "utf-8"),
       );
 
-      expect(entry.cleanup.receipt).toEqual(receipt);
-      expect(entry.blocked.code).toBe("cleanup-unconfirmed");
+      expect(entry).toHaveProperty(
+        "cleanup",
+        expect.objectContaining({ receipt }),
+      );
+      expect(entry).toMatchObject({ blocked: { code: "cleanup-unconfirmed" } });
     }
   });
 
@@ -1093,9 +1137,7 @@ describe("runCheck check slots", () => {
       }),
     });
 
-    expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
-    ).toBe("unconfirmed");
+    expect(readOwner(slot(0)).state).toBe("unconfirmed");
   });
 
   it("warns the role when container cleanup is unconfirmed", async () => {
@@ -1173,7 +1215,7 @@ describe("runCheck check slots", () => {
       signal: controller.signal,
     });
 
-    expect(execute.mock.calls[0][0].signal).toBe(controller.signal);
+    expect(firstInput(execute).signal).toBe(controller.signal);
   });
 
   it("stops waiting for a slot when the check is cancelled", async () => {
@@ -1202,7 +1244,7 @@ describe("runCheck check slots", () => {
 });
 
 describe("runCheck when the executor throws", () => {
-  function cleanupError(receipt: Json) {
+  function cleanupError(receipt: ReceiptOverrides) {
     return Object.assign(new Error("docker rm failed"), { receipt });
   }
 
@@ -1255,9 +1297,7 @@ describe("runCheck when the executor throws", () => {
     await runCheck({ args: ARGS, env: session(), config, execute });
 
     expect(existsSync(slot(0))).toBe(true);
-    expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
-    ).toBe("unconfirmed");
+    expect(readOwner(slot(0)).state).toBe("unconfirmed");
   });
 
   it.each([false, true])(
@@ -1320,7 +1360,10 @@ describe("runCheck when the executor throws", () => {
 
 describe("serve", () => {
   function server(
-    options: { env?: Record<string, string>; config?: Json } = {},
+    options: {
+      env?: Record<string, string>;
+      config?: ReturnType<typeof factory>["config"];
+    } = {},
   ) {
     const { config, root } = factory();
     const configPath = path.join(root, "core-factory.json");
@@ -1329,7 +1372,7 @@ describe("serve", () => {
     const output = new PassThrough();
     inputs.push(input);
     serve({ input, output, env: options.env ?? {}, configPath });
-    const responses: Json[] = [];
+    const responses: unknown[] = [];
     let buffer = "";
     let waiting: { count: number; resolve: () => void } | null = null;
     output.on("data", (chunk: Buffer) => {
@@ -1337,7 +1380,7 @@ describe("serve", () => {
       let index: number;
 
       while ((index = buffer.indexOf("\n")) >= 0) {
-        responses.push(JSON.parse(buffer.slice(0, index)) as Json);
+        responses.push(JSON.parse(buffer.slice(0, index)));
         buffer = buffer.slice(index + 1);
       }
 
@@ -1348,24 +1391,32 @@ describe("serve", () => {
 
     return {
       root,
-      send(message: unknown) {
+      send: (
+        message:
+          | string
+          | {
+              jsonrpc: string;
+              id?: number | string;
+              method: string;
+              params?: object;
+            },
+      ) => {
         input.write(
           `${
             typeof message === "string" ? message : JSON.stringify(message)
           }\n`,
         );
       },
-      received(count: number) {
-        return new Promise<Json[]>((resolve) => {
-          const done = () => resolve(responses.slice());
+      received: (count: number) =>
+        new Promise<unknown[]>((resolve) => {
+          const done = () => resolve([...responses]);
 
           if (responses.length >= count) {
             done();
           } else {
             waiting = { count, resolve: done };
           }
-        });
-      },
+        }),
     };
   }
 
@@ -1398,7 +1449,9 @@ describe("serve", () => {
     send({ jsonrpc: "2.0", id: 1, method: "initialize" });
 
     const [response] = await received(1);
-    expect((response.result as Json).protocolVersion).toBe("2025-06-18");
+    expect(response).toMatchObject({
+      result: { protocolVersion: "2025-06-18" },
+    });
   });
 
   it("answers ping with an empty result", async () => {
@@ -1417,8 +1470,14 @@ describe("serve", () => {
     send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 
     const [response] = await received(1);
-    const tools = (response.result as { tools: Json[] }).tools;
-    expect(tools.map((tool) => tool.name)).toEqual(["run_check"]);
+
+    const { result } = z
+      .object({
+        result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
+      })
+      .parse(response);
+
+    expect(result.tools.map((tool) => tool.name)).toEqual(["run_check"]);
   });
 
   it("describes run_check with a closed argv input schema", async () => {
@@ -1427,21 +1486,33 @@ describe("serve", () => {
     send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 
     const [response] = await received(1);
-    const [tool] = (response.result as { tools: Json[] }).tools;
-    expect(tool.inputSchema).toMatchObject({
-      type: "object",
-      properties: {
-        command: {
-          type: "array",
-          items: { type: "string" },
-          minItems: 1,
-          maxItems: 64,
-        },
-        reason: { type: "string" },
-        timeout_seconds: { type: "integer", minimum: 10, maximum: 1800 },
+    expect(response).toMatchObject({
+      result: {
+        tools: [
+          {
+            name: "run_check",
+            inputSchema: {
+              type: "object",
+              properties: {
+                command: {
+                  type: "array",
+                  items: { type: "string" },
+                  minItems: 1,
+                  maxItems: 64,
+                },
+                reason: { type: "string" },
+                timeout_seconds: {
+                  type: "integer",
+                  minimum: 10,
+                  maximum: 1800,
+                },
+              },
+              required: ["command", "reason"],
+              additionalProperties: false,
+            },
+          },
+        ],
       },
-      required: ["command", "reason"],
-      additionalProperties: false,
     });
   });
 
@@ -1511,7 +1582,7 @@ describe("serve", () => {
     });
 
     const [response] = await received(1);
-    expect(response.result).toEqual({
+    expect(response).toHaveProperty("result", {
       content: [{ type: "text", text: BAD_COMMAND }],
       isError: true,
     });
@@ -1528,7 +1599,7 @@ describe("serve", () => {
     });
 
     const [response] = await received(1);
-    expect(response.result).toEqual({
+    expect(response).toHaveProperty("result", {
       content: [{ type: "text", text: BAD_COMMAND }],
       isError: true,
     });
@@ -1588,7 +1659,9 @@ describe("serve", () => {
     );
     await answered;
 
-    expect(JSON.parse(lines.join("")).result.content[0].text).toBe(BAD_COMMAND);
+    expect(JSON.parse(lines.join(""))).toMatchObject({
+      result: { content: [{ text: BAD_COMMAND }] },
+    });
   });
 
   function stoppable(event: "close" | "SIGTERM") {
@@ -1630,16 +1703,16 @@ describe("serve", () => {
   it.each(["SIGTERM", "close"] as const)(
     "cancels the running check on %s and exits only after it settles",
     async (event) => {
-      const server = stoppable(event);
+      const running = stoppable(event);
       await vi.waitFor(() =>
-        expect(server.check).toHaveBeenCalledWith(expect.any(Object)),
+        expect(running.check).toHaveBeenCalledWith(expect.any(Object)),
       );
 
-      server.stop();
-      await vi.waitFor(() => expect(server.signal()?.aborted).toBe(true));
-      const exitedEarly = server.exit.mock.calls.length;
-      server.finish();
-      await vi.waitFor(() => expect(server.exit).toHaveBeenCalledWith(0));
+      running.stop();
+      await vi.waitFor(() => expect(running.signal()?.aborted).toBe(true));
+      const exitedEarly = running.exit.mock.calls.length;
+      running.finish();
+      await vi.waitFor(() => expect(running.exit).toHaveBeenCalledWith(0));
 
       expect(exitedEarly).toBe(0);
     },
@@ -1655,6 +1728,6 @@ describe("serve", () => {
         env: {},
         configPath: path.join(root, "missing.json"),
       }),
-    ).toThrow();
+    ).toThrow(/ENOENT.*missing\.json/);
   });
 });

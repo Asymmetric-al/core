@@ -12,10 +12,10 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import * as executorModule from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
-import type { spawn as nodeSpawn } from "node:child_process";
+import type { SpawnOptions, spawn as nodeSpawn } from "node:child_process";
 
 const { executeCandidateCheck, removeLabeledContainers } = executorModule;
 
@@ -82,11 +82,11 @@ function dockerFake(settings: Settings = {}) {
   const calls: {
     executable: string;
     args: string[];
-    options: Record<string, unknown>;
+    options: SpawnOptions;
   }[] = [];
 
   const spawn = vi.fn(
-    (executable: string, args: string[], options: Record<string, unknown>) => {
+    (executable: string, args: string[], options: SpawnOptions) => {
       calls.push({ executable, args, options });
 
       const child = Object.assign(new EventEmitter(), {
@@ -261,7 +261,8 @@ test("runs only a bounded pinned candidate with argument arrays and no inherited
     reusable: true,
     stdout: "check output",
   });
-  const create = fake.calls.find((call) => call.args[4] === "create")!;
+  const create = fake.calls.find((call) => call.args[4] === "create");
+  assert.isDefined(create);
   expect(create.executable).toBe(input.dockerExecutable);
   expect(create.options).toMatchObject({
     shell: false,
@@ -397,9 +398,9 @@ test.each([
       receipt: { cleanupConfirmed: false, reusable: false },
     });
 
-    if (!settings.removeFails) {
-      expect(fake.calls.some((call) => call.args[4] === "rm")).toBe(false);
-    }
+    expect(fake.calls.some((call) => call.args[4] === "rm")).toBe(
+      settings.removeFails === true,
+    );
   },
 );
 
@@ -481,7 +482,9 @@ test.each([
   const fake = dockerFake();
   await expect(
     executeCandidateCheck({ ...fixture(), ...invalid }, { spawn: fake.spawn }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(
+    /Absolute Docker executable required|Operator-pinned full image ID required|Command must be a nonempty executable argument array|Non-root numeric UID:GID required|Invalid check resource limit/,
+  );
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
@@ -500,7 +503,9 @@ test("rejects roots, traversal, quotes, and paths outside the dedicated root", a
         { ...input, workspaceDirectory },
         { spawn: fake.spawn },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      /Workspace must be a direct disposable child|ENOENT|Absolute unambiguous disposable paths required/,
+    );
   }
 
   expect(fake.spawn).not.toHaveBeenCalled();
@@ -520,7 +525,7 @@ test("rejects symlink or junction workspace escapes", async () => {
       { ...input, workspaceDirectory: link },
       { spawn: fake.spawn },
     ),
-  ).rejects.toThrow();
+  ).rejects.toThrow("Disposable directories must be real, not symlinks");
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
@@ -634,7 +639,8 @@ test("labels every container with the caller's run, issue and attempt", async ()
     { spawn: fake.spawn },
   );
 
-  const create = fake.calls.find((call) => call.args[4] === "create")!;
+  const create = fake.calls.find((call) => call.args[4] === "create");
+  assert.isDefined(create);
 
   const labels = create.args.flatMap((arg, index) =>
     arg === "--label" ? [create.args[index + 1]] : [],
@@ -665,7 +671,7 @@ test.each([
     const fake = dockerFake();
     await expect(
       executeCandidateCheck({ ...fixture(), ...extra }, { spawn: fake.spawn }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Invalid (?:run label|issue label|check attempt id)/);
     expect(fake.calls).toHaveLength(0);
   },
 );
@@ -688,7 +694,8 @@ test("quotes mount targets so a comma in a writer-created path cannot add mount 
     },
     { spawn: fake.spawn },
   );
-  const create = fake.calls.find((call) => call.args[4] === "create")!;
+  const create = fake.calls.find((call) => call.args[4] === "create");
+  assert.isDefined(create);
   expect(create.args).toContain(
     `type=bind,"source=${
       source
@@ -717,7 +724,8 @@ test("mounts a private scratch over a cache directory inside a read-only depende
     scratchInput("/candidate/node_modules/.vite-temp"),
     { spawn: fake.spawn },
   );
-  const create = fake.calls.find((call) => call.args[4] === "create")!;
+  const create = fake.calls.find((call) => call.args[4] === "create");
+  assert.isDefined(create);
 
   const at = create.args.indexOf(
     "/candidate/node_modules/.vite-temp:rw,exec,nosuid,nodev,size=256m,mode=1777",
@@ -756,7 +764,7 @@ function listingFake(listings: string[][], { failList = false } = {}) {
 
     queueMicrotask(() => {
       const operation = args[4];
-      let stdout = "";
+      let stdout: string | undefined = "";
       let code = 0;
 
       if (operation === "ps") {
@@ -766,7 +774,7 @@ function listingFake(listings: string[][], { failList = false } = {}) {
 
         stdout = (listings.shift() ?? []).join("\n");
       } else if (operation === "rm") {
-        stdout = args.at(-1)!;
+        stdout = args.at(-1);
       }
 
       child.stdout.end(stdout);
@@ -878,7 +886,9 @@ test.each([[{}], [{ "core.archon.run": "x y" }], [{ "other.label": "x" }]])(
         { dockerExecutable: "/usr/bin/docker", labels },
         { spawn: fake.spawn },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      "Container labels must name a factory run, issue or attempt",
+    );
     expect(fake.calls).toHaveLength(0);
   },
 );

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   findRuntimeConnectionStrings,
@@ -47,7 +48,11 @@ const listing = {
 
 describe("runtime connection-string check (WP1 exit)", () => {
   it("names every forbidden variable with the environments that hold it, never a value", () => {
-    const found = findRuntimeConnectionStrings({ project: "admin", listing });
+    const found: unknown = findRuntimeConnectionStrings({
+      project: "admin",
+      listing,
+    });
+
     expect(found).toEqual([
       { project: "admin", key: "POSTGRES_URL", environments: ["development"] },
       {
@@ -68,11 +73,11 @@ describe("runtime connection-string check (WP1 exit)", () => {
   });
 
   it("does not flag PAYLOAD_DATABASE_URI, which holds the cms_runtime login", () => {
-    expect(
-      findRuntimeConnectionStrings({ project: "admin", listing }).map(
-        (row) => row.key,
-      ),
-    ).not.toContain("PAYLOAD_DATABASE_URI");
+    const found = z
+      .array(z.object({ key: z.string() }))
+      .parse(findRuntimeConnectionStrings({ project: "admin", listing }));
+
+    expect(found.map((row) => row.key)).not.toContain("PAYLOAD_DATABASE_URI");
   });
 
   it("reads each project's and the team's shared variables through the Vercel API, names only", () => {
@@ -205,9 +210,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
   });
 
   it("paginates team shared variables and fails closed on unreadable shared listings", () => {
-    const missionaryId = EXPECTED_PROJECTS.find(
+    const missionary = EXPECTED_PROJECTS.find(
       (project) => project.key === "missionary",
-    )!.projectId;
+    );
+
+    assert.isDefined(missionary);
+    const missionaryId = missionary.projectId;
 
     const run = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
@@ -256,12 +264,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
         : JSON.stringify({ envs: [] }),
     );
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: badSharedRun,
-      }),
-    ).toThrow(/shared variable list/);
+      });
+    }).toThrow(/shared variable list/);
   });
 
   it("fails closed when shared variable pagination repeats a cursor or exceeds the page bound", () => {
@@ -276,12 +284,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: repeatedCursorRun,
-      }),
-    ).toThrow(/repeated cursor|did not advance/i);
+      });
+    }).toThrow(/repeated cursor|did not advance/i);
 
     const cyclicCursorRun = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
@@ -308,12 +316,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: cyclicCursorRun,
-      }),
-    ).toThrow(/repeated cursor|did not advance/i);
+      });
+    }).toThrow(/repeated cursor|did not advance/i);
 
     let counter = 1_700_000_000_000;
     let sharedCalls = 0;
@@ -339,19 +347,19 @@ describe("runtime connection-string check (WP1 exit)", () => {
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: unboundedRun,
-      }),
-    ).toThrow(/exceeded 100 pages/i);
+      });
+    }).toThrow(/exceeded 100 pages/i);
     expect(sharedCalls).toBe(100);
   });
 
   it("drops value and decrypted fields from parsed pages and withholds CLI stdout/stderr on failure", () => {
-    const adminId = EXPECTED_PROJECTS.find(
-      (project) => project.key === "admin",
-    )!.projectId;
+    const admin = EXPECTED_PROJECTS.find((project) => project.key === "admin");
+    assert.isDefined(admin);
+    const adminId = admin.projectId;
 
     const rawValueMarker = "SECRET_RAW_VALUE_9f8e7d";
     const decryptedMarker = "SECRET_DECRYPTED_VALUE_6c5b4a";
@@ -501,8 +509,8 @@ describe("runtime connection-string check (WP1 exit)", () => {
       cliError = error;
     }
 
-    expect(cliError).toBeInstanceOf(Error);
-    const cliErrorMessage = (cliError as Error).message;
+    assert.instanceOf(cliError, Error);
+    const cliErrorMessage = cliError.message;
     expect(cliErrorMessage).toContain("exit code 2");
     expect(cliErrorMessage).not.toContain(stderrMarker);
     expect(cliErrorMessage).not.toContain(stdoutMarker);
@@ -562,9 +570,9 @@ process.exit(7);
   });
 
   it("requires explicit pagination.next === null to finish shared-variable scan and prints a BLOCKED verdict on refusal", () => {
-    const adminId = EXPECTED_PROJECTS.find(
-      (project) => project.key === "admin",
-    )!.projectId;
+    const admin = EXPECTED_PROJECTS.find((project) => project.key === "admin");
+    assert.isDefined(admin);
+    const adminId = admin.projectId;
 
     const badBodies: [string, unknown][] = [
       ["missing pagination", { data: [] }],
@@ -581,14 +589,12 @@ process.exit(7);
           : JSON.stringify({ envs: [] }),
       );
 
-      expect(
-        () =>
-          readRuntimeConnectionStrings({
-            scope: "asymmetric-al",
-            run,
-          }),
-        label,
-      ).toThrow(/pagination|shared variable list/i);
+      expect(() => {
+        readRuntimeConnectionStrings({
+          scope: "asymmetric-al",
+          run,
+        });
+      }, label).toThrow(/pagination|shared variable list/i);
     }
 
     expect(
@@ -732,8 +738,8 @@ process.exit(7);
         sharedErr = error;
       }
 
-      expect(sharedErr, `shared: ${label}`).toBeInstanceOf(Error);
-      expect((sharedErr as Error).message, `shared: ${label}`).toMatch(
+      assert.instanceOf(sharedErr, Error, `shared: ${label}`);
+      expect(sharedErr.message, `shared: ${label}`).toMatch(
         /unreadable variable entry/i,
       );
       expect(String(sharedErr), `shared: ${label}`).not.toContain(secretMarker);
@@ -758,8 +764,8 @@ process.exit(7);
         projectErr = error;
       }
 
-      expect(projectErr, `project: ${label}`).toBeInstanceOf(Error);
-      expect((projectErr as Error).message, `project: ${label}`).toMatch(
+      assert.instanceOf(projectErr, Error, `project: ${label}`);
+      expect(projectErr.message, `project: ${label}`).toMatch(
         /unreadable variable entry/i,
       );
       expect(String(projectErr), `project: ${label}`).not.toContain(
@@ -874,14 +880,12 @@ process.exit(7);
       );
 
       expect
-        .soft(
-          () =>
-            readRuntimeConnectionStrings({
-              scope: "asymmetric-al",
-              run,
-            }),
-          label,
-        )
+        .soft(() => {
+          readRuntimeConnectionStrings({
+            scope: "asymmetric-al",
+            run,
+          });
+        }, label)
         .toThrow(expectedPattern);
     }
 

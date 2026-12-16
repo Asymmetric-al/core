@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
@@ -28,6 +29,12 @@ function present<T>(value: T | null | undefined): T {
 
   return value;
 }
+
+const execution = z.object({
+  command: z.array(z.string()).nonempty(),
+  env: z.object({ BUN_INSTALL_CACHE_DIR: z.string() }),
+  mounts: z.array(z.object({ target: z.string() })),
+});
 
 const state = vi.hoisted(() => ({
   round: null as Round | null,
@@ -60,7 +67,7 @@ vi.mock(
           revision: document.revision + 1,
         };
       },
-      ensureInstall: (...args: unknown[]) => state.install(...args),
+      ensureInstall: state.install,
       runInIssueRepo: (
         round: unknown,
         options: Parameters<typeof RoundModule.runInIssueRepo>[1],
@@ -392,7 +399,9 @@ describe("freeze caller cleanup boundary", () => {
       };
       writeFileSync(`${repo}/src/value.js`, "export const value = 2;\n");
       state.install.mockResolvedValue({ reused: false });
-      state.execute.mockImplementation(async (input) => {
+      state.execute.mockImplementation(async (raw: unknown) => {
+        const input = execution.parse(raw);
+
         const operation = input.command.includes("commit")
           ? "hooks-commit"
           : "hooks-add";
@@ -583,12 +592,16 @@ describe("freeze caller hook dependencies", () => {
     const dependenciesAtHook: boolean[] = [];
     const hookCacheDirectories: string[] = [];
     const hookSharedCacheMounts: boolean[] = [];
-    state.execute.mockImplementation(async (input) => {
-      const operation = input.command.includes("install")
-        ? "install"
-        : input.command.includes("commit")
-          ? "commit"
-          : "add";
+    const hooks: { command: string[]; shim: string }[] = [];
+    state.execute.mockImplementation(async (raw: unknown) => {
+      const input = execution.parse(raw);
+      let operation = "add";
+
+      if (input.command.includes("install")) {
+        operation = "install";
+      } else if (input.command.includes("commit")) {
+        operation = "commit";
+      }
 
       events.push(operation);
 
@@ -596,14 +609,12 @@ describe("freeze caller hook dependencies", () => {
         dependenciesAtHook.push(existsSync(poisoned));
         hookCacheDirectories.push(input.env.BUN_INSTALL_CACHE_DIR);
         hookSharedCacheMounts.push(
-          input.mounts.some(
-            (mount: { target: string }) => mount.target === "/bun-cache",
-          ),
+          input.mounts.some((mount) => mount.target === "/bun-cache"),
         );
-        expect(input.command).toContain(`core.hooksPath=${repo}/.husky/_`);
-        expect(readFileSync(`${repo}/.husky/_/pre-commit`, "utf-8")).toContain(
-          'sh -e "$s" "$@"',
-        );
+        hooks.push({
+          command: input.command,
+          shim: readFileSync(`${repo}/.husky/_/pre-commit`, "utf-8"),
+        });
       }
 
       return {
@@ -621,6 +632,9 @@ describe("freeze caller hook dependencies", () => {
     // installs from a private view of it.
     expect(events).toEqual(["install", "install", "add", "commit"]);
     expect(state.install).toHaveBeenCalledWith(state.round, { clean: true });
+    const hook = present(hooks[0]);
+    expect(hook.command).toContain(`core.hooksPath=${repo}/.husky/_`);
+    expect(hook.shim).toContain('sh -e "$s" "$@"');
     expect(dependenciesAtHook).toEqual([false]);
     expect(hookSharedCacheMounts).toEqual([false]);
     expect(hookCacheDirectories).toEqual(["/tmp/bun-install-cache"]);

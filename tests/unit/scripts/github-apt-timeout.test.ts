@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import {
   aptFixture,
@@ -24,7 +24,7 @@ function jobBlock(workflow: string, jobId: string): string {
   expect(jobsStart).toBeGreaterThanOrEqual(0);
 
   const jobsYaml = workflow.slice(jobsStart);
-  const headers = [...jobsYaml.matchAll(/^  ([a-z0-9][a-z0-9-]*):/gm)];
+  const headers = [...jobsYaml.matchAll(/^ {2}([a-z0-9][a-z0-9-]*):/gm)];
   const index = headers.findIndex((match) => match[1] === jobId);
   expect(index).toBeGreaterThanOrEqual(0);
 
@@ -47,7 +47,7 @@ function expectTimeoutWrappedInstall(script: string) {
     /sudo timeout --kill-after=10s "\$\{attempt_timeout\}s" \\\n\s+apt-get install -y/,
   );
   expect(script).toMatch(
-    /if ! bounded_apt_install; then\n(?:.*\n)*?  bash scripts\/github\/prepare-apt\.sh \|\| refresh_status=\$\?\n(?:.*\n)*?  if ! bounded_apt_install; then/,
+    /if ! bounded_apt_install; then\n(?:.*\n)*? {2}bash scripts\/github\/prepare-apt\.sh \|\| refresh_status=\$\?\n(?:.*\n)*? {2}if ! bounded_apt_install; then/,
   );
 }
 
@@ -143,8 +143,8 @@ describe("github apt install scripts bound hung metadata fetches", () => {
           text,
         );
 
-      expect(match, scriptName).not.toBeNull();
-      expect(Number(match![1])).toBeLessThan(10 * 60);
+      assert.isNotNull(match, scriptName);
+      expect(Number(match[1])).toBeLessThan(10 * 60);
     }
   });
 

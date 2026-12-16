@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -108,7 +108,13 @@ describe("the large-table list", () => {
 
         const alter = ALTER_TABLE_RE.exec(statement);
 
-        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!)) {
+        if (!alter) {
+          continue;
+        }
+
+        assert.isDefined(alter[2]);
+
+        if (/^RENAME\s+TO\b/i.test(alter[2])) {
           renamed.push(tableName(alter[1]));
         }
       }

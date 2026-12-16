@@ -637,7 +637,11 @@ describe("ci-integration workflow contract", () => {
     // No two steps of the job share an output or report folder.
     const reportDirs = [
       ...testE2e.matchAll(/PLAYWRIGHT_REPORT_DIR: "([^"]+)"/g),
-    ].map((match) => match[1]!);
+    ].map((match) => {
+      assert.isDefined(match[1]);
+
+      return match[1];
+    });
 
     expect(new Set(reportDirs).size).toBe(reportDirs.length);
 
@@ -889,7 +893,8 @@ describe("ci-integration workflow contract", () => {
     const step1 = steps[index];
     assert.isDefined(step1);
     const label = `test-e2e / step ${index + 1} (${step1.name})`;
-    const args = scriptArgs(steps[index]!, "test:e2e:cms")!;
+    const args = scriptArgs(step1, "test:e2e:cms");
+    assert.isNotNull(args, label);
     expect(
       [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),
       `Playwright projects that ${label} runs`,

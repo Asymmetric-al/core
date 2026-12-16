@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { releaseInactiveReservations } from "../../../scripts/archon-factory/pack/.shared/reservations.mjs";
 import {
@@ -11,15 +12,25 @@ import {
   planSweep,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
-type Recovered = {
-  value: {
-    status: string;
-    route: string | null;
-    run: { id: string } | null;
-    blocker: { code: string } | null;
-    history: { outcome?: string; next?: string; summary?: string }[];
-    requests: { id: string; action: string }[];
-  };
+import type { ControlPlan, Lease, WorkItem } from "./archon-workitem-fixtures";
+
+type NativeItem = Omit<WorkItem, "blocker" | "cleanup" | "history"> & {
+  blocker:
+    | (NonNullable<WorkItem["blocker"]> & {
+        detail?: string;
+        recovery?: string;
+        at?: string;
+      })
+    | null;
+  cleanup?: { step: string; runId: string; receipt: null };
+  history: (WorkItem["history"][number] & { next?: string })[];
+};
+
+type Observed = {
+  name: string;
+  revision: number;
+  value: NativeItem;
+  lease: Lease;
 };
 
 const NOW = "2026-11-12T09:00:00.000Z";
@@ -133,7 +144,7 @@ function item() {
   };
 }
 
-function observed(value: ReturnType<typeof item> & { nativeFaults?: unknown }) {
+function observed(value: NativeItem): Observed {
   return {
     name: "core/issues/12",
     revision: 7,
@@ -151,7 +162,11 @@ function claim(document: ReturnType<typeof observed>, runId = RUN) {
   });
 }
 
-function expectNativeHold(operation: () => unknown) {
+function expectNativeHold(
+  operation: () =>
+    | ControlPlan
+    | ReturnType<typeof planClaim | typeof planReconcile | typeof planFinish>,
+) {
   expect(operation).toThrow(Refusal);
   expect(operation).toThrow("native-fault-held");
 }
@@ -160,7 +175,7 @@ function control(
   document: ReturnType<typeof observed>,
   action: string,
   policyRevision = "d".repeat(64),
-) {
+): ControlPlan {
   return planControl(document, {
     action,
     by: "fixture-operator",
@@ -197,6 +212,7 @@ describe("native-fault ownership holds", () => {
 
   it("refuses dead-lease reconciliation even when the original run completed", () => {
     const document = observed({ ...item(), nativeFaults: HELD_REPORT });
+    const original = structuredClone(document);
 
     expectNativeHold(() =>
       planReconcile(document, {
@@ -204,6 +220,7 @@ describe("native-fault ownership holds", () => {
         runStatus: { id: RUN, status: "completed" },
       }),
     );
+    expect(document).toEqual(original);
   });
 
   it("skips native-held work before sweep can schedule reconciliation", () => {
@@ -222,6 +239,7 @@ describe("native-fault ownership holds", () => {
     };
 
     expectNativeHold(() => claim(document));
+    expect(document.lease).toEqual({ runId: RUN, live: true });
   });
 
   it("does not dispatch idle held work after its execution lease ended", () => {
@@ -242,7 +260,9 @@ describe("native-fault ownership holds", () => {
     const document = observed(item());
 
     expect(claim(document).resuming).toBe(true);
-    expect(planReconcile(document, { now: NOW }).value.run).toBeNull();
+    expect(planReconcile(document, { now: NOW })).toMatchObject({
+      value: { run: null },
+    });
     expect(planSweep(document, { factory: FACTORY })).toEqual({
       action: "reconcile",
       runId: RUN,
@@ -255,7 +275,9 @@ describe("native-fault ownership holds", () => {
       const document = observed({ ...item(), nativeFaults });
 
       expect(claim(document).resuming).toBe(true);
-      expect(planReconcile(document, { now: NOW }).value.run).toBeNull();
+      expect(planReconcile(document, { now: NOW })).toMatchObject({
+        value: { run: null },
+      });
       expect(planSweep(document, { factory: FACTORY })).toEqual({
         action: "reconcile",
         runId: RUN,
@@ -313,10 +335,12 @@ describe("native-fault ownership holds", () => {
 
   it("does not finish away an unresolved native-held run", () => {
     const document = observed({ ...item(), nativeFaults: HELD_REPORT });
+    const original = structuredClone(document);
 
     expectNativeHold(() =>
       planFinish(document, { runId: RUN, now: NOW, outcome: "BLOCKED" }),
     );
+    expect(document).toEqual(original);
   });
 });
 
@@ -334,7 +358,7 @@ function reservationStore(holder: ReturnType<typeof observed>) {
     lease: null,
   };
 
-  const documents = new Map([
+  const documents = new Map<string, Observed | typeof reservations>([
     [reservations.name, reservations],
     [holder.name, holder],
     [other.name, other],
@@ -362,7 +386,7 @@ describe("recover-native", () => {
     reason: "native-transient",
   };
 
-  const held = (extra: Record<string, unknown> = {}) =>
+  const held = (extra: Partial<NativeItem> = {}) =>
     observed({
       ...item(),
       nativeFaults: TRANSIENT,
@@ -374,12 +398,16 @@ describe("recover-native", () => {
         at: NOW,
       },
       ...extra,
-    } as ReturnType<typeof item>);
+    });
 
   const recover = (
     document: ReturnType<typeof observed>,
-    extra: Record<string, unknown> = {},
-  ) =>
+    extra: {
+      runStatus?: { id: string; status: string } | null;
+      installed?: { policyRevision: string; profileDigest: string };
+      effects?: { ok: boolean; detail?: string; unrecorded?: string };
+    } = {},
+  ): { value: NativeItem; noop?: boolean } =>
     planControl(document, {
       action: "recover-native",
       by: "fixture-operator",
@@ -392,18 +420,22 @@ describe("recover-native", () => {
       ...extra,
     });
 
-  const refusal = (operation: () => unknown) => {
+  const refusal = (
+    operation: () => ReturnType<typeof recover> | ControlPlan,
+  ) => {
     try {
       operation();
     } catch (error) {
-      return (error as { code?: string }).code;
+      assert.instanceOf(error, Refusal);
+
+      return z.string().parse(error.code);
     }
 
     return "accepted";
   };
 
   it("clears the hold and waits on the interrupted route once the run has ended and its effects were read back", () => {
-    const plan = recover(held()) as Recovered;
+    const plan = recover(held());
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
@@ -470,10 +502,9 @@ describe("recover-native", () => {
   it("sends a held issue whose branch holds a commit the factory did not publish to the feedback route", () => {
     const outside = "b".repeat(40);
 
-    const plan = recover(
-      held({ pr: { number: 7, head: "a".repeat(40) } } as never),
-      { effects: { ok: false, unrecorded: outside, detail: "moved" } },
-    ) as Recovered;
+    const plan = recover(held({ pr: { number: 7, head: "a".repeat(40) } }), {
+      effects: { ok: false, unrecorded: outside, detail: "moved" },
+    });
 
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
@@ -495,7 +526,7 @@ describe("recover-native", () => {
   it("still refuses an unrecorded remote commit when there is no pull request to read", () => {
     expect(
       refusal(() =>
-        recover(held({ pr: null } as never), {
+        recover(held({ pr: null }), {
           effects: { ok: false, unrecorded: "b".repeat(40), detail: "moved" },
         }),
       ),
@@ -548,19 +579,19 @@ describe("recover-native", () => {
   });
 
   it("does nothing when the same request is sent again", () => {
-    const first = recover(held()) as { value: Record<string, unknown> };
+    const first = recover(held());
 
     const again = recover({
       ...held(),
       revision: 8,
       value: first.value,
-    } as never);
+    });
 
-    expect((again as { noop?: boolean }).noop).toBe(true);
+    expect(again.noop).toBe(true);
   });
 
   it("blocks an issue whose rounds keep ending in a native fault", () => {
-    const plan = recover(held({ repeats: { "native-fault": 2 } })) as Recovered;
+    const plan = recover(held({ repeats: { "native-fault": 2 } }));
 
     expect({
       status: plan.value.status,
@@ -571,10 +602,7 @@ describe("recover-native", () => {
   it("clears a hold left on an issue no run owns, leaving its state as it was", () => {
     const settled = held({ status: "BLOCKED", run: null, route: null });
 
-    const plan = recover(
-      { ...settled, lease: null },
-      { runStatus: null },
-    ) as Recovered;
+    const plan = recover({ ...settled, lease: null }, { runStatus: null });
 
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),

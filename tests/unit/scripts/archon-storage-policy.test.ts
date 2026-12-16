@@ -26,7 +26,7 @@ const policy = () => ({
   additionalTargets: [] as StorageTarget[],
 });
 
-const install = (existing: Record<string, unknown> = {}) =>
+const install = (existing: { storage?: ReturnType<typeof policy> } = {}) =>
   buildFactoryConfig({
     existing,
     root: "/factory",
@@ -45,15 +45,13 @@ const context = (operation = "admission") => ({
   operation,
   runId: "run-12",
   artifacts: "/external/artifacts/run-12",
-  ...(operation === "admission"
-    ? {}
-    : {
-        where: {
-          root: "/checkouts/12",
-          repo: "/checkouts/12/repo",
-          outbox: "/checkouts/12/outbox.git",
-        },
-      }),
+  ...(operation !== "admission" && {
+    where: {
+      root: "/checkouts/12",
+      repo: "/checkouts/12/repo",
+      outbox: "/checkouts/12/outbox.git",
+    },
+  }),
 });
 
 // The built-in targets fit one probe batch of 16; reserved extra mounts
@@ -95,7 +93,7 @@ describe("explicit storage policy configuration and installation", () => {
     undefined,
     0,
     -1,
-    NaN,
+    Number.NaN,
     Infinity,
     0.5,
     Number.MAX_SAFE_INTEGER + 1,
@@ -107,8 +105,14 @@ describe("explicit storage policy configuration and installation", () => {
     ((1n << 128n) + 1n).toString(),
   ])("refuses invalid explicit reserve %s", (amount) => {
     const candidate = config();
-    candidate.storage.reserves.state.minAvailableBytes = amount as number;
-    expect(() => validateConfig(candidate)).toThrow(/storage/);
+    const reserves = candidate.storage.reserves;
+    const state = { ...reserves.state, minAvailableBytes: amount };
+    expect(() => {
+      validateConfig({
+        ...candidate,
+        storage: { ...candidate.storage, reserves: { ...reserves, state } },
+      });
+    }).toThrow(/storage/);
   });
 
   it.each([
@@ -120,9 +124,9 @@ describe("explicit storage policy configuration and installation", () => {
   ])(
     "refuses a malformed policy instead of silently ignoring it",
     (storage) => {
-      expect(() => validateConfig({ ...install(), storage })).toThrow(
-        /storage/,
-      );
+      expect(() => {
+        validateConfig({ ...install(), storage });
+      }).toThrow(/storage/);
     },
   );
 
@@ -139,8 +143,14 @@ describe("explicit storage policy configuration and installation", () => {
     "refuses missing or invalid inode reserve %s independently of byte reserves",
     (amount) => {
       const candidate = config();
-      candidate.storage.reserves.cache.minAvailableInodes = amount as number;
-      expect(() => validateConfig(candidate)).toThrow(/storage/);
+      const reserves = candidate.storage.reserves;
+      const cache = { ...reserves.cache, minAvailableInodes: amount };
+      expect(() => {
+        validateConfig({
+          ...candidate,
+          storage: { ...candidate.storage, reserves: { ...reserves, cache } },
+        });
+      }).toThrow(/storage/);
     },
   );
 
@@ -157,12 +167,12 @@ describe("explicit storage policy configuration and installation", () => {
   )(
     "rejects ambiguous or unbounded additional target policy",
     (additionalTargets) => {
-      expect(() =>
+      expect(() => {
         validateConfig({
           ...config(),
           storage: { ...policy(), additionalTargets },
-        }),
-      ).toThrow(/storage/);
+        });
+      }).toThrow(/storage/);
     },
   );
 });
@@ -222,6 +232,14 @@ describe("storage target integration with the stable guard", () => {
           { path: "/factory/mirror.git", ...reserve(33) },
           { path: "/factory/cache", ...reserve(44) },
           { path: "/external/artifacts/run-12", ...reserve(22) },
+          ...(operation === "admission"
+            ? []
+            : [
+                { path: "/external/artifacts/run-12/round", ...reserve(22) },
+                { path: "/checkouts/12", ...reserve(33) },
+                { path: "/checkouts/12/repo", ...reserve(33) },
+                { path: "/checkouts/12/outbox.git", ...reserve(33) },
+              ]),
         ]),
       );
       // Never write-probed: the root-owned control folder the service cannot
@@ -240,17 +258,6 @@ describe("storage target integration with the stable guard", () => {
         "/factory/cache/bun",
       ]) {
         expect(probed).not.toContain(never);
-      }
-
-      if (operation !== "admission") {
-        expect(targets).toEqual(
-          expect.arrayContaining([
-            { path: "/external/artifacts/run-12/round", ...reserve(22) },
-            { path: "/checkouts/12", ...reserve(33) },
-            { path: "/checkouts/12/repo", ...reserve(33) },
-            { path: "/checkouts/12/outbox.git", ...reserve(33) },
-          ]),
-        );
       }
 
       expect(

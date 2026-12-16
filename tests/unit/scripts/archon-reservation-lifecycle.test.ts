@@ -28,22 +28,16 @@ vi.mock(
   async (importOriginal) => await importOriginal(),
 );
 
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: () => fixture.round,
-  input: () => undefined,
-  emit: (value: Emitted) => fixture.emitted.push(value),
-  workItem: (round: Round) => round.archon.get(`core/issues/${round.issue}`),
-  writeWorkItem: (
-    round: Round,
-    plan: Parameters<typeof RoundModule.writeWorkItem>[1],
-  ) =>
-    round.archon.put(plan.name, plan.value, {
-      ifRevision: plan.ifRevision,
-      lease: plan.lease,
-    }),
-  clipText: (value: string, size: number) => value.slice(0, size),
-  renderAssignment: () => "Acceptance assignment",
-}));
+vi.mock(
+  "../../../scripts/archon-factory/pack/.shared/round.mjs",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof RoundModule>()),
+    openRound: () => fixture.round,
+    input: () => undefined,
+    emit: (value: Emitted) => fixture.emitted.push(value),
+    renderAssignment: () => "Acceptance assignment",
+  }),
+);
 
 const NOW = "2026-11-11T16:00:00.000Z";
 const POLICY = "c".repeat(64);
@@ -196,7 +190,7 @@ async function claim(state: ReturnType<typeof store>, runId: string) {
     }),
   );
 
-  state.documents.get(receipt.name)!.lease = { runId, live: true };
+  present(state.documents.get(receipt.name)).lease = { runId, live: true };
 }
 
 let materials: string;
@@ -370,7 +364,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       vi.resetModules();
 
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts").catch(
-        (error) => {
+        (error: unknown) => {
           if (error !== EXIT) {
             throw error;
           }
@@ -455,7 +449,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       { ifRevision: 0 },
     );
     await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
-    const originalPut = state.archon.put.getMockImplementation()!;
+    const originalPut = present(state.archon.put.getMockImplementation());
     state.archon.put.mockImplementationOnce(async (name, value, options) => {
       await state.apply(
         planControl(await state.archon.get("core/issues/12"), {
@@ -484,7 +478,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
       expect(receipt).toBeDefined();
 
-      return receipt!;
+      return present(receipt);
     });
 
     await expect(
@@ -556,7 +550,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
 
     await state.archon.put("core/issues/12", listed, { ifRevision: 0 });
     await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
-    const originalPut = state.archon.put.getMockImplementation()!;
+    const originalPut = present(state.archon.put.getMockImplementation());
     state.archon.put.mockImplementationOnce(async (name, value, options) => {
       expect(name).toBe(RESERVATIONS);
       await state.apply(
@@ -749,7 +743,7 @@ describe("fresh ownership-aware reservation release", () => {
       noop: true,
       released: [],
     });
-    expect(state.documents.get(RESERVATIONS)!.value?.areas).toEqual({
+    expect(present(state.documents.get(RESERVATIONS)).value?.areas).toEqual({
       lockfile: 12,
     });
   });
@@ -820,7 +814,7 @@ describe("fresh ownership-aware reservation release", () => {
         { ...assignment(), status },
         { ifRevision: 0 },
       );
-      state.documents.get("core/issues/12")!.lease = {
+      present(state.documents.get("core/issues/12")).lease = {
         runId: "still-live",
         live: true,
       };
@@ -903,7 +897,7 @@ describe("fresh ownership-aware reservation release", () => {
       { ifRevision: 0 },
     );
     await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
-    const originalPut = state.archon.put.getMockImplementation()!;
+    const originalPut = present(state.archon.put.getMockImplementation());
     state.archon.put.mockImplementationOnce(async (name, value, options) => {
       await originalPut(
         RESERVATIONS,
@@ -929,7 +923,7 @@ describe("fresh ownership-aware reservation release", () => {
       { v: 1, areas: { lockfile: 12 } },
       { ifRevision: 0 },
     );
-    const originalGet = state.archon.get.getMockImplementation()!;
+    const originalGet = present(state.archon.get.getMockImplementation());
     state.archon.get.mockImplementation(async (name) => {
       if (name === "core/issues/12") {
         throw new Error("Holder read unavailable");

@@ -11,48 +11,45 @@ import path from "node:path";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  round: null as Record<string, unknown> | null,
+  openRound: vi.fn<() => ReturnType<typeof makeRound>>(),
   create: vi.fn(),
   reconcile: vi.fn(),
   readNativeFaults: vi.fn(),
-  settle: vi.fn(),
+  settle: vi.fn<
+    (input: { nativeFaults: object }) => Promise<{
+      outcome: string;
+      cleanupPending: boolean;
+      nativePending?: boolean;
+    }>
+  >(),
 }));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: () => state.round,
+  openRound: state.openRound,
   emit: vi.fn(),
 }));
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
   () => ({
-    createCleanupReconciler: (trusted: unknown) => state.create(trusted),
+    createCleanupReconciler: state.create,
   }),
 );
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/native-faults.mjs",
   () => ({
-    readNativeFaults: (input: unknown) => state.readNativeFaults(input),
+    readNativeFaults: state.readNativeFaults,
   }),
 );
 
 vi.mock(
   "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs",
-  () => ({ settleRound: (input: unknown) => state.settle(input) }),
+  () => ({ settleRound: state.settle }),
 );
 
-const roots: string[] = [];
-
-beforeEach(() => {
-  vi.resetModules();
-
-  const root = mkdtempSync(
-    path.join(os.tmpdir(), "archon-record-reconciliation-"),
-  );
-
-  roots.push(root);
-  state.round = {
+function makeRound(root: string) {
+  return {
     runId: "run-record-12345678",
     assignment: "assignment-12",
     issue: 12,
@@ -65,6 +62,21 @@ beforeEach(() => {
     ledger: { all: () => ({}), write: vi.fn() },
     archon: { get: vi.fn() },
   };
+}
+
+let round: ReturnType<typeof makeRound>;
+const roots: string[] = [];
+
+beforeEach(() => {
+  vi.resetModules();
+
+  const root = mkdtempSync(
+    path.join(os.tmpdir(), "archon-record-reconciliation-"),
+  );
+
+  roots.push(root);
+  round = makeRound(root);
+  state.openRound.mockReturnValue(round);
   const outcomesFile = path.join(root, "outcomes.json");
   writeFileSync(outcomesFile, JSON.stringify({ nodes: [] }));
   vi.stubEnv("NODE_OUTCOMES_FILE", outcomesFile);
@@ -91,14 +103,14 @@ test("binds record reconciliation to trusted executor, round identity and engine
   assert.isDefined(root1);
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
     dockerExecutable: path.join(root1, "operator-docker"),
-    artifactsDir: state.round!.artifacts,
+    artifactsDir: round.artifacts,
     runId: "run-record-12345678",
     assignment: "assignment-12",
     issue: 12,
   });
   expect(state.settle).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
-      artifactsDir: state.round!.artifacts,
+      artifactsDir: round.artifacts,
       reconcileCleanup: state.reconcile,
     }),
   );
@@ -112,7 +124,8 @@ test.each(["unavailable", "malformed"])(
       nodes: [{ node_id: "build", state: "failed" }],
     };
 
-    writeFileSync(process.env.NODE_OUTCOMES_FILE!, JSON.stringify(outcomes));
+    assert.isDefined(process.env.NODE_OUTCOMES_FILE);
+    writeFileSync(process.env.NODE_OUTCOMES_FILE, JSON.stringify(outcomes));
 
     const nativeFaults = {
       schema: "core-native-faults/v1",
@@ -128,7 +141,7 @@ test.each(["unavailable", "malformed"])(
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
     expect(state.readNativeFaults).toHaveBeenCalledExactlyOnceWith({
-      archon: state.round!.archon,
+      archon: round.archon,
       runId: "run-record-12345678",
       outcomes,
     });
@@ -175,7 +188,7 @@ test("retains mounted views during a native hold even when cleanup is not pendin
   const candidate = path.join(view, "candidate.txt");
   writeFileSync(candidate, "mounted candidate");
   const getItem = vi.fn(async () => ({ value: {} }));
-  state.round!.archon = { get: getItem };
+  round.archon = { get: getItem };
   state.settle.mockResolvedValue({
     outcome: "reconcile",
     cleanupPending: false,
@@ -191,7 +204,8 @@ test("retains mounted views during a native hold even when cleanup is not pendin
 test.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
   "keeps malformed outcomes available for native reconciliation: %j",
   async (outcomes) => {
-    writeFileSync(process.env.NODE_OUTCOMES_FILE!, JSON.stringify(outcomes));
+    assert.isDefined(process.env.NODE_OUTCOMES_FILE);
+    writeFileSync(process.env.NODE_OUTCOMES_FILE, JSON.stringify(outcomes));
 
     const nativeFaults = {
       schema: "core-native-faults/v1",
@@ -207,7 +221,7 @@ test.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
     expect(state.readNativeFaults).toHaveBeenCalledExactlyOnceWith({
-      archon: state.round!.archon,
+      archon: round.archon,
       runId: "run-record-12345678",
       outcomes,
     });

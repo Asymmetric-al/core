@@ -14,6 +14,7 @@ import path from "node:path";
 import { assert, describe, expect, it } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
+import { isString } from "../helpers/workflow-values";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const SCRIPT = path.join("scripts", "github", "e2e-dev-server.sh");
@@ -511,7 +512,7 @@ describe("e2e-dev-server.sh", () => {
         ),
       ];
 
-      const seen = tails.map((m) => m[1]!);
+      const seen = tails.map((m) => m[1]);
 
       if (JSON.stringify(seen) !== JSON.stringify(apps)) {
         problems.push(
@@ -520,11 +521,13 @@ describe("e2e-dev-server.sh", () => {
       }
 
       for (const [, app, rest] of tails) {
-        const expected = `"${scriptLogPath(app!, source)}" || true`;
+        assert.isDefined(app);
+        assert.isDefined(rest);
+        const expected = `"${scriptLogPath(app, source)}" || true`;
 
-        if (rest!.trim() !== expected) {
+        if (rest.trim() !== expected) {
           problems.push(
-            `${app} tail is ${JSON.stringify(rest!.trim())}, expected ${JSON.stringify(expected)}`,
+            `${app} tail is ${JSON.stringify(rest.trim())}, expected ${JSON.stringify(expected)}`,
           );
         }
       }
@@ -532,19 +535,30 @@ describe("e2e-dev-server.sh", () => {
       return problems;
     }
 
-    const jobOf = (id: string) => loadWorkflowJobs(WORKFLOW)[id]!;
+    const stepsOf = (id: string) => {
+      const job = loadWorkflowJobs(WORKFLOW)[id];
+      assert.isDefined(job, id);
+      assert.isDefined(job.steps, id);
+
+      return job.steps;
+    };
 
     const startedAppsOf = (id: string) =>
-      jobOf(id)
-        .steps!.map(
+      stepsOf(id)
+        .map(
           (step) => /e2e-dev-server\.sh (\w+) start/.exec(step.run ?? "")?.[1],
         )
         .filter((app): app is string => app !== undefined);
 
-    const realJob = () => jobOf("test-e2e-smoke");
+    const realRun = () => {
+      const run = stepsOf("test-e2e-smoke").find(
+        (step) => step.name === STEP,
+      )?.run;
 
-    const realRun = () =>
-      realJob().steps!.find((step) => step.name === STEP)!.run!;
+      assert.isDefined(run, STEP);
+
+      return run;
+    };
 
     const startedApps = () => startedAppsOf("test-e2e-smoke");
     const source = () => readFileSync(SCRIPT, "utf-8");
@@ -566,10 +580,11 @@ describe("e2e-dev-server.sh", () => {
     it("tails and uploads every dev-server log started by test-e2e on failure or cancellation without shifting the Playwright report root", () => {
       const apps = startedAppsOf("test-e2e");
       expect(apps).toEqual(["donor", "admin", "missionary"]);
-      const steps = jobOf("test-e2e").steps!;
+      const steps = stepsOf("test-e2e");
       const show = steps.find((step) => step.name === STEP);
-      expect(show?.if).toBe(`\${{ failure() || cancelled() }}`);
-      expect(tailProblems(show?.run ?? "", apps, source())).toEqual([]);
+      assert.isDefined(show, STEP);
+      expect(show.if).toBe(`\${{ failure() || cancelled() }}`);
+      expect(tailProblems(show.run ?? "", apps, source())).toEqual([]);
 
       const reportUploadIndex = steps.findIndex(
         (step) => step.name === "Upload artifact on failure",
@@ -580,7 +595,10 @@ describe("e2e-dev-server.sh", () => {
       assert.isDefined(reportUpload);
       expect(reportUpload.if).toBe(`\${{ failure() || cancelled() }}`);
 
-      const reportPaths = String(reportUpload.with?.path ?? "")
+      const reportPath = reportUpload.with?.path;
+      assert(isString(reportPath));
+
+      const reportPaths = reportPath
         .trim()
         .split("\n")
         .map((line) => line.trim())
@@ -607,7 +625,10 @@ describe("e2e-dev-server.sh", () => {
       expect(logsUpload.with?.name).not.toBe(reportUpload.with?.name);
       expect(logsUpload.with?.["if-no-files-found"]).toBe("ignore");
 
-      const logsPaths = String(logsUpload.with?.path ?? "")
+      const logsPath = logsUpload.with?.path;
+      assert(isString(logsPath));
+
+      const logsPaths = logsPath
         .trim()
         .split("\n")
         .map((line) => line.trim())
@@ -621,13 +642,15 @@ describe("e2e-dev-server.sh", () => {
       const lastTest = steps.findLast(
         (step) =>
           step.run !== undefined && green.outcomes.get(step) === "success",
-      )!;
+      );
+
+      assert.isDefined(lastTest);
 
       const failedLast = runJobSteps(steps, { failing: [lastTest] });
       expect(
-        [show!, reportUpload, logsUpload]
-          .filter((step) => failedLast.outcomes.get(step) !== "success")
-          .map((step) => step.name),
+        [show, reportUpload, logsUpload].flatMap((step) =>
+          failedLast.outcomes.get(step) === "success" ? [] : [step.name],
+        ),
         `failure steps that do not run after ${lastTest.name} fails`,
       ).toEqual([]);
     });

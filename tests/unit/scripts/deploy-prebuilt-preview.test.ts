@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { deployPrebuiltPreview } from "../../../scripts/qa/deploy-prebuilt-preview.mjs";
 
@@ -27,24 +28,37 @@ describe("prebuilt preview delivery", () => {
         root: "/tmp/preview-test",
       }),
     ).toBe("https://admin-test.vercel.app");
-    expect(run.mock.calls.map((call) => call[1][1])).toEqual([
+
+    const calls = z
+      .array(
+        z.tuple([
+          z.string(),
+          z.array(z.string()),
+          z.object({ env: z.object({ VERCEL_TOKEN: z.string() }) }),
+        ]),
+      )
+      .parse(run.mock.calls);
+
+    expect(calls.map((call) => call[1][1])).toEqual([
       "pull",
       "build",
       "deploy",
     ]);
-    expect(run.mock.calls.map((call) => [call[0], call[1][0]])).toEqual([
+    expect(calls.map((call) => [call[0], call[1][0]])).toEqual([
       ["bunx", "vercel@65.0.0"],
       ["bunx", "vercel@65.0.0"],
       ["bunx", "vercel@65.0.0"],
     ]);
-    expect(run.mock.calls[0][1]).toContain("--environment=preview");
-    expect(run.mock.calls[0][1]).toContain(
-      `--git-branch=${env.CORE_PREVIEW_GIT_BRANCH}`,
-    );
-    expect(run.mock.calls[2][1]).toContain("--prebuilt");
-    expect(run.mock.calls[2][1]).toContain("--target=preview");
+    const pull = calls[0];
+    const deploy = calls[2];
+    assert.isDefined(pull);
+    assert.isDefined(deploy);
+    expect(pull[1]).toContain("--environment=preview");
+    expect(pull[1]).toContain(`--git-branch=${env.CORE_PREVIEW_GIT_BRANCH}`);
+    expect(deploy[1]).toContain("--prebuilt");
+    expect(deploy[1]).toContain("--target=preview");
 
-    for (const call of run.mock.calls) {
+    for (const call of calls) {
       expect(call[1]).not.toContain("--token");
       expect(call[1]).not.toContain(env.VERCEL_TOKEN);
       expect(call[2].env.VERCEL_TOKEN).toBe(env.VERCEL_TOKEN);
@@ -131,8 +145,8 @@ describe("prebuilt preview delivery", () => {
         failure = error;
       }
 
-      expect(failure).toBeInstanceOf(Error);
-      const message = failure instanceof Error ? failure.message : "";
+      assert.instanceOf(failure, Error);
+      const { message } = failure;
       expect(message).toContain(expected);
       expect(message).not.toContain("private-cms-password");
       expect(message).not.toContain(env.VERCEL_TOKEN);
@@ -182,6 +196,8 @@ describe("prebuilt preview delivery", () => {
         }),
       ).toThrow(`categories=${category}`);
 
+      let failure: unknown;
+
       try {
         deployPrebuiltPreview({
           app: "admin",
@@ -190,10 +206,11 @@ describe("prebuilt preview delivery", () => {
           remove: vi.fn<() => void>(),
         });
       } catch (error) {
-        expect(error instanceof Error ? error.message : "").not.toContain(
-          "private-cms-password",
-        );
+        failure = error;
       }
+
+      assert.instanceOf(failure, Error);
+      expect(failure.message).not.toContain("private-cms-password");
     },
   );
 

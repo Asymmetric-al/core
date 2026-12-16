@@ -446,7 +446,8 @@ describe("Next lock clean-up", () => {
 });
 
 describe("prerender diagnostics after a failed CI build", () => {
-  const donor = getRequestedApps(["--app", "donor"])[0]!;
+  const donor = getRequestedApps(["--app", "donor"])[0];
+  assert.isDefined(donor);
   const github = { GITHUB_ACTIONS: "true", RUNNER_TEMP: "/runner/tmp" };
 
   it("rebuilds an app with --debug-prerender through the CI env wrapper", () => {
