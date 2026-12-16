@@ -683,9 +683,9 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
     return render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={closedEntries}
-        onRefund={vi.fn()}
+        onRefund={vi.fn<() => void>()}
       />,
     );
   }
@@ -739,7 +739,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
           stagedGiftId: "staged-open",
           stagedGiftStatus: "needs_review" as const,
         }}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />,
     );
 
