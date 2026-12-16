@@ -37,17 +37,21 @@ function isBooleanValue(value: unknown): value is boolean {
   return typeof value === "boolean";
 }
 
-function isLexicalRootContainer(value: unknown): value is { root?: unknown } {
+type LexicalRootContainer = { readonly root?: unknown };
+
+function isLexicalRootContainer(
+  value: LexicalRootContainer | null | undefined,
+): value is LexicalRootContainer {
   return value !== null && typeof value === "object";
 }
 
-function isLexicalNode(value: unknown): value is LexicalNode {
+export function isLexicalObject(value: unknown): value is object {
   return value !== null && typeof value === "object";
 }
 
-function getChildren(node: LexicalNode) {
+function getChildren(node: LexicalNode): LexicalNode[] {
   return Array.isArray(node.children)
-    ? node.children.filter(isLexicalNode)
+    ? node.children.filter(isLexicalObject)
     : [];
 }
 
@@ -114,11 +118,14 @@ function renderInlineText(node: LexicalNode, key: string): ReactNode {
 }
 
 function renderLink(node: LexicalNode, children: ReactNode, key: string) {
-  const fields: { url?: unknown; newTab?: unknown } = isLexicalNode(node.fields)
+  const fields: { url?: unknown; newTab?: unknown } = isLexicalObject(
+    node.fields,
+  )
     ? node.fields
     : {};
 
-  const href = readPublicLinkAddress(fields.url ?? node.url);
+  const url = fields.url ?? node.url;
+  const href = isStringValue(url) ? readPublicLinkAddress(url) : null;
 
   if (href === null) {
     return <Fragment key={key}>{children}</Fragment>;
@@ -171,10 +178,13 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
     }
 
     case "upload": {
-      const image =
-        node.relationTo === "media"
-          ? readReleaseImage(node.mediaId, node.alt)
-          : null;
+      if (node.relationTo !== "media") {
+        return null;
+      }
+
+      const mediaId = isStringValue(node.mediaId) ? node.mediaId : null;
+      const alt = node.alt;
+      const image = readReleaseImage(mediaId, isStringValue(alt) ? alt : null);
 
       return image ? (
         <figure key={key}>{renderReleaseImage(image, "feature")}</figure>
@@ -283,7 +293,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
 }
 
 export function renderPublicCmsPageContent(
-  content: unknown,
+  content: LexicalRootContainer | null | undefined,
   pageId: string,
 ): ReactNode[] | null {
   if (!isLexicalRootContainer(content)) {
@@ -292,7 +302,7 @@ export function renderPublicCmsPageContent(
 
   const root = content.root;
 
-  if (!isLexicalNode(root)) {
+  if (!isLexicalObject(root)) {
     return null;
   }
 

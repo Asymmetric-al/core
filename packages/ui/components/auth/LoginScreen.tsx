@@ -12,7 +12,11 @@ import {
 import type { AppId } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import { fetchJsonResult, readJsonBody } from "@asym/lib/http/fetch-result";
+import {
+  fetchJsonResult,
+  isJsonObject,
+  readJsonBody,
+} from "@asym/lib/http/fetch-result";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -22,13 +26,8 @@ import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
 
 import type { AppRole } from "@asym/auth/roles";
+import type { FetchJsonValue } from "@asym/lib/http/fetch-result";
 import type { QueryCache } from "@tanstack/react-query";
-
-interface DemoAvailabilityResponse {
-  roles?: Partial<Record<AppRole, boolean>>;
-  availableRoles?: Partial<Record<AppRole, boolean>>;
-  reason?: string;
-}
 
 export interface LoginScreenProps {
   appId: AppId;
@@ -44,13 +43,14 @@ export interface LoginScreenProps {
   accountNote?: React.ReactNode;
 }
 
-function resolveDemoAvailability(
-  payload: DemoAvailabilityResponse,
-  role: AppRole,
-) {
+function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
+  if (!isJsonObject(payload)) {
+    return false;
+  }
+
   const roles = payload.roles ?? payload.availableRoles;
 
-  return roles?.[role] === true;
+  return isJsonObject(roles) && roles[role] === true;
 }
 
 const SIGN_IN_FALLBACK = "Unable to sign in.";
@@ -66,7 +66,7 @@ async function signInThroughCore(
       body: JSON.stringify({ email, password }),
     });
 
-    const { ok, body } = await readJsonBody<unknown>(response);
+    const { ok, body } = await readJsonBody(response);
 
     if (ok && isOkBody(body)) {
       return null;
@@ -152,13 +152,10 @@ function useLoginReads(role: AppRole, demoOnly: boolean) {
     staleTime: DEMO_STALE_TIME,
     ...previous,
     queryFn: async () => {
-      const result = await fetchJsonResult<DemoAvailabilityResponse>(
-        "/api/auth/demo-account",
-        {
-          method: "GET",
-          cache: "no-store",
-        },
-      );
+      const result = await fetchJsonResult("/api/auth/demo-account", {
+        method: "GET",
+        cache: "no-store",
+      });
 
       if (result.ok) {
         return resolveDemoAvailability(result.data, role);
@@ -234,13 +231,12 @@ export function LoginScreen({
         body: JSON.stringify({ role: demoRole }),
       });
 
-      const { ok, body: payload } = await readJsonBody<{
-        ok?: boolean;
-        error?: string;
-      }>(response);
+      const { ok, body: payload } = await readJsonBody(response);
 
-      if (!ok || payload?.ok !== true) {
-        throw new Error(payload?.error ?? "Demo login unavailable.");
+      if (!ok || !isOkBody(payload)) {
+        throw new Error(
+          hasErrorText(payload) ? payload.error : "Demo login unavailable.",
+        );
       }
 
       runSessionChangeCleanups();

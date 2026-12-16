@@ -87,6 +87,8 @@ principals and require their own permission review.
 
 ## Production source check
 
+Repository Actions policy "Allow pull_request_target for release-source.yml" (ID 33773, active, `workflow_path.include: [".github/workflows/release-source.yml"]`, `allowed_events: ["pull_request_target"]`) overrides GitHub's 2026-12-02 public-repo default block for release-source.yml. Verify with `gh api repos/Asymmetric-al/core/actions/policies?has_parents=true` (one policy) and remove with `DELETE /repos/Asymmetric-al/core/actions/policies/33773` (`204`), then confirm `total_count: 0`.
+
 On 2026-09-23, temporary draft PR
 [#1910](https://github.com/Asymmetric-al/core/pull/1910) from the current
 `develop` commit to `production` produced a successful `release-source-gate`

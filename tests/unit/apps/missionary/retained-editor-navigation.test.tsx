@@ -52,7 +52,7 @@ function Composer() {
   return (
     <input
       aria-label="Post content"
-      value={view.postContent}
+      value={view.postContent ?? ""}
       onChange={(event) => view.setPostContent(event.target.value)}
     />
   );

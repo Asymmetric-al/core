@@ -21,6 +21,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { isStringValue } from "./feed-model";
 import type { FollowerRequest } from "./feed-model";
 
 function RequestRow({
@@ -68,7 +69,13 @@ function RequestRow({
           </p>
           <p className="text-sm text-muted-foreground">
             {request.is_donor ? "Gives to you · Asked " : "Asked "}
-            <TimeAgo date={request.created_at} />
+            <TimeAgo
+              date={
+                isStringValue(request.created_at)
+                  ? request.created_at
+                  : new Date(Number(request.created_at)).toString()
+              }
+            />
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">

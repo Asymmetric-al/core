@@ -44,7 +44,7 @@ async function askCoreToRegister(address: string): Promise<string | null> {
     return null;
   }
 
-  const { body } = await readJsonBody<unknown>(response);
+  const { body } = await readJsonBody(response);
 
   return hasCodeText(body) &&
     body.code === "REGISTRATION_MAIL_UNAVAILABLE" &&

@@ -46,6 +46,15 @@ const VERCEL_BLOB_PUBLIC_HOST_SUFFIX = ".public.blob.vercel-storage.com";
  * declared here because the workspace dependency direction points the other
  * way (`@asym/api` depends on `@asym/lib`).
  */
+export type PublicCmsMediaInput =
+  | null
+  | undefined
+  | boolean
+  | number
+  | string
+  | readonly PublicCmsMediaInput[]
+  | { readonly [key: string]: PublicCmsMediaInput };
+
 export type PublicCmsMediaLike = {
   alt?: string | null;
   url?: string | null;
@@ -63,21 +72,21 @@ export type RenderablePublicCmsImage = {
   caption: string | null;
 };
 
-function isPublicCmsMediaCandidate(value: unknown): value is {
-  alt?: unknown;
-  url?: unknown;
-  width?: unknown;
-  height?: unknown;
-  caption?: unknown;
+function isPublicCmsMediaCandidate(value: PublicCmsMediaInput): value is {
+  readonly alt?: PublicCmsMediaInput;
+  readonly url?: PublicCmsMediaInput;
+  readonly width?: PublicCmsMediaInput;
+  readonly height?: PublicCmsMediaInput;
+  readonly caption?: PublicCmsMediaInput;
 } {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function isStringValue(value: unknown): value is string {
+function isStringValue(value: PublicCmsMediaInput): value is string {
   return typeof value === "string";
 }
 
-function isNumberValue(value: unknown): value is number {
+function isNumberValue(value: PublicCmsMediaInput): value is number {
   return typeof value === "number";
 }
 
@@ -245,7 +254,7 @@ export function resolvePublicCmsMediaUrl(
  * - missing alt text renders as decorative (`alt=""`), never a leak.
  */
 export function resolveRenderablePublicCmsImage(
-  value: unknown,
+  value: PublicCmsMediaInput,
   cmsBaseUrl: string | null | undefined,
 ): RenderablePublicCmsImage | null {
   if (!isPublicCmsMediaCandidate(value)) {

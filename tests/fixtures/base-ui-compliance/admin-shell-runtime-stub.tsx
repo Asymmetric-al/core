@@ -15,6 +15,7 @@ export function useRouter() {
 export function useMC() {
   return {
     role: "admin",
+    capabilities: [],
     user: { id: "fixture-admin" },
     tenant: { id: "fixture-tenant", name: "Fixture", slug: "fixture" },
   };

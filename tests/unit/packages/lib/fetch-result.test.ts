@@ -91,12 +91,23 @@ describe("fetchResult", () => {
 });
 
 describe("fetchJsonResult", () => {
+  it("keeps every JSON scalar intact on a successful write", async () => {
+    for (const value of [null, false, 0, "", "ok", -1]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse(201, value));
+      await expect(
+        fetchJsonResult("/api/posts", { method: "POST" }),
+      ).resolves.toStrictEqual({
+        ok: true,
+        status: 201,
+        data: value,
+      });
+    }
+  });
+
   it("parses the body on success", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { posts: [{ id: 1 }] }));
 
-    const result = await fetchJsonResult<{ posts: { id: number }[] }>(
-      "/api/posts",
-    );
+    const result = await fetchJsonResult("/api/posts");
 
     expect(result).toEqual({
       ok: true,
@@ -154,13 +165,41 @@ describe("fetchJsonResult", () => {
 });
 
 describe("readJsonBody", () => {
-  it("returns the parsed body with the status flag for both success and error responses", async () => {
-    await expect(
-      readJsonBody<{ id: number }>(jsonResponse(200, { id: 7 })),
-    ).resolves.toEqual({ ok: true, status: 200, body: { id: 7 } });
+  it("preserves the complete refusal, including slug feedback and support ID", async () => {
+    const body = {
+      error: "Choose another address.",
+      fieldErrors: { slug: ["This address is in use."] },
+      supportId: "support-47",
+    };
 
     await expect(
-      readJsonBody<{ error: string }>(jsonResponse(409, { error: "taken" })),
+      readJsonBody(Response.json(body, { status: 409 })),
+    ).resolves.toEqual({
+      ok: false,
+      status: 409,
+      body,
+    });
+  });
+
+  it("keeps false, zero, empty text and JSON null intact on success", async () => {
+    for (const body of [false, 0, "", null]) {
+      await expect(readJsonBody(Response.json(body))).resolves.toEqual({
+        ok: true,
+        status: 200,
+        body,
+      });
+    }
+  });
+
+  it("returns the parsed body with the status flag for both success and error responses", async () => {
+    await expect(readJsonBody(jsonResponse(200, { id: 7 }))).resolves.toEqual({
+      ok: true,
+      status: 200,
+      body: { id: 7 },
+    });
+
+    await expect(
+      readJsonBody(jsonResponse(409, { error: "taken" })),
     ).resolves.toEqual({ ok: false, status: 409, body: { error: "taken" } });
   });
 

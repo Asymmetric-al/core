@@ -41,7 +41,11 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { TabsContent } from "@asym/ui/components/shadcn/tabs";
-import { useLoadRetry, useRetainedDraft } from "@asym/ui/hooks";
+import {
+  createDraftResource,
+  useLoadRetry,
+  useRetainedDraft,
+} from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { Loader2, Lock, Mail, UserRound } from "lucide-react";
 import React, {
@@ -71,6 +75,9 @@ type ProfileFormFields = {
   lastName: string;
   phone: string;
 };
+
+const profileDraft =
+  createDraftResource<Omit<ProfileFormFields, "email">>("donor-profile");
 
 type TextField = keyof ProfileFormFields;
 
@@ -544,8 +551,7 @@ function ProfileTab() {
     endSaveRefreshGuard,
   } = useSettingsRetry();
 
-  const retained =
-    useRetainedDraft<Omit<ProfileFormFields, "email">>("donor-profile");
+  const retained = useRetainedDraft(profileDraft);
 
   const { revokeRead } = retained;
   useEffect(() => {

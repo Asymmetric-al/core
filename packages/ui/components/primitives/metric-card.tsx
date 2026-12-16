@@ -1,6 +1,5 @@
 import { CircleAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Children } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -13,7 +12,7 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
 
-import { isEmptyNode } from "../../lib/react-node";
+import { useFlatReactNodes, isEmptyNode } from "../../lib/react-node";
 
 const COMPACT_ATTRIBUTE = { sm: "phone", xl: "until-xl" } as const;
 
@@ -213,7 +212,7 @@ export function MetricGrid({
   /** The values are still loading (aria-busy on the group). */
   busy?: boolean;
 }) {
-  const count = Children.toArray(children).length;
+  const count = useFlatReactNodes(children).length;
 
   if (layout === "auto-fit") {
     return (

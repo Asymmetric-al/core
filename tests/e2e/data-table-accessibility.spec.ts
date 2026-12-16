@@ -403,3 +403,42 @@ for (const theme of ["light", "dark"]) {
     });
   }
 }
+
+test("remeasures a virtual row after keyboard expansion and keeps focus on the row", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", (route) => route.abort());
+  await page.setContent('<div id="root" data-measured-rows></div>');
+  await page.addScriptTag({ content: bundleState.javascript });
+  const rows = page.getByTestId("rows");
+  const first = page.getByRole("button", { name: "Person 1", exact: true });
+  const second = page.getByRole("button", { name: "Person 2", exact: true });
+
+  await expect(first).toBeVisible();
+  await expect(page.getByRole("button", { name: "Person 80" })).toHaveCount(0);
+  await expect(rows).toHaveCSS("height", "3200px");
+  await expect(second).toHaveCSS("top", "40px");
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(first).toHaveCSS("height", "88px");
+  await expect(second).toHaveCSS("top", "88px");
+  await expect(rows).toHaveCSS("height", "3248px");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  await expect(second).toHaveCSS("top", "40px");
+  await expect(rows).toHaveCSS("height", "3200px");
+  await expect(first).toBeFocused();
+  await first.hover();
+  await page.mouse.wheel(0, 3400);
+  await expect(
+    page.getByRole("button", { name: "Person 80" }),
+  ).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

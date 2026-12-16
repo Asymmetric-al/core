@@ -92,7 +92,7 @@ export function ForgotPasswordScreen({
         return;
       }
 
-      const { body } = await readJsonBody<unknown>(response);
+      const { body } = await readJsonBody(response);
 
       setError(
         hasCodeText(body) &&

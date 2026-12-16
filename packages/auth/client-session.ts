@@ -333,6 +333,7 @@ export function subscribeToClientAuthState(
 
 function defaultNotify(message: string) {
   if (typeof window !== "undefined") {
+    // oxlint-disable-next-line eslint/no-alert -- AL-2728: callers without a notification handler must see a failed sign-out before proceeding.
     window.alert(message);
   }
 }

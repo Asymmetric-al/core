@@ -1,5 +1,15 @@
 "use client";
 
+import {
+  TaskListResponseSchema,
+  TaskResponseSchema,
+} from "@asym/database/missionary-tasks";
+import type {
+  Task,
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+} from "@asym/database/missionary-tasks";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -7,48 +17,34 @@ import { toast } from "sonner";
 import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
 import { calendarStart, useCalendarNow } from "./use-calendar-now";
-import { fetchJsonResult } from "../http/fetch-result";
+import { fetchDecodedJsonResult, fetchJsonResult } from "../http/fetch-result";
+import type { FetchJsonValue } from "../http/fetch-result";
 
-// Local type definitions (should match missionary app types)
-export type TaskStatus =
-  | "not_started"
-  | "in_progress"
-  | "waiting"
-  | "completed"
-  | "deferred";
+export type {
+  Task,
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+} from "@asym/database/missionary-tasks";
 
-export type TaskPriority = "none" | "low" | "medium" | "high";
+function decodeTaskList(body: FetchJsonValue): Task[] {
+  const parsed = TaskListResponseSchema.safeParse(body);
 
-export type TaskType =
-  | "call"
-  | "email"
-  | "to_do"
-  | "follow_up"
-  | "thank_you"
-  | "meeting";
+  if (!parsed.success) {
+    throw new TypeError("Expected a task list");
+  }
 
-export interface Task {
-  id: string;
-  title: string;
-  description?: string | null;
-  notes?: string | null;
-  task_type: TaskType;
-  status: TaskStatus;
-  priority: TaskPriority;
-  due_date?: string | null;
-  reminder_date?: string | null;
-  donor_id?: string | null;
-  donor?: {
-    id: string;
-    name: string;
-    email?: string;
-    avatar_url?: string | null;
-  } | null;
-  sort_key: number;
-  is_auto_generated: boolean;
-  created_at: string;
-  updated_at: string;
-  completed_at?: string | null;
+  return parsed.data.tasks;
+}
+
+function readCreatedTask(body: FetchJsonValue): Task {
+  const parsed = TaskResponseSchema.safeParse(body);
+
+  if (!parsed.success) {
+    throw new TypeError("Expected a created task");
+  }
+
+  return parsed.data.task;
 }
 
 export interface TaskFormData {
@@ -223,8 +219,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       params.set("donorId", donorId);
     }
 
-    const result = await fetchJsonResult<{ tasks: Task[] }>(
+    const result = await fetchDecodedJsonResult(
       `/api/missionary/tasks?${params}`,
+      decodeTaskList,
       {
         credentials: "same-origin",
         headers: {
@@ -240,7 +237,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     if (result.ok) {
       setNotSetUp(false);
-      setTasks(result.data.tasks);
+      setTasks(result.data);
       initialFetchDone.current = true;
     } else {
       setError(result.error.message);
@@ -404,8 +401,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
         sort_key: maxSortKey + 100,
       };
 
-      const result = await fetchJsonResult<{ task: Task }>(
+      const result = await fetchDecodedJsonResult(
         "/api/missionary/tasks",
+        readCreatedTask,
         {
           body: JSON.stringify(insertData),
           credentials: "same-origin",
@@ -431,13 +429,13 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
       if (mountedRef.current) {
         setTasks((prev) =>
-          [...prev, result.data.task].sort((a, b) => a.sort_key - b.sort_key),
+          [...prev, result.data].sort((a, b) => a.sort_key - b.sort_key),
         );
       }
 
       toast.success("Task created successfully");
 
-      return result.data.task;
+      return result.data;
     },
     [profile?.id, refuse, tasks],
   );
@@ -447,18 +445,15 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       id: string,
       data: Partial<TaskFormData | { sort_key: number }>,
     ): Promise<boolean> => {
-      const result = await fetchJsonResult<{ task: Task }>(
-        `/api/missionary/tasks/${id}`,
-        {
-          body: JSON.stringify(taskPayloadFromFormData(data)),
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          method: "PATCH",
+      const result = await fetchJsonResult(`/api/missionary/tasks/${id}`, {
+        body: JSON.stringify(taskPayloadFromFormData(data)),
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        method: "PATCH",
+      });
 
       if (!result.ok) {
         console.error("Task update error:", result.error);
@@ -526,21 +521,18 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
       setTasks(newTasks);
 
-      const result = await fetchJsonResult<{ task: Task }>(
-        `/api/missionary/tasks/${taskId}`,
-        {
-          body: JSON.stringify({
-            status: newStatus,
-            sort_key: newSortKey,
-          }),
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          method: "PATCH",
+      const result = await fetchJsonResult(`/api/missionary/tasks/${taskId}`, {
+        body: JSON.stringify({
+          status: newStatus,
+          sort_key: newSortKey,
+        }),
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        method: "PATCH",
+      });
 
       if (!result.ok) {
         setTasks(oldTasks);
@@ -560,16 +552,13 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   const deleteTask = useCallback(
     async (id: string): Promise<boolean | "not_set_up"> => {
-      const result = await fetchJsonResult<{ success: true }>(
-        `/api/missionary/tasks/${id}`,
-        {
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-          },
-          method: "DELETE",
+      const result = await fetchJsonResult(`/api/missionary/tasks/${id}`, {
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
         },
-      );
+        method: "DELETE",
+      });
 
       if (!result.ok) {
         console.error("Task delete error:", result.error);
@@ -598,18 +587,15 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   const completeTask = useCallback(
     async (id: string): Promise<boolean> => {
-      const result = await fetchJsonResult<{ task: Task }>(
-        `/api/missionary/tasks/${id}`,
-        {
-          body: JSON.stringify({ status: "completed" }),
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          method: "PATCH",
+      const result = await fetchJsonResult(`/api/missionary/tasks/${id}`, {
+        body: JSON.stringify({ status: "completed" }),
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        method: "PATCH",
+      });
 
       if (!result.ok) {
         console.error("Task complete error:", result.error);
@@ -646,18 +632,15 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   const reopenTask = useCallback(
     async (id: string): Promise<boolean> => {
-      const result = await fetchJsonResult<{ task: Task }>(
-        `/api/missionary/tasks/${id}`,
-        {
-          body: JSON.stringify({ status: "not_started" }),
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          method: "PATCH",
+      const result = await fetchJsonResult(`/api/missionary/tasks/${id}`, {
+        body: JSON.stringify({ status: "not_started" }),
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        method: "PATCH",
+      });
 
       if (!result.ok) {
         console.error("Task reopen error:", result.error);

@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { isProtectedDeployment } from "../packages/env/src/target-env.ts";
+
 const DEFAULT_ENV = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",
   SKIP_ENV_VALIDATION: "1",
@@ -250,8 +252,16 @@ export function getSpawnCommand(
 function getEnv(commandParts = []) {
   loadLocalEnvFiles();
   const env = { ...process.env };
+  const protectedDeployment = isProtectedDeployment(env);
 
   for (const [key, value] of Object.entries(DEFAULT_ENV)) {
+    if (
+      protectedDeployment &&
+      (key === "E2E_AUTH_BYPASS" || key === "E2E_AUTH_TENANT_ID")
+    ) {
+      continue;
+    }
+
     if (!env[key]) {
       env[key] = value;
     }
