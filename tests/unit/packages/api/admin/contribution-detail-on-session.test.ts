@@ -423,6 +423,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(action).toMatchObject({ label: "Send receipt v3", blocked: false });
     expect(action.sendsCopy).toBeUndefined();
     expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+    expect(contribution.receipt.status).toBe("not_sent");
     expect(contribution.shared.receiptStatus).toBe("not_sent");
     expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
     expect(state.adminClients).toBe(0);
@@ -506,6 +507,33 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(bulkReceiptRowsToSend(plan, false)).toEqual([]);
     expect(plan.alreadySent).toMatchObject([
       { id: GIFT, receiptStatus: "sent" },
+    ]);
+  });
+
+  it("skips a withheld replacement with hidden evidence without revealing a contact block", async () => {
+    state.session = suppressedGiftSession(
+      {
+        reason: null,
+        facts_version: null,
+        receipt_number: null,
+        attempted_at: null,
+        attempt_id: null,
+        can_retry_suppressed: null,
+      },
+      { staged: "sent" },
+    );
+
+    const { contribution, resend } = await readReceiptDetail();
+    expect(contribution.receiptAttempt).toBeNull();
+    expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
+    expect(resend).toMatchObject({
+      available: false,
+      blockedReason: "This receipt is withheld.",
+    });
+    const plan = await bulkPlan();
+    expect(bulkReceiptRowsToSend(plan, true)).toEqual([]);
+    expect(plan.skipped).toEqual([
+      { reason: "This receipt is withheld.", count: 1 },
     ]);
   });
 

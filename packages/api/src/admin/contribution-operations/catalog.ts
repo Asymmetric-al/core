@@ -1,4 +1,9 @@
-import { normalizeSharedPaymentStatus } from "../contribution-shared/row-contract";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
+import {
+  isSharedReceiptSuppressed,
+  normalizeSharedPaymentStatus,
+} from "../contribution-shared/row-contract";
+import type { SharedContributionRowFields } from "../contribution-shared/row-contract";
 
 import type { ContributionActionType } from "./types";
 
@@ -236,6 +241,19 @@ export interface ContributionReceiptSendBlock {
   nextStep: string;
 }
 
+export function receiptStatusForAction(
+  shared: SharedContributionRowFields,
+  delivery: ReceiptDeliveryState | null | undefined,
+) {
+  if (delivery?.state === "withheld" && !delivery.factsVersion) {
+    return "withheld";
+  }
+
+  return isSharedReceiptSuppressed(shared, delivery)
+    ? "suppressed"
+    : shared.receiptStatus;
+}
+
 export function firstReceiptNotGone(
   receiptStatus: string | null | undefined,
 ): boolean {
@@ -331,6 +349,13 @@ export function getContributionReceiptSendBlock(input: {
     return {
       blockedReason: UNPOSTED_LINE_BASED_RECEIPT_REASON,
       nextStep: UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP,
+    };
+  }
+
+  if (input.receiptStatus === "withheld") {
+    return {
+      blockedReason: "This receipt is withheld.",
+      nextStep: "Ask a receipt manager to review the gift.",
     };
   }
 

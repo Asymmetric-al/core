@@ -28,6 +28,7 @@ export const receiptDeliveryStateSchema = z.object({
   reason: z.string().nullable(),
   attemptedAt: z.string().nullable(),
   attemptId: z.guid().optional(),
+  canRetrySuppressed: z.literal(true).optional(),
   previouslyAccepted: z.literal(true).optional(),
   nextAttemptAt: z.string().nullable(),
 });
@@ -84,6 +85,7 @@ const rowSchema = z.object({
   reason: z.string().nullable(),
   attempted_at: z.string().nullable(),
   attempt_id: z.guid().nullish(),
+  can_retry_suppressed: z.boolean().nullish(),
   next_attempt_at: z.string().nullable(),
 });
 
@@ -118,6 +120,14 @@ export async function loadStaffReceiptDeliveryStates(
       continue;
     }
 
+    const canRetrySuppressed =
+      row.can_retry_suppressed &&
+      row.state === "withheld" &&
+      row.reason === "contact_blocked" &&
+      row.receipt_status === "not_sent" &&
+      row.facts_version !== null &&
+      Boolean(row.attempt_id);
+
     answers.set(row.contribution_id, {
       receiptStatus: row.receipt_status,
       delivery: row.state
@@ -128,6 +138,9 @@ export async function loadStaffReceiptDeliveryStates(
             reason: row.reason,
             attemptedAt: row.attempted_at,
             ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
+            ...(canRetrySuppressed
+              ? { canRetrySuppressed: true as const }
+              : {}),
             ...(row.state === "failed" && row.receipt_status === "sent"
               ? { previouslyAccepted: true as const }
               : {}),
@@ -151,6 +164,7 @@ export function receiptDeliveryStateForViewer(
   return {
     ...delivery,
     attemptId: undefined,
+    canRetrySuppressed: undefined,
     factsVersion: null,
     receiptNumber: null,
     reason: null,
@@ -268,6 +282,10 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
     }
 
     case "withheld": {
+      if (delivery.canRetrySuppressed) {
+        return `${name} was withheld because email was blocked. The block has been cleared.`;
+      }
+
       return `${name} was not sent${reason ? ` because ${reason}` : ""}.`;
     }
   }
@@ -332,6 +350,19 @@ export function receiptDeliveryAction(
     case "owed":
     case "failed":
     case "withheld": {
+      if (
+        delivery.state === "withheld" &&
+        delivery.reason === "contact_blocked" &&
+        !delivery.canRetrySuppressed
+      ) {
+        return {
+          label: "Send receipt",
+          description:
+            "Review the donor’s contact preferences and email address before sending.",
+          blocked: true,
+        };
+      }
+
       return {
         label: delivery.factsVersion
           ? `Send receipt v${delivery.factsVersion}`

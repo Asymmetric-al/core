@@ -1,8 +1,8 @@
-import { getContributionReceiptSendBlock } from "@asym/api/admin/contribution-operations/catalog";
 import {
-  formatSharedContributionAmount,
-  isSharedReceiptSuppressed,
-} from "@asym/api/admin/contribution-shared";
+  getContributionReceiptSendBlock,
+  receiptStatusForAction,
+} from "@asym/api/admin/contribution-operations/catalog";
+import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
 
 import { isString } from "../_lib/route-guards";
 
@@ -301,9 +301,7 @@ export function planBulkReceipt(
   for (const row of rows) {
     const reason = row.stagedGiftId
       ? (getContributionReceiptSendBlock({
-          receiptStatus: isSharedReceiptSuppressed(row.shared)
-            ? "suppressed"
-            : row.receiptStatus,
+          receiptStatus: receiptStatusForAction(row.shared, row.receiptState),
           paymentStatus: row.status,
           isLineBasedGift: row.isLineBasedGift,
           stagedGiftStatus: row.stagedGiftStatus,

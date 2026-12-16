@@ -191,7 +191,7 @@ function approveAvailability(
   });
 }
 
-function receiptAvailability(
+export function receiptAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput,
   paymentStatus: string | null,
   isLineBasedGift: boolean,
