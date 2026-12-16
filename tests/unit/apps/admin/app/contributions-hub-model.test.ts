@@ -448,6 +448,40 @@ describe("planBulkReceipt", () => {
     expect(plan.skippedCount).toBe(0);
   });
 
+  it("excludes older gifts from both first sends and additional copies", () => {
+    const first = makeMobileContribution({
+      id: "legacy",
+      stagedGiftStatus: "received",
+      status: "completed",
+    });
+
+    const sent = makeMobileContribution({
+      ...first,
+      id: "legacy-sent",
+      receiptStatus: "sent",
+      receiptSent: true,
+    });
+
+    const posted = makeMobileContribution({
+      id: "posted",
+      isLineBasedGift: true,
+      stagedGiftStatus: "posted",
+      status: "completed",
+    });
+
+    const plan = planBulkReceipt([first, sent, posted]);
+
+    expect(plan.ready.map((row) => row.id)).toEqual(["posted"]);
+    expect(plan.alreadySent).toEqual([]);
+    expect(plan.skipped).toEqual([
+      {
+        reason: "Receipts cannot be sent for gifts in the older format.",
+        count: 2,
+      },
+    ]);
+    expect(bulkReceiptRowsToSend(plan, true)).toEqual([posted]);
+  });
+
   it("A6: skips paid unposted line-based gifts and includes posted line-based gifts in bulk receipt plans", () => {
     const unposted = makeMobileContribution({
       id: "line-unposted",

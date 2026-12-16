@@ -67,6 +67,23 @@ describe("admin/contribution-operations/action-availability", () => {
     );
   });
 
+  it("does not offer a receipt for a paid legacy gift with a staged record", () => {
+    const actions = buildContributionActionAvailability({
+      stagedGift: {
+        id: "legacy",
+        status: "received",
+        receiptStatus: "pending",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: false,
+    });
+
+    expect(availabilityFor(actions, "resend_receipt")).toMatchObject({
+      available: false,
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+    });
+  });
+
   it("blocks receipt sends for suppressed receipts and uncompleted payments", () => {
     const suppressed = buildContributionActionAvailability({
       stagedGift: {
