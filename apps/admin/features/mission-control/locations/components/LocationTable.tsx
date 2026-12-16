@@ -49,23 +49,27 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { getLocationTypeLabel } from "../location-labels";
+import { getLocationTypeLabel, isLocationType } from "../location-labels";
 
-import type { Location } from "../hooks/use-locations";
+import type {
+  Location,
+  LocationStatus,
+  LocationType,
+} from "../hooks/use-locations";
 
 const PAGE_SIZE = 10;
 
 // The pager's own default list starts at 5; this grid keeps Core's 10 floor.
 const PAGE_SIZES = [10, 25, 50, 100];
 
-const TYPE_ICONS: Record<Location["type"], typeof User> = {
+const TYPE_ICONS: Record<LocationType, typeof User> = {
   missionary: User,
   project: Activity,
   custom: Globe,
   partner: User,
 };
 
-const STATUS_LABELS: Record<Location["status"], string> = {
+const STATUS_LABELS: Record<LocationStatus, string> = {
   published: "Published",
   draft: "Draft",
 };
@@ -83,7 +87,17 @@ const LOCATION_SORT_LABELS = {
   "updated_at:asc": "Last updated: oldest",
 };
 
-function formatUpdated(value: string) {
+function locationStatusLabel(value: Location["status"]) {
+  return value === "published" || value === "draft"
+    ? STATUS_LABELS[value]
+    : null;
+}
+
+function formatUpdated(value: string | null) {
+  if (value === null) {
+    return "—";
+  }
+
   const date = new Date(value);
 
   return Number.isNaN(date.getTime())
@@ -102,7 +116,7 @@ function formatCoordinates(location: Location) {
 function StatusBadge({ status }: { status: Location["status"] }) {
   return (
     <Badge variant={status === "published" ? "success" : "secondary"}>
-      {STATUS_LABELS[status]}
+      {locationStatusLabel(status)}
     </Badge>
   );
 }
@@ -146,7 +160,9 @@ function locationColumns(
         <DataGridColumnHeader column={column} title="Type" />
       ),
       cell: ({ row }) => {
-        const Icon = TYPE_ICONS[row.original.type] ?? MapPin;
+        const Icon = isLocationType(row.original.type)
+          ? TYPE_ICONS[row.original.type]
+          : MapPin;
 
         return (
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -291,7 +307,7 @@ export function LocationTable({
         [
           location.title,
           getLocationTypeLabel(location.type),
-          STATUS_LABELS[location.status],
+          locationStatusLabel(location.status),
         ]
           .join(" ")
           .toLowerCase()

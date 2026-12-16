@@ -22,11 +22,9 @@ const staffDeadlinesSchema = z.object({
   checkedAt: staffTimeSchema,
 }) satisfies z.ZodType<StaffDeadlines>;
 
-export function staffDeadlinesOf(value: unknown): StaffDeadlines | null {
-  const parsed = staffDeadlinesSchema.safeParse(value);
+const optionalDeadlines = staffDeadlinesSchema.nullable().catch(null);
 
-  return parsed.success ? parsed.data : null;
-}
+export const staffDeadlinesOf = optionalDeadlines.parse.bind(optionalDeadlines);
 
 export function readStaffDeadlines(headers: Headers): StaffDeadlines | null {
   const value = headers.get(STAFF_DEADLINES_HEADER);

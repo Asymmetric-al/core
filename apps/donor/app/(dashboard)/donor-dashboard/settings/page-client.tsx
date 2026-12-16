@@ -197,7 +197,9 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
 
   const retry = useLoadRetry({
     error:
-      !snapshot.data || (Boolean(snapshot.error) && !keepFormOnRefreshError),
+      !snapshot.data?.profile ||
+      !snapshot.data.donor ||
+      (Boolean(snapshot.error) && !keepFormOnRefreshError),
     loading: settingsLoading(snapshot),
     onRetry: handleRetry,
     landing: tabPanel,
@@ -635,7 +637,15 @@ function ProfileTab() {
     beginSaveRefreshGuard();
 
     try {
-      const result = await update.mutateAsync(savePatch.patch);
+      const { firstName, lastName, phone, avatarUrl } = savePatch.patch;
+
+      const result = await update.mutateAsync({
+        firstName,
+        lastName,
+        phone,
+        avatarUrl,
+      });
+
       const refreshFailed = Boolean(result?.refreshError);
       endSaveRefreshGuard(refreshFailed);
       const current = save.isCurrent();
@@ -687,7 +697,7 @@ function ProfileTab() {
   }
 
   if (
-    !snapshot.data ||
+    !snapshot.data?.profile ||
     (snapshot.error && !keepFormOnRefreshError) ||
     retry.retrying
   ) {
@@ -796,17 +806,14 @@ function EmailPrivacyTab() {
     return <TabLoading label="Loading email settings" />;
   }
 
-  if (
-    !snapshot.data ||
-    (snapshot.error && !keepFormOnRefreshError) ||
-    retry.retrying
-  ) {
+  const donor = snapshot.data?.donor;
+
+  if (!donor || (snapshot.error && !keepFormOnRefreshError) || retry.retrying) {
     return <TabError retry={retry} />;
   }
 
-  const donor = snapshot.data.donor;
-  const givingPreferences = donor?.givingPreferences ?? {};
-  const news = pending.news ?? !donor?.doNotEmail;
+  const { givingPreferences } = donor;
+  const news = pending.news ?? !donor.doNotEmail;
 
   // Missionaries see a donor's name only after an explicit choice, or when their
   // missionary added them by hand; otherwise it stays hidden and the switch off.

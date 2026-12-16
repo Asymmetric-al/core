@@ -18,7 +18,10 @@ import { expectTouchTarget } from "./helpers/touch";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
-import type { MissionaryPortalTask } from "../../packages/database/hooks/missionary-portal";
+import type {
+  MissionaryPortalSnapshot,
+  MissionaryPortalTask,
+} from "../../packages/database/hooks/missionary-portal";
 
 // Keyboard, focus and naming on the donor portal and the missionary
 // workspace, proven in the running Next.js apps (real server rendering,
@@ -1287,7 +1290,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
           }
 
           profile = { ...profile, ...parsedPatch.data };
-          await json(route, { portal: portalSnapshot(profile) });
+          await json(route, { saved: true, portal: portalSnapshot(profile) });
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard/settings");
@@ -1847,8 +1850,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               {
                 id: "partner-grace",
                 displayName: church,
+                email: null,
+                phone: null,
+                preferredContact: null,
+                avatarUrl: null,
+                location: null,
                 status: "active",
+                totalGivenCents: null,
+                lastGiftAt: date,
+                lastGiftAmountCents: null,
                 giftCount: 1,
+                frequency: null,
+                tags: [],
+                hasActivePledge: false,
               },
             ],
             recentGifts: [
@@ -1863,7 +1877,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             ],
             ministryUpdates: [],
             tasks: [],
-          },
+          } satisfies MissionaryPortalSnapshot,
         }),
       );
       await page.route("**/api/missionaries/*/metrics**", (route) =>
@@ -1981,8 +1995,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             }),
         );
         await open(page, MISSIONARY_APP, "/donors");
-        const partner = page.getByRole("button", { name: /^Avery Brooks/ });
-        await hydrated(page, partner);
+
+        const partnerButton = page.getByRole("button", {
+          name: /^Avery Brooks/,
+        });
+
+        await hydrated(page, partnerButton);
         await page.evaluate(() => document.fonts.ready);
 
         for (const label of ["Sort partners", "Filter partners"]) {
@@ -1995,7 +2013,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
         const roster = page
           .locator('[data-slot="card"]')
-          .filter({ has: partner });
+          .filter({ has: partnerButton });
 
         const bounds = await roster.evaluate(
           (node) => node.getBoundingClientRect().right,
@@ -2025,7 +2043,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         expect
           .soft(await page.evaluate(() => document.documentElement.scrollWidth))
           .toBe(width);
-        await partner.tap();
+        await partnerButton.tap();
 
         const tabs = page.getByRole("tablist", {
           name: "Avery Brooks details",

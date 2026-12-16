@@ -75,6 +75,7 @@ import type {
 import type { ReactNode } from "react";
 
 import {
+  grantReceipt,
   pressGrant,
   resendGrant,
   refuseGrant,
@@ -82,6 +83,7 @@ import {
   settleShownGrants,
   useUnresolvedGrants,
 } from "@/features/mission-control/grant-identity";
+import type { GrantBody } from "@/features/mission-control/grant-identity";
 import {
   readRoute,
   RefusedWrite,
@@ -119,7 +121,7 @@ type EveModelPolicyMutation =
             policyId: string;
           }
         | { action: "rollback"; expectedActivePolicyId: string }
-        | OverrideBody;
+        | GrantBody;
     };
 
 function allowanceOf(mutation: EveModelPolicyMutation | undefined) {
@@ -151,6 +153,15 @@ function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
 function mutateEveModelPolicy(
   mutation: EveModelPolicyMutation,
 ): Promise<EveModelPolicyResponse> {
+  const receipt =
+    mutation.method === "POST"
+      ? eveModelPolicyReceiptSchema({ action: "draft" })
+      : eveModelPolicyReceiptSchema(
+          "overrideId" in mutation.body
+            ? grantReceipt(mutation.body)
+            : mutation.body,
+        );
+
   return writeRoute(
     () =>
       ownApiFetch(MODEL_POLICY_PATH, {
@@ -162,9 +173,7 @@ function mutateEveModelPolicy(
         },
         body: JSON.stringify(mutation.body),
       }),
-    eveModelPolicyReceiptSchema(
-      mutation.method === "POST" ? { action: "draft" } : mutation.body,
-    ),
+    receipt,
     { refused: "Could not update Eve model policy." },
   );
 }
@@ -609,7 +618,7 @@ function EveModelPolicyOverrideCard({
   unresolved,
 }: {
   isPending: boolean;
-  unresolved: OverrideBody[];
+  unresolved: GrantBody[];
   overrideMinutes: string;
   overrideReason: string;
   overrideRequests: string;
@@ -949,7 +958,7 @@ function EveModelPolicyLoadedView({
 }: {
   data: EveModelPolicyAdminView;
   unconfirmed: ReactNode;
-  unresolved: OverrideBody[];
+  unresolved: GrantBody[];
   draftError?: string;
   draftText: string;
   mutation: {
@@ -1083,7 +1092,7 @@ export function EveModelPolicyPanel() {
   });
 
   const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
-  const unresolved = useUnresolvedGrants<OverrideBody>("model");
+  const unresolved = useUnresolvedGrants("model");
 
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
@@ -1193,7 +1202,7 @@ export function EveModelPolicyPanel() {
             expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
             reason: overrideReason,
           }))
-        : resendGrant<OverrideBody>("model", scope, resend);
+        : resendGrant("model", scope, resend);
 
     if (!body) {
       return false;

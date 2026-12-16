@@ -255,8 +255,7 @@ export function monthlyPartnerCount(
 ) {
   return (
     snapshot?.support?.monthlyPartnerCount ??
-    (snapshot?.donorRelationships ?? []).filter(
-      (partner) => partner.hasActivePledge,
-    ).length
+    snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
+      .length
   );
 }

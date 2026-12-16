@@ -64,8 +64,7 @@ import {
 import { ReportsCharts } from "./reports-charts";
 import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
-import type { ReportKpi } from "./report-model";
-import type { AdminCrmReportResponse } from "@asym/database/types";
+import type { LoadedReport, ReportKpi } from "./report-model";
 
 import { OrganizationFundShortcuts } from "@/features/mission-control/components/organization-fund-shortcuts";
 
@@ -112,7 +111,7 @@ const reportSearchParams = {
  * not as a complete picture.
  */
 function reportCompleteness(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): "complete" | "capped" | "unknown" | null {
   if (!report) {
     return null;
@@ -210,7 +209,7 @@ export function ReportsPageView({
   hasLoadedData?: boolean;
   isError: boolean;
   isLoading: boolean;
-  report: AdminCrmReportResponse | null;
+  report: LoadedReport | null;
 }) {
   const exportReasonId = useId();
   // The export is an own-API call with the document's scope, not a link.
@@ -255,8 +254,8 @@ export function ReportsPageView({
       <Alert role="note">
         <AlertDescription>
           These totals cover only the most recent{" "}
-          {report?.completeness.donationLimit} gifts in this period, so they are
-          incomplete.
+          {report?.completeness?.donationLimit} gifts in this period, so they
+          are incomplete.
         </AlertDescription>
       </Alert>
     );
@@ -418,6 +417,14 @@ export default function MissionControlReports({
   );
 
   const reportQuery = useAdminCrmReport(group, selection);
+  const response = reportQuery.report;
+
+  const report = useMemo(
+    () => (response?.totals ? { ...response, totals: response.totals } : null),
+    [response],
+  );
+
+  const missingTotals = response !== null && !report;
   const errorMessage = formatQueryErrorMessage(reportQuery.error);
 
   return (
@@ -500,11 +507,11 @@ export default function MissionControlReports({
       }
       isUpdating={reportQuery.isUpdating}
       errorMessage={errorMessage}
-      hasLoadedData={reportQuery.report !== null}
-      isError={reportQuery.isError}
+      hasLoadedData={report !== null}
+      isError={reportQuery.isError || missingTotals}
       isLoading={reportQuery.isLoading}
       onRetry={() => runDetached(reportQuery.onRefresh())}
-      report={reportQuery.report}
+      report={report}
     />
   );
 }

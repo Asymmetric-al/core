@@ -72,17 +72,7 @@ function Inbox({
 
   return (
     <>
-      <ul
-        onKeyDown={(event) => {
-          if (event.key !== "j" || !selected) {
-            return;
-          }
-
-          const next = IDS[Math.min(IDS.indexOf(selected) + 1, IDS.length - 1)];
-          stepFocus.current = next ?? null;
-          setSelected(next ?? null);
-        }}
-      >
+      <ul>
         {IDS.map((id) => (
           <li key={id}>
             <button
@@ -93,6 +83,17 @@ function Inbox({
                 }
               }}
               onClick={() => setSelected(id)}
+              onKeyDown={(event) => {
+                if (event.key !== "j" || !selected) {
+                  return;
+                }
+
+                const next =
+                  IDS[Math.min(IDS.indexOf(selected) + 1, IDS.length - 1)];
+
+                stepFocus.current = next ?? null;
+                setSelected(next ?? null);
+              }}
             >
               Card {id}
             </button>
@@ -108,13 +109,15 @@ function Inbox({
             (returnTo ? cards.current.get(returnTo) : null) ?? null
           }
         />
-      ) : selected ? (
-        <ConversationDetail
-          conversationId={selected}
-          onClose={() => setSelected(null)}
-          layout="inline"
-        />
-      ) : null}
+      ) : (
+        selected !== null && (
+          <ConversationDetail
+            conversationId={selected}
+            onClose={() => setSelected(null)}
+            layout="inline"
+          />
+        )
+      )}
     </>
   );
 }
@@ -168,7 +171,7 @@ describe("ConversationDetail focus return", () => {
     await waitFor(() =>
       expect(sheet.contains(document.activeElement)).toBe(true),
     );
-    const firstFocused = vi.fn();
+    const firstFocused = vi.fn<(event: FocusEvent) => void>();
     first.addEventListener("focus", firstFocused);
 
     await act(async () => {

@@ -20,10 +20,6 @@ const COLLECTION_TABLES = [
 
 type CollectionTableName = (typeof COLLECTION_TABLES)[number];
 
-type CollectionRow = Tables<CollectionTableName>;
-
-type CollectionReadResult = CollectionRow | CollectionRow[] | undefined;
-
 export function isSupportedCollectionTable(
   value: string,
 ): value is CollectionTableName {
@@ -35,6 +31,25 @@ type QueryOnceCallback = Parameters<typeof supabaseQueryOnce>[0];
 type QueryOnceResult<TCallback extends QueryOnceCallback> = InferResultType<
   ExtractContext<ReturnType<TCallback>>
 >;
+
+type ResultCardinality<TResult> = TResult extends readonly unknown[]
+  ? "many"
+  : "one";
+
+interface CollectionReadBinding<
+  TCallback extends QueryOnceCallback,
+  TTable extends CollectionTableName,
+  TCardinality extends ResultCardinality<QueryOnceResult<TCallback>>,
+> {
+  callback: TCallback;
+  table: TTable;
+  cardinality: TCardinality;
+}
+
+interface DirectReadResults<TTable extends CollectionTableName> {
+  one: Partial<Tables<TTable>> | undefined;
+  many: Partial<Tables<TTable>>[];
+}
 
 interface QueryOrderBy {
   expression: unknown;
@@ -131,26 +146,40 @@ interface CollectionReadPlan {
   singleResult: boolean;
 }
 
-interface SupabaseReadResponse {
-  data: CollectionRow[] | null;
+interface SupabaseReadResponse<TRow> {
+  data: TRow[] | null;
   error: PostgrestError | null;
 }
 
-interface SupabaseReadQuery extends PromiseLike<SupabaseReadResponse> {
-  eq: (column: string, value: FilterScalar) => SupabaseReadQuery;
-  neq: (column: string, value: FilterValue) => SupabaseReadQuery;
-  gt: (column: string, value: FilterValue) => SupabaseReadQuery;
-  gte: (column: string, value: FilterValue) => SupabaseReadQuery;
-  lt: (column: string, value: FilterValue) => SupabaseReadQuery;
-  lte: (column: string, value: FilterValue) => SupabaseReadQuery;
-  is: (column: string, value: null) => SupabaseReadQuery;
-  in: (column: string, values: readonly FilterListItem[]) => SupabaseReadQuery;
-  order: (column: string, options: { ascending: boolean }) => SupabaseReadQuery;
-  limit: (count: number) => SupabaseReadQuery;
-  range: (from: number, to: number) => SupabaseReadQuery;
+interface SupabaseReadQuery<TRow> extends PromiseLike<
+  SupabaseReadResponse<TRow>
+> {
+  eq: (column: string, value: FilterScalar) => SupabaseReadQuery<TRow>;
+  neq: (column: string, value: FilterValue) => SupabaseReadQuery<TRow>;
+  gt: (column: string, value: FilterValue) => SupabaseReadQuery<TRow>;
+  gte: (column: string, value: FilterValue) => SupabaseReadQuery<TRow>;
+  lt: (column: string, value: FilterValue) => SupabaseReadQuery<TRow>;
+  lte: (column: string, value: FilterValue) => SupabaseReadQuery<TRow>;
+  is: (column: string, value: null) => SupabaseReadQuery<TRow>;
+  in: (
+    column: string,
+    values: readonly FilterListItem[],
+  ) => SupabaseReadQuery<TRow>;
+  order: (
+    column: string,
+    options: { ascending: boolean },
+  ) => SupabaseReadQuery<TRow>;
+  limit: (count: number) => SupabaseReadQuery<TRow>;
+  range: (from: number, to: number) => SupabaseReadQuery<TRow>;
 }
 
-const collectionReaders = {
+type CollectionReaders = {
+  [TTable in CollectionTableName]: (
+    supabase: ServerSupabaseClient,
+  ) => SupabaseReadQuery<Tables<TTable>>;
+};
+
+const collectionReaders: CollectionReaders = {
   post_comments: (supabase) => supabase.from("post_comments").select("*"),
   donor_feed_preferences: (supabase) =>
     supabase.from("donor_feed_preferences").select("*"),
@@ -160,12 +189,15 @@ const collectionReaders = {
   pdf_templates: (supabase) => supabase.from("pdf_templates").select("*"),
   posts: (supabase) => supabase.from("posts").select("*"),
   tenants: (supabase) => supabase.from("tenants").select("*"),
-} satisfies Record<
-  CollectionTableName,
-  (supabase: ServerSupabaseClient) => SupabaseReadQuery
->;
+};
 
-const comparisonAppliers = {
+type ComparisonApplier = <TRow>(
+  query: SupabaseReadQuery<TRow>,
+  column: string,
+  value: FilterValue,
+) => SupabaseReadQuery<TRow>;
+
+const comparisonAppliers: Record<ComparisonOperator, ComparisonApplier> = {
   eq: (query, column, value) => {
     if (value === null) {
       return query.is(column, null);
@@ -182,14 +214,7 @@ const comparisonAppliers = {
   gte: (query, column, value) => query.gte(column, value),
   lt: (query, column, value) => query.lt(column, value),
   lte: (query, column, value) => query.lte(column, value),
-} satisfies Record<
-  ComparisonOperator,
-  (
-    query: SupabaseReadQuery,
-    column: string,
-    value: FilterValue,
-  ) => SupabaseReadQuery
->;
+};
 
 function isInternalQueryBuilder(
   builder: ReturnType<QueryOnceCallback>,
@@ -456,10 +481,10 @@ function planCollectionRead(query: QueryIr): CollectionReadPlan | null {
   };
 }
 
-function applyFilter(
-  query: SupabaseReadQuery,
+function applyFilter<TRow>(
+  query: SupabaseReadQuery<TRow>,
   filter: CollectionFilter,
-): SupabaseReadQuery {
+): SupabaseReadQuery<TRow> {
   if (filter.kind === "and") {
     let filteredQuery = query;
 
@@ -485,10 +510,10 @@ function applyFilter(
   );
 }
 
-async function runCollectionRead(
-  initialQuery: SupabaseReadQuery,
+async function runCollectionRead<TRow>(
+  initialQuery: SupabaseReadQuery<TRow>,
   plan: CollectionReadPlan,
-): Promise<SupabaseReadResponse> {
+): Promise<SupabaseReadResponse<TRow>> {
   let supabaseQuery = initialQuery;
 
   for (const filter of plan.filters) {
@@ -515,21 +540,14 @@ async function runCollectionRead(
   return await supabaseQuery;
 }
 
-async function readCollectionRows(
+async function readCollectionRows<TRow>(
+  initialQuery: SupabaseReadQuery<TRow>,
   plan: CollectionReadPlan,
-  supabase: ServerSupabaseClient,
-): Promise<CollectionReadResult> {
-  const { data, error } = await runCollectionRead(
-    collectionReaders[plan.table](supabase),
-    plan,
-  );
+): Promise<TRow[]> {
+  const { data, error } = await runCollectionRead(initialQuery, plan);
 
   if (error !== null) {
     throw error;
-  }
-
-  if (plan.singleResult) {
-    return data?.[0];
   }
 
   return data ?? [];
@@ -545,11 +563,15 @@ async function readCollectionRows(
  */
 export async function querySupabaseCollectionOnce<
   TCallback extends QueryOnceCallback,
+  TTable extends CollectionTableName,
+  TCardinality extends ResultCardinality<QueryOnceResult<TCallback>>,
 >(
-  callback: TCallback,
+  binding: CollectionReadBinding<TCallback, TTable, TCardinality>,
   supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<QueryOnceResult<TCallback>> {
-  const query = readQueryIr(callback);
+): Promise<
+  DirectReadResults<TTable>[TCardinality] | QueryOnceResult<TCallback>
+> {
+  const query = readQueryIr(binding.callback);
 
   if (isNonAggregateCollectionRead(query) && hasUnsupportedOrderBy(query)) {
     throw new Error(
@@ -558,13 +580,36 @@ export async function querySupabaseCollectionOnce<
   }
 
   const plan = planCollectionRead(query);
+  const source = query.from;
 
-  if (plan === null) {
-    return await supabaseQueryOnce(callback, supabase);
+  const table =
+    plan?.table ??
+    (source.type === "collectionRef" ? source.collection?.id : undefined);
+
+  if (table !== undefined && table !== binding.table) {
+    throw new Error(
+      `queryOnce reads ${table}, not the bound table ${binding.table}.`,
+    );
   }
 
-  return (await readCollectionRows(
+  const single = plan?.singleResult ?? query.singleResult === true;
+
+  if (single !== (binding.cardinality === "one")) {
+    throw new Error(
+      `queryOnce result cardinality does not match the bound ${binding.cardinality} read.`,
+    );
+  }
+
+  if (plan === null) {
+    return await supabaseQueryOnce(binding.callback, supabase);
+  }
+
+  const rows = await readCollectionRows(
+    collectionReaders[binding.table](supabase),
     plan,
-    supabase,
-  )) as QueryOnceResult<TCallback>;
+  );
+
+  const results: DirectReadResults<TTable> = { one: rows[0], many: rows };
+
+  return results[binding.cardinality];
 }

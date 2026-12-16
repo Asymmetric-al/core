@@ -20,7 +20,7 @@ export type RecurringStatus = "active" | "completed" | "paused" | "cancelled";
 export interface Activity {
   id: string;
   type: string;
-  date: string;
+  date: string | null;
   title: string;
   description?: string;
   amount?: number | null;
@@ -36,7 +36,7 @@ export interface RecurringDonation {
   currency: string | null;
   frequency: string;
   status: string;
-  start_date: string;
+  start_date: string | null;
   end_date?: string;
   next_payment_date?: string;
   total_paid: number;

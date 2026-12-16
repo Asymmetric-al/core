@@ -264,6 +264,7 @@ export function useRereadAfterUnknown<T = unknown>(
       written,
       thing,
       error,
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- AL-2728: Each query key owns one read type across remounts. Only a read for that key may invoke this stored predicate.
       accountsFor as AccountsFor | undefined,
     );
 

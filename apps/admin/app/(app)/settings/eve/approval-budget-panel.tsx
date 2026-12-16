@@ -49,12 +49,14 @@ import type {
 } from "@asym/api/eve/approval-budget/types";
 
 import {
+  grantReceipt,
   pressGrant,
   refuseGrant,
   settleGrant,
   settleShownGrants,
   useUnresolvedGrants,
 } from "@/features/mission-control/grant-identity";
+import type { GrantBody } from "@/features/mission-control/grant-identity";
 import {
   readRoute,
   RefusedWrite,
@@ -106,7 +108,7 @@ type MutationBody =
       approved: boolean;
       reason: string;
     }
-  | OverrideBody;
+  | GrantBody;
 
 const QUERY_KEY = ["admin", "eve", "approval-budget"] as const;
 
@@ -178,7 +180,9 @@ function changePolicy(body: MutationBody): Promise<ResponseBody> {
         },
         body: JSON.stringify(body),
       }),
-    eveApprovalBudgetReceiptSchema(body),
+    eveApprovalBudgetReceiptSchema(
+      "overrideId" in body ? grantReceipt(body) : body,
+    ),
     { refused: "Could not apply Eve approval and budget policy." },
   );
 }
@@ -400,7 +404,7 @@ function BudgetRow({
   budget: ResponseBody["budgets"][number];
   busy: boolean;
   mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
-  earlier: OverrideBody | undefined;
+  earlier: GrantBody | undefined;
 }) {
   const scope = `${budget.scopeType}: ${budget.scopeId}`;
 
@@ -496,7 +500,7 @@ function ApprovalBudgetSummary({
   query: UseQueryResult<ResponseBody>;
   mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
-  unresolved: OverrideBody[];
+  unresolved: GrantBody[];
 }) {
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -649,6 +653,7 @@ function PendingApprovalsSection({
                           focusableWhenDisabled={
                             busy &&
                             mutation.variables?.action === "decide_approval" &&
+                            "approved" in mutation.variables &&
                             mutation.variables.approvalId === approval.id &&
                             mutation.variables.approved
                           }
@@ -672,6 +677,7 @@ function PendingApprovalsSection({
                           focusableWhenDisabled={
                             busy &&
                             mutation.variables?.action === "decide_approval" &&
+                            "approved" in mutation.variables &&
                             mutation.variables.approvalId === approval.id &&
                             !mutation.variables.approved
                           }
@@ -773,7 +779,7 @@ export function EveApprovalBudgetPanel() {
   });
 
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
-  const unresolved = useUnresolvedGrants<OverrideBody>("budget");
+  const unresolved = useUnresolvedGrants("budget");
 
   const mutation = useMutation({
     mutationFn: changePolicy,

@@ -286,6 +286,19 @@ describe("CRM records workspace", () => {
     }
   });
 
+  it("reports an incomplete CRM record and leaves missing contact and money fields blank", async () => {
+    grid.hook.mockReturnValue(
+      gridState({
+        rows: [{ id: "r1", displayName: "Ada" }],
+        hasIncompleteRows: true,
+      }),
+    );
+    renderWorkspace();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load CRM records");
+    expect(screen.queryByText("$0.00")).toBeNull();
+  });
+
   it("renders every loaded record instead of a ten-row page", async () => {
     renderWorkspace();
     await waitFor(() => expect(recordButtons()).toHaveLength(60));

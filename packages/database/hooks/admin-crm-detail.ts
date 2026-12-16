@@ -7,9 +7,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
 
+import { crmRecordDetailSchema } from "./crm-record-detail-schema";
 import { useCrmNoteSubmission } from "./crm-note-submission";
-
-import type { CrmDonorDetailResponse } from "@asym/database/types";
 
 export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY = [
   "admin",
@@ -51,7 +50,7 @@ async function fetchCrmRecordDetail({
     );
   }
 
-  return (await response.json()) as CrmDonorDetailResponse;
+  return crmRecordDetailSchema.parse(await response.json());
 }
 
 /** Statuses no retry can change: no such record, or no access to it. */
