@@ -132,6 +132,25 @@ function search(value: string) {
 }
 
 describe("Contributions hub grid", () => {
+  it("shows a gift's current receipt state with the version it is for, after money went back (AL-2681)", () => {
+    renderHub([
+      {
+        ...rows[0]!,
+        receiptState: {
+          state: "held",
+          factsVersion: 2,
+          receiptNumber: 41,
+          reason: null,
+          attemptedAt: null,
+          nextAttemptAt: null,
+        },
+      },
+      { ...rows[1]!, receiptState: null },
+    ]);
+
+    expect(screen.getAllByText("Held · v2").length).toBeGreaterThan(0);
+  });
+
   it("renders every gift through the ReUI grid with one named primary per row", () => {
     renderHub();
     const grid = screen.getByRole("region", { name: "Gifts" });

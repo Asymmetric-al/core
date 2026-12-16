@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { SUPPORTED_SORT_FIELDS } from "./query";
+import { receiptDeliveryStateSchema } from "../contribution-shared/receipt-delivery-state";
 import {
   sharedContributionCrmPostStatusSchema,
   sharedContributionPaymentStatusSchema,
@@ -58,6 +59,7 @@ export const contributionGridRowSchema = z.object({
   receiptStatus: sharedContributionReceiptStatusSchema,
   receiptSent: z.boolean(),
   receiptSentAt: z.string().nullable(),
+  receiptState: receiptDeliveryStateSchema.nullish(),
   stagedGiftId: z.string().nullable(),
   stagedGiftStatus: z
     .enum([

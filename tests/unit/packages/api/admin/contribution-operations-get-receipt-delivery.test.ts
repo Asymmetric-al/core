@@ -361,7 +361,13 @@ function amountRequest(id: string, requestedByProfileId: string) {
   };
 }
 
-const detailSession = { from: fixtureTable, rpc: vi.fn() };
+const detailSession = {
+  from: fixtureTable,
+  rpc: async (fn: string) =>
+    fn === "staff_receipt_delivery_states"
+      ? { data: [], error: null }
+      : { data: null, error: { message: `unexpected rpc ${fn}` } },
+};
 
 async function onSession() {
   const auth = await getAuthContextMock();

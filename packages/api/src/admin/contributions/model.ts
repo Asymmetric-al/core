@@ -11,6 +11,7 @@ import type {
   SharedContributionReceiptStatus,
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
 
 import type { ContributionDesignationSet } from "@asym/database/types";
 
@@ -91,6 +92,7 @@ export interface ContributionGridRow {
   receiptStatus: ContributionReceiptStatus;
   receiptSent: boolean;
   receiptSentAt: string | null;
+  receiptState?: ReceiptDeliveryState | null;
   stagedGiftId: string | null;
   stagedGiftStatus: StagedGiftGridStatus | null;
   stagedGiftReviewReason: string | null;

@@ -10,6 +10,10 @@ import { resolveContributionCapabilities } from "./permissions";
 import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { loadContributionDetailFromSupabase } from "./store";
 import { projectContributionDetailForViewer } from "./viewer-projection";
+import {
+  loadStaffReceiptDeliveryStates,
+  receiptDeliveryStateForViewer,
+} from "../contribution-shared/receipt-delivery-state";
 import { readStaffGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import { receiptWithheld } from "../../giving/receipt-withheld";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
@@ -60,6 +64,11 @@ export const GET = withOperation(
         tenantId: auth.tenantId,
         donorId: null,
       });
+
+      const receiptStates = await loadStaffReceiptDeliveryStates(
+        sessionClient,
+        [detail.id],
+      );
 
       const attempt =
         detail.stagedGift &&
@@ -143,6 +152,10 @@ export const GET = withOperation(
             }
           : null,
         receiptFileVisible: pdfVisible,
+        receiptState: receiptDeliveryStateForViewer(
+          receiptStates.get(detail.id)?.delivery ?? null,
+          pdfVisible,
+        ),
       };
 
       return NextResponse.json({

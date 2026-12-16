@@ -19853,6 +19853,19 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_receipt_delivery_states: {
+        Args: { p_contribution_ids: string[] };
+        Returns: {
+          attempted_at: string | null;
+          contribution_id: string;
+          facts_version: number | null;
+          next_attempt_at: string | null;
+          reason: string | null;
+          receipt_number: number | null;
+          receipt_status: string;
+          state: string | null;
+        }[];
+      };
       staff_receipt_file_projection: {
         Args: { p_contribution_id: string };
         Returns: {

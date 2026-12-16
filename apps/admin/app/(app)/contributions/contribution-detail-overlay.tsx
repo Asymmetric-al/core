@@ -8,6 +8,7 @@ import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
+import { receiptDeliveryCoarseStatus } from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -34,6 +35,7 @@ import type { Contribution } from "./types";
 import type {
   ContributionDetail,
   ContributionSourceSurface,
+  ViewerProjectedContributionDetail,
 } from "@asym/api/admin/contribution-operations";
 
 import {
@@ -155,10 +157,17 @@ function sourceFromDetail(detail: ContributionDetail): Contribution["source"] {
   }
 }
 
-function contributionFromDetail(detail: ContributionDetail): Contribution {
+function contributionFromDetail(
+  detail: ViewerProjectedContributionDetail,
+): Contribution {
   const shared = detail.shared;
   const stagedGift = detail.stagedGift;
   const crmPostStatus = shared.crmPostStatus;
+  const receiptState = detail.receiptState ?? null;
+
+  const receiptStatus = receiptState
+    ? receiptDeliveryCoarseStatus(receiptState.state)
+    : shared.receiptStatus;
 
   return {
     shared,
@@ -196,9 +205,10 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     missionaryId: shared.designationSummary.missionaryId,
     missionaryName: shared.designationSummary.missionaryName,
     campaignId: detail.gift.campaignId,
-    receiptStatus: shared.receiptStatus,
-    receiptSent: shared.receiptStatus === "sent",
+    receiptStatus,
+    receiptSent: receiptStatus === "sent",
     receiptSentAt: null,
+    receiptState,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus:
       stagedGift?.status === "received" ||

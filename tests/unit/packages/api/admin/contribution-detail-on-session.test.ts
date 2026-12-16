@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   adminClients: 0,
   session: null as unknown,
   sessionScopes: [] as unknown[],
+  staffRole: "finance",
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -41,7 +42,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
       {
         tenantId: TENANT,
         role: "staff",
-        staffRole: "finance",
+        staffRole: state.staffRole,
         isActive: true,
         isTenantAdmin: false,
       },
@@ -52,7 +53,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
       tenantId: TENANT,
       revision: "1",
       membershipRole: "staff",
-      staffRole: "finance",
+      staffRole: state.staffRole,
       isTenantAdmin: false,
     },
   }),
@@ -87,7 +88,12 @@ vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 type Row = Record<string, unknown>;
 
-function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
+function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
+  const rpcAnswers: Row = {
+    staff_receipt_delivery_states: [],
+    ...rpcOwnAnswers,
+  };
+
   const strict = strictTableClient(tables);
   const selects: string[] = [];
   const rpcs: { fn: string; args: unknown }[] = [];
@@ -273,11 +279,13 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
+    state.staffRole = "finance";
   });
 
   it("reads a held gift and its holds on the session with no service-role client, labels its fee-cover line Fee cover with no designation issue though the session cannot read the fee-cover fund, and reads the crm approval policy, the staff receipt attempt and no legacy request fields", async () => {
     const session = sessionOver(tablesFor("needs_review", false), {
       staff_staged_gift_holds: [HOLD_ROW],
+      staff_receipt_delivery_states: [],
     });
 
     state.session = session;
@@ -320,7 +328,12 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
 
     expect(session.rpcs).toEqual([
       { fn: "staff_staged_gift_holds", args: { p_staged_gift_id: STAGED } },
+      {
+        fn: "staff_receipt_delivery_states",
+        args: { p_contribution_ids: [GIFT] },
+      },
     ]);
+    expect(contribution.receiptState).toBeNull();
     expect(session.selects).toContain(
       "contribution_approval_policies:ownership_mode, suppressed_gates, stronger_approval_categories",
     );
@@ -375,7 +388,127 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(session.rpcs.map(({ fn }) => fn)).toEqual([
       "staff_staged_gift_holds",
       "staff_posted_contribution_rows",
+      "staff_receipt_delivery_states",
     ]);
+  });
+
+  it("answers a posted gift's current receipt state and version from the caller's own read once money went back, while the staged status still says the first receipt was sent", async () => {
+    const tables = tablesFor("posted", true);
+
+    const session = sessionOver(
+      {
+        ...tables,
+        staged_gifts: tables.staged_gifts.map((row) => ({
+          ...row,
+          receipt_status: "sent",
+        })),
+      },
+      {
+        staff_staged_gift_holds: [],
+        staff_posted_contribution_rows: [
+          {
+            donation_id: GIFT,
+            correction_state: "none",
+            line_count: 2,
+            lines: POSTED_LINES,
+          },
+        ],
+        staff_receipt_delivery_states: [
+          {
+            contribution_id: GIFT,
+            state: "queued",
+            receipt_status: "pending",
+            facts_version: 2,
+            receipt_number: 41,
+            reason: null,
+            attempted_at: null,
+            next_attempt_at: "2026-12-02T00:05:00.000Z",
+          },
+          {
+            contribution_id: FOREIGN_GIFT,
+            state: "failed",
+            receipt_status: "failed",
+            facts_version: 3,
+            receipt_number: 9,
+            reason: "provider_rejected",
+            attempted_at: "2026-12-02T00:00:00.000Z",
+            next_attempt_at: null,
+          },
+        ],
+      },
+    );
+
+    state.session = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+    expect(state.adminClients).toBe(0);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.receiptState).toEqual({
+      state: "queued",
+      factsVersion: 2,
+      receiptNumber: 41,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: "2026-12-02T00:05:00.000Z",
+    });
+    expect(contribution.shared.receiptStatus).toBe("sent");
+    expect(JSON.stringify(body)).not.toContain("provider_rejected");
+    expect(
+      session.rpcs.find(({ fn }) => fn === "staff_receipt_delivery_states"),
+    ).toEqual({
+      fn: "staff_receipt_delivery_states",
+      args: { p_contribution_ids: [GIFT] },
+    });
+  });
+
+  it("answers the receipt state to staff without the receipt PDF permission but no receipt number, version or mail outcome, as it hides the receipt file from them", async () => {
+    state.staffRole = "development";
+    const tables = tablesFor("posted", true);
+
+    state.session = sessionOver(tables, {
+      staff_staged_gift_holds: [],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: GIFT,
+          correction_state: "none",
+          line_count: 2,
+          lines: POSTED_LINES,
+        },
+      ],
+      staff_receipt_delivery_states: [
+        {
+          contribution_id: GIFT,
+          state: "failed",
+          receipt_status: "failed",
+          facts_version: 2,
+          receipt_number: 41,
+          reason: "provider_rejected",
+          attempted_at: "2026-12-02T00:00:00.000Z",
+          next_attempt_at: null,
+        },
+      ],
+    });
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.receiptFileVisible).toBe(false);
+    expect(contribution.receiptState).toEqual({
+      state: "failed",
+      factsVersion: null,
+      receiptNumber: null,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: null,
+    });
+    expect(JSON.stringify(body)).not.toContain("provider_rejected");
   });
 
   it("answers another organization's gift id with the same 404 as an id that does not exist, on the session", async () => {
@@ -512,6 +645,7 @@ describe("contribution detail revision parity across session and admin reads", (
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
+    state.staffRole = "finance";
   });
 
   it("computes equal revisions on the session client and the admin client for a gift with staged_gift_posted command history while keeping merged history on the session detail", async () => {

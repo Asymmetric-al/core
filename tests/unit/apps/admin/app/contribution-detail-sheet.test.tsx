@@ -2227,3 +2227,131 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
     }
   });
 });
+
+describe("ContributionDetailSheet current receipt state after money went back (AL-2681)", () => {
+  const receiptEntry = {
+    actionType: "resend_receipt" as const,
+    available: true,
+    blockedReason: null,
+    nextStep: null,
+    riskLevel: "low" as const,
+  };
+
+  function returnedGift(receiptState: Record<string, unknown>) {
+    return {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-returned",
+      receiptSent: true,
+      receiptState: {
+        factsVersion: 2,
+        receiptNumber: 41,
+        reason: null,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        ...receiptState,
+      },
+    } as Parameters<typeof ContributionDetailSheet>[0]["contribution"];
+  }
+
+  it("shows a held replacement receipt with its version, says nothing is emailed yet, and sends that version only after the staff member reads what will happen", async () => {
+    const send = vi.fn();
+
+    const view = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({ state: "held" })}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={send}
+        receiptAttempt={{ id: "first-sent", status: "sent" }}
+      />,
+    );
+
+    expect(detailFieldValue(view, "Receipt")).toContain("Held · v2");
+    expect(detailFieldValue(view, "Receipt")).toContain(
+      "Receipt #41 version 2 is owed and held. Automatic receipt email is not switched on yet, so nothing is emailed until it is or until you send it.",
+    );
+    expect(view.queryByRole("button", { name: "Resend receipt" })).toBeNull();
+
+    fireEvent.click(view.getByRole("button", { name: "Send receipt v2" }));
+
+    const dialog = within(await view.findByRole("alertdialog"));
+
+    expect(
+      dialog.getByText(
+        "Asks the mail service to email version 2 of the receipt to the donor now. If its PDF cannot be attached or the donor’s email is blocked, nothing is sent and the reason shows here.",
+      ),
+    ).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Send receipt v2" }));
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "staged-returned",
+      boneyardContributionsFixture[0]!.id,
+      "first-sent",
+      expect.stringMatching(UUID_PATTERN),
+    );
+  });
+
+  it.each([
+    ["queued", "Queued · v2"],
+    ["sending", "Sending · v2"],
+    ["not_due", "Not due"],
+  ])(
+    "shows a %s receipt as %s and offers no send while nothing more can be asked for",
+    (state, label) => {
+      const send = vi.fn();
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={returnedGift({ state })}
+          onClose={vi.fn()}
+          actionAvailability={[receiptEntry]}
+          onSendReceipt={send}
+          receiptAttempt={{ id: "first-sent", status: "sent" }}
+        />,
+      );
+
+      expect(detailFieldValue(view, "Receipt")).toContain(label);
+
+      const action = view.getByRole("button", { name: /send receipt/i });
+
+      expect(action).toHaveProperty("disabled", true);
+      fireEvent.click(action);
+      expect(view.queryByRole("alertdialog")).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says why a replacement receipt was withheld and names the version that failed", () => {
+    const withheld = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({
+          state: "withheld",
+          reason: "contact_blocked",
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(detailFieldValue(withheld, "Receipt")).toContain(
+      "Receipt #41 version 2 was not sent because the donor’s email is blocked by their contact preferences or a suppression.",
+    );
+    withheld.unmount();
+
+    const failed = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({
+          state: "failed",
+          reason: "provider_rejected",
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(detailFieldValue(failed, "Receipt")).toContain("Failed · v2");
+    expect(detailFieldValue(failed, "Receipt")).toContain(
+      "The email of receipt #41 version 2 failed. Fix the cause, then send it again.",
+    );
+  });
+});

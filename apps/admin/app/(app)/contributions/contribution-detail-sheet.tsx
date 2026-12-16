@@ -7,8 +7,13 @@ import {
 } from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
+  receiptDeliveryAction,
+  receiptDeliveryCoarseStatus,
+  receiptDeliveryLabel,
+  receiptDeliveryMessage,
   SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
+import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { getInitials } from "@asym/lib/utils";
 import {
@@ -907,6 +912,18 @@ function ContributionDetailsGrid({
         <DetailField label="Receipt">
           {unconfirmed.receipt ? (
             NOT_CONFIRMED
+          ) : contribution.receiptState ? (
+            <span className="flex flex-col gap-1">
+              <ContributionReceiptStatus
+                status={receiptDeliveryCoarseStatus(
+                  contribution.receiptState.state,
+                )}
+                label={receiptDeliveryLabel(contribution.receiptState)}
+              />
+              <span className="text-sm text-muted-foreground">
+                {receiptDeliveryMessage(contribution.receiptState)}
+              </span>
+            </span>
           ) : (
             <ContributionReceiptStatus
               status={contribution.shared.receiptStatus}
@@ -1476,6 +1493,11 @@ function ContributionActionsSection({
       : undefined;
 
   const receiptUnavailable = isActionPending || held("resend_receipt");
+
+  const receiptCopy = contribution.receiptState
+    ? receiptDeliveryAction(contribution.receiptState)
+    : null;
+
   const approveUnavailable = isActionPending || held("approve_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
 
@@ -1513,9 +1535,11 @@ function ContributionActionsSection({
         {canSendReceipt && (
           <ReceiptAction
             alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
+            copy={receiptCopy}
             disabled={
               !stagedGiftId ||
               receiptUnavailable ||
+              Boolean(receiptCopy?.blocked) ||
               correctedReceiptPending ||
               hasLegacyCorrectionReceipt ||
               Boolean(
@@ -1621,12 +1645,14 @@ function ContributionActionsSection({
 
 function ReceiptAction({
   alreadySent,
+  copy,
   disabled,
   isActionPending,
   receiptActionPending,
   onSend,
 }: {
   alreadySent: boolean;
+  copy: ReceiptDeliveryActionCopy | null;
   disabled: boolean;
   isActionPending: boolean;
   receiptActionPending: boolean;
@@ -1634,7 +1660,11 @@ function ReceiptAction({
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [requestKey, setRequestKey] = useState("");
-  const label = alreadySent ? "Resend receipt" : "Send receipt";
+
+  const label =
+    copy?.label ?? (alreadySent ? "Resend receipt" : "Send receipt");
+
+  const confirms = copy ? !copy.blocked : alreadySent;
 
   return (
     <>
@@ -1645,7 +1675,7 @@ function ReceiptAction({
         disabled={disabled}
         tabIndex={workflowActionTabIndex(isActionPending, receiptActionPending)}
         onClick={() => {
-          if (!alreadySent) {
+          if (!confirms) {
             onSend(crypto.randomUUID());
 
             return;
@@ -1658,13 +1688,14 @@ function ReceiptAction({
         <Receipt aria-hidden="true" />
         {label}
       </Button>
-      {alreadySent ? (
+      {confirms ? (
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Resend receipt?</AlertDialogTitle>
+              <AlertDialogTitle>{label}?</AlertDialogTitle>
               <AlertDialogDescription>
-                Send the current receipt to the donor’s current email address?
+                {copy?.description ??
+                  "Send the current receipt to the donor’s current email address?"}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1673,7 +1704,7 @@ function ReceiptAction({
                 disabled={disabled}
                 onClick={() => onSend(requestKey)}
               >
-                Resend receipt
+                {label}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

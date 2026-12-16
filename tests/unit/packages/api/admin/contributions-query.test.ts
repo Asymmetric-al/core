@@ -593,6 +593,39 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   ],
 };
 
+const RECEIPT_STATES: Record<string, Record<string, unknown>> = {
+  "gift-a1": {
+    contribution_id: "gift-a1",
+    state: "held",
+    receipt_status: "pending",
+    facts_version: 2,
+    receipt_number: 41,
+    reason: null,
+    attempted_at: null,
+    next_attempt_at: null,
+  },
+  "gift-a2": {
+    contribution_id: "gift-a2",
+    state: null,
+    receipt_status: "pending",
+    facts_version: null,
+    receipt_number: null,
+    reason: null,
+    attempted_at: null,
+    next_attempt_at: null,
+  },
+  "gift-b1": {
+    contribution_id: "gift-b1",
+    state: "sent",
+    receipt_status: "sent",
+    facts_version: 1,
+    receipt_number: 7,
+    reason: null,
+    attempted_at: "2026-10-03T11:00:00Z",
+    next_attempt_at: null,
+  },
+};
+
 const DIRECTORY: Record<
   string,
   { profile_id: string; display_name: string; email: string }[]
@@ -631,6 +664,19 @@ function sessionOf(
   const donorSearches: string[] = [];
 
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    if (fn === "staff_receipt_delivery_states") {
+      const own = new Set(
+        (tables.donations ?? []).map((row) => String(row.id)),
+      );
+
+      return {
+        data: (args.p_contribution_ids as string[])
+          .filter((id) => own.has(id) && RECEIPT_STATES[id])
+          .map((id) => RECEIPT_STATES[id]),
+        error: null,
+      };
+    }
+
     if (args.p_tenant_id !== tenantId) {
       return { data: null, error: { code: "42501", message: "refused" } };
     }
@@ -762,6 +808,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     expect(session.read).not.toContain("missionaries");
     expect(session.rpc.mock.calls.map(([fn]) => fn).toSorted()).toEqual([
       "crm_missionary_labels",
+      "staff_receipt_delivery_states",
       "tenant_member_directory",
     ]);
     expect(routeMocks.createRequestSessionClient).toHaveBeenCalledWith(
@@ -786,6 +833,70 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     ]);
     expect(text).not.toContain("gift-a");
     expect(text).not.toContain("Directory Name A1");
+    expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("shows each gift's current receipt state and version from the caller's own read, over the staged status, and a second organization sees only its own", async () => {
+    const sessionA = sessionOf(TENANT_A);
+    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
+    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    routeMocks.createRequestSessionClient.mockResolvedValue(sessionA);
+
+    const answerA = await contributionsGET(listRequest());
+    expect(answerA.status).toBe(200);
+
+    const bodyA = (await answerA.json()) as {
+      rows: {
+        id: string;
+        receiptStatus: string;
+        receiptSent: boolean;
+        shared: { receiptStatus: string };
+        receiptState?: unknown;
+      }[];
+    };
+
+    expect(bodyA.rows.map((row) => [row.id, row.receiptStatus])).toEqual([
+      ["gift-a1", "pending"],
+      ["gift-a2", "pending"],
+    ]);
+    expect(bodyA.rows[0]).toMatchObject({
+      receiptSent: false,
+      shared: { receiptStatus: "pending" },
+      receiptState: {
+        state: "held",
+        factsVersion: 2,
+        receiptNumber: 41,
+        reason: null,
+        attemptedAt: null,
+        nextAttemptAt: null,
+      },
+    });
+    expect(bodyA.rows[1]!.receiptState).toBeNull();
+    expect(
+      sessionA.rpc.mock.calls.find(
+        ([fn]) => fn === "staff_receipt_delivery_states",
+      )?.[1],
+    ).toEqual({ p_contribution_ids: ["gift-a1", "gift-a2"] });
+
+    const sessionB = sessionOf(TENANT_B);
+    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));
+    routeMocks.createRequestSessionClient.mockResolvedValue(sessionB);
+
+    const answerB = await contributionsGET(listRequest());
+    const text = await answerB.text();
+
+    expect(answerB.status).toBe(200);
+    expect(JSON.parse(text).rows).toEqual([
+      expect.objectContaining({
+        id: "gift-b1",
+        receiptStatus: "sent",
+        receiptState: expect.objectContaining({
+          state: "sent",
+          factsVersion: 1,
+        }),
+      }),
+    ]);
+    expect(text).not.toContain("held");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
@@ -1294,6 +1405,32 @@ function filteredSessionOf(tenantId: string) {
         return Promise.resolve({ data: [], error: null });
       }
 
+      if (fn === "staff_receipt_delivery_states") {
+        const own = new Set(
+          (tables.donations ?? []).map((row) => String(row.id)),
+        );
+
+        return Promise.resolve({
+          data: ((args.p_contribution_ids as string[]) ?? [])
+            .filter((id) => own.has(id) && FILTER_EFFECTIVE_TARGETS[id])
+            .map((id) => {
+              const current = FILTER_EFFECTIVE_TARGETS[id]!.receiptStatus;
+
+              return {
+                contribution_id: id,
+                state: current === "not_sent" ? "withheld" : current,
+                receipt_status: current,
+                facts_version: 1,
+                receipt_number: 3,
+                reason: current === "not_sent" ? "contact_blocked" : null,
+                attempted_at: null,
+                next_attempt_at: null,
+              };
+            }),
+          error: null,
+        });
+      }
+
       if (fn === "crm_missionary_labels") {
         return Promise.resolve({
           data: ((args.p_ids as string[]) ?? []).map((id) => ({
@@ -1392,7 +1529,7 @@ describe("GET /api/admin/contributions filters line-based gifts, posted adjustme
     ["failed", [FILTER_ADJUSTED_GIFT_A]],
     ["not_sent", [FILTER_SUPPRESSED_GIFT_A]],
   ])(
-    "filters by staged_gifts receiptStatus=%s and never leaks another organization's row",
+    "filters by the current receiptStatus=%s, shows that same status on every row it returns, and never leaks another organization's row",
     async (receiptStatus, expectedIds) => {
       const { body, response } = await requestFiltered(
         TENANT_A,
@@ -1401,6 +1538,11 @@ describe("GET /api/admin/contributions filters line-based gifts, posted adjustme
 
       expect(response.status).toBe(200);
       expect(body.rows.map((row) => row.id)).toEqual(expectedIds);
+      expect(
+        body.rows.map(
+          (row) => (row as { receiptStatus?: string }).receiptStatus,
+        ),
+      ).toEqual(expectedIds.map(() => receiptStatus));
       expect(body.rows.map((row) => row.id)).not.toContain(
         FILTER_FOREIGN_GIFT_B,
       );

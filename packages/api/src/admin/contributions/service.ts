@@ -1,5 +1,6 @@
 import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
+import type { ContributionGridRow } from "./model";
 import { encodeContributionCursor } from "./query";
 import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
@@ -10,6 +11,8 @@ import {
   likeContainsPattern,
   postgrestQuoted,
 } from "../shared/postgrest-filter-values";
+import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
+import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
 import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
@@ -28,6 +31,30 @@ import type { SupabaseColumn } from "../shared/supabase-filter-builder";
 import type { Tables } from "@asym/database/types";
 
 type SessionReader = RequestSessionClient;
+
+export { staffReceiptDeliveryStatesArgs } from "../contribution-shared/receipt-delivery-state";
+
+function withCurrentReceipt(
+  row: ContributionGridRow,
+  current: StaffReceiptDeliveryAnswer | undefined,
+): ContributionGridRow {
+  if (!current) {
+    return { ...row, receiptState: null };
+  }
+
+  const receiptSent = current.receiptStatus === "sent";
+
+  return {
+    ...row,
+    shared: { ...row.shared, receiptStatus: current.receiptStatus },
+    receiptStatus: current.receiptStatus,
+    receiptSent,
+    receiptSentAt: receiptSent
+      ? (current.delivery?.attemptedAt ?? row.receiptSentAt)
+      : null,
+    receiptState: current.delivery,
+  };
+}
 
 type DonationRow = {
   id: string;
@@ -559,6 +586,11 @@ export async function listAdminContributions(
     stagedGifts: relationData.stagedGiftRows,
   });
 
+  const receiptStates = await loadStaffReceiptDeliveryStates(
+    sessionClient,
+    pageRows.map((row) => row.id),
+  );
+
   const gridRows = pageRows.map((donationRow) => {
     const donation = applyEffectiveContributionToDonation(
       donationRow,
@@ -596,19 +628,24 @@ export async function listAdminContributions(
 
     const stagedGift = relationData.stagedGiftsByDonationId.get(donation.id);
 
-    return buildContributionGridRow({
-      donation,
-      // Effective amounts drive display; refund truth uses the provider charge.
-      refundBasis: { originalAmountCents: donationRow.amount },
-      amountNetOfRefunds: isPosted,
-      donor,
-      profile: donorProfile,
-      fund,
-      missionary,
-      stagedGift: stagedGift ?? null,
-      corrections: sharedInputs.correctionsByDonationId.get(donation.id),
-      designationSet: sharedInputs.designationSetByDonationId.get(donation.id),
-    });
+    return withCurrentReceipt(
+      buildContributionGridRow({
+        donation,
+        // Effective amounts drive display; refund truth uses the provider charge.
+        refundBasis: { originalAmountCents: donationRow.amount },
+        amountNetOfRefunds: isPosted,
+        donor,
+        profile: donorProfile,
+        fund,
+        missionary,
+        stagedGift: stagedGift ?? null,
+        corrections: sharedInputs.correctionsByDonationId.get(donation.id),
+        designationSet: sharedInputs.designationSetByDonationId.get(
+          donation.id,
+        ),
+      }),
+      receiptStates.get(donationRow.id),
+    );
   });
 
   const nextCursor =
