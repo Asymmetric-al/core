@@ -22,10 +22,8 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../scripts/verify/field-policy-census.mjs";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
 import type { Database } from "@asym/database/types";
 
 const MANIFEST_ROWS = z
@@ -38,15 +36,26 @@ const MANIFEST_ROWS = z
   )
   .parse(expectedFieldPolicyRows(loadManifest()));
 
-const getAuth = vi.hoisted(() => vi.fn<() => Promise<AuthContext | null>>());
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: getAuth,
-}));
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -108,6 +117,27 @@ function portalFetch(answers: {
   };
 }
 
+function donorFetch(transport: typeof fetch) {
+  return checkedFetch(
+    callerFetch(
+      {
+        ...administrator,
+        role: "donor",
+        isTenantAdmin: false,
+        staffRole: null,
+        tenantId: TENANT,
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+        profileId: USER,
+        email: "donor@example.test",
+      },
+      async (_url, request) =>
+        await transport(request, { headers: request.headers }),
+      "test-token",
+    ),
+  );
+}
+
 function policyQuery(rows: typeof MANIFEST_ROWS, filters: URLSearchParams) {
   return {
     data: rows.filter(
@@ -122,7 +152,6 @@ function policyQuery(rows: typeof MANIFEST_ROWS, filters: URLSearchParams) {
 describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAuth.mockResolvedValue(null);
   });
 
   it("A10: missionary portal snapshot projects donorRelationships[].tags through field_policies for named donors", async () => {
@@ -472,67 +501,61 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B5: GET /api/profile tolerates multi-donor 21000 ambiguity on donor_own_avatar_state read", async () => {
-    const memberships = membershipsForRole("donor", TENANT);
-    getAuth.mockResolvedValue({
-      userId: USER,
-      email: "donor@example.test",
-      tenantId: TENANT,
-      role: "donor",
-      memberships,
-      assignment: makeAssignment("donor"),
-      profileId: USER,
-      isAuthenticated: true,
-    });
     vi.stubGlobal(
       "fetch",
-      portalFetch({
-        from(table: string) {
-          if (table === "profiles") {
-            return {
-              data: {
-                id: USER,
-                first_name: "Multi",
-                last_name: "Donor",
-                email: "donor@example.test",
-                avatar_url: "https://cdn.example/legacy.png",
-              },
-              error: null,
-            };
-          }
+      donorFetch(
+        portalFetch({
+          from(table: string) {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: USER,
+                  first_name: "Multi",
+                  last_name: "Donor",
+                  email: "donor@example.test",
+                  avatar_url: "https://cdn.example/legacy.png",
+                },
+                error: null,
+              };
+            }
 
-          if (table === "field_policies") {
-            return {
-              data: MANIFEST_ROWS.filter(
-                (r) => r.surface === "donor" && r.record_type === "profiles",
-              ),
-              error: null,
-            };
-          }
+            if (table === "field_policies") {
+              return {
+                data: MANIFEST_ROWS.filter(
+                  (r) => r.surface === "donor" && r.record_type === "profiles",
+                ),
+                error: null,
+              };
+            }
 
-          return { data: [], error: null };
-        },
-        rpc(fn: string) {
-          if (fn === "donor_own_avatar_state") {
-            return {
-              data: null,
-              error: {
-                code: "21000",
-                hint: "multiple_donor_records",
-                message: "Multiple donor records for this account",
-              },
-            };
-          }
+            throw new Error(`Unexpected portal table ${table}`);
+          },
+          rpc(fn: string) {
+            if (fn === "donor_own_avatar_state") {
+              return {
+                data: null,
+                error: {
+                  code: "21000",
+                  hint: "multiple_donor_records",
+                  message: "Multiple donor records for this account",
+                },
+              };
+            }
 
-          return { data: null, error: null };
-        },
-      }),
+            throw new Error(`Unexpected portal RPC ${fn}`);
+          },
+        }),
+      ),
     );
 
     const { GET } = await import("../../../../packages/api/src/profile/index");
 
     const res = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
       }),
     );
 
@@ -671,68 +694,62 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B7: GET /api/posts validates feed_post_authors RPC response with Zod at the boundary", async () => {
-    const memberships = membershipsForRole("donor", TENANT);
-    getAuth.mockResolvedValue({
-      userId: USER,
-      email: "donor@example.test",
-      tenantId: TENANT,
-      role: "donor",
-      memberships,
-      assignment: makeAssignment("donor"),
-      profileId: USER,
-      isAuthenticated: true,
-    });
     vi.stubGlobal(
       "fetch",
-      portalFetch({
-        from(table: string) {
-          if (table === "posts") {
-            return {
-              data: [
-                {
-                  id: "66666666-6666-4666-8666-666666666666",
-                  tenant_id: TENANT,
-                  missionary_id: USER,
-                  ministry_assignment_id: WORKER,
-                  title: "Update",
-                  content: "Hello",
-                  post_type: "update",
-                  visibility: "public",
-                  status: "published",
-                  created_at: "2026-06-01T00:00:00.000Z",
-                  like_count: 0,
-                  prayer_count: 0,
-                  comment_count: 0,
-                  fires_count: 0,
-                  image_url: null,
-                  media: [],
-                  worker_withheld: false,
-                },
-              ],
-              error: null,
-            };
-          }
+      donorFetch(
+        portalFetch({
+          from(table: string) {
+            if (table === "posts") {
+              return {
+                data: [
+                  {
+                    id: "66666666-6666-4666-8666-666666666666",
+                    tenant_id: TENANT,
+                    missionary_id: USER,
+                    ministry_assignment_id: WORKER,
+                    title: "Update",
+                    content: "Hello",
+                    post_type: "update",
+                    visibility: "public",
+                    status: "published",
+                    created_at: "2026-06-01T00:00:00.000Z",
+                    like_count: 0,
+                    prayer_count: 0,
+                    comment_count: 0,
+                    fires_count: 0,
+                    image_url: null,
+                    media: [],
+                    worker_withheld: false,
+                  },
+                ],
+                error: null,
+              };
+            }
 
-          return { data: [], error: null };
-        },
-        rpc(fn: string) {
-          if (fn === "feed_post_authors") {
-            return {
-              data: [{ bad_field: 123 }],
-              error: null,
-            };
-          }
+            throw new Error(`Unexpected portal table ${table}`);
+          },
+          rpc(fn: string) {
+            if (fn === "feed_post_authors") {
+              return {
+                data: [{ bad_field: 123 }],
+                error: null,
+              };
+            }
 
-          return { data: [], error: null };
-        },
-      }),
+            throw new Error(`Unexpected portal RPC ${fn}`);
+          },
+        }),
+      ),
     );
 
     const { GET } = await import("../../../../packages/api/src/posts/index");
 
     const res = await GET(
       new NextRequest("http://localhost/api/posts", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
       }),
     );
 

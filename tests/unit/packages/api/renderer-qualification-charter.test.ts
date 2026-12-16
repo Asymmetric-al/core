@@ -785,13 +785,12 @@ describe("freezeRendererQualificationCharter", () => {
 
     // normalize() spreads the input, so an unknown key would ride into the
     // manifest digest and still verify - authority this charter never granted.
-    expect(
-      issueCodes(
-        mutated((input) => {
-          Object.assign(input, { selected_renderer: "P18-R-T" });
-        }),
-      ),
-    ).toContain("charter_incomplete");
+    const extra = {
+      ...buildFixtureContestInput(),
+      selected_renderer: "P18-R-T",
+    };
+
+    expect(issueCodes(extra)).toContain("charter_incomplete");
   });
 
   it("allows a fully reset, fully pinned self-hosted Prince candidate before results exist", () => {

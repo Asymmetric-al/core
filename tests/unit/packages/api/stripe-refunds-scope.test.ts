@@ -4,7 +4,16 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import type Stripe from "../../../../packages/api/node_modules/stripe/esm/stripe.esm.node";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   applyRefundedChargeToDonation,
@@ -15,7 +24,6 @@ import {
 } from "../../../../packages/api/src/stripe/refunds";
 
 const h = vi.hoisted(() => ({
-  markStagedGiftRefunded: vi.fn(),
   converge: vi.fn(),
   finalizeAttempt: vi.fn(),
   release: vi.fn(),
@@ -23,10 +31,6 @@ const h = vi.hoisted(() => ({
   note: vi.fn(),
   standing: vi.fn(),
   loadAttempt: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
-  markStagedGiftRefunded: h.markStagedGiftRefunded,
 }));
 
 vi.mock(
@@ -100,56 +104,145 @@ const refundPatch = z.record(
   z.union([z.string(), z.number(), z.array(z.string()), z.null()]),
 );
 
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
 function donationsDb(rows: Row[] = ROWS) {
   const reads: Row[] = [];
+
+  const stagedReads =
+    vi.fn<(input: { tenantId: string; donationId: string }) => void>();
+
+  const stagedUpdates = vi.fn<
+    (patch: import("@asym/database/types").JsonObject) => Response
+  >(() => Response.json({ id: "staged_1" }));
+
+  let stagedTenant: string | null = null;
   const updates: { values: Row; filters: Row }[] = [];
 
-  const client = createFakeSupabaseClient(async (input, init) => {
-    const { pathname, searchParams } = postgrestRequestUrl(input);
+  const client = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
 
-    if (pathname !== "/rest/v1/donations") {
-      throw new Error(`The refund write must not touch ${pathname}`);
-    }
+      if (pathname === "/rest/v1/staged_gifts" && init?.method === "GET") {
+        const tenantId = z
+          .string()
+          .startsWith("eq.")
+          .parse(searchParams.get("tenant_id"))
+          .slice(3);
 
-    const filters: Row = {};
+        const donationId = z
+          .string()
+          .startsWith("eq.")
+          .parse(searchParams.get("donation_id"))
+          .slice(3);
 
-    for (const [column, value] of searchParams) {
-      if (column === "select") {
-        continue;
+        stagedReads({ tenantId, donationId });
+
+        if (
+          !rows.some(
+            (row) => row.tenant_id === tenantId && row.id === donationId,
+          )
+        ) {
+          throw new Error("Unexpected staged gift tenant or donation");
+        }
+
+        stagedTenant = tenantId;
+
+        return Response.json([
+          { id: "staged_1", tenant_id: tenantId, donation_id: donationId },
+        ]);
       }
 
-      if (!value.startsWith("eq.")) {
-        throw new Error(`Unexpected refund filter ${column}`);
+      if (
+        pathname === "/rest/v1/staged_gifts" &&
+        init?.method === "PATCH" &&
+        stagedTenant !== null &&
+        searchParams.get("tenant_id") === `eq.${stagedTenant}` &&
+        searchParams.get("id") === "eq.staged_1"
+      ) {
+        const patch = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        return stagedUpdates(patch);
       }
 
-      filters[column] = value.slice(3);
-    }
+      if (
+        pathname === "/rest/v1/staged_gift_audit_events" &&
+        init?.method === "POST" &&
+        stagedTenant !== null
+      ) {
+        await parsePostgrestJsonBody(
+          init,
+          z.looseObject({
+            tenant_id: z.literal(stagedTenant),
+            staged_gift_id: z.literal("staged_1"),
+          }),
+        );
 
-    if (init?.method === "PATCH") {
-      const values = await parsePostgrestJsonBody(init, refundPatch);
-      updates.push({ values, filters });
+        return new Response(null, { status: 204 });
+      }
 
-      return new Response(null, { status: 204 });
-    }
+      if (pathname !== "/rest/v1/donations") {
+        throw new Error(`The refund write must not touch ${pathname}`);
+      }
 
-    reads.push({ ...filters });
+      const filters: Row = {};
 
-    const hits = rows.filter((row) =>
-      Object.entries(filters).every(([c, v]) => row[c] === v),
-    );
+      for (const [column, value] of searchParams) {
+        if (column === "select") {
+          continue;
+        }
 
-    return hits.length > 1
-      ? Response.json(
-          {
-            code: "PGRST116",
-            message: "JSON object requested, multiple rows returned",
-          },
-          { status: 406 },
-        )
-      : Response.json(hits);
-  });
+        if (!value.startsWith("eq.")) {
+          throw new Error(`Unexpected refund filter ${column}`);
+        }
 
-  return { client, reads, updates };
+        filters[column] = value.slice(3);
+      }
+
+      if (init?.method === "PATCH") {
+        const values = await parsePostgrestJsonBody(init, refundPatch);
+        updates.push({ values, filters });
+
+        return new Response(null, { status: 204 });
+      }
+
+      if (init?.method !== "GET") {
+        throw new Error("Unexpected donation operation");
+      }
+
+      reads.push({ ...filters });
+
+      const hits = rows.filter((row) =>
+        Object.entries(filters).every(([c, v]) => row[c] === v),
+      );
+
+      return hits.length > 1
+        ? Response.json(
+            {
+              code: "PGRST116",
+              message: "JSON object requested, multiple rows returned",
+            },
+            { status: 406 },
+          )
+        : Response.json(hits);
+    }),
+  );
+
+  return { client, reads, updates, stagedReads, stagedUpdates };
 }
 
 type ChargeOverrides = {
@@ -163,24 +256,119 @@ type ChargeOverrides = {
   };
 };
 
-const charge = (paymentIntent: string, over: ChargeOverrides = {}) =>
-  ({
+function providerRefund(input: {
+  id: string;
+  object?: "refund";
+  status: "succeeded" | "failed" | "canceled" | null;
+  charge?: string | Stripe.Charge;
+  failure_reason?: string;
+  amount?: number;
+  currency?: string;
+}) {
+  return {
+    object: "refund",
+    amount: 5000,
+    balance_transaction: null,
+    charge: null,
+    created: 0,
+    currency: "usd",
+    metadata: null,
+    payment_intent: null,
+    reason: null,
+    receipt_number: null,
+    source_transfer_reversal: null,
+    transfer_reversal: null,
+    ...input,
+  } satisfies Stripe.Refund;
+}
+
+function charge(paymentIntent: string, over: ChargeOverrides = {}) {
+  const amountRefunded = over.amount_refunded ?? 5000;
+
+  const result = {
     id: "ch_1",
     object: "charge",
-    payment_intent: paymentIntent,
-    amount_refunded: 5000,
-    refunds: {
-      object: "list",
-      has_more: false,
-      data: [{ id: "re_1", object: "refund" }],
+    amount: 5000,
+    amount_captured: 5000,
+    amount_refunded: amountRefunded,
+    application: null,
+    application_fee: null,
+    application_fee_amount: null,
+    balance_transaction: null,
+    billing_details: {
+      address: null,
+      email: null,
+      name: null,
+      phone: null,
+      tax_id: null,
     },
-    ...over,
-  }) as never;
+    calculated_statement_descriptor: null,
+    captured: true,
+    created: 0,
+    currency: over.currency ?? "usd",
+    customer: null,
+    description: null,
+    disputed: false,
+    failure_balance_transaction: null,
+    failure_code: null,
+    failure_message: null,
+    fraud_details: null,
+    livemode: over.livemode ?? false,
+    metadata: {},
+    on_behalf_of: null,
+    outcome: null,
+    paid: true,
+    payment_intent: paymentIntent,
+    payment_method: null,
+    payment_method_details: null,
+    receipt_email: null,
+    receipt_number: null,
+    receipt_url: null,
+    refunded: amountRefunded === 5000,
+    review: null,
+    shipping: null,
+    source: null,
+    source_transfer: null,
+    statement_descriptor: null,
+    statement_descriptor_suffix: null,
+    status: "succeeded",
+    transfer_data: null,
+    transfer_group: null,
+  } satisfies Stripe.Charge;
+
+  if ("refunds" in over && over.refunds === undefined) {
+    return result;
+  }
+
+  const embedded = over.refunds ?? {
+    object: "list",
+    has_more: false,
+    data: [{ id: "re_1", object: "refund" }],
+  };
+
+  return {
+    ...result,
+    refunds: {
+      ...embedded,
+      url: "/v1/charges/ch_1/refunds",
+      data: embedded.data.map((refund) =>
+        providerRefund({ ...refund, status: null }),
+      ),
+    },
+  } satisfies Stripe.Charge;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.markStagedGiftRefunded.mockResolvedValue({ id: "staged_1" });
   h.converge.mockResolvedValue({ converged: true });
+});
+
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to the asking organization's own legacy gift", () => {
@@ -213,7 +401,7 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
       id: "don_b",
       tenant_id: TENANT_B,
     });
-    expect(h.markStagedGiftRefunded).toHaveBeenCalledWith(
+    expect(db.stagedReads).toHaveBeenCalledWith(
       expect.objectContaining({ donationId: "don_b", tenantId: TENANT_B }),
     );
   });
@@ -232,7 +420,7 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
       handled: true,
     });
     expect(db.updates).toEqual([]);
-    expect(h.markStagedGiftRefunded).not.toHaveBeenCalled();
+    expect(db.stagedReads).not.toHaveBeenCalled();
   });
 
   it("never matches a line-based gift, which belongs to the new intake", async () => {
@@ -350,15 +538,16 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
       const b = { ...a, id: "re_b", amount: 1000 };
 
-      const refund = {
+      const refund = providerRefund({
         ...a,
+        status: "succeeded",
         charge: charge("pi_shared", {
           amount_refunded: 3000,
           currency: "usd",
           livemode: false,
           refunds: undefined,
         }),
-      } as never;
+      });
 
       const stripe = {
         charges: { retrieve: vi.fn() },
@@ -397,15 +586,22 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     const db = donationsDb();
 
     const outcome = await reconcileStripeRefundLifecycle({
-      stripe: { charges: { retrieve } } as never,
+      stripe: {
+        charges: { retrieve },
+        refunds: {
+          retrieve: async () => {
+            throw new Error("Already supplied the provider refund");
+          },
+        },
+      },
       supabaseAdmin: db.client,
       tenantId: TENANT_B,
-      refund: {
+      refund: providerRefund({
         id: "re_1",
         object: "refund",
         status: "succeeded",
         charge: "ch_1",
-      } as never,
+      }),
     });
 
     expect(outcome).toMatchObject({
@@ -438,12 +634,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     await reconcileStripeRefundLifecycle({
       supabaseAdmin: db.client,
       tenantId: TENANT_B,
-      refund: {
+      refund: providerRefund({
         id: "re_9",
         object: "refund",
         status: "succeeded",
         charge: charge("pi_shared", { refunds: undefined }),
-      } as never,
+      }),
     });
     expect(db.updates).toHaveLength(1);
     expect(db.updates[0]?.values.stripe_refund_ids).toEqual(["re_9"]);
@@ -460,12 +656,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       reconcileStripeRefundLifecycle({
         supabaseAdmin: db.client,
         tenantId: TENANT_A,
-        refund: {
+        refund: providerRefund({
           id: "re_1",
           object: "refund",
           status: "succeeded",
           charge: charge("pi_b_only"),
-        } as never,
+        }),
       }),
     ).resolves.toMatchObject({
       action: "refund_local_update_failed",
@@ -491,7 +687,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       reconcileStripeRefundLifecycle({
         supabaseAdmin: donationsDb().client,
         tenantId: TENANT_B,
-        refund: { id: "re_1", status: null } as never,
+        refund: providerRefund({ id: "re_1", status: null }),
       }),
     ).resolves.toMatchObject({ action: "refund_pending" });
     expect(h.converge).not.toHaveBeenCalled();
@@ -509,12 +705,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin,
       tenantId: TENANT_B,
-      refund: {
+      refund: providerRefund({
         id: "re_1",
         object: "refund",
         status: "failed",
         failure_reason: "lost_or_stolen_card",
-      } as never,
+      }),
     });
 
     expect(h.loadAttempt).toHaveBeenCalledWith({
@@ -566,11 +762,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin,
       tenantId: TENANT_B,
-      refund: {
+      refund: providerRefund({
         id: "re_action_1",
         object: "refund",
         status: "canceled",
-      } as never,
+      }),
     });
 
     expect(unexpectedRead).not.toHaveBeenCalled();
@@ -904,8 +1100,8 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         providerOutcome: declinedPayment,
       }),
     );
-    h.markStagedGiftRefunded.mockRejectedValueOnce(
-      new Error("local update failed"),
+    db.stagedUpdates.mockReturnValueOnce(
+      Response.json({ message: "local update failed" }, { status: 400 }),
     );
     list.mockResolvedValueOnce({
       has_more: false,

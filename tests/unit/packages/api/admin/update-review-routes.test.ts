@@ -1,8 +1,17 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { callerHeaders, callerFetch } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import {
@@ -12,39 +21,36 @@ import {
 import { POST as REVIEW } from "../../../../../packages/api/src/admin/posts/review";
 import { POST as WITHDRAW_OWN } from "../../../../../packages/api/src/posts/withdraw";
 
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const POST_ID = "00000000-0000-4000-8000-00000000e0e1";
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 
-const h = vi.hoisted(() => ({
+const h = {
   session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
+  serviceKeyUsed: vi.fn(() => {
+    throw new Error("Unexpected service-key client");
   }),
-}));
+};
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.serviceKeyUsed },
+    run,
+  );
+});
 
 type Who = "admin" | "staff" | "missionary" | "donor";
 
@@ -65,92 +71,75 @@ function useActor(who: Who) {
   };
   vi.stubGlobal(
     "fetch",
-    callerFetch(
-      caller,
-      async () => {
-        throw new Error("Unexpected data request");
-      },
-      "review-fixture",
+    checkedFetch(
+      callerFetch(
+        caller,
+        async (url, request) => {
+          h.session(url.pathname);
+
+          return await sessionRequest(url, request);
+        },
+        "review-fixture",
+      ),
     ),
   );
 }
 
 type Answer = { data?: unknown; error?: { code?: string; message: string } };
 
+let sessionRequest: (url: URL, request: Request) => Promise<Response>;
+
 function stubSession(answers: Record<string, Answer>) {
   const reads: [string, ...unknown[]][] = [];
 
-  const rpc = vi.fn((fn: string) => {
-    let bounds: [number, number] | null = null;
+  const rpc =
+    vi.fn<
+      (name: string, args: import("@asym/database/types").JsonObject) => void
+    >();
 
-    const resolveAnswer = async () => {
-      const answer = answers[fn];
+  sessionRequest = async ({ pathname, searchParams }, request) => {
+    const isRpc = pathname.startsWith("/rest/v1/rpc/");
+    const name = pathname.slice(isRpc ? 13 : 9);
+    const answer = answers[isRpc ? name : `from:${name}`];
 
-      if (!answer) {
-        throw new Error(`unexpected rpc ${fn}`);
+    if (
+      !answer ||
+      !pathname.startsWith("/rest/v1/") ||
+      request.method !== (isRpc ? "POST" : "GET")
+    ) {
+      throw new Error(`Unexpected review request ${pathname}`);
+    }
+
+    const offset = Number(searchParams.get("offset") ?? 0);
+    const limit = searchParams.get("limit");
+
+    if (isRpc) {
+      rpc(name, z.record(z.string(), z.json()).parse(await request.json()));
+    } else {
+      reads.push(["from", name], ["select", searchParams.get("select")]);
+
+      for (const [key, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          reads.push(["eq", key, value.slice(3)]);
+        } else if (!["select", "order", "offset", "limit"].includes(key)) {
+          throw new Error(`Unexpected review filter ${key}`);
+        }
       }
 
-      const data =
-        bounds && Array.isArray(answer.data)
-          ? answer.data.slice(bounds[0], bounds[1] + 1)
-          : (answer.data ?? null);
-
-      return { data, error: answer.error ?? null };
-    };
-
-    class ActionQuery extends SupabaseQuery<
-      Awaited<ReturnType<typeof resolveAnswer>>
-    > {
-      order() {
-        return this;
-      }
-      range(from: number, to: number) {
-        bounds = [from, to];
-
-        return this;
-      }
-      protected result() {
-        return resolveAnswer();
+      if (limit !== null) {
+        reads.push(["range", offset, offset + Number(limit) - 1]);
       }
     }
 
-    return new ActionQuery();
-  });
+    const data =
+      isRpc && Array.isArray(answer.data) && limit !== null
+        ? answer.data.slice(offset, offset + Number(limit))
+        : (answer.data ?? null);
 
-  const from = (table: string) => {
-    reads.push(["from", table]);
-
-    const query = Object.assign(
-      Promise.resolve({
-        data: answers[`from:${table}`]?.data ?? [],
-        error: answers[`from:${table}`]?.error ?? null,
-      }),
-      {
-        select(columns: string) {
-          reads.push(["select", columns]);
-
-          return this;
-        },
-        eq(column: string, value: unknown) {
-          reads.push(["eq", column, value]);
-
-          return this;
-        },
-        range(start: number, end: number) {
-          reads.push(["range", start, end]);
-
-          return this;
-        },
-        order() {
-          return this;
-        },
-      },
-    );
-
-    return query;
+    return Response.json(answer.error ?? data, {
+      status: answer.error ? 400 : 200,
+    });
   };
-
-  h.session.mockResolvedValue({ rpc, from });
 
   return Object.assign(rpc, { reads });
 }
@@ -177,12 +166,21 @@ async function body(response: Response) {
 }
 
 beforeEach(() => {
+  sessionRequest = async () => {
+    throw new Error("Unexpected data request");
+  };
+
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw another person's update (AL-2680, invariant 3)", () => {

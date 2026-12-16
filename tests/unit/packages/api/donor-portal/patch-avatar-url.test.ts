@@ -1,6 +1,16 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
 import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
@@ -18,9 +28,12 @@ const m = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: m.getAdminClient,
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: m.getAdminClient },
+    run,
+  );
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,

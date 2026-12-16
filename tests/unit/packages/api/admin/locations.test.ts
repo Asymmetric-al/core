@@ -1,5 +1,7 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, aroundEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -42,11 +44,25 @@ const mocks = vi.hoisted(() => ({
   eqCalls: [] as [string, unknown][],
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-  createAdminClient: mocks.getAdminClient,
-  publicAdminClientFailure: () => "Admin unavailable",
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: mocks.getAdminClient },
+    run,
+  );
+});
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },
@@ -97,36 +113,49 @@ const staff = {
 function useCaller(actor: typeof administrator) {
   vi.stubGlobal(
     "fetch",
-    callerFetch(
-      actor,
-      async (url, request) => {
-        const name = z.string().parse(url.pathname.split("/").at(-1));
+    checkedFetch(
+      callerFetch(
+        actor,
+        async (url, request) => {
+          const name = z.string().parse(url.pathname.split("/").at(-1));
 
-        if (url.pathname.includes("/rpc/")) {
-          const args = z
-            .record(z.string(), z.json())
-            .parse(await request.json());
+          if (
+            url.pathname.startsWith("/rest/v1/rpc/") &&
+            request.method === "POST" &&
+            [
+              "admin_missionary_directory_rows",
+              "upsert_admin_location",
+              "delete_admin_location",
+            ].includes(name)
+          ) {
+            const args = z
+              .record(z.string(), z.json())
+              .parse(await request.json());
 
-          const { data, error } = await mocks.sessionRpc(name, args);
+            const { data, error } = await mocks.sessionRpc(name, args);
 
-          return Response.json(error ?? data, { status: error ? 400 : 200 });
-        }
-
-        mocks.sessionFrom(name);
-
-        for (const [key, value] of url.searchParams) {
-          if (value.startsWith("eq.")) {
-            mocks.eqCalls.push([key, value.slice(3)]);
+            return Response.json(error ?? data, { status: error ? 400 : 200 });
           }
-        }
 
-        if (name !== "locations") {
-          throw new Error(`Unexpected table ${name}`);
-        }
+          mocks.sessionFrom(name);
 
-        return Response.json(LOCATION_ROWS);
-      },
-      "test-token",
+          for (const [key, value] of url.searchParams) {
+            if (value.startsWith("eq.")) {
+              mocks.eqCalls.push([key, value.slice(3)]);
+            }
+          }
+
+          if (
+            url.pathname !== "/rest/v1/locations" ||
+            request.method !== "GET"
+          ) {
+            throw new Error(`Unexpected table ${name}`);
+          }
+
+          return Response.json(LOCATION_ROWS);
+        },
+        "test-token",
+      ),
     ),
   );
 }
@@ -157,6 +186,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 test("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {

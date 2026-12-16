@@ -11,12 +11,22 @@ import {
 import type { Json, JsonObject } from "@asym/database/types";
 import type { GuestIntakeCommand } from "../../../../../packages/api/src/donate/guest/intake-handler";
 
-const env = vi.hoisted(() => ({
-  serverEnv: {
-    GUEST_GIVING_ENABLED: false,
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
-  },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
+});
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const admin = vi.hoisted(() => ({
   made: 0,
@@ -28,8 +38,6 @@ const provider = vi.hoisted(() => ({
   paymentClientSecret: vi.fn(async () => "pi_route1_secret_x"),
 }));
 
-vi.mock("@asym/env", () => ({ serverEnv: env.serverEnv, clientEnv: {} }));
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     admin.made += 1;
@@ -38,6 +46,17 @@ vi.mock("@asym/database/supabase/admin", () => ({
       client: {
         rpc: async (fn: string, args: Record<string, Json | undefined>) => {
           admin.calls.push({ fn, args });
+
+          if (
+            ![
+              "take_intake_attempt",
+              "begin_line_gift",
+              "signed_in_gift_for_fund",
+              "signed_in_gift_for_worker",
+            ].includes(fn)
+          ) {
+            throw new Error(`Unexpected intake command ${fn}`);
+          }
 
           if (fn === "take_intake_attempt") {
             return {
@@ -66,16 +85,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
       error: null,
     };
   },
-}));
-
-vi.mock("@asym/auth/verified-name", () => ({
-  lookUpVerifiedNameSurfaces: async () => ({
-    kind: "resolved",
-    decisions: {
-      donor_account: { kind: "refused", reason: "not_home" },
-      website: { kind: "admitted", tenantId: "t-1", generation: 1 },
-    },
-  }),
 }));
 
 const session = vi.hoisted(() => ({
@@ -136,14 +145,27 @@ beforeEach(() => {
   provider.paymentClientSecret.mockClear();
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
-      Response.json(
-        {
-          success: true,
-          hostname: "site.give.example.test",
-        },
-        { status: 200 },
-      ),
+    vi.fn(
+      checkedFetch(async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (
+          url.hostname !== "challenges.cloudflare.com" ||
+          url.pathname !== "/turnstile/v0/siteverify" ||
+          request.method !== "POST"
+        ) {
+          throw new Error(`Unexpected intake request ${url.pathname}`);
+        }
+
+        return Response.json(
+          {
+            success: true,
+            hostname: "site.give.example.test",
+          },
+          { status: 200 },
+        );
+      }),
     ),
   );
 });
@@ -151,7 +173,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  env.serverEnv.GUEST_GIVING_ENABLED = false;
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's service-key site)", () => {
@@ -225,7 +251,6 @@ describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's serv
   });
 
   it("with the switch on, its one service-key client calls exactly the limit and the intake command, and reads no table; the first send and the client secret go through the money schedule's own client", async () => {
-    env.serverEnv.GUEST_GIVING_ENABLED = true;
     vi.stubEnv("GUEST_GIVING_ENABLED", "true");
     const res = await POST(giftRequest());
     expect(res.status).toBe(200);
@@ -263,7 +288,6 @@ describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's pu
   ])(
     "on %s, with the switch on, the intake answers 503 giving_unavailable and asks no challenge",
     async (_label, target) => {
-      env.serverEnv.GUEST_GIVING_ENABLED = true;
       vi.stubEnv("GUEST_GIVING_ENABLED", "true");
 
       for (const [name, value] of Object.entries(target)) {

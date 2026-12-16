@@ -1,5 +1,12 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { PostgrestSingleResponse } from "@supabase/supabase-js";
+import type { Database, JsonObject } from "@asym/database/types";
+import type { WorkflowRecoveryClient } from "../../../../../packages/api/src/workflows/ledger-client";
 
 import { TENANT_A, TENANT_B, recoverableRow } from "./recovery-fixtures";
 import type { storeInboundMessage } from "../../../../../packages/api/src/email/inbound-delivery";
@@ -40,6 +47,26 @@ const recoveredMail = {
   attachments: [],
 };
 
+type RecoveryCommands = Pick<
+  Database["public"]["Functions"],
+  | "acquire_workflow_work_claim"
+  | "release_workflow_work_claim"
+  | "record_workflow_dispatch_outcome"
+  | "mark_tenant_email_settings_inbound_proven"
+  | "mail_inbound_store"
+>;
+
+type CommandHandlers = {
+  [Name in keyof RecoveryCommands]: (
+    args: JsonObject,
+  ) => Name extends "mail_inbound_store"
+    ? PromiseLike<PostgrestSingleResponse<RecoveryCommands[Name]["Returns"]>>
+    : Promise<{
+        data: RecoveryCommands[Name]["Returns"] | null;
+        error: { message: string } | null;
+      }>;
+};
+
 interface ScanClientOptions {
   rows: WorkflowDispatchRequestRow[];
   inboundRows?: WorkflowDispatchRequestRow[];
@@ -57,37 +84,56 @@ interface ScanClientOptions {
 
 type Call = [string, ...unknown[]];
 
-function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
-  class RecordedQuery extends SupabaseQuery<{ data: unknown[]; error: null }> {
-    private record(method: string) {
-      return (...args: unknown[]) => {
-        calls.push([method, ...args]);
+const transportFailures: unknown[] = [];
 
-        return this;
-      };
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
     }
+  };
+}
 
-    select = this.record("select");
-    in = this.record("in");
-    lte = this.record("lte");
-    eq = this.record("eq");
-    neq = this.record("neq");
-    is = this.record("is");
-    not = this.record("not");
-    order = this.record("order");
-    limit = this.record("limit");
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
 
-    single = () =>
-      Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
 
-    maybeSingle = this.single;
+function readCalls(params: URLSearchParams): Call[] {
+  const calls: Call[] = [];
 
-    protected result() {
-      return Promise.resolve({ data: answer(calls), error: null });
+  for (const [field, value] of params) {
+    if (field === "select") {
+      calls.push(["select", value]);
+    } else if (field === "order") {
+      for (const token of value.split(",")) {
+        const [column, direction] = token.split(".");
+        calls.push(["order", column, { ascending: direction === "asc" }]);
+      }
+    } else if (field === "limit") {
+      calls.push(["limit", Number(value)]);
+    } else if (value.startsWith("eq.")) {
+      calls.push(["eq", field, value.slice(3)]);
+    } else if (value.startsWith("neq.") || value.startsWith("lte.")) {
+      calls.push([value.slice(0, 3), field, value.slice(4)]);
+    } else if (value.startsWith("in.(")) {
+      calls.push(["in", field, value.slice(4, -1).split(",")]);
+    } else if (value === "is.null") {
+      calls.push(["is", field, null]);
+    } else if (value === "not.is.null") {
+      calls.push(["not", field, "is", null]);
+    } else {
+      throw new Error(`Unexpected recovery filter on ${field}`);
     }
   }
 
-  return new RecordedQuery();
+  return calls;
 }
 
 const asksInbound = (calls: Call[]) =>
@@ -106,214 +152,215 @@ function createScanClientMock(options: ScanClientOptions) {
   const ledgerReads: Call[][] = [];
   const otherReads: Record<string, Call[]> = {};
 
-  const select = vi.fn((...args: unknown[]) => {
-    const calls: Call[] = [["select", ...args]];
-    ledgerReads.push(calls);
+  const from = vi.fn<(table: string) => void>();
 
-    return recordedQuery(calls, (seen) => {
-      const id = seen.find(
-        ([method, column]) => method === "eq" && column === "id",
-      )?.[2];
+  const reader: WorkflowRecoveryClient = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = pathname.slice(9);
 
-      const all = [...options.rows, ...(options.inboundRows ?? [])];
-
-      const hasId = Boolean(id);
-
-      if (hasId) {
-        return all.filter((row) => row.id === id);
+      if (init?.method !== "GET" || !pathname.startsWith("/rest/v1/")) {
+        throw new Error(`Unexpected recovery request ${pathname}`);
       }
 
-      return asksInbound(seen) ? (options.inboundRows ?? []) : options.rows;
-    });
-  });
+      from(table);
+      const calls = readCalls(searchParams);
 
-  const from = vi.fn((table: string) => {
-    if (table === "workflow_dispatch_requests") {
-      return { select };
-    }
+      if (table === "workflow_dispatch_requests") {
+        ledgerReads.push(calls);
+        const id = searchParams.get("id");
 
-    if (table === "tenants" && options.tenantStatusFails) {
-      return {
-        select: () => ({
-          eq: () => ({
-            maybeSingle: () =>
-              Promise.resolve({
-                data: null,
-                error: { message: "tenant status unavailable" },
-              }),
-          }),
-        }),
-      };
-    }
+        if (id) {
+          const rows = [...options.rows, ...(options.inboundRows ?? [])];
 
-    if (
-      table !== "email_inbound_messages" &&
-      table !== "tenant_email_settings"
-    ) {
-      throw new Error(`unexpected table ${table}`);
-    }
+          return Response.json(
+            rows.find(
+              (row) =>
+                id === `eq.${row.id}` &&
+                searchParams.get("tenant_id") === `eq.${row.tenant_id}`,
+            ) ?? null,
+          );
+        }
 
-    if (table === "email_inbound_messages" && options.inboxReadFails) {
-      throw new Error("inbox unavailable");
-    }
-
-    if (table === "tenant_email_settings" && options.settingsReadFails) {
-      throw new Error("settings unavailable");
-    }
-
-    const calls: Call[] = [];
-    const previous = otherReads[table] ?? [];
-    otherReads[table] = previous;
-
-    const query = recordedQuery(calls, (seen) => {
-      previous.push(...seen);
-
-      if (
-        table === "email_inbound_messages" &&
-        String(seen[0]?.[1]).startsWith("id, tenant_id, resend_email_id")
-      ) {
-        return options.inboxRows ?? [];
+        return Response.json(
+          asksInbound(calls) ? (options.inboundRows ?? []) : options.rows,
+        );
       }
 
-      if (
-        table === "tenant_email_settings" &&
-        (options.deferredOutcomeFails === true ||
+      if (table === "tenants" && options.tenantStatusFails) {
+        return Response.json(
+          { message: "tenant status unavailable" },
+          { status: 400 },
+        );
+      }
+
+      if (table === "email_inbound_messages" && options.inboxReadFails) {
+        return Response.json({ message: "inbox unavailable" }, { status: 400 });
+      }
+
+      if (table === "tenant_email_settings" && options.settingsReadFails) {
+        return Response.json(
+          { message: "settings unavailable" },
+          { status: 400 },
+        );
+      }
+
+      const previous = otherReads[table] ?? [];
+      previous.push(...calls);
+      otherReads[table] = previous;
+
+      if (table === "tenant_email_settings") {
+        const deferred =
+          options.deferredOutcomeFails === true ||
           options.deferredOutcomeFails === "both" ||
-          options.deferredInboxes)
-      ) {
-        return [TENANT_A, TENANT_B].map((tenantId) => ({
-          id: tenantId,
-          tenant_id: tenantId,
-          connection_verified_at: "2026-06-11T00:00:00Z",
-          resend_api_key_encrypted: "malformed-envelope",
-        }));
+          options.deferredInboxes;
+
+        return Response.json(
+          deferred
+            ? [TENANT_A, TENANT_B].map((tenantId) => ({
+                id: tenantId,
+                tenant_id: tenantId,
+                connection_verified_at: "2026-06-11T00:00:00Z",
+                resend_api_key_encrypted: "malformed-envelope",
+              }))
+            : [],
+        );
       }
 
-      if (seen[0]?.[1] !== "initial_dispatch_request_id") {
-        return [];
+      if (table === "email_inbound_messages") {
+        const columns = searchParams.get("select");
+
+        if (columns === "id,tenant_id,resend_email_id,tenants!inner(status)") {
+          return Response.json(options.inboxRows ?? []);
+        }
+
+        if (columns === "initial_dispatch_request_id") {
+          const matches = (options.inboundRows ?? []).filter(
+            (row) =>
+              searchParams.get("id") === `eq.${row.subject_id}` &&
+              searchParams.get("tenant_id") === `eq.${row.tenant_id}`,
+          );
+
+          return Response.json(
+            matches.map((row) => ({ initial_dispatch_request_id: row.id })),
+          );
+        }
       }
 
-      return (options.inboundRows ?? [])
-        .filter(
-          (row) =>
-            seen.some(
-              ([method, column, value]) =>
-                method === "eq" && column === "id" && value === row.subject_id,
-            ) &&
-            seen.some(
-              ([method, column, value]) =>
-                method === "eq" &&
-                column === "tenant_id" &&
-                value === row.tenant_id,
-            ),
-        )
-        .map((row) => ({ initial_dispatch_request_id: row.id }));
-    });
-
-    return query;
-  });
+      throw new Error(`Unexpected recovery read ${table}`);
+    }),
+  );
 
   const recordedInboxOutcomes: { settingsId: string; outcome: string }[] = [];
 
-  const rpc = vi.fn();
-  // Guarded RPCs echo the tenant they ran for (#2250).
-  rpc.mockImplementation(
-    (
-      fn: string,
-      args: {
-        p_tenant_id?: string;
-        p_settings_id?: string;
-        p_outcome?: string;
-        p_request_id?: string;
-        p_dispatched?: boolean;
-        p_attempt_already_counted?: boolean;
-      },
-    ) => {
-      if (fn === "record_workflow_dispatch_outcome") {
-        const row = [...options.rows, ...(options.inboundRows ?? [])].find(
-          (item) => item.id === args.p_request_id,
-        );
+  const rpc = vi.fn(async (_name: string, _args: JsonObject) => {});
 
-        return Promise.resolve({
-          data: row
-            ? {
-                outcome: "recorded",
-                request: {
-                  ...row,
-                  status: args.p_dispatched ? "dispatched" : "failed",
-                  dispatch_attempts: args.p_attempt_already_counted
-                    ? row.dispatch_attempts
-                    : row.dispatch_attempts + 1,
-                },
-                tenant_id: row.tenant_id,
-              }
-            : { outcome: "unknown_anchor", request_id: args.p_request_id },
+  const commands: CommandHandlers = {
+    record_workflow_dispatch_outcome: async (args: JsonObject) => {
+      await rpc("record_workflow_dispatch_outcome", args);
+
+      const row = [...options.rows, ...(options.inboundRows ?? [])].find(
+        (item) => item.id === args.p_request_id,
+      );
+
+      if (!row) {
+        return {
+          data: { outcome: "unknown_anchor", request_id: args.p_request_id },
           error: null,
-        });
-      }
-
-      if (
-        fn === "mark_tenant_email_settings_inbound_proven" &&
-        options.deferredOutcomeRejects &&
-        args.p_settings_id === TENANT_A
-      ) {
-        return Promise.reject(new Error("connection reset"));
-      }
-
-      if (
-        (fn === "release_workflow_work_claim" && options.releaseFails) ||
-        (fn === "mark_tenant_email_settings_inbound_proven" &&
-          (options.deferredOutcomeFails === true ||
-            options.deferredOutcomeFails === "both") &&
-          (args.p_settings_id === TENANT_A ||
-            options.deferredOutcomeFails === "both"))
-      ) {
-        return Promise.resolve({
-          data: null,
-          error: { message: "unavailable" },
-        });
-      }
-
-      if (
-        fn === "mark_tenant_email_settings_inbound_proven" &&
-        options.deferredOutcomeNotAwaited
-      ) {
-        return Promise.resolve({ data: false, error: null });
-      }
-
-      if (
-        fn === "mark_tenant_email_settings_inbound_proven" &&
-        args.p_settings_id &&
-        args.p_outcome
-      ) {
-        recordedInboxOutcomes.push({
-          settingsId: args.p_settings_id,
-          outcome: args.p_outcome,
-        });
-
-        return Promise.resolve({ data: true, error: null });
-      }
-
-      const echo = { tenant_id: args.p_tenant_id };
-
-      if (fn === "acquire_workflow_work_claim") {
-        const next = options.acquireResults.shift() ?? {
-          acquired: true,
-          claim_id: CLAIM_ID,
         };
-
-        return Promise.resolve({ data: { ...next, ...echo }, error: null });
       }
 
-      return Promise.resolve({
-        data: { released: true, ...echo },
+      return {
+        data: {
+          outcome: "recorded",
+          request: {
+            ...row,
+            status: args.p_dispatched === true ? "dispatched" : "failed",
+            dispatch_attempts:
+              args.p_attempt_already_counted === true
+                ? row.dispatch_attempts
+                : row.dispatch_attempts + 1,
+          },
+          tenant_id: row.tenant_id,
+        },
         error: null,
-      });
+      };
     },
-  );
+    mark_tenant_email_settings_inbound_proven: async (args: JsonObject) => {
+      await rpc("mark_tenant_email_settings_inbound_proven", args);
+
+      if (options.deferredOutcomeRejects && args.p_settings_id === TENANT_A) {
+        throw new Error("connection reset");
+      }
+
+      if (
+        options.deferredOutcomeFails === "both" ||
+        (options.deferredOutcomeFails === true &&
+          args.p_settings_id === TENANT_A)
+      ) {
+        return { data: null, error: { message: "unavailable" } };
+      }
+
+      if (options.deferredOutcomeNotAwaited) {
+        return { data: false, error: null };
+      }
+
+      recordedInboxOutcomes.push({
+        settingsId: z.string().parse(args.p_settings_id),
+        outcome: z.string().parse(args.p_outcome),
+      });
+
+      return { data: true, error: null };
+    },
+    acquire_workflow_work_claim: async (args: JsonObject) => {
+      await rpc("acquire_workflow_work_claim", args);
+
+      const next = options.acquireResults.shift() ?? {
+        acquired: true,
+        claim_id: CLAIM_ID,
+      };
+
+      return { data: { ...next, tenant_id: args.p_tenant_id }, error: null };
+    },
+    release_workflow_work_claim: async (args: JsonObject) => {
+      await rpc("release_workflow_work_claim", args);
+
+      if (options.releaseFails) {
+        return { data: null, error: { message: "unavailable" } };
+      }
+
+      return {
+        data: { released: true, tenant_id: args.p_tenant_id },
+        error: null,
+      };
+    },
+    mail_inbound_store: () => {
+      const error = new Error("Unexpected mail storage command");
+      transportFailures.push(error);
+
+      throw error;
+    },
+  };
+
+  const client: WorkflowRecoveryClient = {
+    from: reader.from.bind(reader),
+    rpc: <Name extends keyof RecoveryCommands>(
+      name: Name,
+      args: JsonObject,
+    ) => {
+      if (!Object.hasOwn(commands, name)) {
+        const error = new Error(`Unexpected recovery RPC ${name}`);
+        transportFailures.push(error);
+
+        throw error;
+      }
+
+      return commands[name](args);
+    },
+  };
 
   return {
-    client: { from, rpc } as never,
+    client,
     from,
     rpc,
     recordedInboxOutcomes,
@@ -1076,7 +1123,7 @@ describe("dispatch recovery scan (#289)", () => {
       "workflow_name",
       EMAIL_INBOUND_PROCESS_EVENT,
     ]);
-    expect(inboundRead).toContainEqual(["select", "*, tenants!inner(status)"]);
+    expect(inboundRead).toContainEqual(["select", "*,tenants!inner(status)"]);
     expect(inboundRead).toContainEqual(["eq", "tenants.status", "active"]);
 
     for (const calls of [others, inboundRead]) {
@@ -1091,7 +1138,7 @@ describe("dispatch recovery scan (#289)", () => {
 
     expect(mock.otherReads.email_inbound_messages).toContainEqual([
       "select",
-      "id, tenant_id, resend_email_id, tenants!inner(status)",
+      "id,tenant_id,resend_email_id,tenants!inner(status)",
     ]);
     expect(mock.otherReads.email_inbound_messages).toContainEqual([
       "eq",

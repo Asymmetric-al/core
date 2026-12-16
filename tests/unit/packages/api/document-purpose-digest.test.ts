@@ -220,7 +220,7 @@ describe("canonical serialization and the catalog digest", () => {
       (contract as { review_floor: string }).review_floor = "protected";
     }).toThrow(TypeError);
     expect(() => {
-      (contract.forbidden_facts.facts as string[]).push("nothing");
+      Array.prototype.push.call(contract.forbidden_facts.facts, "nothing");
     }).toThrow(TypeError);
 
     expect(

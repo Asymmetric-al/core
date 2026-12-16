@@ -1,58 +1,89 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { GET } from "../../../../packages/api/src/admin/comments/index";
 
-const { getAuthContextMock, session } = vi.hoisted(() => {
-  type RequestSession = {
-    client: {
-      from?: () => ReturnType<typeof commentsQuery>;
-      rpc: (
-        name: string,
-      ) => Promise<{ data: unknown; error: unknown }> | undefined;
-    } | null;
+import { administrator, callerFetch } from "./admin/organization-funds-fixture";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
   };
-
-  const requestSession: RequestSession = { client: null };
-
-  return { getAuthContextMock: vi.fn(), session: requestSession };
-});
-
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  requireRole: vi.fn(),
-  requireCapability: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requireRoleClass: vi.fn(),
-  requireAuth: () => undefined,
-  requestScopeOf: (ctx: { tenantId: string }) => ({
-    tenantId: ctx.tenantId,
-    assignmentId: "assignment-1",
-  }),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => session.client,
-  }),
-);
+}
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 
 const D18 =
   "(D-18: AL-2677 WP4b Wave 3: comments are read and changed on the caller's session)";
 
-function authContext(tenantId: string) {
-  return {
-    userId: "user-1",
-    tenantId,
-    role: "admin",
-    memberships: [],
-    profileId: "prof-1",
-    isAuthenticated: true as const,
-  };
+const caller = { ...administrator, tenantId: TENANT_A };
+
+type CommentSession = {
+  from?: () => ReturnType<typeof commentsQuery>;
+  rpc: (
+    name: string,
+    args: import("@asym/database/types").JsonObject,
+  ) => Promise<{ data: unknown; error: unknown }> | undefined;
+};
+
+let sessionClient: CommentSession | undefined;
+
+async function handleComments(url: URL, request: Request) {
+  const client = sessionClient;
+
+  if (!client) {
+    throw new Error("Missing comment session");
+  }
+
+  if (
+    url.pathname === "/rest/v1/post_comments" &&
+    request.method === "GET" &&
+    client.from
+  ) {
+    const query = client.from();
+    query.select(url.searchParams.get("select") ?? "");
+
+    for (const [key, value] of url.searchParams) {
+      if (value.startsWith("eq.")) {
+        query.eq(key, value.slice(3));
+      } else if (!["order", "select", "limit", "offset"].includes(key)) {
+        throw new Error(`Unexpected comments filter ${key}`);
+      }
+    }
+
+    const { data, count } = query;
+
+    return Response.json(data, { headers: { "content-range": `*/${count}` } });
+  }
+
+  if (
+    request.method !== "POST" ||
+    ![
+      "/rest/v1/rpc/admin_comment_authors",
+      "/rest/v1/rpc/update_admin_post_comment",
+    ].includes(url.pathname)
+  ) {
+    throw new Error(`Unexpected comments request ${url.pathname}`);
+  }
+
+  const args = jsonObjectSchema.parse(await request.json());
+  const result = await client.rpc(url.pathname.slice(13), args);
+
+  if (!result) {
+    throw new Error(`Unconfigured comments RPC ${url.pathname}`);
+  }
+
+  return Response.json(result.error ?? result.data, {
+    status: result.error === null ? 200 : 400,
+  });
 }
 
 function authorRow(
@@ -70,17 +101,12 @@ function authorRow(
 }
 
 function commentsQuery(rows: unknown[]) {
-  const query = Object.assign(
-    Promise.resolve({ data: rows, error: null, count: rows.length }),
-    {
-      select: vi.fn((_columns: string) => query),
-      eq: vi.fn(() => query),
-      order: vi.fn(() => query),
-      range: vi.fn(() => query),
-    },
-  );
-
-  return query;
+  return {
+    data: rows,
+    count: rows.length,
+    select: vi.fn<(_columns: string) => void>(),
+    eq: vi.fn<(_column: string, _value: string) => void>(),
+  };
 }
 
 function sessionRequest(
@@ -89,6 +115,7 @@ function sessionRequest(
 ): NextRequest {
   const headers = new Headers(init.headers);
   headers.set("authorization", "Bearer fixture");
+  headers.set("x-asym-role-class", caller.role);
 
   return new NextRequest(url, {
     ...init,
@@ -107,7 +134,17 @@ function patchRequest(content: string): NextRequest {
 describe("admin comments tenant isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAuthContextMock.mockResolvedValue(authContext(TENANT_A));
+    sessionClient = undefined;
+    vi.stubGlobal("fetch", checkedFetch(callerFetch(caller, handleComments)));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
   });
 
   it.each([
@@ -123,7 +160,7 @@ describe("admin comments tenant isolation", () => {
         error: null,
       }));
 
-      session.client = { from: vi.fn(() => comments), rpc };
+      sessionClient = { from: vi.fn(() => comments), rpc };
 
       const response = await GET(
         sessionRequest("https://core.example/api/admin/comments"),
@@ -149,7 +186,7 @@ describe("admin comments tenant isolation", () => {
 
   it(`GET reports author lookup errors with a sanitized message instead of returning anonymous authors (AL-2671) ${D18}`, async () => {
     const comments = commentsQuery([{ id: "comment", user_id: "author" }]);
-    session.client = {
+    sessionClient = {
       from: vi.fn(() => comments),
       rpc: vi.fn(async () => ({
         data: null,
@@ -176,7 +213,7 @@ describe("admin comments tenant isolation", () => {
       error: { code: "P0002", message: "Comment not found." },
     }));
 
-    session.client = { rpc };
+    sessionClient = { rpc };
 
     const response = await PATCH(patchRequest("  Edited comment  "), {
       params: Promise.resolve({ commentId: "comment-1" }),
@@ -192,7 +229,7 @@ describe("admin comments tenant isolation", () => {
       error: null,
     });
 
-    session.client = { rpc };
+    sessionClient = { rpc };
 
     const response = await PATCH(patchRequest("Edited"), {
       params: Promise.resolve({ commentId: "c-1" }),
@@ -216,7 +253,7 @@ describe("admin comments tenant isolation", () => {
         : { data: [authorRow()], error: null },
     );
 
-    session.client = { rpc };
+    sessionClient = { rpc };
 
     const response = await PATCH(patchRequest("  Edited comment  "), {
       params: Promise.resolve({ commentId: "comment-1" }),
@@ -243,7 +280,7 @@ describe("admin comments tenant isolation", () => {
       { id: "c-a2", post: { tenant_id: TENANT_A, id: "p2" } },
     ]);
 
-    session.client = { from: vi.fn(() => query), rpc: vi.fn() };
+    sessionClient = { from: vi.fn(() => query), rpc: vi.fn() };
 
     const response = await GET(
       sessionRequest("http://localhost/api/admin/comments?limit=2&offset=0"),
@@ -259,7 +296,7 @@ describe("admin comments tenant isolation", () => {
 
   it(`names the composite key in the reader's post embed, never the single-column key, so that key can be dropped later (WP7 1d, item 7a; red: posts!post_id) ${D18}`, async () => {
     const query = commentsQuery([]);
-    session.client = { from: vi.fn(() => query), rpc: vi.fn() };
+    sessionClient = { from: vi.fn(() => query), rpc: vi.fn() };
 
     await GET(sessionRequest("http://localhost/api/admin/comments?limit=5"));
 
@@ -280,7 +317,7 @@ describe("admin comments tenant isolation", () => {
       error: null,
     }));
 
-    session.client = {
+    sessionClient = {
       from: vi.fn(() => commentsQuery([{ id: "c-1", user_id: "author" }])),
       rpc: authors,
     };
@@ -296,7 +333,7 @@ describe("admin comments tenant isolation", () => {
       null,
     );
 
-    session.client = {
+    sessionClient = {
       rpc: vi.fn(async (name: string) =>
         name === "update_admin_post_comment"
           ? {

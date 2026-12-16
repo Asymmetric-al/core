@@ -1,5 +1,12 @@
+import { administrator, callerFetch } from "./organization-funds-fixture";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "../../../../../packages/auth/e2e-auth";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, aroundEach, describe, expect, it, vi } from "vitest";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { z } from "zod";
@@ -20,27 +27,110 @@ const listAnswer = z.looseObject({
 });
 
 const routeMocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: routeMocks.getAuthContext,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: routeMocks.createRequestSessionClient,
+  getAdminClient: vi.fn(() => {
+    throw new Error("Forbidden service client");
   }),
-);
+  sessionRequest: vi.fn(),
+}));
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+function installCaller(
+  tenantId: string,
+  session?: ReturnType<typeof sessionOf>,
+  role: "staff" | "donor" = "staff",
+) {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        {
+          ...administrator,
+          assignmentId: ASSIGNMENT,
+          userId: USER,
+          tenantId,
+          profileId: USER,
+          email: null,
+          role,
+          staffRole: role === "staff" ? "finance" : null,
+          isTenantAdmin: false,
+          revision: "2026-11-19T00:00:00Z",
+        },
+        async (url, request) => {
+          routeMocks.sessionRequest(request, {
+            tenantId: request.headers.get("x-asym-tenant"),
+            assignmentId: request.headers.get("x-asym-assignment"),
+          });
+
+          if (!session) {
+            throw new Error(`Unexpected caller request ${url.pathname}`);
+          }
+
+          return await session.readRequest(url, request);
+        },
+        "contributions-fixture",
+      ),
+    ),
+  );
+}
+
+async function sessionlessRequest(path: string) {
+  vi.stubEnv("E2E_AUTH_BYPASS", "1");
+
+  const cookie = await createE2EAuthCookieValue({
+    userId: USER,
+    tenantId: TENANT_A,
+    role: "staff",
+    profileId: USER,
+    memberships: [
+      {
+        id: ASSIGNMENT,
+        tenantId: TENANT_A,
+        role: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+      },
+    ],
+  });
+
+  return new NextRequest(
+    `http://localhost:3030/api/admin/contributions${path}`,
+    {
+      headers: {
+        cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+        "x-asym-role-class": "staff",
+      },
+    },
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: routeMocks.getAdminClient },
+    run,
+  );
+});
 
 describe("api/admin/contributions/query", () => {
   it("uses stable defaults for the initial admin grid request", () => {
@@ -431,59 +521,6 @@ const TENANT_B = "99999999-9999-4999-8999-999999999999";
 const ASSIGNMENT = "22222222-2222-4222-8222-222222222222";
 const USER = "33333333-3333-4333-8333-333333333333";
 
-function staffOf(tenantId: string, staffRole = "finance") {
-  return {
-    userId: USER,
-    email: null,
-    tenantId,
-    role: "staff",
-    memberships: [
-      {
-        tenantId,
-        role: "staff",
-        staffRole,
-        isTenantAdmin: false,
-        isActive: true,
-      },
-    ],
-    assignment: {
-      assignmentId: ASSIGNMENT,
-      userId: USER,
-      tenantId,
-      membershipRole: "staff",
-      staffRole,
-      isTenantAdmin: false,
-      revision: "2026-11-19T00:00:00Z",
-    },
-    assignmentDenial: null,
-    profileId: USER,
-    isAuthenticated: true,
-  };
-}
-
-function donorOf(tenantId: string) {
-  const context = staffOf(tenantId);
-
-  return {
-    ...context,
-    role: "donor",
-    memberships: [
-      {
-        tenantId,
-        role: "donor",
-        staffRole: null,
-        isTenantAdmin: false,
-        isActive: true,
-      },
-    ],
-    assignment: {
-      ...context.assignment,
-      membershipRole: "donor",
-      staffRole: null,
-    },
-  };
-}
-
 function giftOf(tenantId: string, id: string, donorId: string, day: string) {
   return {
     id,
@@ -663,69 +700,102 @@ function sessionOf(
         };
       }
 
-      return { data: null, error: { message: `unexpected rpc ${fn}` } };
+      throw new Error(`Unexpected RPC ${fn}`);
     },
   );
 
-  return {
-    read,
-    rpc,
-    donationSearches,
-    donorSearches,
-    from(table: string) {
-      read.push(table);
-      const query = strict.from(table);
+  async function readRequest(
+    { pathname, searchParams }: URL,
+    request: Request,
+  ) {
+    if (pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+      const { data, error } = await rpc(pathname.slice(13), args);
 
-      if (table === "account_links") {
-        return Object.assign(query, {
-          gt(column: string, after: string) {
-            return strictTableClient({
-              account_links: (tables.account_links ?? []).filter(
-                (row) => z.string().parse(row[column]) > after,
-              ),
-            })
-              .from("account_links")
-              .select("party_id, user_id");
-          },
-        });
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
+    if (!pathname.startsWith("/rest/v1/") || request.method !== "GET") {
+      throw new Error(`Unexpected contribution request ${pathname}`);
+    }
+
+    const table = pathname.slice(9);
+    read.push(table);
+    const donorSearch = table === "donors" && searchParams.has("or");
+
+    const after =
+      table === "account_links" ? searchParams.get("user_id") : null;
+
+    let query = strict.from(table);
+
+    if (donorSearch) {
+      query = strictTableClient({
+        donors: (tables.donors ?? []).filter((row) =>
+          donorMatches.includes(z.string().parse(row.id)),
+        ),
+      }).from(table);
+    } else if (after?.startsWith("gt.")) {
+      query = strictTableClient({
+        account_links: (tables.account_links ?? []).filter(
+          (row) => z.string().parse(row.user_id) > after.slice(3),
+        ),
+      }).from(table);
+    }
+
+    for (const [key, term] of searchParams) {
+      if (key === "select") {
+        query.select(term);
+      } else if (key === "order") {
+        for (const order of term.split(",")) {
+          const [column, direction, nulls] = order.split(".");
+          query.order(z.string().parse(column), {
+            ascending: direction !== "desc",
+            nullsFirst: nulls === "nullsfirst",
+          });
+        }
+      } else if (key === "or" && table === "donations") {
+        donationSearches.push(term.slice(1, -1));
+      } else if (key === "or" && donorSearch) {
+        donorSearches.push(term.slice(1, -1));
+      } else if (key === "limit") {
+        query.limit(Number(term));
+      } else if (term.startsWith("eq.")) {
+        query.eq(key, term.slice(3));
+      } else if (key === "amount" && term.startsWith("lte.")) {
+        query.lte(key, z.coerce.number().parse(term.slice(4)));
+      } else if (key === "amount" && term.startsWith("gte.")) {
+        query.gte(key, z.coerce.number().parse(term.slice(4)));
+      } else if (
+        key === "user_id" &&
+        term === after &&
+        term.startsWith("gt.")
+      ) {
+        continue;
+      } else if (term.startsWith("in.(")) {
+        query.in(key, term.slice(4, -1).split(","));
+      } else if (term === "not.is.null") {
+        query.not(key, "is", null);
+      } else {
+        throw new Error(`Unexpected ${table} filter ${key}`);
       }
+    }
 
-      if (table === "donors") {
-        return Object.assign(query, {
-          or(filter: string) {
-            donorSearches.push(filter);
+    const { error, data } = await query;
 
-            return strictTableClient({
-              donors: (tables.donors ?? []).filter((row) =>
-                donorMatches.includes(z.string().parse(row.id)),
-              ),
-            }).from("donors");
-          },
-        });
-      }
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
 
-      if (table !== "donations") {
-        return query;
-      }
-
-      const wrapped = Object.assign(query, {
-        or(filter: string) {
-          donationSearches.push(filter);
-
-          return wrapped;
-        },
-      });
-
-      return wrapped;
-    },
-  };
+  return { read, rpc, donationSearches, donorSearches, readRequest };
 }
 
-const sessionHeaders = { authorization: "Bearer contributions-fixture" };
+const sessionHeaders = {
+  authorization: "Bearer contributions-fixture",
+  "x-asym-role-class": "staff",
+};
 
-const listRequest = () =>
+const listRequest = (role = "staff") =>
   new NextRequest("http://localhost:3030/api/admin/contributions", {
-    headers: sessionHeaders,
+    headers: { ...sessionHeaders, "x-asym-role-class": role },
   });
 
 describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", () => {
@@ -736,8 +806,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
   it("reads every table and reader through the session client and never builds a service-role client", async () => {
     const session = sessionOf(TENANT_A);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    installCaller(TENANT_A, session);
 
     const response = await contributionsGET(listRequest());
 
@@ -764,17 +833,16 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
       "crm_missionary_labels",
       "tenant_member_directory",
     ]);
-    expect(routeMocks.createRequestSessionClient).toHaveBeenCalledWith(
-      expect.anything(),
-      { tenantId: TENANT_A, assignmentId: ASSIGNMENT },
-    );
+    expect(routeMocks.sessionRequest).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: TENANT_A,
+      assignmentId: ASSIGNMENT,
+    });
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("answers a second organization's staff their own gifts only, and nothing of the first", async () => {
     const session = sessionOf(TENANT_B);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    installCaller(TENANT_B, session);
 
     const response = await contributionsGET(listRequest());
     const text = await response.text();
@@ -789,18 +857,13 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
   });
 
   it("refuses a sessionless end-to-end bypass request with 401 SESSION_REQUIRED: the service-role fallback is gone (Q5)", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    vi.stubEnv("E2E_AUTH_BYPASS", "1");
-
-    const response = await contributionsGET(
-      new NextRequest("http://localhost:3030/api/admin/contributions"),
-    );
+    const response = await contributionsGET(await sessionlessRequest(""));
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_REQUIRED",
     });
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(routeMocks.sessionRequest).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
@@ -825,8 +888,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
         ],
       });
 
-      routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-      routeMocks.createRequestSessionClient.mockResolvedValue(session);
+      installCaller(TENANT_A, session);
 
       const response = await contributionsGET(
         new NextRequest(
@@ -848,12 +910,12 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
   );
 
   it("refuses a donor assignment, which holds no admin.gifts.manage, before any read", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(donorOf(TENANT_A));
+    installCaller(TENANT_A, undefined, "donor");
 
-    const response = await contributionsGET(listRequest());
+    const response = await contributionsGET(listRequest("donor"));
 
     expect(response.status).toBe(403);
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(routeMocks.sessionRequest).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 });
@@ -872,8 +934,7 @@ const SEARCH_PATTERN_BY_CHARACTER: [string, string][] = [
 ];
 
 async function listAs(session: ReturnType<typeof sessionOf>, query: string) {
-  routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-  routeMocks.createRequestSessionClient.mockResolvedValue(session);
+  installCaller(TENANT_A, session);
 
   return await contributionsGET(
     new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`, {

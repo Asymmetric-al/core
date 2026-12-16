@@ -1,5 +1,16 @@
+import { getCurrentScope } from "@sentry/nextjs";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import {
   giftHoldResolutionAnswerSchema,
@@ -24,7 +35,9 @@ const RAW_DATABASE_TEXT =
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
+  serviceKeyUsed: vi.fn(() => {
+    throw new Error("Forbidden service client");
+  }),
   captureError: vi.fn(),
 }));
 
@@ -33,24 +46,12 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.serviceKeyUsed },
+    run,
+  );
+});
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -149,6 +150,13 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     h.session.mockReset();
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
+    vi.spyOn(getCurrentScope(), "captureException").mockImplementation(
+      (exception, hint) => {
+        h.captureError(exception, hint);
+
+        return "offline";
+      },
+    );
     h.session.mockReturnValue({
       rpc: (name: string, args: unknown) =>
         name === "check_staff_session"

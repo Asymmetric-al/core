@@ -8,7 +8,8 @@ import type { JsonObject } from "@asym/database/types";
 import { isNumber, isString } from "../../../helpers/workflow-values";
 import { readFileSync } from "node:fs";
 
-import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
@@ -21,6 +22,7 @@ import {
   dispatchLedgerRequest,
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
+  workflowDispatchRequestRowSchema,
   requestWorkflowDispatch,
 } from "../../../../../packages/api/src/workflows/ledger";
 import type {
@@ -1085,6 +1087,27 @@ describe("workflow dispatch ledger (#288)", () => {
   });
 });
 
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
 describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
   const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
   const INVITATION_ID = "66666666-6666-4666-8666-666666666666";
@@ -1216,116 +1239,114 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
           };
         }
 
-        return { data: null, error: { message: `unexpected rpc ${name}` } };
+        throw new Error(`Unexpected claim RPC ${name}`);
       },
     );
 
-    const from = vi.fn((table: string) => {
-      queriedTables.push(table);
+    const client = createFakeSupabaseClient(
+      checkedFetch(async (input, init) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
 
-      if (table === "workflow_dispatch_requests") {
-        return {
-          select: () => {
-            const filters: [keyof WorkflowDispatchRequestRow, unknown][] = [];
+        if (pathname.startsWith("/rest/v1/rpc/") && init?.method === "POST") {
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.looseObject({
+              p_request_id: z.string().optional(),
+              p_attempt_already_counted: z.boolean().optional(),
+              p_dispatched: z.boolean().optional(),
+              p_event_ids: z.array(z.string()).optional(),
+            }),
+          );
 
-            const chain = {
-              eq: (col: keyof WorkflowDispatchRequestRow, val: unknown) => {
-                filters.push([col, val]);
+          const result = await rpc(pathname.slice(13), args);
 
-                return chain;
-              },
-              single: async () => {
-                if (options.rereadAnswer) {
-                  return options.rereadAnswer;
-                }
+          return Response.json(result.data);
+        }
 
-                const matches = filters.every(
-                  ([col, val]) => currentRow[col] === val,
-                );
+        const table = pathname.slice(9);
+        queriedTables.push(table);
 
-                return matches
-                  ? { data: { ...currentRow }, error: null }
-                  : { data: null, error: { message: "missing row" } };
-              },
-            };
+        if (
+          !pathname.startsWith("/rest/v1/") ||
+          !searchParams.has("id") ||
+          !searchParams.has("tenant_id")
+        ) {
+          throw new Error(`Unscoped claim query on ${table}`);
+        }
 
-            return chain;
-          },
-          update: (patch: Partial<WorkflowDispatchRequestRow>) => {
-            const eqFilters: [keyof WorkflowDispatchRequestRow, unknown][] = [];
+        function matches(
+          row: Pick<WorkflowDispatchRequestRow, "id" | "tenant_id"> &
+            Partial<
+              Pick<WorkflowDispatchRequestRow, "status" | "dispatch_attempts">
+            >,
+        ) {
+          for (const [key, filter] of searchParams) {
+            if (key === "select") {
+              continue;
+            }
 
-            let inFilter: [keyof WorkflowDispatchRequestRow, unknown[]] | null =
-              null;
+            if (key === "status" && filter.startsWith("in.(") && row.status) {
+              if (!filter.slice(4, -1).split(",").includes(row.status)) {
+                return false;
+              }
+            } else if (
+              (key === "tenant_id" ||
+                key === "id" ||
+                key === "status" ||
+                key === "dispatch_attempts") &&
+              filter.startsWith("eq.")
+            ) {
+              if (filter !== `eq.${row[key]}`) {
+                return false;
+              }
+            } else {
+              throw new Error(`Unexpected claim filter ${key}`);
+            }
+          }
 
-            const chain = {
-              eq: (col: keyof WorkflowDispatchRequestRow, val: unknown) => {
-                eqFilters.push([col, val]);
+          return true;
+        }
 
-                return chain;
-              },
-              in: (col: keyof WorkflowDispatchRequestRow, vals: unknown[]) => {
-                inFilter = [col, vals];
+        if (table === "email_inbound_messages" && init?.method === "GET") {
+          return Response.json(inboundRows.filter(matches));
+        }
 
-                return chain;
-              },
-              select: () => ({
-                maybeSingle: async () => {
-                  const rowRecord = currentRow;
+        if (table !== "workflow_dispatch_requests") {
+          throw new Error(`Unexpected claim table ${table}`);
+        }
 
-                  const eqMatches = eqFilters.every(
-                    ([col, val]) => rowRecord[col] === val,
-                  );
+        if (init?.method === "GET") {
+          if (options.rereadAnswer) {
+            const { error } = options.rereadAnswer;
 
-                  const inMatches =
-                    !inFilter || inFilter[1].includes(rowRecord[inFilter[0]]);
+            return Response.json(error, { status: error ? 400 : 200 });
+          }
 
-                  if (!eqMatches || !inMatches) {
-                    return { data: null, error: null };
-                  }
+          return matches(currentRow)
+            ? Response.json(currentRow)
+            : Response.json({ message: "missing row" }, { status: 406 });
+        }
 
-                  currentRow = { ...currentRow, ...patch };
+        if (init?.method !== "PATCH") {
+          throw new Error("Unexpected claim operation");
+        }
 
-                  return { data: { ...currentRow }, error: null };
-                },
-              }),
-            };
+        if (!matches(currentRow)) {
+          return Response.json([]);
+        }
 
-            return chain;
-          },
-        };
-      }
+        const patch = await parsePostgrestJsonBody(init, jsonObjectSchema);
+        currentRow = workflowDispatchRequestRowSchema.parse({
+          ...currentRow,
+          ...patch,
+        });
 
-      if (table === "email_inbound_messages") {
-        return {
-          select: () => {
-            const filters: [keyof (typeof inboundRows)[number], unknown][] = [];
-
-            const chain = {
-              eq: (col: keyof (typeof inboundRows)[number], val: unknown) => {
-                filters.push([col, val]);
-
-                return chain;
-              },
-              maybeSingle: async () => {
-                const found =
-                  inboundRows.find((row) =>
-                    filters.every(([col, val]) => row[col] === val),
-                  ) ?? null;
-
-                return { data: found, error: null };
-              },
-            };
-
-            return chain;
-          },
-        };
-      }
-
-      throw new Error(`unexpected table ${table}`);
-    });
+        return Response.json([currentRow]);
+      }),
+    );
 
     return {
-      client: { from, rpc } as never,
+      client,
       queriedTables,
       getRow: () => currentRow,
       rpc,
@@ -1701,7 +1722,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
     const fenced = await dispatchWithWorkClaim(
       { client, dispatcher: blockedDispatcher },
-      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(
+        workflowDispatchRequestRowSchema.parse(seeded),
+      ),
       "inbound-email-resume",
     );
 
@@ -1715,7 +1738,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
     const delivered = await dispatchWithWorkClaim(
       { client, dispatcher: acceptedDispatcher },
-      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(
+        workflowDispatchRequestRowSchema.parse(seeded),
+      ),
       "inbound-email-resume",
     );
 
@@ -1756,7 +1781,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
       const handoff = dispatchWithWorkClaim(
         { client, dispatcher },
-        mapWorkflowDispatchRequestRow(earlier as WorkflowDispatchRequestRow),
+        mapWorkflowDispatchRequestRow(
+          workflowDispatchRequestRowSchema.parse(earlier),
+        ),
         "dispatch-recovery-scan",
         "donation-saga/outbox-1/resume",
       );

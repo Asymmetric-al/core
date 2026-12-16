@@ -344,9 +344,10 @@ describe("catalog validation fail-closed behavior", () => {
 
   it("rejects a required/optional block collision and protected-block exposure", () => {
     const collided = cloneContract("us.contribution_acknowledgment.single@1");
-    Object.assign(collided, {
-      optional_blocks: [...collided.optional_blocks, "official_block@1"],
-    });
+    collided.optional_blocks = [
+      ...collided.optional_blocks,
+      "official_block@1",
+    ];
 
     const collidedCodes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
@@ -357,9 +358,7 @@ describe("catalog validation fail-closed behavior", () => {
     expect(collidedCodes).toContain("protected_block_exposed");
 
     const leaked = cloneContract("custom.business_document@1");
-    Object.assign(leaked, {
-      required_blocks: [...leaked.required_blocks, "official_block@1"],
-    });
+    leaked.required_blocks = [...leaked.required_blocks, "official_block@1"];
     expect(
       validateDocumentPurposeContract("custom.business_document@1", leaked).map(
         (item) => item.code,
@@ -369,9 +368,10 @@ describe("catalog validation fail-closed behavior", () => {
 
   it("rejects an approved data view that exposes forbidden facts", () => {
     const contract = cloneContract("tribute.notification@1");
-    Object.assign(contract.approved_data_view, {
+    contract.approved_data_view = {
+      ...contract.approved_data_view,
       fields: [...contract.approved_data_view.fields, "gift_amount"],
-    });
+    };
 
     expect(
       validateDocumentPurposeContract("tribute.notification@1", contract).map(

@@ -13,22 +13,6 @@ import type { RendererQualificationCharterInput } from "../../../../packages/api
 
 type ValidatorTool = RendererQualificationCharterInput["validators"][number];
 
-type AssistiveTechnologyStacks = NonNullable<
-  ValidatorTool["assistive_technology_stacks"]
->;
-
-interface ValidatorWarningPolicy {
-  retain_all_warnings: boolean;
-  adjudicate_warnings_individually: boolean;
-  rule_override_requires_charter_reset_and_rerun: boolean;
-  profile_declaration_is_not_a_pass: boolean;
-}
-
-type EvidenceRulesWithWarningPolicy =
-  RendererQualificationCharterInput["evidence_rules"] & {
-    validator_warning_policy?: ValidatorWarningPolicy;
-  };
-
 function issueCodes(input: RendererQualificationCharterInput): string[] {
   return validateRendererQualificationCharterInput(input).map(
     (item) => item.code,
@@ -79,9 +63,7 @@ describe("renderer qualification validator evidence contract", () => {
       }
     }
 
-    const warningPolicy = (
-      charter.evidence_rules as EvidenceRulesWithWarningPolicy
-    ).validator_warning_policy;
+    const warningPolicy = charter.evidence_rules.validator_warning_policy;
 
     expect(warningPolicy).toEqual({
       retain_all_warnings: true,
@@ -192,11 +174,23 @@ describe("renderer qualification validator evidence contract", () => {
       "assistive_technology_stack_invalid",
     );
 
-    const malformedTuple = structuredClone(buildFixtureContestInput());
-    assistiveTechnologyTool(malformedTuple).assistive_technology_stacks = [
-      undefined,
-      undefined,
-    ] as unknown as AssistiveTechnologyStacks;
+    const source = structuredClone(buildFixtureContestInput());
+    const tool = assistiveTechnologyTool(source);
+    const missingStacks = [undefined, undefined] as const;
+
+    const malformedTool: ValidatorTool = {
+      ...tool,
+      // @ts-expect-error AL-2728 checks that two undefined entries are rejected where both stack locks are required.
+      assistive_technology_stacks: missingStacks,
+    };
+
+    const malformedTuple = {
+      ...source,
+      validators: source.validators.map((candidate) =>
+        candidate === tool ? malformedTool : candidate,
+      ),
+    };
+
     expect(() => issueCodes(malformedTuple)).not.toThrow();
     expect(issueCodes(malformedTuple)).toContain(
       "assistive_technology_stack_invalid",
@@ -299,31 +293,45 @@ describe("renderer qualification validator evidence contract", () => {
   });
 
   it("rejects a missing or permissive validator-warning policy", () => {
-    const missing = structuredClone(buildFixtureContestInput());
-    delete (missing.evidence_rules as EvidenceRulesWithWarningPolicy)
-      .validator_warning_policy;
+    const complete = structuredClone(buildFixtureContestInput());
+
+    const { validator_warning_policy: omitted, ...withoutPolicy } =
+      complete.evidence_rules;
+
+    const missing: RendererQualificationCharterInput = {
+      ...complete,
+      // @ts-expect-error AL-2728 tests rejection when the required warning policy is absent.
+      evidence_rules: withoutPolicy,
+    };
+
     expect(issueCodes(missing)).toContain("charter_incomplete");
     expect(() => freezeRendererQualificationCharter(missing)).toThrow(
       RendererCharterValidationError,
     );
 
-    const fields: readonly (keyof ValidatorWarningPolicy)[] = [
-      "retain_all_warnings",
-      "adjudicate_warnings_individually",
-      "rule_override_requires_charter_reset_and_rerun",
-      "profile_declaration_is_not_a_pass",
-    ];
+    const overrides = [
+      { retain_all_warnings: false },
+      { adjudicate_warnings_individually: false },
+      { rule_override_requires_charter_reset_and_rerun: false },
+      { profile_declaration_is_not_a_pass: false },
+    ] as const;
 
-    for (const field of fields) {
-      const input = structuredClone(buildFixtureContestInput());
-      const rules = input.evidence_rules as EvidenceRulesWithWarningPolicy;
-      const policy = rules.validator_warning_policy;
+    for (const override of overrides) {
+      const source = structuredClone(buildFixtureContestInput());
+      const policy = source.evidence_rules.validator_warning_policy;
 
       if (policy === undefined || policy === null) {
         throw new Error("Fixture is missing the warning policy");
       }
 
-      policy[field] = false;
+      const input: RendererQualificationCharterInput = {
+        ...source,
+        evidence_rules: {
+          ...source.evidence_rules,
+          // @ts-expect-error AL-2728 tests each forbidden false flag in a policy whose four flags must be true.
+          validator_warning_policy: { ...policy, ...override },
+        },
+      };
 
       expect(issueCodes(input)).toContain("protocol_fixed_field_changed");
       expect(() => freezeRendererQualificationCharter(input)).toThrow(
@@ -331,19 +339,24 @@ describe("renderer qualification validator evidence contract", () => {
       );
     }
 
-    const policyException = structuredClone(buildFixtureContestInput());
-
-    const policy = (
-      policyException.evidence_rules as EvidenceRulesWithWarningPolicy
-    ).validator_warning_policy;
+    const original = structuredClone(buildFixtureContestInput());
+    const policy = original.evidence_rules.validator_warning_policy;
 
     if (policy === undefined || policy === null) {
       throw new Error("Fixture is missing the warning policy");
     }
 
-    Object.assign(policy, {
-      suppression_allowed_for: ["PAC", "veraPDF"],
-    });
+    const policyException = {
+      ...original,
+      evidence_rules: {
+        ...original.evidence_rules,
+        validator_warning_policy: {
+          ...policy,
+          suppression_allowed_for: ["PAC", "veraPDF"],
+        },
+      },
+    };
+
     expect(issueCodes(policyException)).toContain(
       "protocol_fixed_field_changed",
     );
@@ -351,10 +364,14 @@ describe("renderer qualification validator evidence contract", () => {
       RendererCharterValidationError,
     );
 
-    const evidenceException = structuredClone(buildFixtureContestInput());
-    Object.assign(evidenceException.evidence_rules, {
-      validator_warning_exceptions: ["comparison_control"],
-    });
+    const evidenceException = {
+      ...original,
+      evidence_rules: {
+        ...original.evidence_rules,
+        validator_warning_exceptions: ["comparison_control"],
+      },
+    };
+
     expect(issueCodes(evidenceException)).toContain(
       "protocol_fixed_field_changed",
     );
@@ -370,8 +387,16 @@ describe("renderer qualification validator evidence contract", () => {
   ])(
     "reports a validator-warning policy that is $kind as an incomplete charter",
     ({ policy }) => {
-      const input = structuredClone(buildFixtureContestInput());
-      Object.assign(input.evidence_rules, { validator_warning_policy: policy });
+      const source = structuredClone(buildFixtureContestInput());
+
+      const input: RendererQualificationCharterInput = {
+        ...source,
+        evidence_rules: {
+          ...source.evidence_rules,
+          // @ts-expect-error AL-2728 exercises rejection of a list, text or flag where the charter requires a warning policy object.
+          validator_warning_policy: policy,
+        },
+      };
 
       expect(issueCodes(input)).toEqual(["charter_incomplete"]);
       expect(() => freezeRendererQualificationCharter(input)).toThrow(

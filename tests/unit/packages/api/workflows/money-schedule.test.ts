@@ -5,7 +5,7 @@ import {
   isObjectValue,
 } from "../../../../../packages/auth/guards";
 import { z } from "zod";
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   MONEY_SCHEDULE_PARTS,
   PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -29,33 +29,94 @@ import {
   paymentStateFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
-const adminClient = vi.hoisted(() => ({
-  rpc: vi.fn(
-    (
-      fn: string,
-    ): { abortSignal: (signal: AbortSignal) => Promise<RpcResult> } => {
-      const pending = Promise.resolve(
-        fn === "money_due_work"
-          ? { data: [], error: null }
-          : { data: null, error: { message: "unexpected" } },
-      );
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+});
 
-      return Object.assign(pending, { abortSignal: () => pending });
-    },
-  ),
-  from: vi.fn(() => {
-    throw new Error("the money schedule reads no table");
-  }),
-}));
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+const adminClient = {
+  rpc: vi.fn<(name: string, args: JsonObject) => void>(),
+  from: vi.fn<(table: string) => void>(),
+};
+
+function databaseRequests(
+  compare?: (signal: AbortSignal | null | undefined) => void,
+) {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+
+      if (
+        !url.pathname.startsWith("/rest/v1/rpc/") ||
+        init?.method !== "POST"
+      ) {
+        adminClient.from(url.pathname);
+        throw new Error("The money schedule reads no table");
+      }
+
+      if (
+        new Headers(init.headers).get("apikey") !== "offline-workflow-fixture"
+      ) {
+        throw new Error("Expected the workflow admin client");
+      }
+
+      const name = url.pathname.slice(13);
+
+      const args = z
+        .record(z.string(), z.json())
+        .parse(await new Response(init.body).json());
+
+      adminClient.rpc(name, args);
+
+      if (compare && name === "compare_provider_payments") {
+        compare(init.signal);
+
+        return Response.json({ ok: true }, { statusText: "OK" });
+      }
+
+      if (!compare && name === "money_due_work") {
+        return Response.json([]);
+      }
+
+      if (!compare && name === "purge_intake_attempts") {
+        return Response.json({ message: "unexpected" }, { status: 400 });
+      }
+
+      throw new Error(`Unexpected money RPC ${name}`);
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const createStripeClientMock = vi.hoisted(() => vi.fn(() => ({})));
 
 vi.mock("../../../../../packages/api/src/stripe/client", () => ({
   createStripeClient: createStripeClientMock,
-}));
-
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: () => adminClient,
 }));
 
 const OP = "11111111-1111-4111-8111-111111111111";
@@ -502,6 +563,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
   it("its default runner holds an RPC-only client: one call of money_due_work and no table read (W8-R40; D-18, AL-2681 PR 2b: the purge of expired gift attempts comes first)", async () => {
     adminClient.rpc.mockClear();
     adminClient.from.mockClear();
+    databaseRequests();
 
     const step = new Proxy(
       {},
@@ -536,35 +598,31 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
       })),
     );
 
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) => {
-        if (operationId === OP) {
-          return {
-            sent: false,
-            claim: { data: null, error: { message: "claim failed" } },
-          };
-        }
-
-        if (operationId === OP2) {
-          return {
-            sent: true,
-            claim: { data: { outcome: "claimed" }, error: null },
-            attempt: 1,
-            answer: { result: "succeeded" },
-            report: { data: null, error: { message: "report failed" } },
-          };
-        }
-
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) => {
+      if (operationId === OP) {
         return {
           sent: false,
-          claim: { data: { outcome: "not_due" }, error: null },
+          claim: { data: null, error: { message: "claim failed" } },
         };
-      },
-    );
+      }
 
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, rpc),
-    );
+      if (operationId === OP2) {
+        return {
+          sent: true,
+          claim: { data: { outcome: "claimed" }, error: null },
+          attempt: 1,
+          answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+          report: { data: null, error: { message: "report failed" } },
+        };
+      }
+
+      return {
+        sent: false,
+        claim: { data: { outcome: "not_due" }, error: null },
+      };
+    });
+
+    const result = await runMoneySchedule(deps({ runOperation }, rpc));
 
     expect(result.parts[0]).toMatchObject({
       part: "worker",
@@ -714,14 +772,17 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
     let now = 0;
     const budgets: (number | undefined)[] = [];
 
-    const runOperation = vi.fn(async (input: { budgetMs?: number }) => {
+    const runOperation = vi.fn<RunOperation>(async (input) => {
       budgets.push(input.budgetMs);
       now += 31_000;
 
       return {
         sent: true,
         claim: { data: { outcome: "claimed" }, error: null },
-      } as never;
+        attempt: 1,
+        answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+        report: linked(),
+      };
     });
 
     const result = await runMoneySchedule(
@@ -1772,20 +1833,19 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       return await rpc(fn, args);
     });
 
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) => {
-        order.push(`send:${operationId}`);
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) => {
+      order.push(`send:${operationId}`);
 
-        return {
-          sent: true,
-          claim: { data: { outcome: "claimed" }, error: null },
-        };
-      },
-    );
+      return {
+        sent: true,
+        claim: { data: { outcome: "claimed" }, error: null },
+        attempt: 1,
+        answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+        report: linked(),
+      };
+    });
 
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, traced),
-    );
+    const result = await runMoneySchedule(deps({ runOperation }, traced));
 
     expect(runOperation).toHaveBeenCalledOnce();
     const firstCall1 = runOperation.mock.calls[0];
@@ -3022,12 +3082,10 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     adminClient.rpc.mockClear();
     const signal = new AbortController().signal;
 
-    const abortSignal = vi.fn(async () => ({
-      data: { ok: true },
-      error: null,
-    }));
+    const abortSignal =
+      vi.fn<(signal: AbortSignal | null | undefined) => void>();
 
-    adminClient.rpc.mockReturnValueOnce({ abortSignal });
+    databaseRequests(abortSignal);
 
     const { scheduleRpc } =
       await import("../../../../../packages/api/src/workflows/functions/money-schedule");
@@ -3038,7 +3096,14 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
         { p_account_id: ACCOUNT_ROW },
         { signal },
       ),
-    ).resolves.toEqual({ data: { ok: true }, error: null });
+    ).resolves.toEqual({
+      data: { ok: true },
+      error: null,
+      success: true,
+      count: null,
+      status: 200,
+      statusText: "OK",
+    });
     expect(adminClient.rpc).toHaveBeenCalledWith("compare_provider_payments", {
       p_account_id: ACCOUNT_ROW,
     });

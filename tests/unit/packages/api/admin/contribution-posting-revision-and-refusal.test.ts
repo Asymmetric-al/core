@@ -1,11 +1,21 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import { administrator, callerFetch } from "./organization-funds-fixture";
 import type { Json } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
-  parsePostgrestJsonBody,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import {
   isStaleContributionErrorMessage,
@@ -19,30 +29,26 @@ import { z } from "zod";
 
 const errorAnswer = z.looseObject({ error: z.string().optional() });
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(),
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+const getAdminClient = vi.fn(() => {
+  throw new Error("Unexpected service-role client");
+});
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+aroundEach(async (run) => {
+  await runWithOperationResources({ createAuditLogger, getAdminClient }, run);
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -165,7 +171,20 @@ function tableTransport(options: {
       return Response.json({ donor_relink_mode: "suppressed" });
     }
 
-    return Response.json([]);
+    if (
+      [
+        "staged_gift_holds",
+        "contribution_adjustments",
+        "donation_crm_links",
+        "staged_gift_allocations",
+        "audit_logs",
+        "rpc/line_based_gift_lines",
+      ].includes(table)
+    ) {
+      return Response.json([]);
+    }
+
+    throw new Error(`Unexpected action table ${table}`);
   };
 }
 
@@ -331,37 +350,50 @@ function useSession(
 ) {
   vi.stubGlobal(
     "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        new Headers(init?.headers).get("authorization") !== "Bearer caller-jwt"
-      ) {
-        throw new Error("Caller session required");
-      }
+    checkedFetch(
+      callerFetch(
+        {
+          ...administrator,
+          tenantId: TENANT_ID,
+          userId: USER_ID,
+          profileId: PROFILE_ID,
+        },
+        async ({ pathname }, request) => {
+          if (
+            !pathname.startsWith("/rest/v1/rpc/") ||
+            pathname === "/rest/v1/rpc/line_based_gift_lines"
+          ) {
+            return await tables(request, {
+              method: request.method,
+              headers: request.headers,
+            });
+          }
 
-      const { pathname } = postgrestRequestUrl(input);
+          const fn = pathname.slice("/rest/v1/rpc/".length);
 
-      if (!pathname.startsWith("/rest/v1/rpc/")) {
-        return await tables(input, init);
-      }
+          if (fn === "staff_staged_gift_holds") {
+            return Response.json([]);
+          }
 
-      const fn = pathname.slice("/rest/v1/rpc/".length);
+          if (
+            fn !== "approve_and_post_staged_gift" &&
+            fn !== "relink_staged_gift_donor"
+          ) {
+            throw new Error(`Unexpected action RPC ${fn}`);
+          }
 
-      if (
-        fn !== "approve_and_post_staged_gift" &&
-        fn !== "relink_staged_gift_donor"
-      ) {
-        return Response.json([]);
-      }
+          const result = await rpc(
+            fn,
+            z.record(z.string(), z.json()).parse(await request.json()),
+          );
 
-      const result = await rpc(
-        fn,
-        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
-      );
-
-      return result.error === null
-        ? Response.json(result.data)
-        : Response.json(result.error, { status: 400 });
-    },
+          return result.error === null
+            ? Response.json(result.data)
+            : Response.json(result.error, { status: 400 });
+        },
+        "caller-jwt",
+      ),
+    ),
   );
 }
 
@@ -374,6 +406,7 @@ function postAction(body: Record<string, Json>) {
         headers: {
           "content-type": "application/json",
           authorization: "Bearer caller-jwt",
+          "x-asym-role-class": "staff",
         },
         body: JSON.stringify(body),
       },
@@ -384,28 +417,15 @@ function postAction(body: Record<string, Json>) {
 describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence refusal map", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getAuthContext.mockResolvedValue({
-      userId: USER_ID,
-      profileId: PROFILE_ID,
-      tenantId: TENANT_ID,
-      role: "admin",
-      roleClass: "staff",
-      capabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.apply_corrections",
-        "contributions.approve_corrections",
-        "contributions.request_corrections",
-      ],
-    });
-    mocks.requestScopeOf.mockReturnValue({
-      tenantId: TENANT_ID,
-      assignmentId: "assign-1",
-    });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
   });
 
   it("exposes stagedGift.updatedAt on loaded detail and changes detail.revision when staged_gifts.updated_at moves", async () => {
@@ -509,7 +529,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
 
     expect(approveWithoutRevision.status).toBe(400);
     expect(rpc).toHaveBeenCalledTimes(2);
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses executeDonorRelink when expectedRevision does not match the current canonical contribution revision", async () => {
@@ -576,6 +596,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
             headers: {
               "content-type": "application/json",
               authorization: "Bearer caller-jwt",
+              "x-asym-role-class": "staff",
             },
             body: JSON.stringify({
               contributionId: DONATION_ID,

@@ -270,10 +270,16 @@ describe("renderer qualification adapter contract", () => {
       .adapter_contract;
     expect(issueCodes(missing)).toContain("protocol_fixed_field_changed");
 
-    const extra = buildFixtureContestInput();
-    (
-      extra.adapter_contract as unknown as Record<string, unknown>
-    ).selected_renderer = "P18-R-P";
+    const source = buildFixtureContestInput();
+
+    const extra = {
+      ...source,
+      adapter_contract: {
+        ...source.adapter_contract,
+        selected_renderer: "P18-R-P",
+      },
+    };
+
     extra.adapter_contract_digest = digestRendererAdapterContract(
       extra.adapter_contract,
     );

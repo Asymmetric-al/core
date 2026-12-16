@@ -1,7 +1,16 @@
 import { isText, isTruthValue } from "../../../../../packages/auth/guards";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 
-type Row = Record<string, unknown>;
+import type { JsonObject as Row } from "@asym/database/types";
+import { z } from "zod";
+
+const scalar = z.union([
+  z.string(),
+  z.boolean(),
+  z.number(),
+  z.null(),
+  z.undefined(),
+]);
 
 export type MailWorld = {
   logs: Row[];
@@ -86,7 +95,7 @@ function sentGift(row: Row) {
 
 async function repairAnswer(world: MailWorld, row: Row): Promise<Answer> {
   const repaired =
-    WENT.has(String(row.status)) && Boolean(row.staged_gift_id)
+    WENT.has(String(scalar.parse(row.status))) && Boolean(row.staged_gift_id)
       ? await writeGift(world, row, sentGift(row), true)
       : false;
 
@@ -135,7 +144,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
     l.source_kind === r.source_kind &&
     l.source_id === r.source_id;
 
-  let key = String(r.submission_key);
+  let key = String(scalar.parse(r.submission_key));
   let resendOf = r.resend_of ?? null;
 
   const hasPrior = Boolean(resendOf);
@@ -147,14 +156,14 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
       return refuse("42501", "mail_resend_of_not_found");
     }
 
-    if (OPEN.has(String(prior.status))) {
+    if (OPEN.has(String(scalar.parse(prior.status)))) {
       return {
         data: answerOf(prior, { created: false, repaired: false }),
         error: null,
       };
     }
 
-    key = `${key}/resend/${String(prior.id)}`;
+    key = `${key}/resend/${String(scalar.parse(prior.id))}`;
   } else if (r.follow_up === true) {
     const tips = world.logs.filter(
       (l) => same(l) && !world.logs.some((n) => n.resend_of === l.id),
@@ -162,9 +171,9 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
 
     const prior = tips.at(-1);
 
-    if (prior && ENDED_FOR_FOLLOW_UP.has(String(prior.status))) {
-      key = `${key}/after/${String(prior.id)}`;
-      resendOf = String(prior.id);
+    if (prior && ENDED_FOR_FOLLOW_UP.has(String(scalar.parse(prior.status)))) {
+      key = `${key}/after/${String(scalar.parse(prior.id))}`;
+      resendOf = String(scalar.parse(prior.id));
     } else if (prior) {
       return await repairAnswer(world, prior);
     }
@@ -191,7 +200,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
 
   if (!consent.allowed) {
     status = "suppressed";
-    errorCode = String(consent.reason ?? "consent_refused");
+    errorCode = String(scalar.parse(consent.reason ?? "consent_refused"));
   } else if (r.sender_ready !== true) {
     status = "not_sent";
     errorCode = "sender_missing";
@@ -297,10 +306,11 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   const now = (world.now?.() ?? new Date()).getTime();
 
   const claimable =
-    Date.parse(String(row.requested_at)) > now - 23 * 60 * MINUTE &&
+    Date.parse(String(scalar.parse(row.requested_at))) >
+      now - 23 * 60 * MINUTE &&
     (row.status === "pending" ||
       (row.status === "submitting" &&
-        Date.parse(String(row.claimed_at)) < now - 10 * MINUTE));
+        Date.parse(String(scalar.parse(row.claimed_at))) < now - 10 * MINUTE));
 
   const unclaimed = () => ({
     data: {
@@ -352,7 +362,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
     let errorCode = "refused_after_call";
 
     if (!repeat) {
-      errorCode = String(consent.reason ?? "consent_refused");
+      errorCode = String(scalar.parse(consent.reason ?? "consent_refused"));
     }
 
     await writeLog(world, row, {
@@ -408,7 +418,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
 
   if (
     !["sent", "failed", "uncertain", "unknown", "preflight_failed"].includes(
-      String(outcome),
+      String(scalar.parse(outcome)),
     )
   ) {
     return refuse("22023", "mail_outcome_invalid");
@@ -521,7 +531,7 @@ async function repair(world: MailWorld, args: Row): Promise<Answer> {
       l.purpose === args.p_purpose &&
       l.staged_gift_id === args.p_gift_id &&
       l.source_id === args.p_source_id &&
-      WENT.has(String(l.status)),
+      WENT.has(String(scalar.parse(l.status))),
   );
 
   const row = sent.at(-1);
@@ -602,7 +612,10 @@ export async function mailRpc(
 
     case "mail_suppression_key":
     case "normalize_email": {
-      return { data: String(args.raw).trim().toLowerCase(), error: null };
+      return {
+        data: String(scalar.parse(args.raw)).trim().toLowerCase(),
+        error: null,
+      };
     }
 
     case "login_ids_at_address": {

@@ -1,3 +1,4 @@
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -60,19 +61,106 @@ function donorReader<Row extends JsonObject>(
   return { client, calls: tables.calls };
 }
 
-function createSingleChainMock(result: {
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+function lookupClient(result: {
   data: { id: string } | null;
   error: { message: string } | null;
 }) {
-  const single = vi.fn().mockResolvedValue(result);
-  const eq = vi.fn().mockReturnThis();
-  const select = vi.fn().mockReturnThis();
-  const query = { select, eq, single };
-  const from = vi.fn().mockReturnValue(query);
-  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  const supabase = { from, rpc };
+  const select = vi.fn<(columns: string) => void>();
+  const eq = vi.fn<(column: string, value: string) => void>();
+  const single = vi.fn();
+  const members = memberPages([memberRow({ profileId: "profile-404" })]);
 
-  return { supabase, from, query, select, eq, single, rpc };
+  const supabase = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (
+        pathname === "/rest/v1/rpc/tenant_member_profiles" &&
+        init?.method === "POST"
+      ) {
+        const args = jsonObjectSchema.parse(
+          await new Response(init.body).json(),
+        );
+
+        const { data } = await members("tenant_member_profiles", args);
+
+        return Response.json(data);
+      }
+
+      const columns = searchParams.get("select");
+
+      if (!columns) {
+        throw new Error("Missing selection");
+      }
+
+      select(columns);
+
+      if (
+        pathname === "/rest/v1/rpc/missionary_own_workspace_record" &&
+        init?.method === "POST"
+      ) {
+        return Response.json([result.data]);
+      }
+
+      if (
+        pathname !== "/rest/v1/profiles" ||
+        init?.method !== "GET" ||
+        new Headers(init.headers).get("accept") !==
+          "application/vnd.pgrst.object+json"
+      ) {
+        throw new Error(`Unexpected profile lookup ${pathname}`);
+      }
+
+      for (const [key, value] of searchParams) {
+        if (key === "select") {
+          continue;
+        }
+
+        if (!value.startsWith("eq.")) {
+          throw new Error(`Unexpected profile filter ${key}`);
+        }
+
+        eq(key, value.slice(3));
+      }
+
+      single();
+
+      return Response.json(result.error ?? result.data, {
+        status: result.error ? 400 : 200,
+        statusText: result.error ? "Bad Request" : "OK",
+      });
+    }),
+  );
+
+  return {
+    supabase,
+    select,
+    eq,
+    single,
+    from: vi.spyOn(supabase, "from"),
+    rpc: vi.spyOn(supabase, "rpc"),
+  };
 }
 
 /**
@@ -102,14 +190,17 @@ describe("api/shared/queries", () => {
   // membership again and filters profiles on user_id alone.
   it("returns the signed-in person's profile id by login, reading no membership again", async () => {
     const result = { data: { id: "profile-1" }, error: null };
-    const mock = createSingleChainMock(result);
+    const mock = lookupClient(result);
 
-    const response = await findProfileByUserId(
-      mock.supabase as never,
-      "user-1",
-    );
+    const response = await findProfileByUserId(mock.supabase, "user-1");
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      success: true,
+      count: null,
+      status: 200,
+      statusText: "OK",
+    });
     expect(mock.rpc).not.toHaveBeenCalled();
     expect(mock.from).toHaveBeenCalledWith("profiles");
     expect(mock.select).toHaveBeenCalledWith("id");
@@ -119,18 +210,21 @@ describe("api/shared/queries", () => {
 
   it("returns null data when profile is not found", async () => {
     const result = { data: null, error: { message: "No rows found" } };
-    const mock = createSingleChainMock(result);
-    mock.rpc.mockImplementation(
-      memberPages([memberRow({ profileId: "profile-404" })]),
-    );
+    const mock = lookupClient(result);
 
     const response = await findProfileById(
-      mock.supabase as never,
+      mock.supabase,
       "profile-404",
       "tenant-1",
     );
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      success: false,
+      count: null,
+      status: 400,
+      statusText: "Bad Request",
+    });
     expect(mock.rpc).toHaveBeenCalledWith(
       ...memberRead({ p_profile_ids: ["profile-404"] }),
     );
@@ -286,15 +380,20 @@ describe("api/shared/queries", () => {
 
   it("reads the caller's worker row through caller-token missionary_own_workspace_record (AL-2677 WP4b Wave 2A)", async () => {
     const result = { data: { id: "missionary-1" }, error: null };
-    const mock = createSingleChainMock(result);
+    const mock = lookupClient(result);
 
-    mock.rpc.mockReturnValue({ ...mock.query, maybeSingle: mock.single });
-    const response = await findWorkspaceRecord(mock.supabase as never);
+    const response = await findWorkspaceRecord(mock.supabase);
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      success: true,
+      count: null,
+      status: 200,
+      statusText: "",
+    });
     expect(mock.rpc).toHaveBeenCalledWith("missionary_own_workspace_record");
     expect(mock.select).toHaveBeenCalledWith(
-      "id, bio, tagline, location, phone, cover_url, social_links",
+      "id,bio,tagline,location,phone,cover_url,social_links",
     );
   });
 });

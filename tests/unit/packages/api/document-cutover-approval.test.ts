@@ -499,6 +499,7 @@ describe("approval re-derives safety from primitive evidence", () => {
         approval: goApproval(),
         authorization: {
           owners: [{ id: OWNER.ownerId, role: "other_role" }],
+          // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 verifies that legacy #2066 IDs cannot override a role mismatch under #2067.
           allowedOwnerIds: [OWNER.ownerId],
         },
         store,
@@ -511,7 +512,11 @@ describe("approval re-derives safety from primitive evidence", () => {
         assessment,
         owner: OWNER,
         approval: goApproval(),
-        authorization: { owners: [], allowedOwnerIds: [OWNER.ownerId] },
+        authorization: {
+          owners: [],
+          // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 verifies that legacy #2066 IDs cannot override an empty owners list under #2067.
+          allowedOwnerIds: [OWNER.ownerId],
+        },
         store,
       }),
     ).rejects.toMatchObject({ code: "owner_unauthorized" });

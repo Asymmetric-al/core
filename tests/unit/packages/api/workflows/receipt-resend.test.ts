@@ -8,7 +8,7 @@ import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMAIL_CONSENT_RULE_VERSION } from "../../../../../packages/api/src/email/consent";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
 import {
@@ -18,18 +18,20 @@ import {
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
-const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
+const sendEmailMock = vi.fn<MailDependencies["sendEmail"]>();
 
-vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/email")>()),
-  sendEmail: sendEmailMock,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: () => {
-    throw new Error("each test passes its own client");
-  },
-}));
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "12121212-1212-4212-8212-121212121212";
@@ -95,78 +97,82 @@ function fakeClient(
   const rpcs: [string, DispatchArgs][] = [];
   const reads: string[] = [];
 
-  const client = createFakeSupabaseClient(async (input, init) => {
-    const { pathname, searchParams } = postgrestRequestUrl(input);
-    const table = pathname.slice("/rest/v1/".length);
+  const client = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = pathname.slice("/rest/v1/".length);
 
-    if (table.startsWith("rpc/")) {
-      const fn = table.slice(4);
-      const args = await parsePostgrestJsonBody(init, jsonObjectSchema);
-      rpcs.push([fn, args]);
+      if (table.startsWith("rpc/")) {
+        const fn = table.slice(4);
+        const args = await parsePostgrestJsonBody(init, jsonObjectSchema);
+        rpcs.push([fn, args]);
 
-      if (fn === "record_workflow_dispatch_outcome") {
-        const result = recordOutcome(
-          tables.workflow_dispatch_requests ?? [],
-          args,
-        );
+        if (fn === "record_workflow_dispatch_outcome") {
+          const result = recordOutcome(
+            tables.workflow_dispatch_requests ?? [],
+            args,
+          );
 
-        return result.error
-          ? Response.json(result.error, { status: 400 })
-          : Response.json(result.data);
-      }
-
-      if (fn in answers) {
-        return Response.json(answers[fn]);
-      }
-
-      return Response.json({ message: `unexpected ${fn}` }, { status: 400 });
-    }
-
-    reads.push(table);
-
-    if (init?.method !== "GET") {
-      throw new Error(`unexpected write to ${table}`);
-    }
-
-    const query = strict.from(table);
-
-    for (const [column, value] of searchParams) {
-      if (column === "select") {
-        query.select(value);
-      } else if (column === "order") {
-        for (const sort of value.split(",")) {
-          const [key, direction] = sort.split(".");
-
-          if (!key) {
-            throw new Error("Missing receipt order column");
-          }
-
-          query.order(key, { ascending: direction !== "desc" });
+          return result.error
+            ? Response.json(result.error, { status: 400 })
+            : Response.json(result.data);
         }
-      } else if (column === "limit") {
-        query.limit(Number(value));
-      } else if (value.startsWith("eq.")) {
-        query.eq(column, value.slice(3));
-      } else if (value.startsWith("in.(")) {
-        query.in(column, value.slice(4, -1).split(","));
-      } else if (value === "is.null") {
-        query.is(column, null);
-      } else {
-        throw new Error(`Unexpected receipt filter ${column}`);
+
+        if (fn in answers) {
+          return Response.json(answers[fn]);
+        }
+
+        throw new Error(`Unexpected resend RPC ${fn}`);
       }
-    }
 
-    if (
-      new Headers(init.headers).get("accept") ===
-      "application/vnd.pgrst.object+json"
-    ) {
-      query.single();
-    }
+      reads.push(table);
 
-    const { data, error } = await query;
+      if (init?.method !== "GET") {
+        throw new Error(`unexpected write to ${table}`);
+      }
 
-    return error ? Response.json(error, { status: 400 }) : Response.json(data);
-  });
+      const query = strict.from(table);
+
+      for (const [column, value] of searchParams) {
+        if (column === "select") {
+          query.select(value);
+        } else if (column === "order") {
+          for (const sort of value.split(",")) {
+            const [key, direction] = sort.split(".");
+
+            if (!key) {
+              throw new Error("Missing receipt order column");
+            }
+
+            query.order(key, { ascending: direction !== "desc" });
+          }
+        } else if (column === "limit") {
+          query.limit(Number(value));
+        } else if (value.startsWith("eq.")) {
+          query.eq(column, value.slice(3));
+        } else if (value.startsWith("in.(")) {
+          query.in(column, value.slice(4, -1).split(","));
+        } else if (value === "is.null") {
+          query.is(column, null);
+        } else {
+          throw new Error(`Unexpected receipt filter ${column}`);
+        }
+      }
+
+      if (
+        new Headers(init.headers).get("accept") ===
+        "application/vnd.pgrst.object+json"
+      ) {
+        query.single();
+      }
+
+      const { data, error } = await query;
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    }),
+  );
 
   return { client, rpcs, reads };
 }
@@ -370,6 +376,14 @@ const providerCalls = () => sendEmailMock.mock.calls.length;
 
 beforeEach(() => {
   sendEmailMock.mockReset();
+});
+
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("the receipt resend worker", () => {
