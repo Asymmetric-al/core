@@ -1,5 +1,7 @@
 "use client";
 
+import { runDetached } from "../../_lib/route-guards";
+
 import {
   ImportRequestError,
   importApi,
@@ -47,10 +49,6 @@ import {
 } from "./import-model";
 
 import type { ImportRowError, Status, Summary } from "@asym/database/types";
-
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ImportRequestError ? error.message : fallback;
-}
 
 const importTable = {
   enableRowSelection: false,
@@ -202,7 +200,11 @@ function RejectedRows({
 
       setMore((current) => [...current, ...page.errors]);
     } catch (error) {
-      setFailure(messageOf(error, "More rejected rows could not be read."));
+      setFailure(
+        error instanceof ImportRequestError
+          ? error.message
+          : "More rejected rows could not be read.",
+      );
     } finally {
       setLoading(false);
     }
@@ -234,7 +236,7 @@ function RejectedRows({
           className="self-start"
           disabled={loading}
           onClick={() => {
-            void loadMore();
+            runDetached(loadMore());
           }}
         >
           Show more rejected rows
@@ -286,10 +288,16 @@ function ReasonAction({
       queryClient.setQueryData(queryKey, next);
       setReason("");
     } catch (error_) {
-      setError(messageOf(error_, "The import could not be changed."));
-      void queryClient.invalidateQueries({
-        queryKey: importBatchQueryKey(batchId),
-      });
+      setError(
+        error_ instanceof ImportRequestError
+          ? error_.message
+          : "The import could not be changed.",
+      );
+      runDetached(
+        queryClient.invalidateQueries({
+          queryKey: importBatchQueryKey(batchId),
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -300,7 +308,7 @@ function ReasonAction({
       noValidate
       className="flex flex-col gap-3"
       onSubmit={(event) => {
-        void submit(event);
+        runDetached(submit(event));
       }}
     >
       <Field data-invalid={error ? true : undefined}>

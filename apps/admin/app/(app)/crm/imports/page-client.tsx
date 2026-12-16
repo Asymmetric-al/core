@@ -1,5 +1,7 @@
 "use client";
 
+import { runDetached } from "../../_lib/route-guards";
+
 import {
   TenantLink as Link,
   useRoutePathname as usePathname,
@@ -151,7 +153,7 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
           noValidate
           className="flex flex-col gap-5"
           onSubmit={(event) => {
-            void submit(event);
+            runDetached(submit(event));
           }}
         >
           <Field data-invalid={sourceError ? true : undefined}>
@@ -226,7 +228,7 @@ export function BatchView({
             <Button
               variant="outline"
               onClick={() => {
-                void batch.refetch();
+                runDetached(batch.refetch());
               }}
             >
               Try again

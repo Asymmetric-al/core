@@ -200,13 +200,7 @@ function isImportDecimal(value: string): value is Intl.StringNumericLiteral {
   return /^\d+(?:\.\d+)?$/.test(value);
 }
 
-export function formatImportTotal(
-  key: string,
-  amount: string,
-): {
-  entity: string;
-  amount: string;
-} {
+export function formatImportTotal(key: string, amount: string) {
   const [entity = "", currency = ""] = key.split("/");
   const digits = minorDigits(currency.toUpperCase());
 

@@ -9,7 +9,7 @@ import type {
   CommitImportArgs,
   ImportApi,
   ImportBatchState,
-  ImportPostMethod,
+  ImportPostRequest,
   IssueImportUploadArgs,
   ReadImportBatchArgs,
   ResumeImportArgs,
@@ -122,8 +122,7 @@ async function readAnswer<T>(
 }
 
 async function post<T>(
-  method: ImportPostMethod,
-  args: unknown,
+  request: ImportPostRequest,
   schema: z.ZodType<T>,
 ): Promise<T> {
   const response = await ownApiFetch(IMPORTS_API_PATH, {
@@ -132,7 +131,7 @@ async function post<T>(
       accept: "application/json",
       "content-type": "application/json",
     },
-    body: JSON.stringify({ method, args }),
+    body: JSON.stringify(request),
   });
 
   return await readAnswer(response, schema);
@@ -154,16 +153,16 @@ async function readImportBatch(args: ReadImportBatchArgs): Promise<Status> {
 
 export const importApi: ImportApi = {
   issue_import_upload: (args: IssueImportUploadArgs) =>
-    post("issue_import_upload", args, signedUploadSchema),
+    post({ method: "issue_import_upload", args }, signedUploadSchema),
   start_import_dry_run: (args: StartImportDryRunArgs) =>
-    post("start_import_dry_run", args, statusSchema),
+    post({ method: "start_import_dry_run", args }, statusSchema),
   read_import_batch: readImportBatch,
   commit_import: (args: CommitImportArgs) =>
-    post("commit_import", args, statusSchema),
+    post({ method: "commit_import", args }, statusSchema),
   reverse_import: (args: ReverseImportArgs) =>
-    post("reverse_import", args, statusSchema),
+    post({ method: "reverse_import", args }, statusSchema),
   resume_import: (args: ResumeImportArgs) =>
-    post("resume_import", args, statusSchema),
+    post({ method: "resume_import", args }, statusSchema),
 };
 
 function isImportUploadAddress(address: string): boolean {

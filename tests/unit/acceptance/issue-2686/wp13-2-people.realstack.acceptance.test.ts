@@ -280,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
 
       ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
 
-      return stageRows(t, batch_id, rows, eof);
+      return await stageRows(t, batch_id, rows, eof);
     }
 
     async function stageRows(
