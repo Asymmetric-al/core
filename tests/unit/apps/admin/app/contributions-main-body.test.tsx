@@ -548,6 +548,66 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
 
+  it("omits an unresolved receipt copy from a confirmed bulk resend", async () => {
+    const fetchMock = stubBatchFetch();
+    const accepted = "11111111-1111-4111-8111-111111111117";
+    const unknown = "11111111-1111-4111-8111-111111111118";
+
+    const sent = makeContribution({
+      receiptStatus: "sent",
+      receiptSent: true,
+      receiptState: {
+        state: "sent",
+        factsVersion: 2,
+        receiptNumber: 7,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: null,
+        attemptId: accepted,
+      },
+    });
+
+    const unresolved = makeContribution({
+      id: "00000000-0000-4000-8000-000000000002",
+      stagedGiftId: "00000000-0000-4000-8000-000000000102",
+      receiptStatus: "sent",
+      receiptSent: true,
+      receiptState: {
+        state: "unknown",
+        factsVersion: 2,
+        receiptNumber: 8,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: "outcome_unknown",
+        attemptId: unknown,
+        previouslyAccepted: true,
+      },
+    });
+
+    const view = renderMainBody([sent, unresolved]);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
+    const dialog = await view.findByRole("alertdialog");
+
+    expect(within(dialog).getByText(/delivery unknown/i)).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: /send another copy for 1 gift that already has a receipt/i,
+      }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resend receipts" }),
+    );
+    await waitFor(() => expect(sentTokens(fetchMock)).toHaveLength(1));
+    expect(sentTokens(fetchMock)[0]?.records).toEqual([
+      expect.objectContaining({
+        id: sent.id,
+        expectedFactsVersion: 2,
+        resendOf: accepted,
+      }),
+    ]);
+  });
+
   it("includes the reviewed receipt and version once the admin chooses to resend it", async () => {
     const fetchMock = stubBatchFetch();
     const parent = "11111111-1111-4111-8111-111111111119";

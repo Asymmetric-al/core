@@ -395,6 +395,51 @@ describe("planBulkReceipt", () => {
     ]);
   });
 
+  it.each([
+    ["unknown", "sent"],
+    ["unknown", "failed"],
+    ["queued", "pending"],
+    ["sending", "sent"],
+    ["not_due", "not_sent"],
+  ] as const)(
+    "excludes %s delivery even when the gift shows %s and staff approve copies",
+    (state, receiptStatus) => {
+      const blocked = postedGift({
+        id: "pending-review",
+        receiptStatus,
+        receiptSent: receiptStatus === "sent",
+        receiptState: {
+          state,
+          reason: state === "unknown" ? "outcome_unknown" : null,
+          factsVersion: 2,
+          receiptNumber: 7,
+          attemptedAt: null,
+          nextAttemptAt: null,
+          attemptId: "11111111-1111-4111-8111-111111111119",
+          ...(state === "unknown" && receiptStatus === "sent"
+            ? { previouslyAccepted: true as const }
+            : {}),
+        },
+      });
+
+      const first = postedGift({ id: "ready" });
+
+      const accepted = postedGift({
+        id: "confirmed",
+        receiptStatus: "sent",
+        receiptSent: true,
+      });
+
+      const plan = planBulkReceipt([blocked, first, accepted]);
+
+      expect(plan.skippedCount).toBe(1);
+      expect(plan.skipped[0]?.count).toBe(1);
+      expect(plan.skipped[0]?.reason).toBeTruthy();
+      expect(bulkReceiptRowsToSend(plan, false)).toEqual([first]);
+      expect(bulkReceiptRowsToSend(plan, true)).toEqual([first, accepted]);
+    },
+  );
+
   it("keeps gifts whose receipt was already sent apart from first sends", () => {
     const fresh = postedGift({ id: "fresh" });
 
