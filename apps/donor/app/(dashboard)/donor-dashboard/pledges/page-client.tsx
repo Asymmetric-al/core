@@ -26,6 +26,8 @@ import { useRef } from "react";
 
 import { todayDateInputValue } from "@/lib/dates";
 
+import { MonthlyGifts } from "./recurring-controls";
+
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
 
@@ -417,16 +419,8 @@ export default function DonorPledgesPage() {
     );
   }
 
-  return (
-    <div
-      ref={pageRef}
-      className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-20"
-    >
-      <PageHeader
-        title="Recurring gifts"
-        description="Gifts that repeat on a schedule."
-      />
-
+  const previous = (
+    <>
       <div className="grid text-sm text-muted-foreground">
         <span aria-hidden="true" className="invisible col-start-1 row-start-1">
           {BILLING_UNAVAILABLE_SENTENCE}
@@ -446,6 +440,28 @@ export default function DonorPledgesPage() {
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
       {body}
+    </>
+  );
+
+  const donorId = snapshot.data?.donor?.id;
+
+  return (
+    <div
+      ref={pageRef}
+      className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-20"
+    >
+      <PageHeader
+        title="Recurring gifts"
+        description="Gifts that repeat on a schedule."
+      />
+
+      {donorId ? (
+        <MonthlyGifts donorId={donorId} hasLegacy={gifts.length > 0}>
+          {previous}
+        </MonthlyGifts>
+      ) : (
+        previous
+      )}
     </div>
   );
 }

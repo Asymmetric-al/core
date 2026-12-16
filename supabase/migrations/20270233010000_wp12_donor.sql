@@ -1,0 +1,409 @@
+-- AL-2685 / AL-2671. Linked donors manage their own monthly gifts on their own sign-in.
+-- EXPAND-EXCEPTION: replace only the six unused raising stubs and their wrappers with caller-scoped donor commands of the same signatures. issue=AL-2685
+-- Locks: catalog objects only during installation. No table rewrite or change to existing gifts.
+-- The previous application reads pledges and calls none of the stubs.
+--
+-- Read-only check:
+-- Check begins
+-- SELECT has_function_privilege('authenticated','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE')
+--    AND NOT has_function_privilege('service_role','public.cancel_recurring(uuid,uuid,integer,text)','EXECUTE')
+--    AND to_regprocedure('tenant_guard.cancel_recurring(uuid,uuid,integer,text)') IS NULL;
+-- Check ends
+-- Expected: true.
+--
+-- Down: revert the portal first. Before live commitments run rollback_20270233010000_wp12_donor.sql
+-- as the migrating role. With live commitments retain the commands and repair forward.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP FUNCTION public.donor_recurring_commitments(uuid, integer);
+DROP FUNCTION tenant_guard.donor_recurring_commitments(uuid, integer);
+DROP FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text);
+DROP FUNCTION tenant_guard.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text);
+DROP FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer);
+DROP FUNCTION tenant_guard.prepare_recurring_pm_setup(uuid, uuid, integer);
+DROP FUNCTION public.attach_recurring_setup(uuid, uuid, text);
+DROP FUNCTION tenant_guard.attach_recurring_setup(uuid, uuid, text);
+DROP FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text);
+DROP FUNCTION tenant_guard.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text);
+DROP FUNCTION public.cancel_recurring(uuid, uuid, integer, text);
+DROP FUNCTION tenant_guard.cancel_recurring(uuid, uuid, integer, text);
+
+CREATE FUNCTION private.recurring_donor(p_tenant uuid, p_user_id uuid)
+RETURNS uuid LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_donor uuid;
+BEGIN
+  IF private.share_lock_tenant(p_tenant) IS DISTINCT FROM 'active'
+     OR NOT private.lock_donor_assignment(p_tenant,p_user_id) THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  SELECT d.id INTO STRICT v_donor
+    FROM public.account_links a JOIN public.donors d ON d.tenant_id=a.tenant_id AND d.party_id=a.party_id
+    WHERE a.tenant_id=p_tenant AND a.user_id=p_user_id;
+  RETURN v_donor;
+END;
+$$;
+
+CREATE FUNCTION private.recurring_next_date(p_tenant uuid, p_cohort uuid)
+RETURNS date LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  WITH epoch AS (
+    SELECT anchor_day, anchor_date, (now() AT TIME ZONE giving_tz)::date AS today
+    FROM public.recurring_schedule_epochs
+    WHERE tenant_id=p_tenant AND cohort_id=p_cohort ORDER BY epoch_num DESC LIMIT 1
+  )
+  SELECT min(due) FROM epoch CROSS JOIN LATERAL (
+    SELECT least(m::date + (anchor_day-1), (m + interval '1 month')::date - 1) AS due
+    FROM generate_series(date_trunc('month',today::timestamp),date_trunc('month',today::timestamp)+interval '2 months',interval '1 month') m
+  ) dates WHERE due>today AND due>anchor_date
+$$;
+
+CREATE FUNCTION private.lock_recurring_cohort(p_tenant uuid, p_user_id uuid, p_group uuid)
+RETURNS public.recurring_cohorts LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_donor uuid;
+  c public.recurring_cohorts;
+  v_binding text;
+BEGIN
+  v_donor := private.recurring_donor(p_tenant,p_user_id);
+  SELECT b.status INTO STRICT v_binding
+    FROM public.payment_account_bindings b
+    JOIN public.recurring_groups g ON g.tenant_id=b.tenant_id AND g.binding_id=b.id
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND g.donor_id=v_donor AND NOT g.needs_proof
+    FOR SHARE OF b;
+  SELECT c1.* INTO STRICT c FROM public.recurring_groups g
+    JOIN public.recurring_cohorts c1 ON c1.tenant_id=g.tenant_id AND c1.group_id=g.id
+      AND c1.binding_id=g.binding_id AND c1.provider_account_id=g.provider_account_id AND c1.livemode=g.livemode
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND g.donor_id=v_donor AND NOT g.needs_proof
+    FOR UPDATE OF g,c1;
+  IF v_binding='disconnected' OR c.ctrl_state<>'managed' OR c.livemode THEN
+    RAISE EXCEPTION 'Payment account unavailable' USING ERRCODE='55000';
+  END IF;
+  RETURN c;
+END;
+$$;
+
+CREATE FUNCTION private.queue_recurring_change(p_tenant uuid, p_user_id uuid, p_group uuid, p_rev integer, p_key text, p_kind text, p_change jsonb)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  g public.recurring_groups;
+  c public.recurring_cohorts;
+  op public.recurring_provider_ops;
+  v_key text;
+  v_request jsonb;
+  v_sub text;
+  v_leg uuid;
+  v_idem text;
+  v_term integer;
+  v_effective date;
+  v_total bigint;
+  v_fee bigint;
+  v_item jsonb;
+  v_line uuid;
+  v_setup uuid;
+  v_answer jsonb;
+BEGIN
+  c := private.lock_recurring_cohort(p_tenant,p_user_id,p_group);
+  SELECT * INTO STRICT g FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group;
+  IF p_key IS NULL OR length(btrim(p_key)) NOT BETWEEN 1 AND 200 OR p_rev IS NULL THEN
+    RAISE EXCEPTION 'Missing request key or revision' USING ERRCODE='22023';
+  END IF;
+  v_key := encode(sha256(convert_to(p_user_id::text||':'||p_key,'UTF8')),'hex');
+  v_request := jsonb_build_object('revision',p_rev+1,'change',p_change);
+  SELECT * INTO op FROM public.recurring_provider_ops
+    WHERE tenant_id=p_tenant AND cohort_id=c.id AND key_digest=v_key;
+  IF FOUND THEN
+    IF op.request_kind<>p_kind OR (op.req_params->'change') IS DISTINCT FROM p_change
+       OR (op.req_params->>'revision')::integer IS DISTINCT FROM p_rev+1 THEN
+      RAISE EXCEPTION 'Request key reused' USING ERRCODE='40001';
+    END IF;
+  ELSE
+    IF g.revision<>p_rev OR g.status NOT IN ('active','past_due') THEN
+      RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
+    END IF;
+    SELECT id,sub_id INTO STRICT v_leg,v_sub FROM public.recurring_execution_legs
+      WHERE tenant_id=p_tenant AND cohort_id=c.id AND is_current AND sub_id IS NOT NULL
+        AND provider_account_id=c.provider_account_id AND livemode=c.livemode;
+    v_idem := 'rec:'||p_group;
+    v_request := v_request || jsonb_build_object('sub_id',v_sub);
+    IF p_kind='update_item_amount' THEN
+      v_line := (p_change->>'line_id')::uuid;
+      v_fee := (p_change->>'fee')::bigint;
+      v_effective := private.recurring_next_date(p_tenant,c.id);
+      SELECT max(term_rev)+1 INTO v_term FROM public.recurring_line_terms WHERE tenant_id=p_tenant AND group_id=p_group;
+      WITH latest AS (
+        SELECT DISTINCT ON (l.id) l.id,l.is_fee_cover,l.fund_id,l.missionary_id,t.version_num,
+          CASE WHEN l.is_fee_cover THEN v_fee WHEN l.id=v_line THEN (p_change->>'cents')::bigint ELSE t.amount_cents END AS amount,
+          b.item_id
+        FROM public.recurring_lines l
+        JOIN public.recurring_line_terms t ON t.tenant_id=l.tenant_id AND t.group_id=l.group_id AND t.line_id=l.id
+        LEFT JOIN public.recurring_item_bindings b ON b.tenant_id=l.tenant_id AND b.line_id=l.id AND b.leg_id=v_leg AND b.is_current
+        WHERE l.tenant_id=p_tenant AND l.group_id=p_group AND l.status='active'
+        ORDER BY l.id,t.version_num DESC
+      ), changed AS (
+        INSERT INTO public.recurring_line_terms
+          (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind,by_user_id)
+        SELECT p_tenant,p_group,id,v_term,version_num+1,fund_id,missionary_id,is_fee_cover,amount,v_effective,'donor',p_user_id
+          FROM latest WHERE (id=v_line AND NOT is_fee_cover OR is_fee_cover AND g.cover_fees)
+            AND item_id IS NOT NULL AND amount BETWEEN 1 AND 99999999
+        RETURNING line_id,amount_cents,is_fee_cover
+      )
+      SELECT (SELECT sum(amount) FROM latest WHERE NOT is_fee_cover),
+        jsonb_agg(jsonb_build_object('item_id',l.item_id,'line_id',x.line_id,'amount_cents',x.amount_cents) ORDER BY x.is_fee_cover)
+        INTO v_total,v_item FROM changed x JOIN latest l ON l.id=x.line_id;
+      IF v_effective IS NULL OR v_fee IS DISTINCT FROM (CASE WHEN g.cover_fees THEN round((v_total+30)/0.971)::bigint-v_total ELSE 0 END)
+         OR v_total+v_fee NOT BETWEEN 50 AND 99999999 OR jsonb_array_length(v_item) IS DISTINCT FROM (CASE WHEN g.cover_fees THEN 2 ELSE 1 END) THEN
+        RAISE EXCEPTION 'Invalid monthly amount or line' USING ERRCODE='22023';
+      END IF;
+      v_idem := v_idem||':rev:'||(p_rev+1)||':update_amount';
+      v_request := v_request||jsonb_build_object('items',v_item,'currency',g.currency,'term_rev',v_term,
+        'effective_date',v_effective,'new_total_cents',v_total+v_fee,'proration_behavior','none');
+    ELSIF p_kind='set_payment_method' THEN
+      v_setup := (p_change->>'setup_id')::uuid;
+      UPDATE public.recurring_pm_setups SET status='applied',updated_at=now()
+        WHERE tenant_id=p_tenant AND id=v_setup AND cohort_id=c.id AND binding_id=c.binding_id
+          AND provider_account_id=c.provider_account_id AND livemode=c.livemode AND customer_id=c.customer_id
+          AND req_user_id=p_user_id AND status='created' AND setup_intent_id=p_change->>'setup_intent_id'
+          AND created_at>now()-interval '1 hour';
+      IF NOT FOUND OR (p_change->>'pm_id' ~ '^pm_[a-zA-Z0-9]+$') IS NOT TRUE THEN
+        RAISE EXCEPTION 'Unknown card setup' USING ERRCODE='P0002';
+      END IF;
+      v_idem := v_idem||':pm:'||v_setup||':set_pm';
+      v_request := v_request||p_change||jsonb_build_object('proration_behavior','none');
+    ELSIF p_kind='cancel_subscription' THEN
+      UPDATE public.recurring_groups SET cancel_at=now(),cancel_kind='donor',cancel_user_id=p_user_id,status='stop_pending'
+        WHERE tenant_id=p_tenant AND id=p_group;
+      v_idem := v_idem||':cancel';
+      v_request := v_request||jsonb_build_object('invoice_now',false,'prorate',false);
+    ELSE
+      RAISE EXCEPTION 'Invalid operation' USING ERRCODE='22023';
+    END IF;
+    UPDATE public.recurring_groups SET revision=revision+1,updated_at=now() WHERE tenant_id=p_tenant AND id=p_group;
+    UPDATE public.recurring_cohorts SET cohort_rev=cohort_rev+1,updated_at=now() WHERE tenant_id=p_tenant AND id=c.id;
+    INSERT INTO public.recurring_provider_ops
+      (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,idem_key,key_digest,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+    SELECT p_tenant,p_group,c.id,coalesce(max(cohort_seq),0)+1,c.binding_id,c.provider_account_id,c.livemode,
+      p_kind,v_idem,v_key,v_request,encode(sha256(convert_to(v_request::text,'UTF8')),'hex'),'queued',0,8,now(),false
+    FROM public.recurring_provider_ops WHERE tenant_id=p_tenant AND cohort_id=c.id
+    RETURNING * INTO op;
+  END IF;
+  v_answer := jsonb_build_object('outcome',op.status,'group_id',p_group,'revision',p_rev+1,'op_id',op.id);
+  IF p_kind='update_item_amount' THEN
+    RETURN v_answer||jsonb_build_object('term_rev',op.req_params->'term_rev','effective_date',op.req_params->'effective_date','new_total_cents',op.req_params->'new_total_cents');
+  ELSIF p_kind='cancel_subscription' THEN
+    RETURN v_answer||jsonb_build_object('status',CASE WHEN g.status='cancelled' THEN 'cancelled' ELSE 'stop_pending' END);
+  END IF;
+  RETURN v_answer;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.recurring_donor(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.recurring_next_date(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.lock_recurring_cohort(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.queue_recurring_change(uuid, uuid, uuid, integer, text, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION public.donor_recurring_commitments(p_tenant uuid, p_limit integer DEFAULT 50)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+  v_donor uuid;
+  result jsonb;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RETURN '[]'::jsonb;
+  END IF;
+  v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'group_id',g.id,'status',g.status,'revision',g.revision,
+    'ctrl_state',CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
+    'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
+    'next_date',CASE WHEN g.status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
+    'invoice_status',(SELECT i.status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
+        ORDER BY (i.status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
+    'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
+  ) ORDER BY g.created_at DESC,g.id),'[]'::jsonb) INTO result
+  FROM (
+    SELECT * FROM public.recurring_groups WHERE tenant_id=p_tenant AND donor_id=v_donor AND NOT needs_proof
+    ORDER BY created_at DESC,id LIMIT least(greatest(coalesce(p_limit,50),1),100)
+  ) g
+  JOIN public.recurring_cohorts c ON c.tenant_id=p_tenant AND c.group_id=g.id AND c.binding_id=g.binding_id
+    AND c.provider_account_id=g.provider_account_id AND c.livemode=g.livemode
+  JOIN public.payment_account_bindings b ON b.tenant_id=p_tenant AND b.id=c.binding_id
+  JOIN LATERAL (
+    SELECT giving_tz,anchor_date FROM public.recurring_schedule_epochs
+    WHERE tenant_id=p_tenant AND cohort_id=c.id ORDER BY epoch_num DESC LIMIT 1
+  ) e ON true
+  JOIN LATERAL (
+    SELECT sum(t.amount_cents) AS total,jsonb_agg(jsonb_build_object(
+      'line_id',l.id,'amount_cents',t.amount_cents,'is_fee_cover',l.is_fee_cover,
+      'label',CASE WHEN l.is_fee_cover THEN 'Processing fees'
+                   WHEN l.fund_id IS NOT NULL THEN coalesce(f.name,'Fund')
+                   ELSE coalesce(private.worker_public_name_in_tenant(p_tenant,l.missionary_id),'Missionary support') END
+    ) ORDER BY l.line_num) AS items
+    FROM public.recurring_lines l
+    LEFT JOIN public.funds f ON f.tenant_id=p_tenant AND f.id=l.fund_id
+    JOIN LATERAL (
+      SELECT amount_cents FROM public.recurring_line_terms
+      WHERE tenant_id=p_tenant AND group_id=g.id AND line_id=l.id ORDER BY version_num DESC LIMIT 1
+    ) t ON true
+    WHERE l.tenant_id=p_tenant AND l.group_id=g.id
+  ) lines ON lines.total IS NOT NULL;
+  RETURN result;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.donor_recurring_commitments(uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.donor_recurring_commitments(uuid, integer) TO authenticated;
+
+CREATE FUNCTION public.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
+    'update_item_amount',jsonb_build_object('line_id',p_line,'cents',p_cents,'fee',p_fee));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text) TO authenticated;
+
+CREATE FUNCTION public.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+  c public.recurring_cohorts;
+  v_setup uuid;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,p_group);
+  IF c.customer_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group
+        AND revision=p_rev AND status IN ('active','past_due')
+  ) THEN
+    SELECT id INTO v_setup FROM public.recurring_pm_setups WHERE tenant_id=p_tenant AND cohort_id=c.id
+      AND req_user_id=v_scope.user_id AND customer_id=c.customer_id AND status='created'
+      AND created_at>now()-interval '1 hour' ORDER BY created_at DESC LIMIT 1;
+    IF NOT FOUND THEN
+      INSERT INTO public.recurring_pm_setups(tenant_id,cohort_id,binding_id,provider_account_id,livemode,customer_id,req_user_id,status)
+      VALUES(p_tenant,c.id,c.binding_id,c.provider_account_id,c.livemode,c.customer_id,v_scope.user_id,'created')
+      RETURNING id INTO v_setup;
+    END IF;
+  ELSE
+    SELECT s.id INTO v_setup FROM public.recurring_pm_setups s
+      JOIN public.recurring_provider_ops o ON o.tenant_id=s.tenant_id AND o.cohort_id=s.cohort_id
+        AND o.request_kind='set_payment_method' AND o.req_params->>'setup_id'=s.id::text
+      WHERE s.tenant_id=p_tenant AND s.cohort_id=c.id AND s.req_user_id=v_scope.user_id
+        AND s.customer_id=c.customer_id AND s.status='applied' AND o.req_params->>'revision'=(p_rev+1)::text;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('setup_id',v_setup,'group_id',p_group,'cohort_id',c.id,'provider_account_id',c.provider_account_id,
+    'livemode',c.livemode,'customer_id',c.customer_id,'revision',p_rev);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer) TO authenticated;
+
+CREATE FUNCTION public.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+  v_group uuid;
+  c public.recurring_cohorts;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown setup' USING ERRCODE='P0002';
+  END IF;
+  SELECT co.group_id INTO STRICT v_group FROM public.recurring_pm_setups s
+    JOIN public.recurring_cohorts co ON co.tenant_id=s.tenant_id AND co.id=s.cohort_id
+    WHERE s.tenant_id=p_tenant AND s.id=p_setup AND s.req_user_id=v_scope.user_id;
+  c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,v_group);
+  UPDATE public.recurring_pm_setups SET setup_intent_id=p_setup_intent_id,updated_at=now()
+    WHERE tenant_id=p_tenant AND id=p_setup AND req_user_id=v_scope.user_id AND status='created'
+      AND cohort_id=c.id AND binding_id=c.binding_id AND customer_id=c.customer_id AND provider_account_id=c.provider_account_id
+      AND (setup_intent_id IS NULL OR setup_intent_id=p_setup_intent_id) AND p_setup_intent_id IS NOT NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Unknown setup' USING ERRCODE='P0002';
+  END IF;
+  RETURN jsonb_build_object('setup_id',p_setup,'setup_intent_id',p_setup_intent_id);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.attach_recurring_setup(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.attach_recurring_setup(uuid, uuid, text) TO authenticated;
+
+CREATE FUNCTION public.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
+    'set_payment_method',jsonb_build_object('setup_id',p_setup,'setup_intent_id',p_card->>'setup_intent_id','pm_id',p_pm_id,'card',p_card-'setup_intent_id'));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text) TO authenticated;
+
+CREATE FUNCTION public.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_scope record;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
+    INTO v_scope FROM private.require_caller_donor_scope() AS s;
+  IF v_scope.tenant_id IS DISTINCT FROM p_tenant THEN
+    RAISE EXCEPTION 'Donor assignment required' USING ERRCODE='42501';
+  END IF;
+  IF v_scope.donor_id IS NULL THEN
+    RAISE EXCEPTION 'Unknown gift' USING ERRCODE='P0002';
+  END IF;
+  RETURN private.queue_recurring_change(p_tenant,v_scope.user_id,p_group,p_rev,p_key,
+    'cancel_subscription','{}'::jsonb);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) TO authenticated;
+COMMIT;
