@@ -713,11 +713,6 @@
     "count": 52
   },
   {
-    "rule": "unicorn/no-useless-switch-case",
-    "task": "RS-unicorn",
-    "count": 9
-  },
-  {
     "rule": "unicorn/no-useless-undefined",
     "workspace": "tests",
     "task": "RS-tests",

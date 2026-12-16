@@ -2216,6 +2216,13 @@ describe("lint scopes through the real root config", () => {
     () => {
       const seeds: readonly Seed[] = [
         {
+          rule: "unicorn/no-useless-switch-case",
+          file: "packages/api/describe-status.ts",
+          fail: 'export function describeStatus(status: string) {\n  switch (status) {\n    case "done": {\n      return "Done";\n    }\n\n    case "queued":\n    default: {\n      return "Pending";\n    }\n  }\n}\n',
+          clean:
+            'export function describeStatus(status: string) {\n  switch (status) {\n    case "done": {\n      return "Done";\n    }\n\n    default: {\n      return "Pending";\n    }\n  }\n}\n',
+        },
+        {
           rule: "anti-slop/no-chained-type-assertions",
           file: "packages/api/label-conversion.ts",
           fail: "export function label(amount: number) { return amount as unknown as string; }\n",
