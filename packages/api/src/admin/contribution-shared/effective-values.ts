@@ -147,15 +147,7 @@ function creationTime(createdAt: string) {
 }
 
 function compareAdjustmentIds(leftId: string, rightId: string): number {
-  if (leftId < rightId) {
-    return -1;
-  }
-
-  if (leftId > rightId) {
-    return 1;
-  }
-
-  return 0;
+  return Number(leftId > rightId) - Number(leftId < rightId);
 }
 
 export function orderContributionAdjustments(

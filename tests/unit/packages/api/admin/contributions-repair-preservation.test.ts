@@ -193,6 +193,29 @@ describe("contributions lint repair preservation contracts", () => {
       const ordered = orderContributionAdjustments([lower, upper]);
 
       expect(ordered.map((item) => item.id)).toEqual(["B-upper", "a-lower"]);
+      expect(orderContributionAdjustments([upper, lower])).toEqual([
+        upper,
+        lower,
+      ]);
+    });
+
+    it("keeps the incoming order when both the timestamp and the id are equal", () => {
+      const first = mapContributionAdjustmentRow({
+        id: "same",
+        created_at: "2026-06-01T12:00:00.000Z",
+        reason: "first",
+      });
+
+      const second = { ...first, reason: "second" };
+
+      expect(orderContributionAdjustments([first, second])).toEqual([
+        first,
+        second,
+      ]);
+      expect(orderContributionAdjustments([second, first])).toEqual([
+        second,
+        first,
+      ]);
     });
 
     it("detects changedFields for zero and negative effective amounts", () => {
