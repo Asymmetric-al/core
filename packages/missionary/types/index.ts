@@ -1,3 +1,16 @@
+import type {
+  Task as TaskRecord,
+  TaskStatus,
+  TaskType,
+  TaskPriority,
+} from "@asym/database/missionary-tasks";
+
+export type {
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+} from "@asym/database/missionary-tasks";
+
 export interface Missionary {
   id: string;
   tenant_id: string;
@@ -94,46 +107,8 @@ export interface RecurringAgreement {
   updated_at: string;
 }
 
-export type TaskType =
-  | "call"
-  | "email"
-  | "to_do"
-  | "follow_up"
-  | "thank_you"
-  | "meeting";
-
-export type TaskStatus =
-  | "not_started"
-  | "in_progress"
-  | "waiting"
-  | "completed"
-  | "deferred";
-
-export type TaskPriority = "none" | "low" | "medium" | "high";
-
-export interface Task {
-  id: string;
-  donor_id?: string | null;
-  donor?: {
-    id: string;
-    name: string;
-    email?: string;
-    avatar_url?: string | null;
-  } | null;
-  title: string;
-  description?: string | null;
-  notes?: string | null;
-  task_type: TaskType;
-  status: TaskStatus;
-  priority: TaskPriority;
-  due_date?: string | null;
-  reminder_date?: string | null;
-  completed_at?: string | null;
-  sort_key: number;
-  is_auto_generated: boolean;
+export interface Task extends TaskRecord {
   auto_generation_source?: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface TaskFormData {

@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2596,
-    "moduleMocks": 2596,
+    "total": 2595,
+    "moduleMocks": 2595,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1974,
+      "core-internal": 1973,
       "external-boundary": 621,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2570, "packages/api": 26 },
+    "byWorkspace": { "tests": 2569, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -12914,16 +12914,6 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/auth/client-session.test.ts",
-      "line": 11,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/providers",
-      "category": "core-internal"
-    },
-    {
       "file": "tests/unit/auth/core-link-issuers-doorway.test.ts",
       "line": 26,
       "column": 1,
@@ -24785,7 +24775,7 @@
     },
     {
       "file": "tests/unit/packages/ui/retained-draft.test.tsx",
-      "line": 37,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -24975,7 +24965,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/legacy-unlayer-editor.test.tsx",
-      "line": 35,
+      "line": 54,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -24995,7 +24985,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/react-email-editor.test.tsx",
-      "line": 43,
+      "line": 61,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25005,7 +24995,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/react-email-editor.test.tsx",
-      "line": 60,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

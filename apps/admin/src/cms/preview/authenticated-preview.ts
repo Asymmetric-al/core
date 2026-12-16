@@ -12,7 +12,7 @@ export type WebStudioPreviewCollection =
 type WebStudioPreviewModel = {
   content?: unknown;
   id: string;
-  layout?: unknown;
+  layout?: WebStudioPreviewDocument["layout"];
   summary: string | null;
   title: string;
 };

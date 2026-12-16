@@ -110,18 +110,13 @@ export type JsonBody<T> = {
  * status check before consuming the stream keeps that explicit and audited in
  * one place.
  */
-export async function readJsonBody<T>(
+export async function readJsonBody(
   response: Response,
-): Promise<JsonBody<T>> {
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as T | null;
+): Promise<JsonBody<unknown>> {
+  const ok = response.ok;
+  const body: unknown = await response.json().catch(() => null);
 
-    return { ok: false, status: response.status, body };
-  }
-
-  const body = (await response.json().catch(() => null)) as T | null;
-
-  return { ok: true, status: response.status, body };
+  return { ok, status: response.status, body };
 }
 
 /** An own-API call that resolves to a result; the body is untouched on success. */
@@ -171,9 +166,18 @@ export async function fetchResult(
   return { ok: true, response };
 }
 
+export type FetchJsonObject = { readonly [key: string]: FetchJsonValue };
+
+export function isJsonObject(
+  value: FetchJsonValue | undefined,
+): value is FetchJsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** `fetchResult` plus a JSON body parse on success. */
-export async function fetchJsonResult<T>(
+export async function fetchDecodedJsonResult<T>(
   input: string,
+  decode: (body: FetchJsonValue) => T,
   init?: RequestInit,
   transport = ownApiFetch,
 ): Promise<FetchJsonResult<T>> {
@@ -183,10 +187,10 @@ export async function fetchJsonResult<T>(
     return result;
   }
 
-  try {
-    const data = (await result.response.json()) as T;
+  let body: unknown;
 
-    return { ok: true, status: result.response.status, data };
+  try {
+    body = await result.response.json();
   } catch (error) {
     return {
       ok: false,
@@ -198,4 +202,32 @@ export async function fetchJsonResult<T>(
       },
     };
   }
+
+  try {
+    if (!isFetchJsonValue(body)) {
+      throw new TypeError("Expected a JSON value");
+    }
+
+    const data = decode(body);
+
+    return { ok: true, status: result.response.status, data };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        kind: "parse",
+        status: result.response.status,
+        cause: error,
+        message: `Response from ${describeInput(input)} had an unexpected format`,
+      },
+    };
+  }
+}
+
+export function fetchJsonResult(
+  input: string,
+  init?: RequestInit,
+  transport = ownApiFetch,
+): Promise<FetchJsonResult<FetchJsonValue>> {
+  return fetchDecodedJsonResult(input, (value) => value, init, transport);
 }
