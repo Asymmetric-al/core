@@ -755,7 +755,9 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     );
   });
 
-  it.each([
+  type RefusedOutcome = [string, OutcomeAnswer["data"]];
+
+  it.each<RefusedOutcome>([
     ["no answer", null],
     ["an answer that is not an object", "recorded"],
     [
@@ -771,6 +773,31 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       {
         outcome: "recorded",
         request: ledgerRow({ id: "44444444-4444-4444-8444-444444444444" }),
+        tenant_id: TENANT_ID,
+      },
+    ],
+    ...Object.entries({
+      schema_version: "1",
+      next_attempt_at: null,
+      last_error_code: 42,
+      last_error_message: 42,
+      dispatched_at: 42,
+      dead_letter_at: 42,
+      created_at: null,
+      updated_at: null,
+    }).map<RefusedOutcome>(([column, value]) => [
+      `a row with a malformed ${column}`,
+      {
+        outcome: "recorded",
+        request: { ...ledgerRow(), [column]: value },
+        tenant_id: TENANT_ID,
+      },
+    ]),
+    [
+      "its own row in a status the ledger does not have",
+      {
+        outcome: "recorded",
+        request: { ...ledgerRow(), status: "parked" },
         tenant_id: TENANT_ID,
       },
     ],

@@ -14,12 +14,14 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
 import { serializeContributionCommand, withCommandPayload } from "./command";
+import type { ContributionCommandExtras } from "./command";
 import {
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
   isProviderGranularContributionAction,
 } from "./permissions";
 import { ApiHttpError } from "../../shared/http-errors";
+import { asString, isObjectValue, isText } from "../../shared/json-coerce";
 
 import type {
   ContributionActionDependencies,
@@ -38,16 +40,17 @@ export function commandActionType(
 
 export function commandPayload(
   input: Pick<ExecuteContributionActionInput, "command">,
-): Record<string, unknown> {
+) {
   return serializeContributionCommand(input.command);
 }
 
 export function requireDependency<
   TKey extends keyof ContributionActionDependencies,
+  TContribution = unknown,
 >(
-  dependencies: ContributionActionDependencies | undefined,
+  dependencies: ContributionActionDependencies<TContribution> | undefined,
   key: TKey,
-): NonNullable<ContributionActionDependencies[TKey]> {
+): NonNullable<ContributionActionDependencies<TContribution>[TKey]> {
   const dependency = dependencies?.[key];
 
   if (!dependency) {
@@ -57,15 +60,11 @@ export function requireDependency<
     );
   }
 
-  return dependency as NonNullable<ContributionActionDependencies[TKey]>;
+  return dependency;
 }
 
 export function requireNonEmptyString(value: unknown, key: string): string {
-  if (typeof value !== "string") {
-    throw new ApiHttpError(400, `${key} is required.`);
-  }
-
-  const trimmedValue = value.trim();
+  const trimmedValue = isText(value) ? value.trim() : "";
 
   if (trimmedValue.length === 0) {
     throw new ApiHttpError(400, `${key} is required.`);
@@ -75,7 +74,7 @@ export function requireNonEmptyString(value: unknown, key: string): string {
 }
 
 export function requireStringPayload(
-  payload: Record<string, unknown> | undefined,
+  payload: ContributionCommandExtras | undefined,
   key: string,
 ): string {
   return requireNonEmptyString(payload?.[key], key);
@@ -85,7 +84,7 @@ function normalizeOptionalStringValue(
   value: string | null | undefined,
   key: string,
 ): string | null | undefined {
-  if (value == null) {
+  if (value === null || value === undefined) {
     return value;
   }
 
@@ -99,9 +98,9 @@ function normalizeOptionalStringValue(
 }
 
 function normalizeStringPayloadField(
-  payload: Record<string, unknown>,
+  payload: ReturnType<typeof commandPayload>,
   key: string,
-): Record<string, unknown> {
+) {
   if (!(key in payload)) {
     return payload;
   }
@@ -118,9 +117,7 @@ function normalizeStringPayloadField(
   };
 }
 
-function normalizeActionPayload(
-  input: ExecuteContributionActionInput,
-): Record<string, unknown> {
+function normalizeActionPayload(input: ExecuteContributionActionInput) {
   let normalizedPayload = commandPayload(input);
 
   if (
@@ -207,6 +204,20 @@ function hasLegacyDirectActionPermission(
   return (
     legacyManageCoversDirectAction(commandActionType(input)) &&
     hasLegacyManagePermission(input)
+  );
+}
+
+export function isCorrectionAction(
+  actionType: ContributionActionType,
+): boolean {
+  return (
+    actionType === "amount_correction" ||
+    actionType === "designation_correction" ||
+    actionType === "fund_correction" ||
+    actionType === "allocation_correction" ||
+    actionType === "receipt_correction" ||
+    actionType === "statement_correction" ||
+    actionType === "payment_state_correction"
   );
 }
 
@@ -298,38 +309,39 @@ export async function loadCanonicalContribution<TContribution>(
     "loadContributionDetail",
   );
 
-  return await (loadContributionDetail({
+  return await loadContributionDetail({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
-  }) as Promise<TContribution>);
+  });
 }
 
-function getCanonicalStagedGiftId(contribution: unknown): string | null {
-  if (!contribution || typeof contribution !== "object") {
-    return null;
+interface ContributionWithStagedGift {
+  stagedGift: { id: unknown };
+}
+
+function hasCanonicalStagedGift(
+  contribution: unknown,
+): contribution is ContributionWithStagedGift {
+  if (!isObjectValue(contribution) || !("stagedGift" in contribution)) {
+    return false;
   }
 
-  const stagedGift = (contribution as { stagedGift?: unknown }).stagedGift;
+  const { stagedGift } = contribution;
 
-  if (!stagedGift || typeof stagedGift !== "object") {
-    return null;
-  }
-
-  const stagedGiftId = (stagedGift as { id?: unknown }).id;
-
-  return typeof stagedGiftId === "string" && stagedGiftId.trim()
-    ? stagedGiftId.trim()
-    : null;
+  return isObjectValue(stagedGift) && "id" in stagedGift;
 }
 
 export async function assertStagedGiftBelongsToContribution<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
   stagedGiftId: string,
-): Promise<TContribution> {
+): Promise<TContribution & ContributionWithStagedGift> {
   const canonicalContribution = await loadCanonicalContribution(input);
-  const canonicalStagedGiftId = getCanonicalStagedGiftId(canonicalContribution);
 
-  if (canonicalStagedGiftId !== stagedGiftId) {
+  if (
+    !hasCanonicalStagedGift(canonicalContribution) ||
+    (asString(canonicalContribution.stagedGift.id)?.trim() ?? null) !==
+      stagedGiftId
+  ) {
     throw new ApiHttpError(404, "Staged gift not found for contribution.");
   }
 
@@ -338,16 +350,6 @@ export async function assertStagedGiftBelongsToContribution<TContribution>(
 
 const STALE_REVISION_MESSAGE =
   "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.";
-
-function getCanonicalRevision(contribution: unknown): string | null {
-  if (!contribution || typeof contribution !== "object") {
-    return null;
-  }
-
-  const revision = (contribution as { revision?: unknown }).revision;
-
-  return typeof revision === "string" && revision.trim() ? revision : null;
-}
 
 /**
  * Stale-save protection (ADR-CD-022) for actions without their own revision
@@ -362,11 +364,15 @@ export function assertExpectedRevisionMatches(
   input: Pick<ExecuteContributionActionInput, "expectedRevision">,
   contribution: unknown,
 ) {
-  if (!input.expectedRevision) {
+  if (
+    !input.expectedRevision ||
+    !isObjectValue(contribution) ||
+    !("revision" in contribution)
+  ) {
     return;
   }
 
-  const currentRevision = getCanonicalRevision(contribution);
+  const currentRevision = asString(contribution.revision);
 
   if (currentRevision !== null && input.expectedRevision !== currentRevision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);
@@ -435,20 +441,6 @@ export function correctionInput(
   };
 }
 
-export function isCorrectionAction(
-  actionType: ContributionActionType,
-): boolean {
-  return (
-    actionType === "amount_correction" ||
-    actionType === "designation_correction" ||
-    actionType === "fund_correction" ||
-    actionType === "allocation_correction" ||
-    actionType === "receipt_correction" ||
-    actionType === "statement_correction" ||
-    actionType === "payment_state_correction"
-  );
-}
-
 export function requiresCorrectionApproval(
   input: ExecuteContributionActionInput,
 ) {
@@ -466,7 +458,7 @@ export function stableSerialize(value: unknown): string {
     return '"__undefined__"';
   }
 
-  if (value === null || typeof value !== "object") {
+  if (!isObjectValue(value)) {
     return JSON.stringify(value);
   }
 
@@ -474,19 +466,22 @@ export function stableSerialize(value: unknown): string {
     return `[${value.map(stableSerialize).join(",")}]`;
   }
 
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, entryValue]) => entryValue !== undefined)
-    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey));
+  const entries: [string, unknown][] = Object.entries(value);
 
-  const serializedEntries = entries.map(
-    ([key, entryValue]) =>
-      `${JSON.stringify(key)}:${stableSerialize(entryValue)}`,
-  );
+  const serializedEntries = entries
+    .filter(([, entryValue]) => entryValue !== undefined)
+    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+    .map(
+      ([key, entryValue]) =>
+        `${JSON.stringify(key)}:${stableSerialize(entryValue)}`,
+    );
 
   return `{${serializedEntries.join(",")}}`;
 }
 
-function stableFingerprint(value: unknown): string {
+function stableFingerprint(
+  value: ReturnType<typeof directMutationIdempotencyContext>,
+): string {
   return createHash("sha256")
     .update(stableSerialize(value))
     .digest("hex")
@@ -498,7 +493,7 @@ export function normalizedToken(
 ): string | null {
   const trimmedValue = value?.trim();
 
-  return trimmedValue ? trimmedValue : null;
+  return trimmedValue || null;
 }
 
 function directMutationIdempotencyContext(

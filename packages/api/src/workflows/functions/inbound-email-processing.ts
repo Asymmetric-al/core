@@ -1,6 +1,7 @@
 import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
 import { serverEnv } from "@asym/env";
 import { NonRetriableError } from "inngest";
+import { z } from "zod";
 
 import { decryptResendApiKey } from "../../email/crypto";
 import { readSystemTenantSender } from "../../email/sender-secrets";
@@ -23,6 +24,12 @@ const NON_RETRIABLE_LOAD_ERRORS = new Set([
   "inbound_email_not_found",
   "inbound_email_tenant_mismatch",
 ]);
+
+const failureEnvelopeSchema = z.object({
+  tenantId: z.string().optional(),
+  subject: z.object({ id: z.string().optional() }).optional(),
+  dispatchRequestId: z.string().optional(),
+});
 
 function getWorkflowAdminClient() {
   return requireWorkflowAdminClient("inbound_email");
@@ -73,14 +80,11 @@ export function createInboundEmailProcessing(deps?: {
       concurrency: [{ key: "event.data.tenantId", limit: 3 }],
       throttle: { limit: 8, period: "1s" },
       onFailure: async ({ event, error }) => {
-        const original = event.data.event?.data as
-          | {
-              tenantId?: string;
-              subject?: { id?: string };
-              dispatchRequestId?: string;
-            }
-          | undefined;
+        const parsedOriginal = failureEnvelopeSchema.safeParse(
+          event.data.event?.data,
+        );
 
+        const original = parsedOriginal.success ? parsedOriginal.data : null;
         const inboundEmailRowId = original?.subject?.id;
 
         if (!inboundEmailRowId) {

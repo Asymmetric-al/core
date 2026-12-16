@@ -43,13 +43,18 @@ const servePath = jobServePath();
 const serveOrigin = jobSyncOrigin(process.env);
 const originRefused = jobSyncConfigured(process.env) && !serveOrigin;
 
-const signed = serve({
+const signedOptions: Parameters<typeof serve>[0] = {
   client: inngest,
   functions,
   servePath,
-  ...(serveOrigin ? { serveOrigin } : {}),
   enableUnauthedSync: false,
-});
+};
+
+if (serveOrigin) {
+  signedOptions.serveOrigin = serveOrigin;
+}
+
+const signed = serve(signedOptions);
 
 const released = serveOrigin
   ? serve({

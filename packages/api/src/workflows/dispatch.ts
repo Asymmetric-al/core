@@ -9,12 +9,14 @@ import {
 import type { WorkflowEventEnvelope } from "./events";
 import { inngest } from "./inngest/client";
 
+interface WorkflowSendPayload {
+  id?: string;
+  name: string;
+  data: WorkflowEventEnvelope;
+}
+
 interface WorkflowSendClient {
-  send: (payload: {
-    id?: string;
-    name: string;
-    data: WorkflowEventEnvelope;
-  }) => Promise<{ ids: string[] }>;
+  send: (payload: WorkflowSendPayload) => Promise<{ ids: string[] }>;
 }
 
 export interface WorkflowDispatchInput {
@@ -60,11 +62,16 @@ export function createWorkflowDispatcher(
     }
 
     try {
-      const sent = await client.send({
-        ...(input.dedupeId ? { id: input.dedupeId } : {}),
+      const payload: WorkflowSendPayload = {
         name: input.name,
         data: parsed.data,
-      });
+      };
+
+      if (input.dedupeId) {
+        payload.id = input.dedupeId;
+      }
+
+      const sent = await client.send(payload);
 
       return { dispatched: true, eventIds: sent.ids, error: null };
     } catch (error) {

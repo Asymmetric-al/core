@@ -1,5 +1,9 @@
+import { z } from "zod";
+
 import { digestQualificationValue } from "./canonical";
 import { digestCandidateLock } from "./charter";
+import { QualificationHarnessError } from "./errors";
+import type { QualificationHarnessErrorCode } from "./errors";
 import {
   HELD_BACK_CASE_IDS,
   OPEN_CASE_IDS,
@@ -17,34 +21,9 @@ import type {
   SealedCandidateSubmission,
 } from "./types";
 
-export type QualificationHarnessErrorCode =
-  | "candidate_ineligible_for_remediation"
-  | "candidate_unknown"
-  | "case_unknown"
-  | "charter_digest_mismatch"
-  | "charter_identity_conflict"
-  | "charter_invalid"
-  | "evidence_append_conflict"
-  | "held_back_access_invalid"
-  | "held_back_access_not_ready"
-  | "initial_submission_missing"
-  | "remediation_budget_exceeded"
-  | "remediation_cycle_limit"
-  | "remediation_cycle_missing"
-  | "remediation_incomplete"
-  | "role_forbidden"
-  | "submission_already_sealed"
-  | "submission_invalid";
+export { QualificationHarnessError } from "./errors";
 
-export class QualificationHarnessError extends Error {
-  readonly code: QualificationHarnessErrorCode;
-
-  constructor(code: QualificationHarnessErrorCode, message: string) {
-    super(message);
-    this.name = "QualificationHarnessError";
-    this.code = code;
-  }
-}
+export type { QualificationHarnessErrorCode } from "./errors";
 
 interface RendererQualificationStoreState {
   readonly charterManifestDigests: Map<string, string>;
@@ -494,32 +473,36 @@ function requireGeneratedId(
 
 const REMEDIATION_OPERATION_KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
-function requireRemediationOperationKey(operationKey: unknown): string {
-  if (
-    typeof operationKey !== "string" ||
-    !REMEDIATION_OPERATION_KEY.test(operationKey)
-  ) {
+const operationKeySchema = z.string().regex(REMEDIATION_OPERATION_KEY);
+
+function requireRemediationOperationKey(
+  operationKey: string | undefined,
+): string {
+  const parsed = operationKeySchema.safeParse(operationKey);
+
+  if (!parsed.success) {
     throw new QualificationHarnessError(
       "remediation_incomplete",
       "A remediation cycle requires a caller-stable operation key using 1-128 letters, numbers, dots, underscores, colons, slashes, or hyphens.",
     );
   }
 
-  return operationKey;
+  return parsed.data;
 }
 
-function requireHeldBackAccessOperationKey(operationKey: unknown): string {
-  if (
-    typeof operationKey !== "string" ||
-    !REMEDIATION_OPERATION_KEY.test(operationKey)
-  ) {
+function requireHeldBackAccessOperationKey(
+  operationKey: string | undefined,
+): string {
+  const parsed = operationKeySchema.safeParse(operationKey);
+
+  if (!parsed.success) {
     throw new QualificationHarnessError(
       "held_back_access_invalid",
       "A held-back access requires a caller-stable operation key using 1-128 letters, numbers, dots, underscores, colons, slashes, or hyphens.",
     );
   }
 
-  return operationKey;
+  return parsed.data;
 }
 
 function replayedRemediationCycle(
@@ -548,7 +531,7 @@ function replayedRemediationCycle(
   );
 }
 
-function parseSubmissionOrdinal(ordinal: unknown): 0 | 1 | 2 {
+function parseSubmissionOrdinal(ordinal: number | undefined): 0 | 1 | 2 {
   if (ordinal === undefined) {
     return 0;
   }
@@ -817,9 +800,9 @@ export async function recordHeldBackEvaluationAccess(
 
   for (const registeredId of RENDERER_CANDIDATE_IDS) {
     const submission = submissions.find(
-      (submission) =>
-        submission.candidate_id === registeredId &&
-        submission.remediation_cycle_ordinal === 0,
+      (item) =>
+        item.candidate_id === registeredId &&
+        item.remediation_cycle_ordinal === 0,
     );
 
     if (!submission) {
@@ -877,12 +860,11 @@ export async function recordHeldBackEvaluationAccess(
     controlInitial,
   ] as const;
 
-  const initialSubmissionIds = Object.fromEntries(
-    completeInitialSubmissions.map((submission) => [
-      submission.candidate_id,
-      submission.submission_id,
-    ]),
-  ) as Record<RendererCandidateId, string>;
+  const initialSubmissionIds: Record<RendererCandidateId, string> = {
+    "P18-R-P": princeInitial.submission_id,
+    "P18-R-T": typstInitial.submission_id,
+    "P18-R-C": controlInitial.submission_id,
+  };
 
   const request: HeldBackEvaluationAccessRequest = {
     operation_key: operationKey,
@@ -1002,9 +984,11 @@ export async function recordRemediationCycle(
 
   if (
     input.changes.length === 0 ||
-    input.changes.some(
-      (change) => typeof change !== "string" || !change.trim(),
-    ) ||
+    input.changes.some((change) => {
+      const parsed = z.string().safeParse(change);
+
+      return !parsed.success || !parsed.data.trim();
+    }) ||
     input.affected_case_ids.length === 0
   ) {
     throw new QualificationHarnessError(
@@ -1067,20 +1051,25 @@ export async function recordRemediationCycle(
     input.charter.manifest_digest,
   );
 
-  const ordinal = prior.length + 1;
+  const nextOrdinal = prior.length + 1;
 
-  if (ordinal > input.charter.remediation_policy.max_cycles) {
+  if (
+    nextOrdinal > input.charter.remediation_policy.max_cycles ||
+    (nextOrdinal !== 1 && nextOrdinal !== 2)
+  ) {
     throw new QualificationHarnessError(
       "remediation_cycle_limit",
       "Each finalist receives at most two remediation cycles; a third is rejected.",
     );
   }
 
+  const ordinal: 1 | 2 = nextOrdinal;
+
   const prerequisiteSubmission = await requirePriorSubmissionSealed(
     input.store,
     input.charter.manifest_digest,
     candidateId,
-    ordinal as 1 | 2,
+    ordinal,
   );
 
   const rerunSet = new Set<QualificationCaseId>([
@@ -1119,7 +1108,7 @@ export async function recordRemediationCycle(
     charter_id: input.charter.charter_id,
     manifest_digest: input.charter.manifest_digest,
     candidate_id: candidateId,
-    ordinal: ordinal as 1 | 2,
+    ordinal,
     hours_spent: input.hours_spent,
     changes: [...request.changes],
     affected_case_ids: [...request.affected_case_ids],

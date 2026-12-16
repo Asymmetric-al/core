@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { coreSurfaceOrigin } from "../shared/core-surface-origin";
 import type { CoreSurfaceEnvironment } from "../shared/core-surface-origin";
 
@@ -59,21 +61,21 @@ export interface StripeConnectClient {
   v2: {
     core: {
       accounts: {
-        create(
+        create: (
           params: AccountCreateParams,
           options?: Stripe.RequestOptions,
-        ): Promise<ConnectedAccountLike>;
-        retrieve(
+        ) => Promise<ConnectedAccountLike>;
+        retrieve: (
           id: string,
           params?: AccountRetrieveParams,
           options?: Stripe.RequestOptions,
-        ): Promise<ConnectedAccountLike>;
+        ) => Promise<ConnectedAccountLike>;
       };
       accountLinks: {
-        create(
+        create: (
           params: AccountLinkCreateParams,
           options?: Stripe.RequestOptions,
-        ): Promise<{ url: string; expires_at: string }>;
+        ) => Promise<{ url: string; expires_at: string }>;
       };
     };
   };
@@ -123,12 +125,16 @@ export function buildConnectedAccountCreateParams(input: {
   };
 }
 
+function isExplicitlyTrue(value: boolean | null | undefined): boolean {
+  return value === true;
+}
+
 export function normalizeConnectedAccount(
   account: ConnectedAccountLike,
 ): ConnectedAccountSnapshot {
   return {
     id: account.id,
-    livemode: account.livemode === true,
+    livemode: isExplicitlyTrue(account.livemode),
     closed: account.closed === true,
     dashboard: account.dashboard ?? null,
     card_payments_status:
@@ -179,26 +185,46 @@ export function assertAccountBelongsToIntent(
   return snapshot;
 }
 
-export function isUnknownProviderOutcome(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
+const providerOutcomeErrorSchema = z.object({
+  type: z.string().optional().catch(undefined),
+  statusCode: z.number().optional().catch(undefined),
+});
+
+export function isUnknownProviderOutcome(cause: unknown): boolean {
+  const parsed = providerOutcomeErrorSchema.safeParse(cause);
+
+  if (!parsed.success) {
     return true;
   }
 
-  const candidate = error as { type?: unknown; statusCode?: unknown };
+  const { type, statusCode } = parsed.data;
 
   if (
-    candidate.type === "StripeConnectionError" ||
-    candidate.type === "StripeAPIError" ||
-    candidate.type === "StripeRateLimitError"
+    type === "StripeConnectionError" ||
+    type === "StripeAPIError" ||
+    type === "StripeRateLimitError"
   ) {
     return true;
   }
 
-  if (typeof candidate.statusCode === "number") {
-    return candidate.statusCode >= 500 || candidate.statusCode === 429;
+  if (statusCode !== undefined) {
+    return statusCode >= 500 || statusCode === 429;
   }
 
-  return typeof candidate.type !== "string";
+  return type === undefined;
+}
+
+export function assertConnectedAccountId(
+  accountId: string | null | undefined,
+): string {
+  const parsed = z.string().safeParse(accountId);
+  const trimmed = parsed.success ? parsed.data.trim() : "";
+
+  if (!/^acct_[A-Za-z0-9]+$/.test(trimmed)) {
+    throw new Error("A connected Stripe account id (acct_...) is required.");
+  }
+
+  return trimmed;
 }
 
 export async function ensureConnectedAccountForIntent(
@@ -213,7 +239,6 @@ export async function ensureConnectedAccountForIntent(
 ): Promise<ConnectedAccountSnapshot> {
   const params = buildConnectedAccountCreateParams(intent);
   const idempotencyKey = onboardingIntentIdempotencyKey(intent.intentId);
-  let lastError: unknown = null;
 
   for (
     let attempt = 1;
@@ -227,15 +252,16 @@ export async function ensureConnectedAccountForIntent(
 
       return assertAccountBelongsToIntent(account, intent);
     } catch (error) {
-      if (!isUnknownProviderOutcome(error)) {
+      if (
+        !isUnknownProviderOutcome(error) ||
+        attempt === STRIPE_CONNECT_UNKNOWN_OUTCOME_ATTEMPTS
+      ) {
         throw error;
       }
-
-      lastError = error;
     }
   }
 
-  throw lastError;
+  throw new Error("Stripe Connect account creation exhausted attempts.");
 }
 
 export async function verifyConnectedAccountForIntent(
@@ -291,10 +317,14 @@ export function requireConnectOrigin(candidate: string): string {
   return configured;
 }
 
-export function buildConnectOnboardingUrls(origin: string): {
+export type ConnectOnboardingUrls = {
   returnUrl: string;
   refreshUrl: string;
-} {
+};
+
+export function buildConnectOnboardingUrls(
+  origin: string,
+): ConnectOnboardingUrls {
   const base = requireConnectOrigin(origin);
 
   return {
@@ -340,18 +370,6 @@ export async function issueConnectedAccountLink(
   );
 
   return { url: link.url, expiresAt: link.expires_at };
-}
-
-export function assertConnectedAccountId(
-  accountId: string | null | undefined,
-): string {
-  const trimmed = typeof accountId === "string" ? accountId.trim() : "";
-
-  if (!/^acct_[A-Za-z0-9]+$/.test(trimmed)) {
-    throw new Error("A connected Stripe account id (acct_...) is required.");
-  }
-
-  return trimmed;
 }
 
 export function connectedAccountRequestOptions(

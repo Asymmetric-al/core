@@ -2,14 +2,30 @@ import {
   dataObject,
   fieldKey,
   fields,
+  isBoolean,
+  isCallable,
+  isPredicateArray,
+  parseBinding,
   reference,
-  snapshot,
+  snapshotValue,
 } from "./validation";
 
-import type { ProjectionInput, RowScope } from "./types";
+import type {
+  HumanProjectionContext,
+  ProjectionPredicate,
+  ProjectionRecord,
+  ProjectionValue,
+  RowScope,
+} from "./types";
+import type { Surface } from "../field-policies/taxonomy";
 
 export function subtract(
-  input: ProjectionInput,
+  input: {
+    surface: Surface;
+    row: ProjectionRecord;
+    auth: HumanProjectionContext;
+    scope?: RowScope;
+  },
   removed: Set<string>,
 ): boolean {
   const { scope, auth, row } = input;
@@ -26,7 +42,7 @@ export function subtract(
       !["identity_restricted", "finance"].includes(anonymity.audience) ||
       !fields(anonymity.identityFields) ||
       !fieldKey(anonymity.identityField) ||
-      typeof anonymity.identityRequired !== "boolean"
+      !isBoolean(anonymity.identityRequired)
     ) {
       return false;
     }
@@ -62,7 +78,7 @@ export function subtract(
     }
 
     if (
-      typeof restriction.refuse !== "boolean" ||
+      !isBoolean(restriction.refuse) ||
       !fields(restriction.removeFields) ||
       restriction.refuse
     ) {
@@ -84,7 +100,7 @@ export function subtract(
   const facts = Object.freeze({ row, binding: auth.binding });
 
   for (const predicate of scope.predicates) {
-    const result = snapshot(predicate(facts));
+    const result = snapshotValue(predicate(facts));
 
     if (!dataObject(result)) {
       return false;
@@ -116,6 +132,185 @@ export function subtract(
   return true;
 }
 
+function ownScopeField<K extends keyof RowScope>(
+  scope: RowScope,
+  key: K,
+): RowScope[K] {
+  const descriptor = Object.getOwnPropertyDescriptor(scope, key);
+
+  if (!descriptor || !("value" in descriptor)) {
+    throw new Error("Missing scope fact");
+  }
+
+  return scope[key];
+}
+
+function isValidPredicateList(value: readonly ProjectionPredicate[]): boolean {
+  return isPredicateArray(value) && value.every((entry) => isCallable(entry));
+}
+
+function parseLegalEntityScope(
+  value: ProjectionValue,
+): RowScope["legalEntity"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (
+    value.kind === "applicable" &&
+    reference(value.entityId) &&
+    reference(value.scopeRevision)
+  ) {
+    return Object.freeze({
+      kind: "applicable",
+      entityId: value.entityId,
+      scopeRevision: value.scopeRevision,
+    });
+  }
+
+  return null;
+}
+
+function parseOwnershipScope(
+  value: ProjectionValue,
+): RowScope["ownership"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (value.kind === "applicable" && fieldKey(value.ownerField)) {
+    return Object.freeze({
+      kind: "applicable",
+      ownerField: value.ownerField,
+    });
+  }
+
+  return null;
+}
+
+function parseRelationshipScope(
+  value: ProjectionValue,
+): RowScope["relationship"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (
+    value.kind === "applicable" &&
+    reference(value.viewerId) &&
+    reference(value.recordId) &&
+    isBoolean(value.related)
+  ) {
+    return Object.freeze({
+      kind: "applicable",
+      viewerId: value.viewerId,
+      recordId: value.recordId,
+      related: value.related,
+    });
+  }
+
+  return null;
+}
+
+function parseAnonymityScope(
+  value: ProjectionValue,
+): RowScope["anonymity"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (
+    value.kind === "applicable" &&
+    (value.intent === "named" ||
+      value.intent === "anonymous" ||
+      value.intent === "unknown_offline") &&
+    (value.audience === "identity_restricted" ||
+      value.audience === "finance") &&
+    fields(value.identityFields) &&
+    isBoolean(value.identityRequired) &&
+    fieldKey(value.identityField)
+  ) {
+    return Object.freeze({
+      kind: "applicable",
+      intent: value.intent,
+      audience: value.audience,
+      identityFields: Object.freeze([...value.identityFields]),
+      identityRequired: value.identityRequired,
+      identityField: value.identityField,
+    });
+  }
+
+  return null;
+}
+
+function parseFlagsScope(value: ProjectionValue): RowScope["flags"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (
+    value.kind === "applicable" &&
+    fields(value.removeFields) &&
+    isBoolean(value.refuse)
+  ) {
+    return Object.freeze({
+      kind: "applicable",
+      removeFields: Object.freeze([...value.removeFields]),
+      refuse: value.refuse,
+    });
+  }
+
+  return null;
+}
+
+function parseStateScope(value: ProjectionValue): RowScope["state"] | null {
+  if (!dataObject(value)) {
+    return null;
+  }
+
+  if (value.kind === "not_applicable") {
+    return Object.freeze({ kind: "not_applicable" });
+  }
+
+  if (
+    value.kind === "applicable" &&
+    (value.value === "open" ||
+      value.value === "settled" ||
+      value.value === "locked") &&
+    fields(value.removeFields) &&
+    isBoolean(value.refuse)
+  ) {
+    return Object.freeze({
+      kind: "applicable",
+      value: value.value,
+      removeFields: Object.freeze([...value.removeFields]),
+      refuse: value.refuse,
+    });
+  }
+
+  return null;
+}
+
 /** All callback-visible data is copied/frozen. Functions remain subtractive trusted code. */
 export function scopeSnapshot(
   scope: RowScope | undefined,
@@ -124,32 +319,51 @@ export function scopeSnapshot(
     return undefined;
   }
 
-  const copy: Record<string, unknown> = Object.create(null) as Record<
-    string,
-    unknown
-  >;
+  const binding = parseBinding(snapshotValue(ownScopeField(scope, "binding")));
 
-  for (const key of [
-    "binding",
-    "legalEntity",
-    "ownership",
-    "relationship",
-    "anonymity",
-    "flags",
-    "state",
-    "predicates",
-  ] as const) {
-    const descriptor = Object.getOwnPropertyDescriptor(scope, key);
+  const legalEntity = parseLegalEntityScope(
+    snapshotValue(ownScopeField(scope, "legalEntity")),
+  );
 
-    if (!descriptor || !("value" in descriptor)) {
-      throw new Error("Missing scope fact");
-    }
+  const ownership = parseOwnershipScope(
+    snapshotValue(ownScopeField(scope, "ownership")),
+  );
 
-    copy[key] =
-      key === "predicates" && Array.isArray(descriptor.value)
-        ? Object.freeze([...descriptor.value])
-        : snapshot(descriptor.value);
+  const relationship = parseRelationshipScope(
+    snapshotValue(ownScopeField(scope, "relationship")),
+  );
+
+  const anonymity = parseAnonymityScope(
+    snapshotValue(ownScopeField(scope, "anonymity")),
+  );
+
+  const flags = parseFlagsScope(snapshotValue(ownScopeField(scope, "flags")));
+
+  const state = parseStateScope(snapshotValue(ownScopeField(scope, "state")));
+
+  const rawPredicates = ownScopeField(scope, "predicates");
+
+  if (
+    !binding ||
+    !legalEntity ||
+    !ownership ||
+    !relationship ||
+    !anonymity ||
+    !flags ||
+    !state ||
+    !isValidPredicateList(rawPredicates)
+  ) {
+    return undefined;
   }
 
-  return Object.freeze(copy) as RowScope;
+  return Object.freeze({
+    binding,
+    legalEntity,
+    ownership,
+    relationship,
+    anonymity,
+    flags,
+    state,
+    predicates: Object.freeze([...rawPredicates]),
+  });
 }

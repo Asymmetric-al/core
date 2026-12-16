@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DocumentEnvironmentFixture,
   buildAssessmentInput,
+  buildFixtureDetectors,
 } from "./document-cutover-test-fixture";
 import {
   DOCUMENT_CUTOVER_PROOFS_DIR,
@@ -177,6 +178,93 @@ describe("recordDocumentCutoverApproval", () => {
       }),
     ).rejects.toMatchObject({ code: "assessment_tampered" });
   });
+
+  it.each([
+    {
+      order: "the table detector's rows then tenants",
+      counts: undefined,
+      codes: ["rows_present", "tenant_data_present"],
+      digest:
+        "95fb97c916744d1f929a7a5bc87a73c316ab3a06477df6f23d5cc1fd70ece4c0",
+    },
+    {
+      order: "tenants then rows",
+      counts: { tenants: 1, rows: 1 },
+      codes: ["tenant_data_present", "rows_present"],
+      digest:
+        "938e8cc8dd70305fba9783a210f1d6428c0decaf3788c08be36b772b990e00d8",
+    },
+    {
+      order: "only an unregistered nonzero count",
+      counts: { rows: 0, futureCount: 2 },
+      codes: [undefined],
+      digest:
+        "9ff186aaa0da3c710b5f0233d164036dd86c63058e9bc0dd8cfdf8a6a39c7a80",
+    },
+    {
+      order: "an unregistered count before tenants and rows",
+      counts: { futureCount: 2, tenants: 1, rows: 1 },
+      codes: [undefined, "tenant_data_present", "rows_present"],
+      digest:
+        "8ceed45c99bff889caf4ca7b0c0243d5d82772585971505539beec37a9288a35",
+    },
+  ])(
+    "preserves the version 1 proof for $order",
+    async ({ counts, codes, digest }) => {
+      const fixture = new DocumentEnvironmentFixture();
+      fixture.seedRow("pdf_templates", { id: "t1", tenant_id: "tenant-1" });
+      const detectors = buildFixtureDetectors(fixture);
+      const now = () => new Date("2026-07-22T12:00:00.000Z");
+
+      const tableDetector = detectors.find(
+        (detector) => detector.surfaceKind === "database_table",
+      );
+
+      if (counts && tableDetector) {
+        const inspect = tableDetector.inspectSurface;
+
+        tableDetector.inspectSurface = async (table) => {
+          const inspection = await inspect(table);
+
+          return table === "pdf_templates"
+            ? { ...inspection, relianceCounts: counts }
+            : inspection;
+        };
+      }
+
+      const assessment = await assessDocumentCutoverEnvironment(
+        buildAssessmentInput(fixture, {
+          detectors,
+          now,
+          generateId: () => "assessment-1",
+        }),
+      );
+
+      expect(assessment.proposedOutcome).toBe("stop_the_line");
+      expect(
+        assessment.blockingReasons.map((reason) => reason.code),
+      ).toStrictEqual(codes);
+      expect(
+        assessment.blockingReasons.every((reason) =>
+          Object.hasOwn(reason, "code"),
+        ),
+      ).toBe(true);
+
+      const proof = await recordDocumentCutoverApproval({
+        assessment,
+        now,
+        generateId: () => "proof-1",
+        store: new InMemoryDocumentCutoverProofStore(),
+        owner: OWNER,
+        approval: {
+          decision: "no_go",
+          approvalStatement: "Stop for reliance.",
+        },
+      });
+
+      expect(proof.digest).toBe(digest);
+    },
+  );
 
   it("always records a no-go decision as an immutable stop-the-line proof", async () => {
     const assessment = await stoppedAssessment();

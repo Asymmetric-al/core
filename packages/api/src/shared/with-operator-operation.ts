@@ -5,6 +5,8 @@ import {
 } from "@asym/auth/operator-area";
 import { NextResponse } from "next/server";
 
+import { parsePlatformOperatorSession } from "./platform-operator";
+import { isNextPrerenderControlFlowError } from "./prerender-control-flow";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -25,26 +27,6 @@ export interface OperatorOperationContext {
   request: NextRequest;
   requestId: string;
   routeContext?: OperatorRouteContext;
-}
-
-function isNextPrerenderControlFlowError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const digest =
-    "digest" in error ? (error as { digest?: unknown }).digest : undefined;
-
-  if (
-    digest === "NEXT_PRERENDER_INTERRUPTED" ||
-    digest === "HANGING_PROMISE_REJECTION"
-  ) {
-    return true;
-  }
-
-  return (
-    error instanceof Error && error.message.includes("bail out of prerendering")
-  );
 }
 
 function applyOperatorHeaders<T extends NextResponse>(response: T): T {
@@ -144,12 +126,12 @@ export function withOperatorOperation<
         );
       }
 
-      const operatorId =
-        data !== null && typeof data === "object" && "operator_id" in data
-          ? (data as { operator_id: unknown }).operator_id
-          : null;
+      const operatorId = parsePlatformOperatorSession({
+        data,
+        error,
+      })?.operatorId;
 
-      if (typeof operatorId !== "string" || operatorId !== user.id) {
+      if (operatorId === undefined || operatorId !== user.id) {
         return operatorJsonError(
           403,
           "FORBIDDEN",

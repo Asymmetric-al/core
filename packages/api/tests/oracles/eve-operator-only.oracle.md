@@ -6,7 +6,9 @@ Every Eve route in Mission Control, `/api/admin/eve/*`, acts only for a
 verified platform operator whose session passed a second factor. The oracle
 drives each route file under `apps/admin/app/api/admin/eve` and each method it
 exports, and owns the gate those routes share: `withOperation`,
-`withPlatformOperation` and `confirmPlatformOperator`.
+`withPlatformOperation` and `confirmPlatformOperator`. It also owns the
+shared `isNextPrerenderControlFlowError` check. A refusal must still reach
+the caller after that check moved out of the wrapper.
 
 ## The contract at a glance
 

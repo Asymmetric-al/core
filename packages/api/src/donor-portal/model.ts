@@ -1,4 +1,5 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import { z } from "zod";
 
 import { isSupportedCurrency, minorUnitExponent } from "../money";
 
@@ -6,6 +7,7 @@ import type {
   LineBasedGiftLine,
   PostedEffectiveLineForTenant,
 } from "../shared/line-based-gifts";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const SETTLED_DONATION_STATUSES = new Set([
   "completed",
@@ -16,7 +18,7 @@ const SETTLED_DONATION_STATUSES = new Set([
 const FAILED_DONATION_STATUSES = new Set(["failed"]);
 const REFUNDED_DONATION_STATUSES = new Set(["refunded"]);
 
-export type JsonRecord = Record<string, unknown>;
+export type JsonRecord = JsonObject;
 
 export type DonorPortalProfileRow = {
   id: string;
@@ -56,7 +58,7 @@ export type DonorPortalDonorRow = {
   has_active_pledge: boolean | null;
   stripe_customer_id?: string | null;
   stripe_customer_configured?: boolean;
-  address?: unknown;
+  address?: Json;
 };
 
 export type DonorPortalDonationRow = {
@@ -289,7 +291,7 @@ function normalizeCurrency(currency: string | null | undefined): string {
 function trimmedText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
 
-  return trimmed ? trimmed : null;
+  return trimmed || null;
 }
 
 function displayNameFromParts(row: {
@@ -304,11 +306,17 @@ function displayNameFromParts(row: {
     return direct;
   }
 
-  const parts = [row.first_name, row.last_name]
-    .map((part) => trimmedText(part))
-    .filter((part): part is string => part !== null);
+  const parts = [row.first_name, row.last_name].flatMap((part) => {
+    const text = trimmedText(part);
+
+    return text === null ? [] : [text];
+  });
 
   return parts.join(" ");
+}
+
+function workerPublicName(worker: DonorPortalWorkerRow): string {
+  return worker.worker_public_name?.trim() ?? "";
 }
 
 function donorLine(donation: DonorPortalDonationRow) {
@@ -370,10 +378,6 @@ type GiftTargetRow = {
   fund: DonorPortalDonationRow["fund"];
   missionary: DonorPortalDonationRow["missionary"];
 };
-
-function workerPublicName(worker: DonorPortalWorkerRow): string {
-  return worker.worker_public_name?.trim() ?? "";
-}
 
 function giftMissionary(row: GiftTargetRow): DonorPortalGiftMissionary | null {
   if (!row.missionary) {
@@ -530,14 +534,14 @@ function donationDate(donation: DonorPortalDonationRow): string {
   );
 }
 
-const PAYMENT_LABELS: Record<string, string> = {
-  card: "Card",
-  ach: "Bank account (ACH)",
-  us_bank_account: "Bank account (ACH)",
-  bank_transfer: "Bank transfer",
-  check: "Check",
-  cash: "Cash",
-};
+const PAYMENT_LABELS = new Map<string, string>([
+  ["card", "Card"],
+  ["ach", "Bank account (ACH)"],
+  ["us_bank_account", "Bank account (ACH)"],
+  ["bank_transfer", "Bank transfer"],
+  ["check", "Check"],
+  ["cash", "Cash"],
+]);
 
 /** Plain words for how a gift was paid; never a processor's name. */
 function paymentLabel(value: string | null | undefined): string {
@@ -547,7 +551,7 @@ function paymentLabel(value: string | null | undefined): string {
     return "Saved payment method";
   }
 
-  return PAYMENT_LABELS[trimmed.toLowerCase()] ?? trimmed;
+  return PAYMENT_LABELS.get(trimmed.toLowerCase()) ?? trimmed;
 }
 
 function storedReceiptFile(
@@ -559,6 +563,80 @@ function storedReceiptFile(
   return receiptFile ? { receiptFile } : {};
 }
 
+export type DonorPortalAddress = {
+  street: string;
+  street2: string;
+  city: string;
+  state: string;
+  zip: string;
+  country: string;
+};
+
+const ADDRESS_KEYS = [
+  "street",
+  "street2",
+  "city",
+  "state",
+  "zip",
+  "country",
+] as const;
+
+const donorAddressSchema = z.object({
+  street: z.string().catch(""),
+  street2: z.string().catch(""),
+  city: z.string().catch(""),
+  state: z.string().catch(""),
+  zip: z.string().catch(""),
+  country: z.string().catch(""),
+});
+
+/** A stored address (some older rows hold only city/state) for the form. */
+export function donorAddressFromRow(
+  value: Json | undefined,
+): DonorPortalAddress | null {
+  const parsed = donorAddressSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const address = parsed.data;
+
+  return ADDRESS_KEYS.some((key) => address[key]) ? address : null;
+}
+
+function importedPostedStatus(
+  effectiveCents: number,
+  reversedCents: number,
+  recordedOutsideAsym: boolean,
+): DonorPortalDonation["status"] {
+  if (effectiveCents > 0) {
+    return "Paid";
+  }
+
+  if (reversedCents > 0) {
+    return "Reversed";
+  }
+
+  return recordedOutsideAsym ? "Voided" : "Refunded";
+}
+
+function baseDonationStatus(
+  donation: DonorPortalDonationRow,
+  postedCents: number | undefined,
+  reversedCents: number,
+): DonorPortalDonation["status"] {
+  if (postedCents === undefined) {
+    return donationStatus(donation);
+  }
+
+  if (postedCents > 0) {
+    return "Paid";
+  }
+
+  return reversedCents > 0 ? "Reversed" : "Refunded";
+}
+
 export function postedGiftIdsShown(
   donations: readonly DonorPortalDonation[],
   postedGiftLines: readonly PostedEffectiveLineForTenant[],
@@ -567,13 +645,12 @@ export function postedGiftIdsShown(
 
   return [
     ...new Set(
-      postedGiftLines
-        .filter(
-          (line) =>
-            shown.has(line.posted_gift_id) ||
-            Boolean(line.donation_id && shown.has(line.donation_id)),
-        )
-        .map((line) => line.posted_gift_id),
+      postedGiftLines.flatMap((line) =>
+        shown.has(line.posted_gift_id) ||
+        Boolean(line.donation_id && shown.has(line.donation_id))
+          ? [line.posted_gift_id]
+          : [],
+      ),
     ),
   ];
 }
@@ -597,9 +674,9 @@ export function buildDonorPortalSnapshot(input: {
   const currentYear = now.getUTCFullYear();
 
   const lineBased = new Set(
-    input.donations
-      .filter((donation) => donation.intake_format === "line_based")
-      .map((donation) => donation.id),
+    input.donations.flatMap((donation) =>
+      donation.intake_format === "line_based" ? [donation.id] : [],
+    ),
   );
 
   const postedByGiftId = new Map<string, DonorPostedGiftLine[]>();
@@ -625,7 +702,11 @@ export function buildDonorPortalSnapshot(input: {
   );
 
   for (const [postedGiftId, lines] of postedByGiftId) {
-    const first = lines[0]!;
+    const first = lines[0];
+
+    if (!first) {
+      continue;
+    }
 
     const designatedCents = lines.reduce(
       (sum, line) => sum + Math.max(0, line.effective_amount_cents),
@@ -688,52 +769,49 @@ export function buildDonorPortalSnapshot(input: {
       ? primaryLine.fund_name || "Designated fund"
       : null;
 
-    const designation: DonorPortalDonation["designation"] =
-      primaryLine.missionary_id
-        ? {
-            id: primaryLine.missionary_id,
-            name: workerName!,
-            type: "missionary",
-            avatarUrl: null,
-          }
-        : primaryLine.fund_id
-          ? {
-              id: primaryLine.fund_id,
-              name: fundName!,
-              type: "fund",
-              avatarUrl: null,
-            }
-          : {
-              id: null,
-              name: "General fund",
-              type: "general",
-              avatarUrl: null,
-            };
+    let designation: DonorPortalDonation["designation"];
 
-    importedPostedIds.add(postedGiftId);
-    importedPostedDonations.push({
+    if (primaryLine.missionary_id && workerName !== null) {
+      designation = {
+        id: primaryLine.missionary_id,
+        name: workerName,
+        type: "missionary",
+        avatarUrl: null,
+      };
+    } else if (primaryLine.fund_id && fundName !== null) {
+      designation = {
+        id: primaryLine.fund_id,
+        name: fundName,
+        type: "fund",
+        avatarUrl: null,
+      };
+    } else {
+      designation = {
+        id: null,
+        name: "General fund",
+        type: "general",
+        avatarUrl: null,
+      };
+    }
+
+    const currency = normalizeCurrency(first.currency);
+
+    const importedDonation: DonorPortalDonation = {
       id: postedGiftId,
       date,
       amountCents: effectiveCents + refundedCents + reversedCents,
       amount: minorToMajor(
         effectiveCents + refundedCents + reversedCents,
-        normalizeCurrency(first.currency),
+        currency,
       ),
-      ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
       refundedAmountCents: refundedCents,
-      refundedAmount: minorToMajor(
-        refundedCents,
-        normalizeCurrency(first.currency),
+      refundedAmount: minorToMajor(refundedCents, currency),
+      currency,
+      status: importedPostedStatus(
+        effectiveCents,
+        reversedCents,
+        first.recorded_outside_asym,
       ),
-      currency: normalizeCurrency(first.currency),
-      status:
-        effectiveCents > 0
-          ? "Paid"
-          : reversedCents > 0
-            ? "Reversed"
-            : first.recorded_outside_asym
-              ? "Voided"
-              : "Refunded",
       type: "One-Time",
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
@@ -741,13 +819,22 @@ export function buildDonorPortalSnapshot(input: {
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
       statementYear: new Date(date).getUTCFullYear(),
       designation,
-      missionary: primaryLine.missionary_id
-        ? { id: primaryLine.missionary_id, name: workerName!, avatarUrl: null }
-        : null,
-      fund: primaryLine.fund_id
-        ? { id: primaryLine.fund_id, name: fundName! }
-        : null,
-    });
+      missionary:
+        primaryLine.missionary_id && workerName !== null
+          ? { id: primaryLine.missionary_id, name: workerName, avatarUrl: null }
+          : null,
+      fund:
+        primaryLine.fund_id && fundName !== null
+          ? { id: primaryLine.fund_id, name: fundName }
+          : null,
+    };
+
+    if (reversedCents > 0) {
+      importedDonation.reversedAmountCents = reversedCents;
+    }
+
+    importedPostedIds.add(postedGiftId);
+    importedPostedDonations.push(importedDonation);
   }
 
   const baseDonationModels = input.donations.map((donation) => {
@@ -767,29 +854,18 @@ export function buildDonorPortalSnapshot(input: {
         ? (donation.amount ?? 0)
         : postedCents + refundCents + reversedCents;
 
-    const status =
-      postedCents === undefined
-        ? donationStatus(donation)
-        : postedCents > 0
-          ? "Paid"
-          : reversedCents > 0
-            ? "Reversed"
-            : "Refunded";
-
+    const status = baseDonationStatus(donation, postedCents, reversedCents);
     const receipted = !lineBased.has(donation.id);
+    const currency = normalizeCurrency(donation.currency);
 
-    return {
+    const model: DonorPortalDonation = {
       id: donation.id,
       date,
       amountCents,
-      amount: minorToMajor(amountCents, normalizeCurrency(donation.currency)),
-      ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
+      amount: minorToMajor(amountCents, currency),
       refundedAmountCents: refundCents,
-      refundedAmount: minorToMajor(
-        refundCents,
-        normalizeCurrency(donation.currency),
-      ),
-      currency: normalizeCurrency(donation.currency),
+      refundedAmount: minorToMajor(refundCents, currency),
+      currency,
       status,
       type: donationType(donation),
       method: paymentLabel(donation.payment_method),
@@ -805,7 +881,13 @@ export function buildDonorPortalSnapshot(input: {
       designation: designationFromDonation(donation),
       missionary: lineMissionary(donation) ?? giftMissionary(donation),
       fund: lineFund(donation) ?? giftFund(donation),
-    } satisfies DonorPortalDonation;
+    };
+
+    if (reversedCents > 0) {
+      model.reversedAmountCents = reversedCents;
+    }
+
+    return model;
   });
 
   let visibleImportedPosted = importedPostedDonations;
@@ -951,7 +1033,11 @@ export function buildDonorPortalSnapshot(input: {
 
   const paymentMethods = new Map<string, DonorPortalPaymentMethod>();
   input.pledges.forEach((pledge, index) => {
-    const gift = recurringGifts[index]!;
+    const gift = recurringGifts[index];
+
+    if (!gift) {
+      return;
+    }
 
     const isStripeBacked = Boolean(
       pledge.has_stripe_subscription || pledge.stripe_subscription_id,
@@ -1073,42 +1159,6 @@ export function buildDonorPortalSnapshot(input: {
         input.feedPreferences?.push_missionary_posts ?? false,
     },
   };
-}
-
-export type DonorPortalAddress = {
-  street: string;
-  street2: string;
-  city: string;
-  state: string;
-  zip: string;
-  country: string;
-};
-
-const ADDRESS_KEYS = [
-  "street",
-  "street2",
-  "city",
-  "state",
-  "zip",
-  "country",
-] as const;
-
-/** A stored address (some older rows hold only city/state) for the form. */
-export function donorAddressFromRow(value: unknown): DonorPortalAddress | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  const row = value as Record<string, unknown>;
-
-  const address = Object.fromEntries(
-    ADDRESS_KEYS.map((key) => [
-      key,
-      typeof row[key] === "string" ? (row[key] as string) : "",
-    ]),
-  ) as DonorPortalAddress;
-
-  return ADDRESS_KEYS.some((key) => address[key]) ? address : null;
 }
 
 export function isSettledDonationStatus(status: string | null | undefined) {

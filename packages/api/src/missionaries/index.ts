@@ -4,12 +4,6 @@ import { toApiHttpError } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { withOperation } from "../shared/with-operation";
 
-interface DirectoryRow {
-  id: string;
-  linked_user_id: string | null;
-  display_name: string | null;
-}
-
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     missionaryScope(auth);
@@ -32,7 +26,7 @@ export const GET = withOperation(
       throw toApiHttpError(error, "Failed to load missionaries.");
     }
 
-    const rows = (Array.isArray(data) ? data : []) as unknown as DirectoryRow[];
+    const rows = Array.isArray(data) ? data : [];
 
     const missionaries = rows.map((row) => ({
       id: row.id,

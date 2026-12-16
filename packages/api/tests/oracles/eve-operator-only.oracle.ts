@@ -590,6 +590,7 @@ oracleProperty({
     "src/shared/with-operation.ts#withOperation",
     "src/shared/with-operation.ts#withPlatformOperation",
     "src/shared/platform-operator.ts#confirmPlatformOperator",
+    "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError",
   ],
   histories: {
     enumerated: eveRouteHistories,

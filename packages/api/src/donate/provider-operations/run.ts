@@ -76,12 +76,12 @@ export type CancelPaymentInput = {
 };
 
 export type PaymentProviderAdapter = {
-  listRefunds?(input: RefundListInput): Promise<ListedRefund[]>;
-  createPayment(input: CreatePaymentInput): Promise<PaymentProviderAnswer>;
-  refundPayment?(
+  listRefunds?: (input: RefundListInput) => Promise<ListedRefund[]>;
+  createPayment: (input: CreatePaymentInput) => Promise<PaymentProviderAnswer>;
+  refundPayment?: (
     input: Omit<CreatePaymentInput, "params"> & { params: RefundRequest },
-  ): Promise<PaymentProviderAnswer>;
-  cancelPayment(input: CancelPaymentInput): Promise<PaymentProviderAnswer>;
+  ) => Promise<PaymentProviderAnswer>;
+  cancelPayment: (input: CancelPaymentInput) => Promise<PaymentProviderAnswer>;
 };
 
 export type RefundListInput = {
@@ -90,7 +90,7 @@ export type RefundListInput = {
   timeoutMs: number;
 };
 
-export type ProviderOperationClock = { monotonicMs(): number };
+export type ProviderOperationClock = { monotonicMs: () => number };
 
 export type ProviderOperationLogEntry = {
   operationId: string;
@@ -145,7 +145,36 @@ const BUDGET_SPENT = {
   errorCode: "lease_budget_spent",
 } as const;
 
-function quietly(call: () => unknown): void {
+const plainObjectSchema = z.object({}).loose();
+
+const rpcErrorSchema = z
+  .object({
+    code: z.string().optional(),
+    message: z.string(),
+  })
+  .loose();
+
+const rpcResponseSchema = z
+  .object({
+    data: z.unknown(),
+    error: rpcErrorSchema.nullable(),
+  })
+  .loose();
+
+const caughtRpcErrorSchema = z.object({
+  code: z.string().optional(),
+  message: z.string().optional(),
+});
+
+const operationIdSchema = z.string().regex(LOWER_UUID);
+
+const positiveSafeIntegerSchema = z
+  .number()
+  .int()
+  .min(1)
+  .refine(Number.isSafeInteger);
+
+function quietly(call: () => void | Promise<void>): void {
   try {
     const out = call();
 
@@ -153,19 +182,17 @@ function quietly(call: () => unknown): void {
       void out.catch(() => undefined);
     }
   } catch {
-    return;
+    void 0;
   }
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 async function invoke(call: () => Promise<RpcResponse>): Promise<RpcResponse> {
   try {
     const response: unknown = await call();
+    const parsed = rpcResponseSchema.safeParse(response);
 
-    if (isRecord(response) && "data" in response && "error" in response) {
-      return response as RpcResponse;
+    if (parsed.success) {
+      return parsed.data;
     }
 
     return {
@@ -173,15 +200,20 @@ async function invoke(call: () => Promise<RpcResponse>): Promise<RpcResponse> {
       error: { message: "The RPC invoker answered outside its contract." },
     };
   } catch (error) {
-    const e: Record<string, unknown> = isRecord(error) ? error : {};
+    const parsedError = caughtRpcErrorSchema.safeParse(error);
 
-    return {
-      data: null,
-      error: {
-        ...(typeof e.code === "string" ? { code: e.code } : {}),
-        message: typeof e.message === "string" ? e.message : String(error),
-      },
+    const rpcError: RpcError = {
+      message:
+        parsedError.success && parsedError.data.message !== undefined
+          ? parsedError.data.message
+          : String(error),
     };
+
+    if (parsedError.success && parsedError.data.code !== undefined) {
+      rpcError.code = parsedError.data.code;
+    }
+
+    return { data: null, error: rpcError };
   }
 }
 
@@ -191,7 +223,7 @@ const CANCEL_KEY =
 function sendable(claimed: ClaimedOperation, operationId: string): boolean {
   if (
     claimed.operation_id !== operationId ||
-    claimed.livemode !== false ||
+    claimed.livemode ||
     !CONNECTED_ACCOUNT.test(claimed.provider_account)
   ) {
     return false;
@@ -256,7 +288,7 @@ export async function runProviderOperation({
   log,
   budgetMs,
 }: RunProviderOperationInput): Promise<ProviderOperationRun> {
-  if (typeof operationId !== "string" || !LOWER_UUID.test(operationId)) {
+  if (!operationIdSchema.safeParse(operationId).success) {
     throw new TypeError("operationId must be a lower-case UUID.");
   }
 
@@ -269,11 +301,13 @@ export async function runProviderOperation({
     }),
   );
 
-  const body = claim.data;
+  const parsedBody = plainObjectSchema.safeParse(claim.data);
 
-  if (claim.error !== null || !isRecord(body)) {
+  if (claim.error !== null || !parsedBody.success) {
     return { sent: false, claim };
   }
+
+  const body = parsedBody.data;
 
   if (body.outcome === "refund_read") {
     const parsed = refundReadClaim.safeParse(body);
@@ -327,16 +361,13 @@ export async function runProviderOperation({
     return { sent: false, claim };
   }
 
-  const attempt = body.attempt;
+  const parsedAttempt = positiveSafeIntegerSchema.safeParse(body.attempt);
 
-  if (
-    typeof attempt !== "number" ||
-    !Number.isSafeInteger(attempt) ||
-    attempt < 1 ||
-    body.operation_id !== operationId
-  ) {
+  if (!parsedAttempt.success || body.operation_id !== operationId) {
     return { sent: false, claim };
   }
+
+  const attempt = parsedAttempt.data;
 
   const finish = async (sent: boolean, answer: PaymentProviderAnswer) => {
     const report = await invoke(() =>
@@ -350,17 +381,18 @@ export async function runProviderOperation({
     const reportError = report.error;
 
     if (reportError !== null && log !== undefined) {
-      quietly(() =>
-        log({
-          operationId,
-          attempt,
-          answer,
-          ...(answer.result === "succeeded"
-            ? { providerObjectId: answer.providerObjectId }
-            : {}),
-          reportError,
-        }),
-      );
+      const entry: ProviderOperationLogEntry = {
+        operationId,
+        attempt,
+        answer,
+        reportError,
+      };
+
+      if (answer.result === "succeeded") {
+        entry.providerObjectId = answer.providerObjectId;
+      }
+
+      quietly(() => log(entry));
     }
 
     return { sent, claim, attempt, answer, report };
@@ -408,7 +440,7 @@ export async function runProviderOperation({
       given = await adapter.cancelPayment({ ...common, params: request });
     } else if ("payment_intent" in request) {
       if (!adapter.refundPayment) {
-        return finish(false, {
+        return await finish(false, {
           result: "not_performed",
           errorCode: "refund_worker_unavailable",
         });
