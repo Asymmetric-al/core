@@ -321,6 +321,14 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
       if (answer.error) {
         if (
+          !guest &&
+          answer.error.code === "42501" &&
+          answer.error.message === "donor_assignment_required"
+        ) {
+          return failure(403, "monthly_account_required");
+        }
+
+        if (
           answer.error.code === "23505" &&
           answer.error.message === "idempotency_key_reused"
         ) {

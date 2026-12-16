@@ -31,6 +31,8 @@ export const CHECKOUT_WORDS = {
     "We couldn't accept these gift details. Your card wasn't charged. Please reload the page and try again.",
   actorRefused:
     "We couldn't use your sign-in for this gift. Your card wasn't charged. You can give as a guest instead.",
+  monthlyAccountRequired:
+    "You need a linked donor account with this ministry to give monthly. Turn off “Give monthly” to try a one-time gift.",
   noDonorAccount:
     "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
   noDonorAccountUnconfirmed:
@@ -427,6 +429,10 @@ export function intakeRefusalWords(
 
   if (error === "actor_not_admitted" || error === "actor_required") {
     return CHECKOUT_WORDS.actorRefused;
+  }
+
+  if (error === "monthly_account_required") {
+    return CHECKOUT_WORDS.monthlyAccountRequired;
   }
 
   if (error === "no_donor_account") {
