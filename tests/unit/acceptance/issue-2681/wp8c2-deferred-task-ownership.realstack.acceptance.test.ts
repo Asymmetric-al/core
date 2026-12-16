@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -22,7 +30,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
-import { readStagedGift } from "./postgres-result";
+import { readRows, readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -160,6 +168,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await age(first, 7);
         await drain(first);
         const [parked] = await cases(A);
+        assert.isDefined(parked);
         await db.query(
           "update public.mission_control_attention_items set status='dismissed',dismissed_at=now() where task_id=$1",
           [first.task],
@@ -220,12 +229,14 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         );
 
         const attention = async () =>
-          (
-            await db.query(
-              "select task_id,status from public.mission_control_attention_items where tenant_id=$1 and status='open'",
-              [A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "select task_id,status from public.mission_control_attention_items where tenant_id=$1 and status='open'",
+                [A.tenant],
+              )
+            ).rows,
+          );
 
         await expect(attention()).resolves.toEqual([
           { task_id: second.task, status: "open" },
@@ -297,8 +308,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await reduce(event, got.attempt)).outcome).toBe("applied");
         const active = await openTasks(A);
         expect(active).toHaveLength(1);
-        expect(active[0].id).not.toBe(event.task);
-        expect((await fields(event)).task).toBe(active[0].id);
+        const [activeTask] = active;
+        assert.isDefined(activeTask);
+        expect(activeTask.id).not.toBe(event.task);
+        expect((await fields(event)).task).toBe(activeTask.id);
         expect(
           (
             await db.query(
@@ -360,6 +373,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
 
       const [one] = await cases(A);
       const [two] = await cases(B);
+      assert.isDefined(one);
+      assert.isDefined(two);
 
       expect(one).toMatchObject({ pi, status: "open" });
       expect(two).toMatchObject({ pi, status: "open" });
@@ -708,6 +723,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await age(second, 7);
         const got = await claim(second);
         const [parked] = await cases(A);
+        assert.isDefined(parked);
         await db.query(
           "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
           [first.task],

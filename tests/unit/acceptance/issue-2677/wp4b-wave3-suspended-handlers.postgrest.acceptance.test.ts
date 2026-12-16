@@ -84,6 +84,7 @@ import {
   pdfTemplateAnswerSchema,
   pdfTemplatesAnswerSchema,
 } from "../../../../packages/api/src/pdf-templates/answers";
+import { readRowId } from "../../../fixtures/pg-results";
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
@@ -152,7 +153,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
            VALUES ($1, $2, 'kept before'), ($1, $2, 'removed before') RETURNING id`,
           [post, o.staff.user],
         )
-      ).rows.map((row) => row.id as string);
+      ).rows.map((row) => readRowId(row));
 
       const edited = CommentAnswer.parse(
         await ok(
@@ -216,13 +217,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [post, o.tenant],
       );
 
-      const comment = (
-        await db.query(
-          `INSERT INTO public.post_comments (post_id, user_id, content)
+      const comment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.post_comments (post_id, user_id, content)
            VALUES ($1, $2, 'listed comment') RETURNING id`,
-          [post, o.staff.user],
-        )
-      ).rows[0].id as string;
+            [post, o.staff.user],
+          )
+        ).rows[0],
+      );
 
       const path = `/api/admin/comments?postId=${post}`;
 
@@ -255,19 +258,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [o.tenant],
       );
 
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Wave3 picker worker') RETURNING id",
-          [o.tenant],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Wave3 picker worker') RETURNING id",
+            [o.tenant],
+          )
+        ).rows[0],
+      );
 
-      const worker = (
-        await db.query(
-          "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
-          [o.tenant, party],
-        )
-      ).rows[0].id as string;
+      const worker = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
+            [o.tenant, party],
+          )
+        ).rows[0],
+      );
 
       const location = (title: string, id?: string) => ({
         ...(id ? { id } : {}),

@@ -224,7 +224,7 @@ describe.skipIf(!READY)(
       return rows[0] as { status: string; changes: number };
     }
 
-    beforeAll(async () => {
+    async function prepareOperator() {
       for (const url of [API]) {
         const host = new URL(url).hostname;
 
@@ -276,7 +276,9 @@ describe.skipIf(!READY)(
 
       expect(added.status, added.stderr).toBe(0);
       operatorAal1 = await signIn(operator.email);
-    });
+    }
+
+    beforeAll(prepareOperator);
 
     afterAll(async () => {
       vi.unstubAllEnvs();

@@ -2,7 +2,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -35,8 +43,8 @@ import {
   syncLease,
   work,
 } from "./wp8a-rest1-harness";
-import type { Outcome, Side } from "./wp8a-rest1-harness";
-import { readRow, readRowId, readRows } from "./postgres-result";
+import type { Side } from "./wp8a-rest1-harness";
+import { readCommand, readRow, readRowId, readRows } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -68,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`sweep refused: ${r.code} ${r.message}`);
       }
 
-      return r.rows[0]!.r as Outcome;
+      return readCommand(r.rows[0]);
     }
 
     async function requestsOf(donationId: string) {
@@ -483,12 +491,14 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await role(db, null);
 
-          const row = (
-            await db.query(
-              "SELECT processing_status, processing_outcome FROM public.stripe_connect_events WHERE id = $1",
-              [event.id],
-            )
-          ).rows[0];
+          const row = readRow(
+            (
+              await db.query(
+                "SELECT processing_status, processing_outcome FROM public.stripe_connect_events WHERE id = $1",
+                [event.id],
+              )
+            ).rows[0],
+          );
 
           expect(row).toMatchObject({
             processing_status: "processed",
@@ -516,12 +526,14 @@ describe.skipIf(!ADMIN_URL)(
         const eventId = await accountClosedEvent(db, side);
         await role(db, "service_role");
 
-        const applied = (
-          await db.query(
-            "SELECT public.apply_account_event($1, 1, NULL) AS r",
-            [eventId],
-          )
-        ).rows[0].r as Outcome;
+        const applied = readCommand(
+          (
+            await db.query(
+              "SELECT public.apply_account_event($1, 1, NULL) AS r",
+              [eventId],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
 
@@ -774,7 +786,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030000_.*\.sql$/.test(n),
-          )!;
+          );
+
+          assert.isDefined(name);
 
           const text = readFileSync(join(MIGRATIONS, name), "utf-8");
 
@@ -832,7 +846,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030200_.*\.sql$/.test(n),
-          )!;
+          );
+
+          assert.isDefined(name);
 
           const text = readFileSync(join(MIGRATIONS, name), "utf-8");
 

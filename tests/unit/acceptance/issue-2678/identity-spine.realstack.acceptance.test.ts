@@ -14,6 +14,7 @@ import {
   migration,
   preflight,
 } from "./harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -67,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
       const shape = Object.fromEntries(
         columns.rows.map((r) => [
           `${r.table_name}.${r.column_name}`,
-          [r.is_nullable, r.column_default],
+          [readColumn(r, "is_nullable"), readColumn(r, "column_default")],
         ]),
       );
 
@@ -225,11 +226,14 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(
-          (
-            await db.query(
-              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
-            )
-          ).rows[0].oid,
+          readColumn(
+            (
+              await db.query(
+                "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+              )
+            ).rows[0],
+            "oid",
+          ),
         ).toBeNull();
       });
 
@@ -248,22 +252,28 @@ describe.skipIf(!ADMIN_URL)(
 
           const parties = async () =>
             Number(
-              (
-                await db.query(
-                  "select count(*) n from public.parties where tenant_id = $1",
-                  [id.TA],
-                )
-              ).rows[0].n,
+              readColumn(
+                (
+                  await db.query(
+                    "select count(*) n from public.parties where tenant_id = $1",
+                    [id.TA],
+                  )
+                ).rows[0],
+                "n",
+              ),
             );
 
           const links = async () =>
             Number(
-              (
-                await db.query(
-                  "select count(*) n from public.account_links where tenant_id = $1",
-                  [id.TA],
-                )
-              ).rows[0].n,
+              readColumn(
+                (
+                  await db.query(
+                    "select count(*) n from public.account_links where tenant_id = $1",
+                    [id.TA],
+                  )
+                ).rows[0],
+                "n",
+              ),
             );
 
           const startParties = await parties();
@@ -344,14 +354,17 @@ describe.skipIf(!ADMIN_URL)(
             `select d.id, d.party_id is not null filled, p.tenant_id = d.tenant_id same_tenant
              from public.donors d left join public.parties p on p.id = d.party_id
             where d.id = $1 or d.profile_id = $2`,
-            [inserted.rows[0].id, atomicUser],
+            [readRowId(inserted.rows[0]), atomicUser],
           );
 
           const byId = Object.fromEntries(
-            filled.rows.map((r) => [r.id, [r.filled, r.same_tenant]]),
+            filled.rows.map((r) => [
+              readRowId(r),
+              [readColumn(r, "filled"), readColumn(r, "same_tenant")],
+            ]),
           );
 
-          expect(byId[inserted.rows[0].id]).toEqual([true, true]);
+          expect(byId[readRowId(inserted.rows[0])]).toEqual([true, true]);
           expect(filled.rows).toHaveLength(2);
           await expect(links()).resolves.toBe(startLinks);
 
@@ -377,12 +390,15 @@ describe.skipIf(!ADMIN_URL)(
 
           const count = async (table: string) =>
             Number(
-              (
-                await db.query(
-                  `select count(*) n from public.${table} where tenant_id = $1`,
-                  [id.TA],
-                )
-              ).rows[0].n,
+              readColumn(
+                (
+                  await db.query(
+                    `select count(*) n from public.${table} where tenant_id = $1`,
+                    [id.TA],
+                  )
+                ).rows[0],
+                "n",
+              ),
             );
 
           const parties = await count("parties");
@@ -414,11 +430,11 @@ describe.skipIf(!ADMIN_URL)(
                 "x-asym-assignment": donorMembership,
               },
             },
-            `select id from public.donors where id = '${linkedDonor.rows[0].id}'`,
+            `select id from public.donors where id = '${readRowId(linkedDonor.rows[0])}'`,
           );
 
           expect(own.code, own.message).toBeNull();
-          expect(own.rows).toEqual([{ id: linkedDonor.rows[0].id }]);
+          expect(own.rows).toEqual([{ id: readRowId(linkedDonor.rows[0]) }]);
 
           const unlinked = randomUUID();
           const unlinkedParty = randomUUID();
@@ -511,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*) filter (where user_id is distinct from id) n, count(*) total from public.profiles",
         );
 
-        expect(r.rows[0].n).toBe("0");
+        expect(readColumn(r.rows[0], "n")).toBe("0");
 
         const column = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'user_id'",
@@ -612,7 +628,7 @@ describe.skipIf(!ADMIN_URL)(
             "select prosrc from pg_proc where oid = 'authz.caller_profile_ids()'::regprocedure",
           );
 
-          expect(helper.rows[0].prosrc).toMatch(
+          expect(readColumn(helper.rows[0], "prosrc")).toMatch(
             /p\.user_id = auth\.uid\(\) OR p\.id = auth\.uid\(\)/,
           );
 

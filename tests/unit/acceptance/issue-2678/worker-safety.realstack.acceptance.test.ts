@@ -15,6 +15,7 @@ import {
   keepAs,
   waitsOn,
 } from "./harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -140,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const created = await setIdentity(admin, id.pM2, null, null);
         expect(created.code, created.message).toBeNull();
-        expect(created.rows[0]!.r).toMatchObject({
+        expect(readColumn(created.rows[0], "r")).toMatchObject({
           created: true,
           security_level: "standard",
           security_level_source: "unreviewed_default",
@@ -163,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'standard', null, null, 'Reviewed with the field director') as r`,
         );
 
-        expect(confirmed.rows[0]!.r).toMatchObject({
+        expect(readColumn(confirmed.rows[0], "r")).toMatchObject({
           security_level: "standard",
           security_level_source: "manual",
         });
@@ -232,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd Two', true, 'Threat assessment') as r`,
         );
 
-        expect(restricted.rows[0]!.r).toMatchObject({
+        expect(readColumn(restricted.rows[0], "r")).toMatchObject({
           security_level: "high_risk",
           security_level_source: "manual",
           do_not_publish: true,
@@ -260,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'Returned home') as r`,
         );
 
-        expect(lifted.rows[0]!.r).toMatchObject({
+        expect(readColumn(lifted.rows[0], "r")).toMatchObject({
           security_level: "standard",
           security_level_source: "manual",
           do_not_publish: false,
@@ -319,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.pMA],
         );
 
-        expect(audit.rows.map((r) => r.action)).toEqual([
+        expect(audit.rows.map((r) => readColumn(r, "action"))).toEqual([
           "worker_identity_set",
           "worker_publication_restricted",
           "worker_restriction_lifted",
@@ -870,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const revealed = await reveal(admin);
         expect(revealed.code, revealed.message).toBeNull();
-        expect(revealed.rows[0]!.r).toEqual({
+        expect(readColumn(revealed.rows[0], "r")).toEqual({
           party_id: id.pMA,
           legal_name: "Legal Name",
           real_country: "Real Country",
@@ -913,12 +914,15 @@ describe.skipIf(!ADMIN_URL)(
         approved: string | null,
         party: string,
       ) =>
-        (
-          await run(
-            donor,
-            `select public.worker_public_display_name(${alias === null ? "null" : `'${alias}'`}, ${approved === null ? "null" : `'${approved}'`}, '${party}') as n`,
-          )
-        ).rows[0]!.n;
+        readColumn(
+          (
+            await run(
+              donor,
+              `select public.worker_public_display_name(${alias === null ? "null" : `'${alias}'`}, ${approved === null ? "null" : `'${approved}'`}, '${party}') as n`,
+            )
+          ).rows[0],
+          "n",
+        );
 
       await expect(name("Shepherd", "Approved", "Party")).resolves.toBe(
         "Shepherd",

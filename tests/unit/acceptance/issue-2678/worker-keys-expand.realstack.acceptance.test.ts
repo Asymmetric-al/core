@@ -24,6 +24,11 @@ import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  readRequiredRow,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 const EXPAND_SUFFIX = "_wp5_worker_keys_expand";
 const VALIDATE_SUFFIX = "_wp5_worker_keys_validate";
@@ -534,17 +539,19 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const keys = async () =>
-          (
-            await db.query(
-              `select
+          readRows(
+            (
+              await db.query(
+                `select
                  (select ministry_assignment_id from public.donors where id = $1) as donor_key,
                  (select ministry_assignment_id from public.follows where id = $2) as follow_key,
                  (select ministry_assignment_id from public.follower_requests where id = $3) as request_key,
                  (select ministry_assignment_id from public.missionary_tasks where id = $4) as task_key,
                  (select ministry_assignment_id from public.posts where id = $5) as post_key`,
-              [donorId, followId, requestId, taskId, postId],
-            )
-          ).rows[0];
+                [donorId, followId, requestId, taskId, postId],
+              )
+            ).rows,
+          )[0];
 
         const expectedKeys = {
           donor_key: id.mA,
@@ -865,11 +872,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("Amendment 1 (Release 10 writer): public.missionary_workspace_task_write called as service_role writes ministry_assignment_id and is returned by public.missionary_workspace_tasks", () =>
       tx(async (id) => {
-        const hasInsert = (
-          await db.query<{ granted: boolean }>(
-            "select has_table_privilege('service_role', 'public.missionary_tasks', 'INSERT') as granted",
-          )
-        ).rows[0]!.granted;
+        const hasInsert = readRequiredRow(
+          (
+            await db.query<{ granted: boolean }>(
+              "select has_table_privilege('service_role', 'public.missionary_tasks', 'INSERT') as granted",
+            )
+          ).rows[0],
+        ).granted;
 
         if (!hasInsert) {
           await db.query(WORKSPACE_HOSTED_GRANTS);
@@ -946,7 +955,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       expandFile = migration(EXPAND_SUFFIX);
       validateFile = migration(VALIDATE_SUFFIX);
       const version = path.basename(expandFile).slice(0, 14);
@@ -972,7 +981,9 @@ describe.skipIf(!ADMIN_URL)(
 
       db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
@@ -1186,7 +1197,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r10Read.rows).toContainEqual({
-          id: r10Created.rows[0].id,
+          id: readRowId(r10Created.rows[0]),
           ministry_assignment_id: id.mA,
         });
       } finally {

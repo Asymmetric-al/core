@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -151,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
             where tenant_id = $1 and content_hash = $2 and generation = $3`,
           [tenant, of.hash, of.generation],
         )
-      ).rows.map((row) => row.state as string);
+      ).rows.map((row) => readText(readColumn(row, "state")));
 
     const claimRowsFor = async (tenant: string, of: Stored) =>
       (

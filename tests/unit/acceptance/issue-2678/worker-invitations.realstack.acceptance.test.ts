@@ -6,6 +6,7 @@ import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -37,7 +38,7 @@ async function blockedOrSettled(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readColumn(r.rows[0], "blocked")) {
       return true;
     }
 
@@ -103,23 +104,27 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function party(name = "Worker Heron") {
-      return (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-          [tenant, name],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+            [tenant, name],
+          )
+        ).rows[0],
+      );
     }
 
     async function worker(profile: string | null = null) {
       const p = await party();
 
-      const id = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
-          [tenant, p],
-        )
-      ).rows[0].id as string;
+      const id = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+            [tenant, p],
+          )
+        ).rows[0],
+      );
 
       if (profile) {
         await admin.query(
@@ -818,11 +823,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(where).not.toContain("begin_human_command");
       expect(
-        (
-          await admin.query(
-            "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) like '%tenant_administration%' as restored",
-          )
-        ).rows[0].restored,
+        readColumn(
+          (
+            await admin.query(
+              "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) like '%tenant_administration%' as restored",
+            )
+          ).rows[0],
+          "restored",
+        ),
       ).toBe(true);
       await expect(counts()).resolves.toEqual(before);
     });
@@ -835,12 +843,14 @@ describe.skipIf(!ADMIN_URL)(
         [w.party],
       );
 
-      const post = (
-        await admin.query(
-          "insert into public.posts (tenant_id, missionary_id, content, visibility, status) values ($1, $2, 'wp5rest2b written before', 'public', 'published') returning id",
-          [tenant, user],
-        )
-      ).rows[0].id as string;
+      const post = readRowId(
+        (
+          await admin.query(
+            "insert into public.posts (tenant_id, missionary_id, content, visibility, status) values ($1, $2, 'wp5rest2b written before', 'public', 'published') returning id",
+            [tenant, user],
+          )
+        ).rows[0],
+      );
 
       await admin.query(
         "update public.posts set review_state = 'approved' where id = $1",
@@ -848,12 +858,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const read = async () =>
-        (
-          await admin.query(
-            "select ministry_assignment_id key, worker_withheld, review_state, content, content_version from public.posts where id = $1",
-            [post],
-          )
-        ).rows[0];
+        readRows(
+          (
+            await admin.query(
+              "select ministry_assignment_id key, worker_withheld, review_state, content, content_version from public.posts where id = $1",
+              [post],
+            )
+          ).rows,
+        )[0];
 
       await expect(read()).resolves.toEqual({
         key: null,

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { ROOT, Replay } from "../issue-2674/privileges-harness";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -162,10 +163,12 @@ describe.skipIf(!ADMIN_URL)(
       const observer = await replay.db();
       const tablesCheck = checkBlockOf(tablesSql);
       const commandsCheck = checkBlockOf(commandsSql);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(false);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       const checkNoEscalation = async (label: string, sql: string) => {
         const existingBefore = new Set(
@@ -260,9 +263,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
 
-        const s2Pid = (
-          await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-        ).rows[0]!.pid;
+        const s2Pid = readRequiredRow(
+          (await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+            .rows[0],
+        ).pid;
 
         const migratingT = s2.query(tablesSql).then(
           () => ({
@@ -292,10 +296,12 @@ describe.skipIf(!ADMIN_URL)(
         await s2.end().catch(() => undefined);
       }
 
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       await expect(observer.query(tablesSql)).rejects.toMatchObject({
         code: "42P07",
@@ -313,9 +319,10 @@ describe.skipIf(!ADMIN_URL)(
         await c1.query("BEGIN");
         await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
 
-        const c2Pid = (
-          await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-        ).rows[0]!.pid;
+        const c2Pid = readRequiredRow(
+          (await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+            .rows[0],
+        ).pid;
 
         const migratingC = c2.query(commandsSql).then(
           () => ({
@@ -345,9 +352,9 @@ describe.skipIf(!ADMIN_URL)(
         await c2.end().catch(() => undefined);
       }
 
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
 
       await expect(observer.query(commandsSql)).rejects.toMatchObject({
         code: "42723",
@@ -448,10 +455,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(laterRes.status).not.toBe(0);
       expect(laterRes.stderr).toMatch(/wp7_3_publish_down_refused/);
       expect(laterRes.stdout).not.toMatch(/pg_notify|COMMIT/);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
       await observer.query(
         "DELETE FROM supabase_migrations.schema_migrations WHERE version = '20991231000000'",
       );
@@ -579,10 +588,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(cleanDown.error).toBeUndefined();
       expect(cleanDown.status, cleanDown.stderr).toBe(0);
 
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(false);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       const remainingLedger = (
         await observer.query<{ version: string }>(
@@ -643,10 +654,12 @@ describe.skipIf(!ADMIN_URL)(
 
       await observer.query(tablesSql);
       await observer.query(commandsSql);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
     }, 600_000);
   },
 );

@@ -1,3 +1,4 @@
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -16,6 +17,47 @@ export const OVERRIDES: Record<string, Record<string, string>> = {
   support_saved_views: { scope: "'personal'", filter: "'{}'::jsonb" },
 };
 
+export function requiredColumn(
+  value: unknown,
+  textValue: () => string,
+): [string, string] {
+  const column = readRow(value);
+  const name = readText(column.name);
+  const typ = readText(column.typ);
+  const category = readText(column.cat);
+
+  if (column.kind === "e") {
+    return [name, `'${readText(column.label)}'::${typ}`];
+  }
+
+  if (typ === "uuid") {
+    return [name, "gen_random_uuid()"];
+  }
+
+  if (category === "S") {
+    return [name, textValue()];
+  }
+
+  if (category === "N") {
+    return [name, "1"];
+  }
+
+  if (category === "B") {
+    return [name, "false"];
+  }
+
+  if (category === "D") {
+    return [name, "now()"];
+  }
+
+  return [
+    name,
+    typ === "jsonb" || typ === "json" || category === "A"
+      ? `'{}'::${typ}`
+      : "null",
+  ];
+}
+
 export async function insertRow(
   db: pg.Client,
   table: string,
@@ -31,34 +73,13 @@ export async function insertRow(
           and a.attnotnull and not a.atthasdef and a.attgenerated = '' and a.attidentity = ''`,
       [`public.${table}`],
     )
-  ).rows as Record<string, string>[];
+  ).rows;
 
   const values: Record<string, string> = {
     ...Object.fromEntries(
-      cols.map((c) => {
-        const typ = c.typ!;
-
-        const v =
-          c.kind === "e"
-            ? `'${c.label}'::${typ}`
-            : typ === "uuid"
-              ? "gen_random_uuid()"
-              : c.cat === "S"
-                ? `'acc2675b-${randomUUID()}'`
-                : c.cat === "N"
-                  ? "1"
-                  : c.cat === "B"
-                    ? "false"
-                    : c.cat === "D"
-                      ? "now()"
-                      : typ === "jsonb" || typ === "json"
-                        ? `'{}'::${typ}`
-                        : c.cat === "A"
-                          ? `'{}'::${typ}`
-                          : "null";
-
-        return [c.name!, v];
-      }),
+      cols.map((c: unknown) =>
+        requiredColumn(c, () => `'acc2675b-${randomUUID()}'`),
+      ),
     ),
     ...OVERRIDES[table],
     ...given,
@@ -81,16 +102,19 @@ export async function removeTenants(
   try {
     await db.query("set local session_replication_role = replica");
 
-    const tables = (
-      await db.query(
-        `select format('%I.%I', n.nspname, c.relname) t
+    const tables = readRows(
+      (
+        await db.query(
+          `select format('%I.%I', n.nspname, c.relname) t
            from pg_class c join pg_namespace n on n.oid = c.relnamespace
            join pg_attribute a on a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped
           where c.relkind in ('r', 'p') and n.nspname in ('public', 'authz', 'private')`,
-      )
-    ).rows as { t: string }[];
+        )
+      ).rows,
+    );
 
-    for (const { t } of tables) {
+    for (const table of tables) {
+      const t = readText(table.t);
       await db.query(`delete from ${t} where tenant_id = any($1::uuid[])`, [
         tenants,
       ]);

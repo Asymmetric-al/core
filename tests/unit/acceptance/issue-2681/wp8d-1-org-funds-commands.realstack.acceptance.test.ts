@@ -2,7 +2,15 @@ import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,7 +26,13 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId, readText } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -144,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
           fund_kind: "organization",
         });
 
-        const fundId = createdUnrestricted.id as string;
+        const fundId = readText(createdUnrestricted.id);
 
         const editedPreGift = outcomeOf(
           await asCaller(
@@ -333,7 +347,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const fundId = created.id as string;
+        const fundId = readText(created.id);
 
         const renameOnly = outcomeOf(
           await asCaller(
@@ -774,7 +788,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          ids.push(created.id as string);
+          ids.push(readText(created.id));
         }
 
         await role(db, null);
@@ -872,7 +886,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          ids.push(created.id as string);
+          ids.push(readText(created.id));
         }
 
         const sevenRefused = await asCaller(
@@ -993,16 +1007,20 @@ describe.skipIf(!ADMIN_URL)(
           { id: ids[5], shortcut_rank: 5 },
         ]);
 
-        const closeAudits = (
-          await db.query(
-            `SELECT action, details FROM public.audit_logs
+        const closeAudits = readRows(
+          (
+            await db.query(
+              `SELECT action, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2 AND action = 'organization_fund_closed'`,
-            [fx.A.tenant, ids[1]],
-          )
-        ).rows;
+              [fx.A.tenant, ids[1]],
+            )
+          ).rows,
+        );
 
         expect(closeAudits).toHaveLength(1);
-        expect(closeAudits[0]!.details).toMatchObject({
+        const [closeAudit] = closeAudits;
+        assert.isDefined(closeAudit);
+        expect(closeAudit.details).toMatchObject({
           fund_id: ids[1],
           reason: "Initiative completed in 2026",
           pin_removed: true,
@@ -1043,7 +1061,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const fundA = orgFund.id as string;
+        const fundA = readText(orgFund.id);
 
         const commandCalls: [string, unknown[]][] = [
           [

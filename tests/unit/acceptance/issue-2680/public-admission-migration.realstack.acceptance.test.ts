@@ -18,6 +18,7 @@ import {
 } from "./harness";
 import type { Ids } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -121,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    beforeAll(async () => {
+    async function prepareAdmissionMigration() {
       await db.connect();
       db.on("notice", (notice) => {
         notices.push(notice.message ?? "");
@@ -167,8 +168,9 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
-        .rows[0]!.heads;
+      expected = readRequiredRow(
+        (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS)).rows[0],
+      ).heads;
 
       expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
       expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
@@ -179,7 +181,9 @@ describe.skipIf(!ADMIN_URL)(
           () => null,
           (error: Error) => error,
         );
-    }, 120_000);
+    }
+
+    beforeAll(prepareAdmissionMigration, 120_000);
 
     afterAll(async () => {
       await db.query("rollback").catch(() => undefined);

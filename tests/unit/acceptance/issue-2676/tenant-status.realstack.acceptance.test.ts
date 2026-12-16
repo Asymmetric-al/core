@@ -8,6 +8,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -15,7 +16,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   const db = new Client({ connectionString: ADMIN_URL });
-  const id = fixtureIds();
+  const id = readMembershipIds(fixtureIds());
   const queryAs = asRole(db, id);
   beforeAll(() => db.connect());
 
@@ -62,8 +63,8 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         ]);
 
         for (const [label, tenant, live] of [
-          ["TA", id.TA!, status === "active"],
-          ["TB", id.TB!, true],
+          ["TA", id.TA, status === "active"],
+          ["TB", id.TB, true],
         ] as const) {
           const folder = `avatars/${tenant}/${id.UDON}`;
           const storageCaller = { sub: "UDON" };
@@ -144,7 +145,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const caller = {
           sub: "UDON",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonA },
         };
 
         for (const sql of [
@@ -181,7 +182,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const admin = {
           sub: "UADM",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
         };
 
         const command = await queryAs(
@@ -240,7 +241,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
       const caller = {
         sub: "UDON",
-        headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
+        headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonA },
       };
 
       const read = () =>
@@ -276,7 +277,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const caller = {
           sub: "UFC",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mFin! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mFin },
         };
 
         const read = () =>

@@ -28,6 +28,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
+import { readColumn } from "../../../fixtures/pg-results";
 
 const url = process.env.WP6_MEDIA_IT_URL;
 const database = process.env.WP6_MEDIA_IT_DATABASE_URL;
@@ -784,7 +785,7 @@ describe.skipIf(!required && !configured)(
           auth: { authorization: `Bearer ${staffA.accessToken}` },
           anonKey: anonKey!,
           key: legacyKey,
-          metadata: object.rows[0].metadata,
+          metadata: readColumn(object.rows[0], "metadata"),
         });
 
         expect(Buffer.from(await file.arrayBuffer())).toEqual(
@@ -1467,11 +1468,14 @@ describe.skipIf(!required && !configured)(
       ).toBe(true);
 
       const originalCapFn = String(
-        (
-          await db!.query(
-            `select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as def`,
-          )
-        ).rows[0].def,
+        readColumn(
+          (
+            await db!.query(
+              `select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as def`,
+            )
+          ).rows[0],
+          "def",
+        ),
       );
 
       try {
@@ -1625,7 +1629,7 @@ describe.skipIf(!required && !configured)(
         [disguisedStarted.assetId],
       );
 
-      expect(failedRow.rows[0].status).toBe("failed");
+      expect(readColumn(failedRow.rows[0], "status")).toBe("failed");
 
       const bombPng = await sharp({
         create: {
@@ -1773,7 +1777,7 @@ describe.skipIf(!required && !configured)(
           [trStarted.assetId],
         );
 
-        expect(trRow.rows[0].status, label).toBe("failed");
+        expect(readColumn(trRow.rows[0], "status"), label).toBe("failed");
       }
     });
 
@@ -2082,8 +2086,8 @@ describe.skipIf(!required && !configured)(
         content_hash: midHash,
         master_key: midMasterKey,
       });
-      expect(midTombRow.rows[0].deleted_at).not.toBeNull();
-      expect(midTombRow.rows[0].purge_after).not.toBeNull();
+      expect(readColumn(midTombRow.rows[0], "deleted_at")).not.toBeNull();
+      expect(readColumn(midTombRow.rows[0], "purge_after")).not.toBeNull();
       expect(
         (midTombRow.rows[0].variants as Record<string, { key: string }>).w320
           ?.key,
@@ -2096,7 +2100,7 @@ describe.skipIf(!required && !configured)(
         [MEDIA_BUCKET, [midMasterKey, midVariantKey]],
       );
 
-      expect(keptMidObjs.rows.map((r) => r.name)).toEqual(
+      expect(keptMidObjs.rows.map((r) => readColumn(r, "name"))).toEqual(
         [midMasterKey, midVariantKey].sort(),
       );
     });
@@ -2214,12 +2218,15 @@ describe.skipIf(!required && !configured)(
 
       const objectsUnder = async (tenantId: string) =>
         Number(
-          (
-            await db!.query(
-              "select count(*) from storage.objects where bucket_id = $1 and name like $2",
-              [MEDIA_BUCKET, `${tenantId}/%`],
-            )
-          ).rows[0].count,
+          readColumn(
+            (
+              await db!.query(
+                "select count(*) from storage.objects where bucket_id = $1 and name like $2",
+                [MEDIA_BUCKET, `${tenantId}/%`],
+              )
+            ).rows[0],
+            "count",
+          ),
         );
 
       const readyA = await upload(staffA, tenantA, mStaffA);
@@ -2495,7 +2502,7 @@ describe.skipIf(!required && !configured)(
         [a1.id],
       );
 
-      expect(a1Row.rows[0].purged_at).not.toBeNull();
+      expect(readColumn(a1Row.rows[0], "purged_at")).not.toBeNull();
 
       const del2 = await deleteMediaPost(
         staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {

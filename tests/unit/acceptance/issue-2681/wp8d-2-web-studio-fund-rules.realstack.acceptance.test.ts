@@ -1,6 +1,14 @@
 import { createProviderSession } from "../shared/provider-session";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -203,11 +211,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const [noNote] = await subject(adminA, fx.A.tenant, direct);
+        assert.isDefined(noNote);
         expect(noNote).toMatchObject({
           id: direct,
           public_name: "Direct Fund",
         });
-        expect(noNote!.public_description).toBeNull();
+        expect(noNote.public_description).toBeNull();
       }));
 
     it("web_studio_fund_subject finds no closed, hidden or fee-cover fund to bind, nor another organization's", () =>

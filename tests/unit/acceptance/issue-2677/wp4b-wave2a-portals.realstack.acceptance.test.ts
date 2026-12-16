@@ -4,7 +4,15 @@ import path from "node:path";
 
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   CEILING,
@@ -12,6 +20,7 @@ import {
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -462,12 +471,14 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await Promise.all([admin.connect(), s1.connect(), s2.connect()]);
-      s1Pid = (
-        await s1.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-      ).rows[0]!.pid;
-      s2Pid = (
-        await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-      ).rows[0]!.pid;
+      s1Pid = readRequiredRow(
+        (await s1.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+          .rows[0],
+      ).pid;
+      s2Pid = readRequiredRow(
+        (await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+          .rows[0],
+      ).pid;
       await admin.query("BEGIN");
 
       try {
@@ -1032,9 +1043,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_partners()",
         );
 
-        expect(partnersRes.ok).toBe(true);
+        assert.isTrue(partnersRes.ok);
 
-        if (partnersRes.ok) {
+        {
           const byId = new Map(
             partnersRes.rows.map((r) => [r.id as string, r]),
           );
@@ -1067,11 +1078,8 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.missionary_own_partners(NULL, 2, 1)",
         );
 
-        expect(pagedRes.ok).toBe(true);
-
-        if (pagedRes.ok) {
-          expect(pagedRes.rows).toHaveLength(2);
-        }
+        assert.isTrue(pagedRes.ok);
+        expect(pagedRes.rows).toHaveLength(2);
 
         const otherNoGiftRes = await asCaller(
           admin,
@@ -1099,9 +1107,9 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("DELETE FROM public.donations WHERE id = $1", [
           otherGiftId,
         ]);
-        expect(otherByIdsRes.ok).toBe(true);
+        assert.isTrue(otherByIdsRes.ok);
 
-        if (otherByIdsRes.ok) {
+        {
           expect(otherByIdsRes.rows).toHaveLength(1);
           const otherRow = otherByIdsRes.rows[0]!;
 
@@ -1139,11 +1147,8 @@ describe.skipIf(!ADMIN_URL)(
           [[ids.donorA]],
         );
 
-        expect(namedActsRes.ok).toBe(true);
-
-        if (namedActsRes.ok) {
-          expect(namedActsRes.rows.map((r) => r.id)).toContain(ids.activityA);
-        }
+        assert.isTrue(namedActsRes.ok);
+        expect(namedActsRes.rows.map((r) => r.id)).toContain(ids.activityA);
 
         const tasksRes = await asCaller(
           admin,
@@ -1151,9 +1156,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_tasks()",
         );
 
-        expect(tasksRes.ok).toBe(true);
+        assert.isTrue(tasksRes.ok);
 
-        if (tasksRes.ok) {
+        {
           const byId = new Map(tasksRes.rows.map((r) => [r.id as string, r]));
 
           for (const taskId of [defaultAnonTask, restrictedTask]) {
@@ -1173,9 +1178,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_follower_requests()",
         );
 
-        expect(reqsRes.ok).toBe(true);
+        assert.isTrue(reqsRes.ok);
 
-        if (reqsRes.ok) {
+        {
           const byId = new Map(reqsRes.rows.map((r) => [r.id as string, r]));
 
           for (const reqId of [defaultAnonReq, restrictedReq]) {
@@ -1197,9 +1202,9 @@ describe.skipIf(!ADMIN_URL)(
             [ids.tenantA, reqId],
           );
 
-          expect(decided.ok, `decide_follower_request(${reqId})`).toBe(true);
+          assert.isTrue(decided.ok, `decide_follower_request(${reqId})`);
 
-          if (decided.ok) {
+          {
             expect(decided.rows).toHaveLength(1);
             const row = decided.rows[0]!;
             expect("donor_total_given" in row).toBe(false);
@@ -1217,9 +1222,9 @@ describe.skipIf(!ADMIN_URL)(
           [ids.tenantA, ids.requestA],
         );
 
-        expect(decidedNamed.ok).toBe(true);
+        assert.isTrue(decidedNamed.ok);
 
-        if (decidedNamed.ok) {
+        {
           const row = decidedNamed.rows[0]!;
           expect("donor_total_given" in row).toBe(false);
           expect(row.donor_id).toBe(ids.donorA);
@@ -1498,9 +1503,9 @@ describe.skipIf(!ADMIN_URL)(
           [ids.tenantA, JSON.stringify({ avatar_url: validStaffAvatar })],
         );
 
-        expect(staffOkAvatar.ok).toBe(true);
+        assert.isTrue(staffOkAvatar.ok);
 
-        if (staffOkAvatar.ok) {
+        {
           const payload = staffOkAvatar.rows[0]?.res as {
             profile: { avatar_url: string | null };
           };
@@ -1523,9 +1528,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(linkOnlyUpdate.ok).toBe(true);
+        assert.isTrue(linkOnlyUpdate.ok);
 
-        if (linkOnlyUpdate.ok) {
+        {
           const payload = linkOnlyUpdate.rows[0]?.res as {
             missionary: { id: string; location: string };
           };
@@ -1540,9 +1545,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, linked_user_id, display_name FROM public.missionary_tenant_directory()",
         );
 
-        expect(dirOk.ok).toBe(true);
+        assert.isTrue(dirOk.ok);
 
-        if (dirOk.ok) {
+        {
           const returnedIds = dirOk.rows.map((r) => r.id as string);
           expect(returnedIds).toContain(ids.workerA);
           expect(returnedIds).not.toContain(ids.workerB);
@@ -1703,14 +1708,11 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.missionary_own_workspace_record()",
       );
 
-      expect(ownRecA.ok).toBe(true);
-
-      if (ownRecA.ok) {
-        expect(ownRecA.rows).toHaveLength(1);
-        expect(ownRecA.rows[0]?.id).toBe(ids.workerA);
-        expect("health_status" in ownRecA.rows[0]!).toBe(false);
-        expect("profile_id" in ownRecA.rows[0]!).toBe(false);
-      }
+      assert.isTrue(ownRecA.ok);
+      expect(ownRecA.rows).toHaveLength(1);
+      expect(ownRecA.rows[0]?.id).toBe(ids.workerA);
+      expect("health_status" in ownRecA.rows[0]!).toBe(false);
+      expect("profile_id" in ownRecA.rows[0]!).toBe(false);
 
       const ownRecS = await asCaller(
         admin,
@@ -1764,9 +1766,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.donor_own_gift_page('', 20)",
       );
 
-      expect(donorGiftA.ok).toBe(true);
+      assert.isTrue(donorGiftA.ok);
 
-      if (donorGiftA.ok) {
+      {
         expect(donorGiftA.rows.length).toBeGreaterThan(0);
 
         const rawDonation = donorGiftA.rows[0]?.donation as Record<
@@ -2242,19 +2244,16 @@ describe.skipIf(!ADMIN_URL)(
           [[ids.donorA, ids.donorAnonA, restrictedDonor, ids.donorB]],
         );
 
-        expect(anonRes.ok).toBe(true);
-
-        if (anonRes.ok) {
-          expect(
-            Object.fromEntries(
-              anonRes.rows.map((r) => [r.id, r.is_anonymous_to_recipient]),
-            ),
-          ).toEqual({
-            [ids.donorA]: false,
-            [ids.donorAnonA]: true,
-            [restrictedDonor]: true,
-          });
-        }
+        assert.isTrue(anonRes.ok);
+        expect(
+          Object.fromEntries(
+            anonRes.rows.map((r) => [r.id, r.is_anonymous_to_recipient]),
+          ),
+        ).toEqual({
+          [ids.donorA]: false,
+          [ids.donorAnonA]: true,
+          [restrictedDonor]: true,
+        });
 
         const suspendedResolve = await asCaller(
           admin,

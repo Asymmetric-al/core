@@ -8,6 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -311,8 +318,12 @@ describe.skipIf(!ADMIN_URL)(
         `select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'media_assets'`,
       );
 
-      const defs = indexDefs.rows.map((r) => String(r.indexdef));
-      const indexNames = indexDefs.rows.map((r) => String(r.indexname));
+      const defs = indexDefs.rows.map((r) => String(readColumn(r, "indexdef")));
+
+      const indexNames = indexDefs.rows.map((r) =>
+        String(readColumn(r, "indexname")),
+      );
+
       expect(defs.some((d) => /UNIQUE INDEX.*\(tenant_id, id\)/.test(d))).toBe(
         true,
       );
@@ -445,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(policyRows.rows).toHaveLength(mediaColumns.length * 5);
 
       const careRows = policyRows.rows.filter(
-        (row) => row.field_key === "care_purpose",
+        (row) => readColumn(row, "field_key") === "care_purpose",
       );
 
       expect(careRows).toHaveLength(5);
@@ -460,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const statusRows = policyRows.rows.filter(
-        (r) => r.field_key === "status",
+        (r) => readColumn(r, "field_key") === "status",
       );
 
       expect(statusRows).toHaveLength(5);
@@ -523,9 +534,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(allowDeclare.code, allowDeclare.message).toBeNull();
-        expect((allowDeclare.rows[0]!.res as { outcome: string }).outcome).toBe(
-          "declared",
-        );
+        expect(
+          readText(readColumn(allowDeclare.rows[0], "res", "outcome")),
+        ).toBe("declared");
 
         const allowPublish = await queryAs(
           "service_role",
@@ -536,9 +547,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(allowPublish.code, allowPublish.message).toBeNull();
-        expect((allowPublish.rows[0]!.res as { outcome: string }).outcome).toBe(
-          "published",
-        );
+        expect(
+          readText(readColumn(allowPublish.rows[0], "res", "outcome")),
+        ).toBe("published");
 
         const forbiddenStatements: [string, string, unknown[]][] = [
           [
@@ -603,9 +614,13 @@ describe.skipIf(!ADMIN_URL)(
         name: "cms-media",
         public: false,
       });
-      expect(Number(bucket.rows[0].file_size_limit)).toBe(MAX_MEDIA_BYTES);
+      expect(Number(readColumn(bucket.rows[0], "file_size_limit"))).toBe(
+        MAX_MEDIA_BYTES,
+      );
       expect(
-        [...(bucket.rows[0].allowed_mime_types as string[])].sort(),
+        [
+          ...readStrings(readColumn(bucket.rows[0], "allowed_mime_types")),
+        ].sort(),
       ).toEqual(["image/jpeg", "image/png", "image/webp"]);
 
       const migrationSql = readFileSync(
@@ -827,12 +842,15 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const countBefore = Number(
-          (
-            await db.query(
-              `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
-              [id.TA, id.TB],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await db.query(
+                `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
+                [id.TA, id.TB],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         for (const [bytes, mime] of [
@@ -904,12 +922,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(svcCall.code).toBe("42501");
 
         const countAfter = Number(
-          (
-            await db.query(
-              `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
-              [id.TA, id.TB],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await db.query(
+                `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
+                [id.TA, id.TB],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(countAfter).toBe(countBefore);
@@ -994,13 +1015,13 @@ describe.skipIf(!ADMIN_URL)(
           [id.assetReadyA],
         );
 
-        expect(deletedRow.rows[0].status).toBe("deleted");
-        expect(Number(deletedRow.rows[0].delay_seconds)).toBe(
+        expect(readColumn(deletedRow.rows[0], "status")).toBe("deleted");
+        expect(Number(readColumn(deletedRow.rows[0], "delay_seconds"))).toBe(
           EXPECTED_PURGE_DELAY_SECONDS,
         );
-        expect(Number(deletedRow.rows[0].delay_seconds)).toBeGreaterThan(
-          MIN_PURGE_DELAY_SECONDS,
-        );
+        expect(
+          Number(readColumn(deletedRow.rows[0], "delay_seconds")),
+        ).toBeGreaterThan(MIN_PURGE_DELAY_SECONDS);
 
         const secondDelete = await queryAs(
           "authenticated",
@@ -1132,7 +1153,10 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const callerPid = Number(
-          (await caller.query(`select pg_backend_pid() as pid`)).rows[0].pid,
+          readColumn(
+            (await caller.query(`select pg_backend_pid() as pid`)).rows[0],
+            "pid",
+          ),
         );
 
         await db.query("begin");
@@ -1274,7 +1298,10 @@ describe.skipIf(!ADMIN_URL)(
                 [callerPid],
               );
 
-              if (waitRes.rows[0]?.wait_event_type === "Lock") {
+              if (
+                readOptionalColumn(waitRes.rows[0], "wait_event_type") ===
+                "Lock"
+              ) {
                 waitedOnLock = true;
                 break;
               }
@@ -1396,7 +1423,7 @@ describe.skipIf(!ADMIN_URL)(
           [tStartSusp],
         );
 
-        expect(startCount.rows[0].c).toBe(0);
+        expect(readInteger(readColumn(startCount.rows[0], "c"))).toBe(0);
       } finally {
         await caller.end().catch(() => undefined);
         await blocker.end().catch(() => undefined);
@@ -1556,7 +1583,7 @@ describe.skipIf(!ADMIN_URL)(
           `select pg_get_functiondef('public.resolve_staff_media_access(uuid)'::regprocedure) as def`,
         );
 
-        expect(String(fnDef.rows[0].def)).toMatch(
+        expect(String(readColumn(fnDef.rows[0], "def"))).toMatch(
           /'web_studio\.edit'\s*=\s*ANY\s*\(\s*authz\.assignment_capabilities\(m\.id\)\s*\)/i,
         );
 
@@ -1590,7 +1617,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const writers = fns.rows.filter((row) => {
-        const src = String(row.prosrc);
+        const src = String(readColumn(row, "prosrc"));
 
         const mutatesTable =
           /\b(insert\s+into|update)\s+public\.media_assets\b/i.test(src);
@@ -1606,7 +1633,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
 
-      expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
+      expect(
+        fns.rows.map((r) => String(readColumn(r, "fn_name"))).sort(),
+      ).toEqual([
         "authz.approved_profile_photo_uses",
         "authz.media_asset_candidates",
         "public.admit_donor_avatar_finalize",

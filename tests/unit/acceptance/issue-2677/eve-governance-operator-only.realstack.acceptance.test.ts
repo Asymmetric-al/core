@@ -21,6 +21,12 @@ import {
   onOperatorList,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 type Aal = "aal1" | "aal2";
 
@@ -115,11 +121,13 @@ describe.skipIf(!ADMIN_URL)(
       const state: Record<string, string> = {};
 
       for (const table of tables) {
-        state[table] = (
-          await db.query<{ h: string }>(
-            `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
-          )
-        ).rows[0]!.h;
+        state[table] = readRequiredRow(
+          (
+            await db.query<{ h: string }>(
+              `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
+            )
+          ).rows[0],
+        ).h;
       }
 
       return state;
@@ -253,9 +261,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function auditRow(tenant: string, profile: string) {
-      return (
-        await db.query(
-          `INSERT INTO public.eve_audit_events (
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
@@ -264,9 +273,10 @@ describe.skipIf(!ADMIN_URL)(
              'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture row.', '{}', 'eve-audit-v1')
            RETURNING id`,
-          [tenant, profile],
-        )
-      ).rows[0].id as string;
+            [tenant, profile],
+          )
+        ).rows[0],
+      );
     }
 
     const refusedByTheOperatorCheck = (answer: Answer) => {
@@ -279,12 +289,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { adminA } = await world();
 
-        const held = (
-          await db.query<{ caps: string[] }>(
-            "SELECT authz.assignment_capabilities($1::uuid) AS caps",
-            [adminA.assignment],
-          )
-        ).rows[0]!.caps;
+        const held = readRequiredRow(
+          (
+            await db.query<{ caps: string[] }>(
+              "SELECT authz.assignment_capabilities($1::uuid) AS caps",
+              [adminA.assignment],
+            )
+          ).rows[0],
+        ).caps;
 
         expect(held).toContain("people.manage_members");
         expect(held).not.toContain("eve.manage");
@@ -408,12 +420,17 @@ describe.skipIf(!ADMIN_URL)(
             refusedByTheOperatorCheck(answer);
             await expect(eveState()).resolves.toEqual(before);
             expect(
-              (
-                await db.query(
-                  "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
-                  [A],
-                )
-              ).rows[0].n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
             ).toBe(0);
           }),
       );
@@ -490,7 +507,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const sql of READS) {
             const answer = await as(opA, "aal2", sql, [A]);
             expect(answer.ok, `${sql}: ${answer.message}`).toBe(true);
-            expect(answer.rows[0]!.r).not.toBeNull();
+            expect(readColumn(answer.rows[0], "r")).not.toBeNull();
           }
 
           const snapshot = (
@@ -539,12 +556,17 @@ describe.skipIf(!ADMIN_URL)(
             "eve_policy_decisions",
           ]) {
             expect(
-              (
-                await db.query(
-                  `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
-                  [A],
-                )
-              ).rows[0].n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
               `${table} fixture`,
             ).toBeGreaterThan(0);
             await expect(count(adminA, "aal1", table, A)).resolves.toBe(0);

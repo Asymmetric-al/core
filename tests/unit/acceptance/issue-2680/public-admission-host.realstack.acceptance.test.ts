@@ -35,7 +35,7 @@ describe.skipIf(!ADMIN_URL)(
     let seeded: Seeded;
     const generations = new Map<string, string>();
 
-    beforeAll(async () => {
+    async function prepareHostFixture() {
       db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
@@ -71,7 +71,9 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
       );
-    });
+    }
+
+    beforeAll(prepareHostFixture);
 
     afterAll(async () => {
       await db?.query("rollback").catch(() => undefined);

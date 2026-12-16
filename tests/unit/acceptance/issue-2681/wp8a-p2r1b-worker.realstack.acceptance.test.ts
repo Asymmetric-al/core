@@ -6,6 +6,7 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -61,6 +62,7 @@ import type {
   ProviderOperationRpcName,
   RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
+import { readInteger, readRow, readText } from "./postgres-result";
 
 const TEST_KEY = "sk_test_provider_fake";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -128,8 +130,10 @@ const migrationFile = () => {
   );
 
   expect(names).toHaveLength(1);
+  const [migrationName] = names;
+  assert.isDefined(migrationName);
 
-  return readFileSync(join(MIGRATIONS, names[0]!), "utf-8");
+  return readFileSync(join(MIGRATIONS, migrationName), "utf-8");
 };
 
 const headerOf = (text: string) => {
@@ -282,24 +286,30 @@ describe.skipIf(!ADMIN_URL)(
     const storedParams = async (operationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT request_params FROM public.donation_saga_outbox WHERE id = $1",
-          [operationId],
-        )
-      ).rows[0]?.request_params as unknown;
+      return readRow(
+        (
+          await db.query(
+            "SELECT request_params FROM public.donation_saga_outbox WHERE id = $1",
+            [operationId],
+          )
+        ).rows[0],
+      ).request_params;
     };
 
     const tasksIn = async (fx: Fixture) => {
       await role(db, null);
 
       const count = async (tenantId: string) =>
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1",
-            [tenantId],
-          )
-        ).rows[0]?.n as number;
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1",
+                [tenantId],
+              )
+            ).rows[0],
+          ).n,
+        );
 
       return { A: await count(fx.A.tenant), B: await count(fx.B.tenant) };
     };
@@ -307,12 +317,16 @@ describe.skipIf(!ADMIN_URL)(
     const casesInTenant = async (tenantId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE tenant_id = $1",
-          [tenantId],
-        )
-      ).rows[0]?.n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE tenant_id = $1",
+              [tenantId],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
 
     async function legacyRow(fx: Fixture) {
@@ -949,12 +963,14 @@ describe.skipIf(!ADMIN_URL)(
           "23514",
         ]);
 
-        const count = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE operation_id = ANY($1::uuid[])",
-            [[legacy.outbox_id, other.operationId]],
-          )
-        ).rows[0]?.n;
+        const count = readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE operation_id = ANY($1::uuid[])",
+              [[legacy.outbox_id, other.operationId]],
+            )
+          ).rows[0],
+        ).n;
 
         expect(count).toBe(0);
       }));
@@ -981,9 +997,10 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const grantsRow = async () =>
-      (
-        await db.query(
-          `SELECT (SELECT string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' ORDER BY a.grantee::regrole::text, a.privilege_type)
+      readRow(
+        (
+          await db.query(
+            `SELECT (SELECT string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' ORDER BY a.grantee::regrole::text, a.privilege_type)
                      FROM aclexplode(c.relacl) AS a WHERE a.grantee <> c.relowner) AS grants,
                   (SELECT count(*)::int FROM pg_attribute AS t WHERE t.attrelid = c.oid AND t.attacl IS NOT NULL) AS column_grants,
                   (SELECT string_agg(t.attname, ',' ORDER BY t.attname) FROM pg_attribute AS t
@@ -995,8 +1012,9 @@ describe.skipIf(!ADMIN_URL)(
                   (SELECT pg_get_triggerdef(g.oid) FROM pg_trigger AS g
                     WHERE g.tgrelid = c.oid AND g.tgname = 'payment_repair_cases_rules') AS trigger
              FROM pg_class AS c WHERE c.oid = 'public.payment_repair_cases'::regclass`,
-        )
-      ).rows[0] as Record<string, unknown>;
+          )
+        ).rows[0],
+      );
 
     it("G6: after the migration the guard holds INSERT of exactly its four columns and the rule fires on INSERT; the header's read-only check is true; its Down, run in a rolled-back transaction, gives back R1a's grant and trigger (F27's values) and R1a's rules function, byte for byte as R1a wrote it", () =>
       inTx(db, async () => {
@@ -1049,11 +1067,15 @@ describe.skipIf(!ADMIN_URL)(
           .replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
 
         const functionText = async () =>
-          (
-            await db.query(
-              "SELECT pg_get_functiondef('private.payment_repair_cases_rules()'::regprocedure) AS def",
-            )
-          ).rows[0]?.def as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT pg_get_functiondef('private.payment_repair_cases_rules()'::regprocedure) AS def",
+                )
+              ).rows[0],
+            ).def,
+          );
 
         expect(down).toContain(
           "REVOKE INSERT ON TABLE public.payment_repair_cases FROM tenant_guard;",
@@ -1078,11 +1100,15 @@ describe.skipIf(!ADMIN_URL)(
             "CREATE TRIGGER payment_repair_cases_rules BEFORE DELETE OR UPDATE ON public.payment_repair_cases FOR EACH ROW EXECUTE FUNCTION private.payment_repair_cases_rules()",
         });
         expect(
-          (
-            await db.query(
-              "SELECT pg_get_functiondef('private.payment_repair_cases_rules()'::regprocedure) AS def",
-            )
-          ).rows[0]?.def,
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT pg_get_functiondef('private.payment_repair_cases_rules()'::regprocedure) AS def",
+                )
+              ).rows[0],
+            ).def,
+          ),
         ).toContain("payment_repair_case_created_resolved");
       }));
 

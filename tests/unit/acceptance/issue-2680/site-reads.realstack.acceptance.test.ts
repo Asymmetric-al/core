@@ -15,6 +15,7 @@ import {
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { claimSql } from "../issue-2676/site-fixture";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -148,12 +149,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const pagePath = async (slug: string) =>
-      (
-        await db.query<{ path: string | null }>(
-          "select private.normalize_site_page_path($1) as path",
-          [slug],
-        )
-      ).rows[0]!.path;
+      readRequiredRow(
+        (
+          await db.query<{ path: string | null }>(
+            "select private.normalize_site_page_path($1) as path",
+            [slug],
+          )
+        ).rows[0],
+      ).path;
 
     const shape = async (signature: string) =>
       (
@@ -846,11 +849,13 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0]?.status;
 
       const live = async () =>
-        (
-          await db.query<{ n: number }>(
-            "select count(*)::int as n from public.site_release_heads where status = 'live'",
-          )
-        ).rows[0]!.n;
+        readRequiredRow(
+          (
+            await db.query<{ n: number }>(
+              "select count(*)::int as n from public.site_release_heads where status = 'live'",
+            )
+          ).rows[0],
+        ).n;
 
       const applyAgain = async () => {
         const drops = Array.from(

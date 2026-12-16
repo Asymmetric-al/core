@@ -226,7 +226,7 @@ describe.skipIf(!READY)(
     let secondInvite: { selector: string; verifier: string } | null = null;
     let thirdInvite: { selector: string; verifier: string } | null = null;
 
-    beforeAll(async () => {
+    async function prepareOperator() {
       assertLoopbackHttp(API);
 
       if (MAIL_URL) {
@@ -270,7 +270,9 @@ describe.skipIf(!READY)(
 
       operatorAal1 = await signIn(operator.email);
       inviteeToken = await signIn(invitee.email);
-    });
+    }
+
+    beforeAll(prepareOperator);
 
     afterAll(async () => {
       const ids = [operator.id, outsider.id, invitee.id].filter(Boolean);

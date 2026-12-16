@@ -10,6 +10,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -84,7 +85,9 @@ test.skipIf(!ADMIN_URL)(
         {
           ...original.rows[0],
           member_profile_id: ids.UFC,
-          id: workers.rows.find((row) => row.tenant_id === ids.TA).id,
+          id: workers.rows.find(
+            (row) => readColumn(row, "tenant_id") === ids.TA,
+          ).id,
         },
       ]);
     } finally {

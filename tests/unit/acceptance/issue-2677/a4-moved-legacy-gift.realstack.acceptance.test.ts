@@ -3,7 +3,16 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import {
@@ -1059,11 +1068,8 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT id FROM public.missionary_own_legacy_gifts()",
       );
 
-      expect(refused.ok).toBe(false);
-
-      if (!refused.ok) {
-        expect(refused.code).toBe("42501");
-      }
+      assert.isFalse(refused.ok);
+      expect(refused.code).toBe("42501");
     });
 
     it("is a definer reader owned by postgres that only authenticated may execute", async () => {

@@ -1,3 +1,10 @@
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -87,9 +94,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const pidOf = async (c: Client) =>
-      Number(
-        (await c.query<{ pid: number }>("select pg_backend_pid() as pid"))
-          .rows[0]!.pid,
+      readInteger(
+        readRow(
+          (await c.query<{ pid: number }>("select pg_backend_pid() as pid"))
+            .rows[0],
+        ).pid,
       );
 
     async function waitsFor(waiter: number, holder: number): Promise<boolean> {
@@ -111,7 +120,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const settled = (query: Promise<QueryResult>) =>
       query.then(
-        (result) => ({ answer: result.rows[0].r as Answer }),
+        (result) => ({ answer: readCommand(result.rows[0]) }),
         (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
       );
 
@@ -136,12 +145,14 @@ describe.skipIf(!ADMIN_URL)(
     const epochRead = (who: Login) =>
       f.asService(async (c) =>
         Number(
-          (
-            await c.query<{ r: string }>(
-              "select public.login_link_epoch($1) as r",
-              [who.user],
-            )
-          ).rows[0]!.r,
+          readRow(
+            (
+              await c.query<{ r: string }>(
+                "select public.login_link_epoch($1) as r",
+                [who.user],
+              )
+            ).rows[0],
+          ).r,
         ),
       );
 
@@ -470,13 +481,17 @@ describe.skipIf(!ADMIN_URL)(
         const account = `n4-2c-lease-${randomUUID()}@example.test`;
         f.trackLeaseAccount(account);
 
-        const token = await f.asService(
-          async (c) =>
-            (
-              await c.query("select public.take_link_issuance_lease($1) as r", [
-                account,
-              ])
-            ).rows[0].r as string,
+        const token = await f.asService(async (c) =>
+          readText(
+            readRow(
+              (
+                await c.query(
+                  "select public.take_link_issuance_lease($1) as r",
+                  [account],
+                )
+              ).rows[0],
+            ).r,
+          ),
         );
 
         const where =
@@ -525,7 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ held: true }]);
           await sleep(2000);
           await holder.query("commit");
-          expect((await extended).rows[0].r).toBe(false);
+          expect(readRow((await extended).rows[0]).r).toBe(false);
 
           const after = (
             await admin.query<{ expires_at: Date }>(
@@ -609,8 +624,8 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await sleep(2000);
           await holder.query("commit");
-          expect((await pressAnswer).rows[0].r).toEqual(refused);
-          expect((await confirmAnswer).rows[0].r).toEqual(refused);
+          expect(readRow((await pressAnswer).rows[0]).r).toEqual(refused);
+          expect(readRow((await confirmAnswer).rows[0]).r).toEqual(refused);
           await expect(stored(link)).resolves.toMatchObject({
             status: "issued",
             seal_version: 1,
@@ -641,10 +656,10 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         );
 
-        expect(calls.rows).toHaveLength(9);
+        expect(readRows(calls.rows)).toHaveLength(9);
 
-        for (const row of calls.rows) {
-          expect(row, row.signature).toMatchObject({
+        for (const row of readRows(calls.rows)) {
+          expect(row, readText(row.signature)).toMatchObject({
             anon: false,
             authenticated: false,
             service_role: true,
@@ -661,10 +676,10 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         );
 
-        expect(helpers.rows).toHaveLength(5);
+        expect(readRows(helpers.rows)).toHaveLength(5);
 
-        for (const row of helpers.rows) {
-          expect(row, row.signature).toMatchObject({
+        for (const row of readRows(helpers.rows)) {
+          expect(row, readText(row.signature)).toMatchObject({
             service: false,
             guard: true,
           });
@@ -1039,18 +1054,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const { epoch, issued } = await issuedOnceEnded(who, async (c) =>
           expect(
-            (
-              await c.query(
-                "select public.consume_protected_landing($1, $2, $3, $4, 'recovery', $5) as r",
-                [
-                  recovery.selector,
-                  recovery.surface,
-                  recoveryLanding,
-                  CORE,
-                  who.user,
-                ],
-              )
-            ).rows[0].r,
+            readRow(
+              (
+                await c.query(
+                  "select public.consume_protected_landing($1, $2, $3, $4, 'recovery', $5) as r",
+                  [
+                    recovery.selector,
+                    recovery.surface,
+                    recoveryLanding,
+                    CORE,
+                    who.user,
+                  ],
+                )
+              ).rows[0],
+            ).r,
           ).toEqual({ status: "landed" }),
         );
 
@@ -1184,15 +1201,17 @@ describe.skipIf(!ADMIN_URL)(
 
           await first.query("begin");
 
-          const firstAnswer = (
-            await recordIn(
-              first,
-              request.current,
-              current,
-              "address_change_current",
-              who,
-            )
-          ).rows[0].r;
+          const firstAnswer = readRow(
+            (
+              await recordIn(
+                first,
+                request.current,
+                current,
+                "address_change_current",
+                who,
+              )
+            ).rows[0],
+          ).r;
 
           const secondAnswer = settled(
             recordIn(second, request.fresh, fresh, "address_change_new", who),
@@ -1248,15 +1267,17 @@ describe.skipIf(!ADMIN_URL)(
 
           await pressing.query("begin");
 
-          const pressedAgain = (
-            await recordIn(
-              pressing,
-              first.fresh,
-              first.landingNew,
-              "address_change_new",
-              who,
-            )
-          ).rows[0].r;
+          const pressedAgain = readRow(
+            (
+              await recordIn(
+                pressing,
+                first.fresh,
+                first.landingNew,
+                "address_change_new",
+                who,
+              )
+            ).rows[0],
+          ).r;
 
           const newer = settled(issueIn(issuing, who, newAddress(), epoch));
           await expect(waitsFor(issuingPid, pressingPid)).resolves.toBe(true);
@@ -1500,8 +1521,9 @@ describe.skipIf(!ADMIN_URL)(
 
           await issuing.query("begin");
 
-          const issued = (await issueIn(issuing, who, newAddress(), epoch))
-            .rows[0].r;
+          const issued = readRow(
+            (await issueIn(issuing, who, newAddress(), epoch)).rows[0],
+          ).r;
 
           const recorded = settled(
             recordIn(
@@ -1624,7 +1646,7 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await member(await login(), tenantA, true, "donor");
 
         const admits = (surface: string, email: string) =>
-          call(
+          f.callAdmission(
             "select public.admit_site_link_recipient($1, $2, 'address_change_current', $3) as r",
             [sites[tenantA], surface, email],
           );
@@ -1666,7 +1688,7 @@ describe.skipIf(!ADMIN_URL)(
         const assignment = await f.assignmentOf(who, tenantB);
 
         const admits = () =>
-          call(
+          f.callAdmission(
             "select public.admit_membership_link_recipient($1, 'staff', 'address_change_current', $2) as r",
             [assignment, who.email],
           );

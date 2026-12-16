@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,7 +27,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -175,12 +183,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const rows = (
-            await db.query(
-              `SELECT r, has_function_privilege(r, 'public.reconcile_payment_account(uuid,jsonb)', 'EXECUTE') AS can
+          const rows = readRows(
+            (
+              await db.query(
+                `SELECT r, has_function_privilege(r, 'public.reconcile_payment_account(uuid,jsonb)', 'EXECUTE') AS can
                  FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
           expect(rows.map((r) => r.can)).toEqual([false, false, true]);
         }));
@@ -286,8 +296,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(drift).toBe(0);
           const accounts = await eligibleAccounts();
           const failedAccount = accounts.find((a) => a.id === failedRow);
-          expect(failedAccount).toBeDefined();
-          expect(failedAccount!.reconciled_at).toBeInstanceOf(Date);
+          assert.isDefined(failedAccount);
+          expect(failedAccount.reconciled_at).toBeInstanceOf(Date);
           const neverRead = accounts.filter((a) => a.reconciled_at === null);
           expect(neverRead.map((a) => a.id)).toContain(freshRow);
           const due = (await accountsDue(neverRead.length)).map((r) => r.id);
@@ -405,13 +415,15 @@ describe.skipIf(!ADMIN_URL)(
             mapped,
           ];
 
-          const {
-            rows: [accounts],
-          } = await db.query(
-            "SELECT count(*)::integer AS count FROM public.payment_provider_accounts",
+          const accounts = readRow(
+            (
+              await db.query(
+                "SELECT count(*)::integer AS count FROM public.payment_provider_accounts",
+              )
+            ).rows[0],
           );
 
-          const limit = Math.max(50, accounts.count);
+          const limit = Math.max(50, readInteger(accounts.count));
           const mine = (await due(limit)).filter((r) => watched.includes(r.id));
 
           const expected = [
@@ -489,12 +501,14 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const rows = (
-            await db.query(
-              `SELECT r, has_function_privilege(r, 'public.money_due_work(integer)', 'EXECUTE') AS can
+          const rows = readRows(
+            (
+              await db.query(
+                `SELECT r, has_function_privilege(r, 'public.money_due_work(integer)', 'EXECUTE') AS can
                  FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
           expect(rows.map((r) => r.can)).toEqual([false, false, true]);
         }));

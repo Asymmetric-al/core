@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -30,7 +38,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
-import { readInteger, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -243,14 +251,16 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const rows = (
-            await db.query(
-              `SELECT has_function_privilege('anon', 'public.checkout_giving_config(text,jsonb,text,uuid)', 'EXECUTE') AS can,
+          const rows = readRow(
+            (
+              await db.query(
+                `SELECT has_function_privilege('anon', 'public.checkout_giving_config(text,jsonb,text,uuid)', 'EXECUTE') AS can,
                       (SELECT array_agg(t ORDER BY t) FROM unnest(ARRAY['site_domains','donor_portal_hosts','tenants','funds',
                          'missionaries','legal_entities','payment_account_bindings']) AS t
                         WHERE has_table_privilege('anon', 'public.' || t, 'SELECT')) AS granted`,
-            )
-          ).rows[0];
+              )
+            ).rows[0],
+          );
 
           expect(rows).toEqual({ can: true, granted: null });
         }));
@@ -329,14 +339,16 @@ describe.skipIf(!ADMIN_URL)(
           linked: false,
         });
 
-        const writes = (
-          await db.query(
-            `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
+        const writes = readRow(
+          (
+            await db.query(
+              `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
                     (SELECT count(*)::int FROM authz.memberships WHERE user_id = $1 AND tenant_id = $3) AS memberships,
                     (SELECT profile_id FROM public.donors WHERE id = $2) AS profile`,
-            [giver.user, gift.donor_id, w.A.tenant],
-          )
-        ).rows[0];
+              [giver.user, gift.donor_id, w.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(writes).toEqual({ links: 0, memberships: 1, profile: null });
       }));
@@ -367,14 +379,16 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("22023 actor_not_admitted");
         await role(db, null);
 
-        const writes = (
-          await db.query(
-            `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $2) AS gifts,
+        const writes = readRow(
+          (
+            await db.query(
+              `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $2) AS gifts,
                     (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
                     (SELECT count(*)::int FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2) AS memberships`,
-            [giver.user, w.A.tenant],
-          )
-        ).rows[0];
+              [giver.user, w.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(writes).toEqual({ gifts: 0, links: 0, memberships: 0 });
       }));
@@ -433,13 +447,15 @@ describe.skipIf(!ADMIN_URL)(
           return { begun: mask(r), outcome: applied.outcome, raw: r };
         };
 
-        const before = (
-          await db.query(
-            `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
+        const before = readRow(
+          (
+            await db.query(
+              `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
                     (SELECT count(*)::int FROM authz.memberships WHERE user_id = $1) AS memberships`,
-            [known.user],
-          )
-        ).rows[0];
+              [known.user],
+            )
+          ).rows[0],
+        );
 
         const knownAnswer = await pay(known.email);
 
@@ -472,13 +488,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const after = (
-          await db.query(
-            `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
+        const after = readRow(
+          (
+            await db.query(
+              `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
                     (SELECT count(*)::int FROM authz.memberships WHERE user_id = $1) AS memberships`,
-            [known.user],
-          )
-        ).rows[0];
+              [known.user],
+            )
+          ).rows[0],
+        );
 
         expect(after).toEqual(before);
       }));
@@ -636,7 +654,9 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           const tasks = await deferredTasks(w.A.tenant);
           expect(tasks).toHaveLength(1);
-          expect(tasks[0]!.links).toEqual(
+          const [deferredTask] = tasks;
+          assert.isDefined(deferredTask);
+          expect(deferredTask.links).toEqual(
             [
               `donation:${gift.donation_id}`,
               `stripe_connect_event:${dispute.id}`,
@@ -678,9 +698,9 @@ describe.skipIf(!ADMIN_URL)(
             ok: true,
             r: { outcome: "deferred", donation_id: null },
           });
-          expect((await deferredTasks(w.A.tenant))[0]!.links).toEqual([
-            `stripe_connect_event:${stray.id}`,
-          ]);
+          const [strayTask] = await deferredTasks(w.A.tenant);
+          assert.isDefined(strayTask);
+          expect(strayTask.links).toEqual([`stripe_connect_event:${stray.id}`]);
           const payment = await storeEvent(db, w.A, { pi: paymentIntent() });
           const paymentClaim = await claimEvent(db, payment.id);
           await expect(

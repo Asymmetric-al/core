@@ -14,6 +14,7 @@ import {
 } from "./harness";
 
 import type { Ids, Who } from "./harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -77,12 +78,15 @@ describe.skipIf(!ADMIN_URL)(
 
     const audits = async (post: string) =>
       Number(
-        (
-          await db.query(
-            "select count(*) from public.audit_logs where resource_id = $1 and action = 'ministry_update.submit'",
-            [post],
-          )
-        ).rows[0].count,
+        readColumn(
+          (
+            await db.query(
+              "select count(*) from public.audit_logs where resource_id = $1 and action = 'ministry_update.submit'",
+              [post],
+            )
+          ).rows[0],
+          "count",
+        ),
       );
 
     const save = async (sql: string, caller: Who = missionary) => {
@@ -182,11 +186,14 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(
         Number(
-          (
-            await db.query(
-              "select count(*) from public.posts where updated_at is null",
-            )
-          ).rows[0].count,
+          readColumn(
+            (
+              await db.query(
+                "select count(*) from public.posts where updated_at is null",
+              )
+            ).rows[0],
+            "count",
+          ),
         ),
       ).toBe(0);
       await db.query("savepoint null_revision");

@@ -14,6 +14,7 @@ import {
 } from "../../../e2e/helpers/public-release";
 import { insertRelease } from "./public-admission-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job provides its database",
@@ -139,12 +140,17 @@ describe.skipIf(!ADMIN_URL)(
       const world = await seedReleaseWorld(db, giving, 0);
 
       try {
-        const worker = (
-          await db.query(
-            "select ministry_assignment_id from public.site_releases where id = $1",
-            [world.releases.restrict],
-          )
-        ).rows[0].ministry_assignment_id;
+        const worker = readText(
+          readColumn(
+            (
+              await db.query(
+                "select ministry_assignment_id from public.site_releases where id = $1",
+                [world.releases.restrict],
+              )
+            ).rows[0],
+            "ministry_assignment_id",
+          ),
+        );
 
         await withdrawPath(db, world, "/");
         await insertRelease(db, world, {

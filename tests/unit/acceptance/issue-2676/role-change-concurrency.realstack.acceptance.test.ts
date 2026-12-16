@@ -5,6 +5,13 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 type RawOutcome = {
   code: string | null;
@@ -293,7 +300,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(dirWithUpdated.code, dirWithUpdated.message ?? "").toBeNull();
-        const initialUpdatedAt = String(dirWithUpdated.rows[0]!.updated_at);
+
+        const initialUpdatedAt = String(
+          readColumn(dirWithUpdated.rows[0], "updated_at"),
+        );
+
         expect(initialUpdatedAt).toBeTruthy();
 
         const sixArgCall = await runAs(
@@ -325,12 +336,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(firstChange.code, firstChange.message ?? "").toBeNull();
 
         const afterFirst = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mTargetDev],
-            )
-          ).rows[0].updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mTargetDev],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         expect(afterFirst).not.toBe(initialUpdatedAt);
@@ -363,12 +377,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(fresh.code, fresh.message ?? "").toBeNull();
 
-        const afterSecond = (
-          await db.query(
-            "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
-            [i.mTargetDev],
-          )
-        ).rows[0];
+        const afterSecond = readRow(
+          (
+            await db.query(
+              "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
+              [i.mTargetDev],
+            )
+          ).rows[0],
+        );
 
         expect(String(afterSecond.updated_at)).not.toBe(afterFirst);
 
@@ -385,14 +401,16 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(noop.code, noop.message ?? "").toBeNull();
-        expect(noop.rows[0]!.r).toMatchObject({ changed: false });
+        expect(readColumn(noop.rows[0], "r")).toMatchObject({ changed: false });
 
-        const afterNoop = (
-          await db.query(
-            "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
-            [i.mTargetDev],
-          )
-        ).rows[0];
+        const afterNoop = readRows(
+          (
+            await db.query(
+              "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
+              [i.mTargetDev],
+            )
+          ).rows,
+        )[0];
 
         expect(afterNoop).toEqual(afterSecond);
       }));
@@ -400,21 +418,27 @@ describe.skipIf(!ADMIN_URL)(
     it("D-113: lets an administrator give up their own flag when another administrator exists, refuses last admin, own sub-role, self-promotion and own revoke", () =>
       tx(async (i) => {
         const ts1 = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin1],
-            )
-          ).rows[0].updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin1],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         const ts1Second = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin1Second],
-            )
-          ).rows[0].updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin1Second],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         const ownSubrole = await runAs(
@@ -472,19 +496,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(selfDemote.code, selfDemote.message ?? "").toBeNull();
-        expect(selfDemote.rows[0]!.r).toMatchObject({
+        expect(readColumn(selfDemote.rows[0], "r")).toMatchObject({
           changed: true,
           membership_id: i.mAdmin1,
           is_tenant_admin: false,
         });
 
         const ts2 = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin2],
-            )
-          ).rows[0].updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin2],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         const lastAdminSelfDemote = await runAs(
@@ -541,12 +568,15 @@ describe.skipIf(!ADMIN_URL)(
             await barrier.query("commit");
 
             const initialTs = String(
-              (
-                await barrier.query(
-                  "select updated_at::text as updated_at from authz.memberships where id = $1",
-                  [i.mTargetDev],
-                )
-              ).rows[0].updated_at,
+              readColumn(
+                (
+                  await barrier.query(
+                    "select updated_at::text as updated_at from authz.memberships where id = $1",
+                    [i.mTargetDev],
+                  )
+                ).rows[0],
+                "updated_at",
+              ),
             );
 
             await barrier.query("begin");
@@ -613,12 +643,14 @@ describe.skipIf(!ADMIN_URL)(
                 .membership_id,
             );
 
-            const finalRow = (
-              await barrier.query(
-                "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
-                [winnerId],
-              )
-            ).rows[0];
+            const finalRow = readRows(
+              (
+                await barrier.query(
+                  "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
+                  [winnerId],
+                )
+              ).rows,
+            )[0];
 
             expect(finalRow, combo.name).toEqual({
               staff_role: wins[0]!.req.staff,
@@ -639,12 +671,15 @@ describe.skipIf(!ADMIN_URL)(
           await barrier.query("commit");
 
           const initialTs = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iOld.mTargetDev],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iOld.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -713,21 +748,27 @@ describe.skipIf(!ADMIN_URL)(
           await barrier.query("commit");
 
           const tsDev = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [i640.mTargetDev],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [i640.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           const tsFin = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [i640.mTargetFin],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [i640.mTargetFin],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -783,21 +824,27 @@ describe.skipIf(!ADMIN_URL)(
           await barrier.query("commit");
 
           const ts1 = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iSelf.mAdmin1],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iSelf.mAdmin1],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           const ts2 = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iSelf.mAdmin2],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iSelf.mAdmin2],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -838,12 +885,17 @@ describe.skipIf(!ADMIN_URL)(
           expect([s1, s2].filter((r) => r.code === null)).toHaveLength(1);
           expect([s1, s2].filter((r) => r.code === "42501")).toHaveLength(1);
 
-          const adminsLeft = (
-            await barrier.query(
-              "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
-              [iSelf.tenant],
-            )
-          ).rows[0].c;
+          const adminsLeft = readInteger(
+            readColumn(
+              (
+                await barrier.query(
+                  "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
+                  [iSelf.tenant],
+                )
+              ).rows[0],
+              "c",
+            ),
+          );
 
           expect(adminsLeft).toBe(1);
         } finally {
@@ -870,16 +922,19 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          const opInvId = String(opInv.rows[0].invitation_id);
+          const opInvId = String(readColumn(opInv.rows[0], "invitation_id"));
           await barrier.query("commit");
 
           const tsTarget = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iF1.mTargetDev],
-              )
-            ).rows[0].updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iF1.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -927,7 +982,7 @@ describe.skipIf(!ADMIN_URL)(
             [opInvId],
           );
 
-          expect(invState.rows[0].status).toBe("revoked");
+          expect(readColumn(invState.rows[0], "status")).toBe("revoked");
 
           const invariant = (
             await barrier.query(
@@ -982,17 +1037,22 @@ describe.skipIf(!ADMIN_URL)(
         await observer.query("commit");
 
         const tsTargetDev = String(
-          (
-            await observer.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mTargetDev],
-            )
-          ).rows[0].updated_at,
+          readColumn(
+            (
+              await observer.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mTargetDev],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         const c2Pid = Number(
-          (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
-            .rows[0]!.pid,
+          readRequiredRow(
+            (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
+              .rows[0],
+          ).pid,
         );
 
         await c1.query("begin");

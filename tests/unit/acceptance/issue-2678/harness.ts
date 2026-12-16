@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import type pg from "pg";
 
 import type { Caller, Outcome } from "../issue-2674/harness";
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 
 export {
   ADMIN_URL,
@@ -298,8 +299,12 @@ const tick = () =>
   });
 
 export async function backendPid(client: pg.Client) {
-  return (await client.query("select pg_catalog.pg_backend_pid() as pid"))
-    .rows[0].pid as number;
+  return readInteger(
+    readColumn(
+      (await client.query("select pg_catalog.pg_backend_pid() as pid")).rows[0],
+      "pid",
+    ),
+  );
 }
 
 export async function waitsOn(
@@ -313,7 +318,7 @@ export async function waitsOn(
   for (;;) {
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readColumn(r.rows[0], "blocked")) {
       return;
     }
 
@@ -352,7 +357,7 @@ export async function waitsOrSettles(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readColumn(r.rows[0], "blocked")) {
       return "waiting" as const;
     }
 
@@ -389,7 +394,7 @@ export async function settlesWithoutWaiting<T>(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readColumn(r.rows[0], "blocked")) {
       throw new Error(`backend ${waiter} waited on backend ${holder}`);
     }
 

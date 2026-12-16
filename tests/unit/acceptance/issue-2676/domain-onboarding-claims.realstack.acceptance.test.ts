@@ -7,6 +7,7 @@ import path from "node:path";
 import { Client } from "pg";
 import {
   afterAll,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -42,6 +43,15 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -166,7 +176,7 @@ describe.skipIf(!ADMIN_URL)(
   "N5 PR 1 domain onboarding claims and proofs",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const id = readMembershipIds(fixtureIds());
 
     for (const key of [
       "UBADM",
@@ -183,17 +193,17 @@ describe.skipIf(!ADMIN_URL)(
 
     const ADM: Caller = {
       sub: "UADM",
-      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+      headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
     };
 
     const DEV: Caller = {
       sub: "UDEV",
-      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+      headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
     };
 
     const BADM: Caller = {
       sub: "UBADM",
-      headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+      headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mBAdm! },
     };
 
     const OP2: Caller = { sub: "UOP", aal: "aal2" };
@@ -305,7 +315,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'claims fixture A'),($2,'claims fixture B')",
           [id.TA, id.TB],
         );
-        const sharedHost = `shared-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const sharedHost = `shared-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const startA = await runAs(
           "authenticated",
@@ -354,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
           [sharedHost],
         );
 
-        expect(claimedCount.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(claimedCount.rows[0], "n"))).toBe(0);
 
         const readA = await runAs(
           "authenticated",
@@ -408,12 +418,14 @@ describe.skipIf(!ADMIN_URL)(
           resA.attempt.challenge_token,
         );
 
-        const secondSiteA = (
-          await db.query(
-            "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
-            [id.TA],
-          )
-        ).rows[0].id as string;
+        const secondSiteA = readRowId(
+          (
+            await db.query(
+              "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
+              [id.TA],
+            )
+          ).rows[0],
+        );
 
         const supersedeA = await runAs(
           "authenticated",
@@ -450,9 +462,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(cancelA.code, cancelA.message).toBeNull();
-        expect(
-          (cancelA.rows[0]!.result as Record<string, unknown>).attempt_status,
-        ).toBe("cancelled");
+        expect(readColumn(cancelA.rows[0], "result", "attempt_status")).toBe(
+          "cancelled",
+        );
 
         const claimCancelled = await runAs(
           "service_role",
@@ -485,7 +497,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "insert into private.reserved_domain_hosts(host,reason) values ('ops-custom.hope-missions.org','operations host fixture')",
         );
-        const before = await snapshot(db, [id.TA!]);
+        const before = await snapshot(db, [id.TA]);
 
         const refusedHosts = [
           "asymmetric.al",
@@ -528,14 +540,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
 
-        await expect(snapshot(db, [id.TA!])).resolves.toEqual(before);
+        await expect(snapshot(db, [id.TA])).resolves.toEqual(before);
 
         const attempts = await db.query(
           "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
           [id.TA],
         );
 
-        expect(attempts.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(attempts.rows[0], "n"))).toBe(0);
       }));
 
     it("keeps site_domains and its sequence owner-only, locks worker RPCs to service_role, and takes no host or tenant args on worker wrappers", () =>
@@ -652,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("completes the fresh provisioned-tenant journey from empty lookup through proofs 1-6, a refused first-home designation, mail check and activation of a website-only name", () =>
       fixture(async () => {
-        const slug = `fresh-${id.TA!.slice(0, 8)}`;
+        const slug = `fresh-${id.TA.slice(0, 8)}`;
 
         const provision = await runAs(
           "authenticated",
@@ -670,16 +682,16 @@ describe.skipIf(!ADMIN_URL)(
           [freshTenant],
         );
 
-        const freshSite = defaultSiteRow.rows[0].id as string;
-        expect(defaultSiteRow.rows[0].primary_domain).toBeNull();
+        const freshSite = readRowId(defaultSiteRow.rows[0]);
+        expect(readColumn(defaultSiteRow.rows[0], "primary_domain")).toBeNull();
 
         await db.query(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open'),($2,'TA open for cross-tenant attach P0002 check')",
           [freshTenant, id.TA],
         );
 
-        const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const primaryHost = `ministry-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const secondaryHost = `www.ministry-${id.TA.slice(0, 8)}.hope-missions.org`;
         await expect(resolveAsAnon(db, primaryHost)).resolves.toEqual([]);
 
         const blankReason = await runAs(
@@ -854,12 +866,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstHome.code).toBe("42501");
         expect(
-          (
-            await db.query(
-              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
-              [freshTenant],
-            )
-          ).rows[0].primary_domain,
+          readColumn(
+            (
+              await db.query(
+                "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
+                [freshTenant],
+              )
+            ).rows[0],
+            "primary_domain",
+          ),
         ).toBeNull();
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
@@ -946,7 +961,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             if (fn === "activate_domain") {
@@ -962,7 +977,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             throw new Error(`unexpected admin rpc: ${fn}`);
@@ -984,7 +999,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             if (fn === "record_domain_check") {
@@ -1015,7 +1030,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             throw new Error(`unexpected worker rpc: ${fn}`);
@@ -1146,7 +1161,9 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(boundSite.rows[0].primary_domain).toBe(primaryHost);
+        expect(readColumn(boundSite.rows[0], "primary_domain")).toBe(
+          primaryHost,
+        );
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
@@ -1201,9 +1218,9 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
-        const gen2 = (
-          claim2.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen2 = readInteger(
+          readColumn(claim2.rows[0], "result", "domain", "generation"),
+        );
 
         const att2 = await runAs(
           "authenticated",
@@ -1248,14 +1265,18 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(siteAfterSecond.rows[0].primary_domain).toBe(primaryHost);
+        expect(readColumn(siteAfterSecond.rows[0], "primary_domain")).toBe(
+          primaryHost,
+        );
 
         const evidenceRows = await db.query(
           "select proof_step, evidence from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at, ctid",
           [freshTenant, primaryHost],
         );
 
-        expect(evidenceRows.rows.map((r) => r.proof_step)).toEqual([
+        expect(
+          evidenceRows.rows.map((r) => readColumn(r, "proof_step")),
+        ).toEqual([
           "control",
           "attachment",
           "routing",
@@ -1282,7 +1303,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'R1 down guard open')",
           [id.TA],
         );
-        const host = `down-guard-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `down-guard-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1293,9 +1314,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -1359,9 +1380,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R2: tenant domain onboarding is closed by default in every admin command and human claim, isolated per organization, and stops the next act when closed again", () =>
       fixture(async () => {
-        const hostA = `r2-a-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const hostA2 = `r2-a2-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const hostB = `r2-b-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const hostA = `r2-a-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const hostA2 = `r2-a2-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const hostB = `r2-b-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const readClosed = await runAs(
           "authenticated",
@@ -1383,7 +1404,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(closedStart.code).toBe("42501");
 
-        const readyHost = `r2-ready-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const readyHost = `r2-ready-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
            values ($1,$2,$3,array['website']::text[],'donor',now(),now(),now(),now(),now())`,
@@ -1437,9 +1458,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startOpenA.code, startOpenA.message).toBeNull();
 
-        const attemptAId = (
-          startOpenA.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptAId = readText(
+          readColumn(startOpenA.rows[0], "result", "attempt", "id"),
+        );
 
         const touchOpenA = await runAs(
           "authenticated",
@@ -1499,7 +1520,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startAfterClose.code).toBe("42501");
 
-        const opHost = `r2-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `r2-op-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const opStartClosed = await runAs(
           "authenticated",
@@ -1516,7 +1537,7 @@ describe.skipIf(!ADMIN_URL)(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R3 test open')`,
           [id.TA],
         );
-        const host = `r3-fresh-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `r3-fresh-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1527,9 +1548,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const futureClaim = await runAs(
           "service_role",
@@ -1548,9 +1569,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -1624,7 +1645,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainStillReady.rows[0].state).toBe("ready");
+        expect(readColumn(domainStillReady.rows[0], "state")).toBe("ready");
 
         const recheckRec = await runAs(
           "service_role",
@@ -1654,7 +1675,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actEvidence.rows[0].evidence).toMatchObject({
+        expect(readColumn(actEvidence.rows[0], "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
@@ -1673,7 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const seededSuffixes = seededRows.rows
-          .filter((row) => row.block_descendants === true)
+          .filter((row) => readColumn(row, "block_descendants") === true)
           .map((row) => String(row.host));
 
         expect(seededSuffixes).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
@@ -1709,11 +1730,8 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const host of hostsToCheck) {
           const appCheck = validateDomainHostForOnboarding(host, process.env);
-          expect(appCheck.ok, `app validator must refuse ${host}`).toBe(false);
-
-          if (!appCheck.ok) {
-            expect(appCheck.code, host).toBe("RESERVED_HOST");
-          }
+          assert.isFalse(appCheck.ok, `app validator must refuse ${host}`);
+          expect(appCheck.code, host).toBe("RESERVED_HOST");
 
           const sqlCheck = await runAs(
             "authenticated",
@@ -1733,8 +1751,8 @@ describe.skipIf(!ADMIN_URL)(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R7 test open')`,
           [id.TA],
         );
-        const humanHost = `r7-human-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const opHost = `r7-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const humanHost = `r7-human-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const opHost = `r7-op-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const humanStart = await runAs(
           "authenticated",
@@ -1745,9 +1763,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(humanStart.code, humanStart.message).toBeNull();
 
-        const humanAttemptId = (
-          humanStart.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const humanAttemptId = readText(
+          readColumn(humanStart.rows[0], "result", "attempt", "id"),
+        );
 
         const opStart = await runAs(
           "authenticated",
@@ -1852,7 +1870,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A1 open A'),($2,'A1 open B')",
           [id.TA, id.TB],
         );
-        const host = `a1-db-token-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a1-db-token-${id.TA.slice(0, 8)}.hope-missions.org`;
         const chosen = makeChallenge();
 
         const oldAdminCall = await runAs(
@@ -1913,7 +1931,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const byId = Object.fromEntries(
-          hashes.rows.map((r) => [String(r.id), String(r.sha)]),
+          hashes.rows.map((r) => [
+            String(readColumn(r, "id")),
+            String(readColumn(r, "sha")),
+          ]),
         );
 
         const shaA = createHash("sha256")
@@ -1928,7 +1949,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(byId[attemptB.id]).toBe(shaB);
         expect(shaA).not.toBe(shaB);
 
-        const opHost = `a1-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `a1-op-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const opStart = await runAs(
           "authenticated",
@@ -1952,7 +1973,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A2 open')",
           [id.TA],
         );
-        const host = `a2-control-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a2-control-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1963,9 +1984,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -1976,9 +1997,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -2083,14 +2104,13 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actRow.rows[0].evidence).toMatchObject({
+        expect(readColumn(actRow.rows[0], "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
         });
         expect(
-          (actRow.rows[0].evidence as Record<string, unknown>)
-            .control_observed_at,
+          readColumn(actRow.rows[0], "evidence", "control_observed_at"),
         ).toBeTruthy();
       }));
 
@@ -2100,7 +2120,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A3 open')",
           [id.TA],
         );
-        const tenantHost = `a3-tenant-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const tenantHost = `a3-tenant-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -2126,10 +2146,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opTouchTenant.code, opTouchTenant.message).toBeNull();
 
-        const touchedPayload = opTouchTenant.rows[0]!.result as Record<
-          string,
-          unknown
-        >;
+        const touchedPayload = readRow(
+          readColumn(opTouchTenant.rows[0], "result"),
+        );
 
         expect(touchedPayload.challenge_token).toBeNull();
         expect(touchedPayload.challenge_sha256).toBeUndefined();
@@ -2142,8 +2161,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opResumeTenant.code).toBe("55000");
 
-        const opHost1 = `a3-op1-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const opHost2 = `a3-op2-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost1 = `a3-op1-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const opHost2 = `a3-op2-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const opStart1 = await runAs(
           "authenticated",
@@ -2198,14 +2217,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opTouchAfterHome.code, opTouchAfterHome.message).toBeNull();
         expect(
-          (opTouchAfterHome.rows[0]!.result as Record<string, unknown>)
-            .challenge_token,
+          readColumn(opTouchAfterHome.rows[0], "result", "challenge_token"),
         ).toBeNull();
       }));
 
     it("A5: onboarding gate covers every actor including platform operators and operator-lane worker writes", () =>
       fixture(async () => {
-        const opHost = `a5-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `a5-op-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const opReadClosed = await runAs(
           "authenticated",
@@ -2241,9 +2259,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStartOpen.code, opStartOpen.message).toBeNull();
 
-        const opAttemptId = (
-          opStartOpen.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const opAttemptId = readText(
+          readColumn(opStartOpen.rows[0], "result", "attempt", "id"),
+        );
 
         await db.query(
           "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
@@ -2280,9 +2298,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opClaimOpen.code, opClaimOpen.message).toBeNull();
 
-        const opGen = (
-          opClaimOpen.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const opGen = readInteger(
+          readColumn(opClaimOpen.rows[0], "result", "domain", "generation"),
+        );
 
         await db.query(
           "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
@@ -2373,8 +2391,8 @@ describe.skipIf(!ADMIN_URL)(
         for (const goodHost of [
           "xn--bcher-kva.org",
           "xn--e1afmkfd.org",
-          `a9-${id.TA!.slice(0, 8)}.co.uk`,
-          `a9-${id.TA!.slice(0, 8)}.org.au`,
+          `a9-${id.TA.slice(0, 8)}.co.uk`,
+          `a9-${id.TA.slice(0, 8)}.org.au`,
         ]) {
           const res = await runAs(
             "authenticated",
@@ -2397,7 +2415,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const badEnv of ["development", "local", "staging"]) {
-          const host = `a8-${badEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const host = `a8-${badEnv}-${id.TA.slice(0, 8)}.hope-missions.org`;
 
           const res = await runAs(
             "authenticated",
@@ -2411,7 +2429,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const goodEnv of ["production", "preview"]) {
-          const host = `a8-${goodEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const host = `a8-${goodEnv}-${id.TA.slice(0, 8)}.hope-missions.org`;
 
           const res = await runAs(
             "authenticated",
@@ -2432,7 +2450,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A6 open')",
           [id.TA],
         );
-        const host = `a6-atomic-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a6-atomic-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -2443,9 +2461,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -2456,9 +2474,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -2504,7 +2522,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(afterBadBatch.rows[0].c).toBe(beforeBadBatch.rows[0].c);
+        expect(readInteger(readColumn(afterBadBatch.rows[0], "c"))).toBe(
+          readInteger(readColumn(beforeBadBatch.rows[0], "c")),
+        );
 
         const failedRouting = await runAs(
           "service_role",
@@ -2533,8 +2553,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainAfterFail.rows[0].routing_proved_at).toBeNull();
-        expect(domainAfterFail.rows[0].state).toBe("claimed");
+        expect(
+          readColumn(domainAfterFail.rows[0], "routing_proved_at"),
+        ).toBeNull();
+        expect(readColumn(domainAfterFail.rows[0], "state")).toBe("claimed");
 
         const activateAfterFail = await runAs(
           "authenticated",
@@ -2588,7 +2610,7 @@ describe.skipIf(!ADMIN_URL)(
           /LOCK TABLE private\.reserved_domain_hosts IN ACCESS EXCLUSIVE MODE NOWAIT/i,
         );
 
-        const customReserved = `a11-ops-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const customReserved = `a11-ops-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           "insert into private.reserved_domain_hosts(host, reason) values ($1, 'Owner added manual reservation')",
           [customReserved],
@@ -2630,7 +2652,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from private.reserved_domain_hosts where host = $1",
           [customReserved],
         );
-        const unclaimedHost = `b9-unclaimed-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const unclaimedHost = `b9-unclaimed-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'B9 T20 open')",
           [id.TA],
@@ -2850,11 +2872,13 @@ describe.skipIf(!ADMIN_URL)(
         return res.rows.map((r) => r.row_key);
       };
 
-      const ledgerExists = (
-        await db.query<{ present: boolean }>(
-          "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
-        )
-      ).rows[0]!.present;
+      const ledgerExists = readRequiredRow(
+        (
+          await db.query<{ present: boolean }>(
+            "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
+          )
+        ).rows[0],
+      ).present;
 
       let createdLedger = false;
       let originalLedgerRows: string[] = [];
@@ -3102,16 +3126,18 @@ describe.skipIf(!ADMIN_URL)(
             "site_domains:claim_attempt_id:mission_control",
           ]);
 
-          const remainingTables = (
-            await db.query<{ present: boolean }>(
-              `select (
+          const remainingTables = readRequiredRow(
+            (
+              await db.query<{ present: boolean }>(
+                `select (
                pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null
                or pg_catalog.to_regclass('public.site_domain_proof_evidence') is not null
                or pg_catalog.to_regclass('private.reserved_domain_hosts') is not null
                or pg_catalog.to_regclass('private.domain_onboarding_enabled_tenants') is not null
              ) as present`,
-            )
-          ).rows[0]!.present;
+              )
+            ).rows[0],
+          ).present;
 
           expect(remainingTables).toBe(false);
 

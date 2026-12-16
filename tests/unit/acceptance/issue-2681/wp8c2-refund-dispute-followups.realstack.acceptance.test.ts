@@ -33,6 +33,7 @@ import {
   readCommand,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -179,18 +180,20 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   async function reduceQueued(eventId: string, type: string) {
     const lane = type.startsWith("charge.dispute.") ? "dispute" : "refund";
 
-    const job = await machine(`select public.claim_deferred_${lane}($1) r`, [
-      eventId,
-    ]);
+    const job = readRow(
+      await machine(`select public.claim_deferred_${lane}($1) r`, [eventId]),
+    );
 
     expect(job.claimed).toBe(true);
 
-    const result = await machine(
-      `select public.reduce_deferred_${lane}($1,$2) r`,
-      [eventId, job.attempt],
+    const result = readRow(
+      await machine(`select public.reduce_deferred_${lane}($1,$2) r`, [
+        eventId,
+        job.attempt,
+      ]),
     );
 
-    return { ...result, eventId };
+    return Object.assign(result, { eventId });
   }
 
   const dispute = (
@@ -337,9 +340,15 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       const aliceLogin = await linkLogin(f.A.tenant, alice);
 
-      const beeEmail = (
-        await db.query("select email from auth.users where id=$1", [beeLogin])
-      ).rows[0].email as string;
+      const beeEmail = readText(
+        readRow(
+          (
+            await db.query("select email from auth.users where id=$1", [
+              beeLogin,
+            ])
+          ).rows[0],
+        ).email,
+      );
 
       const attributed = await giftIntake(db, f.A, {
         contact: { email: aliceEmail, first: "Pat", last: "Linked" },
@@ -1030,29 +1039,33 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ];
 
       const definitions = async () =>
-        (
-          await db.query(
-            "select pg_get_functiondef(s::regprocedure) body from unnest($1::text[]) s order by s",
-            [
+        readRows(
+          (
+            await db.query(
+              "select pg_get_functiondef(s::regprocedure) body from unnest($1::text[]) s order by s",
               [
-                ...routines,
-                "public.money_due_work(integer)",
-                "private.available_dispute_cents(uuid,uuid,text,text,uuid)",
-                "private.apply_signed_refund(uuid,uuid,jsonb,uuid,text)",
-                "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)",
-                "tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)",
+                [
+                  ...routines,
+                  "public.money_due_work(integer)",
+                  "private.available_dispute_cents(uuid,uuid,text,text,uuid)",
+                  "private.apply_signed_refund(uuid,uuid,jsonb,uuid,text)",
+                  "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)",
+                  "tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)",
+                ],
               ],
-            ],
-          )
-        ).rows;
+            )
+          ).rows,
+        );
 
       const acl = async () =>
-        (
-          await db.query(
-            "select s,proacl::text acl,has_function_privilege('service_role',p.oid,'execute') as enabled from unnest($1::text[]) s join pg_proc p on p.oid=s::regprocedure order by s",
-            [routines],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select s,proacl::text acl,has_function_privilege('service_role',p.oid,'execute') as enabled from unnest($1::text[]) s join pg_proc p on p.oid=s::regprocedure order by s",
+              [routines],
+            )
+          ).rows,
+        );
 
       const due = () =>
         machine(

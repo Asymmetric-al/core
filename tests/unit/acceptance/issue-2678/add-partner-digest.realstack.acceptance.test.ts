@@ -6,6 +6,11 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -28,7 +33,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { name: "Partner Pat", phone: "+1 555 0100" }),
+          partner(id.TA, key, { name: "Partner Pat", phone: "+1 555 0100" }),
         );
 
         expect(first.code).toBeNull();
@@ -54,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
         const retry = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, {
+          partner(id.TA, key, {
             name: " Partner  Pat ",
             phone: " +1 555 0100 ",
           }),
@@ -65,7 +70,7 @@ describe.skipIf(!ADMIN_URL)(
         const other = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { name: "Someone Else", phone: "+1 555 0100" }),
+          partner(id.TA, key, { name: "Someone Else", phone: "+1 555 0100" }),
         );
 
         expect([other.code, other.hint]).toEqual(["23505", "add_partner_key"]);
@@ -86,7 +91,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { phone: "+1 555 0100" }),
+          partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
         expect(first.code).toBeNull();
@@ -103,20 +108,30 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const exposed = async () =>
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and action = 'missionary.partner.create' and command_payload - 'sha256' <> '{}'::jsonb",
-              [[id.TA, id.TB]],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and action = 'missionary.partner.create' and command_payload - 'sha256' <> '{}'::jsonb",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
+          );
 
         const typedAnywhere = async () =>
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and command_payload::text ~ 'Planted|Kampala|Gulu|Jinja|555 01'",
-              [[id.TA, id.TB]],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and command_payload::text ~ 'Planted|Kampala|Gulu|Jinja|555 01'",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
+          );
 
         await expect(exposed()).resolves.toBe(3);
         await expect(typedAnywhere()).resolves.toBe(3);
@@ -135,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
         const retry = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { phone: "+1 555 0100" }),
+          partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
         expect(retry.r).toEqual({ ...first.r, duplicate: true });
@@ -146,13 +161,13 @@ describe.skipIf(!ADMIN_URL)(
         const withPhone = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, randomUUID(), { phone: "+1 555 0100" }),
+          partner(id.TA, randomUUID(), { phone: "+1 555 0100" }),
         );
 
         const without = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, randomUUID(), { name: "No Phone", phone: " " }),
+          partner(id.TA, randomUUID(), { name: "No Phone", phone: " " }),
         );
 
         expect(
@@ -196,7 +211,7 @@ describe.skipIf(!ADMIN_URL)(
               await attempt(
                 id,
                 caller(id, "UM", "mM", "TA"),
-                partner(id.TA!, randomUUID(), {
+                partner(id.TA, randomUUID(), {
                   name: `Added ${phone ?? "none"}`,
                   phone,
                 }),
@@ -214,12 +229,14 @@ describe.skipIf(!ADMIN_URL)(
           [added[2]],
         );
 
-        const other = (
-          await db.query(
-            "insert into public.donors (tenant_id, party_id, name, phone) values ($1, public.donor_party_for_insert($1, null, 'Staff made', null), 'Staff made', '+1 555 0103') returning id",
-            [id.TA],
-          )
-        ).rows[0].id as string;
+        const other = readRowId(
+          (
+            await db.query(
+              "insert into public.donors (tenant_id, party_id, name, phone) values ($1, public.donor_party_for_insert($1, null, 'Staff made', null), 'Staff made', '+1 555 0103') returning id",
+              [id.TA],
+            )
+          ).rows[0],
+        );
 
         const notices: string[] = [];
 

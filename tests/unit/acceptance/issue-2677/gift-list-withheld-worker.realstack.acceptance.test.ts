@@ -12,6 +12,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 import type * as SessionClientModule from "../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../packages/auth/context";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 const donorSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
 
@@ -308,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
 
-      return outcome.ok ? outcome.rows[0]!.gifts : [];
+      return outcome.ok ? readRequiredRow(outcome.rows[0]).gifts : [];
     }
 
     const IDENTIFIER = /^[a-z_]+$/;
@@ -326,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
             [args.p_limit, args.p_offset],
           ).then((outcome) =>
             outcome.ok
-              ? { data: outcome.rows[0]!.gifts, error: null }
+              ? { data: readColumn(outcome.rows[0], "gifts"), error: null }
               : {
                   data: null,
                   error: { code: outcome.code, message: outcome.message },
@@ -435,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
       return found!;
     };
 
-    beforeAll(async () => {
+    async function prepareGiftList() {
       await db.connect();
       await db.query("BEGIN");
 
@@ -580,7 +581,9 @@ describe.skipIf(!ADMIN_URL)(
           WORKER_KEYS.map((key) => [worker[key].id, WORKERS[key].publishable]),
         ),
       );
-    });
+    }
+
+    beforeAll(prepareGiftList);
 
     afterAll(async () => {
       try {
@@ -805,9 +808,9 @@ describe.skipIf(!ADMIN_URL)(
         [randomUUID(), tenant.A, randomUUID()],
       );
 
-      expect(orphan.ok ? orphan.rows[0]!.publishable : orphan.message).toBe(
-        false,
-      );
+      expect(
+        orphan.ok ? readColumn(orphan.rows[0], "publishable") : orphan.message,
+      ).toBe(false);
     });
   },
 );

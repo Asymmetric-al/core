@@ -1,5 +1,13 @@
-import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { sample } from "fast-check";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   LEAST,
@@ -119,11 +127,9 @@ describe.skipIf(!ADMIN_URL)(
       beforeAll(async () => {
         const cases = [
           ...constructedGifts(world),
-          ...fc
-            .sample(rawGift, { seed: SEED, numRuns: GIFT_RUNS })
-            .map((raw, i) =>
-              generatedGift(world, raw, `generated gift ${i + 1}`),
-            ),
+          ...sample(rawGift, { seed: SEED, numRuns: GIFT_RUNS }).map((raw, i) =>
+            generatedGift(world, raw, `generated gift ${i + 1}`),
+          ),
         ];
 
         gifts = [];
@@ -173,7 +179,9 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeGreaterThan(10);
 
         for (const { c, seen } of accepted) {
-          const entity = world.entityId[c.lines[0]!.target.entity];
+          const [firstLine] = c.lines;
+          assert.isDefined(firstLine);
+          const entity = world.entityId[firstLine.target.entity];
           const gift = total(c.lines.map((l) => l.amount));
           const why = `${c.label}: ${show({ case: c, stored: seen.lines })}`;
           expect(seen.charged, why).toBe(gift + c.fee);
@@ -209,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
             c.fee > 0
               ? [
                   {
-                    fund_id: world.feeFund[c.lines[0]!.target.entity],
+                    fund_id: world.feeFund[firstLine.target.entity],
                     amount: c.fee,
                   },
                 ]
@@ -304,7 +312,8 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("retains generated fee cover even when it takes a charge across a limit", () => {
-        const [raw] = fc.sample(rawGift, { seed: SEED, numRuns: 1 });
+        const [raw] = sample(rawGift, { seed: SEED, numRuns: 1 });
+        assert.isDefined(raw);
 
         for (const [cents, arbitraryFee] of [
           [40, 10],
@@ -313,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
           const c = generatedGift(
             world,
             {
-              ...raw!,
+              ...raw,
               anchor: "gift",
               cents,
               feeKind: "arbitrary",

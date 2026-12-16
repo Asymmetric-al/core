@@ -14,6 +14,7 @@ import {
   migration,
 } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -176,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(committed(file)).resolves.toBe(true);
     };
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       const target = new URL(ADMIN_URL);
       target.pathname = `/${name}`;
       url = target.toString();
@@ -197,7 +198,9 @@ describe.skipIf(!ADMIN_URL)(
 
       db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
@@ -274,8 +277,8 @@ describe.skipIf(!ADMIN_URL)(
               [tenant],
             )
           ).rows.map((r) => [
-            Object.keys(ids).find((key) => ids[key] === r.id),
-            r.preferred_contact,
+            Object.keys(ids).find((key) => ids[key] === readColumn(r, "id")),
+            readColumn(r, "preferred_contact"),
           ]),
         );
 
@@ -285,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
             "select resource_id from public.audit_logs where tenant_id = $1 and action = 'donor_preferred_contact_corrected' order by resource_id",
             [tenant],
           )
-        ).rows.map((r) => r.resource_id as string);
+        ).rows.map((r) => readText(readColumn(r, "resource_id")));
 
       await upAndDown("_wp5_rest2_add_partner_digest", {
         afterUp: async () => {

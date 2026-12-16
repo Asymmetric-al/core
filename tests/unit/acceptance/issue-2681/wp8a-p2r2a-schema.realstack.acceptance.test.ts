@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -108,7 +116,8 @@ describe.skipIf(!ADMIN_URL)(
     it("A0: the five migrations exist once each by suffix, each header carries its committed check, and each check is true here", async () => {
       for (const [i, name] of R2A_FILES.entries()) {
         const file = r2aMigration(name);
-        const check = COMMITTED_CHECKS[i]!;
+        const check = COMMITTED_CHECKS[i];
+        assert.isDefined(check);
         expect(flatten(file.text)).toContain(check.replace(/^SELECT /, ""));
         expect(file.text).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '5s';\n/m);
         expect(file.text).toMatch(

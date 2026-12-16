@@ -20,6 +20,7 @@ import {
 import { UPDATE_IMAGE_FIXTURES } from "./update-image-fixtures";
 
 import type { Ids, Who } from "./harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -142,7 +143,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.US],
       );
 
-      return r.rows[0].id as string;
+      return readRowId(r.rows[0]);
     };
 
     const submitSqlWith = (
@@ -519,7 +520,7 @@ describe.skipIf(!ADMIN_URL)(
         ["", JSON.stringify(media)],
       ]) {
         const { rows } = await db.query(sql, [doc, attachments]);
-        expect.soft(rows[0].ids).toEqual([id.mA]);
+        expect.soft(readColumn(rows[0], "ids")).toEqual([id.mA]);
       }
     });
 
@@ -547,7 +548,7 @@ describe.skipIf(!ADMIN_URL)(
             [doc, media],
           );
 
-          expect(r.rows[0].ids).toEqual([asset]);
+          expect(readColumn(r.rows[0], "ids")).toEqual([asset]);
         }
       }
     });
@@ -591,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(
               [post],
             );
 
-            expect(stored.rows[0].media).toEqual(
+            expect(readColumn(stored.rows[0], "media")).toEqual(
               media ?? [{ type: "image", url: `/api/media/${asset}` }],
             );
           }
@@ -948,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const selected = await db.query(
           "select 'updates.review' = any(authz.assignment_capabilities($1)) as can_review",
-          [result.rows[0]!.reviewer_assignment_id],
+          [readColumn(result.rows[0], "reviewer_assignment_id")],
         );
 
         expect(selected.rows).toEqual([{ can_review: true }]);
@@ -967,7 +968,7 @@ describe.skipIf(!ADMIN_URL)(
           sub: "UM",
           headers: {
             "x-asym-tenant": id.TA,
-            "x-asym-assignment": member.rows[0].id,
+            "x-asym-assignment": readRowId(member.rows[0]),
           },
         };
 
@@ -1145,7 +1146,7 @@ describe.skipIf(!ADMIN_URL)(
             [fixture.content(id.mA, id.mB)],
           );
 
-          expect(rows[0].ids, fixture.label).toEqual(
+          expect(readColumn(rows[0], "ids"), fixture.label).toEqual(
             fixture.expected(id.mA, id.mB),
           );
         }

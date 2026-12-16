@@ -25,7 +25,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Intake, ProviderStatus } from "./wp8a-p2r1a-harness";
-import { readRow } from "./postgres-result";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -341,7 +341,7 @@ describe.skipIf(!ADMIN_URL)(
         const parked = await claim(db, intake.operationId, 300);
         expect(parked).toMatchObject({ outcome: "parked" });
         await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([
-          PARKED_LINK(parked.case_id as string),
+          PARKED_LINK(readText(parked.case_id)),
         ]);
       }));
 
@@ -371,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
           (stored9.send_deadline as Date).getTime() -
             (stored9.first_sent_at as Date).getTime(),
           (stored9.lease_expires_at as Date).toISOString() ===
-            new Date(r9.lease_expires_at as string).toISOString(),
+            new Date(readText(r9.lease_expires_at)).toISOString(),
         ];
 
         rows[4] = (await claim(db, r1.operationId)).outcome;
@@ -432,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
           stored13.status,
           stored13.outcome_unknown,
           stored13.last_error_code,
-          new Date(scheduled.next_attempt_at as string).getTime() ===
+          new Date(readText(scheduled.next_attempt_at)).getTime() ===
             (stored13.next_attempt_at as Date).getTime(),
         ];
         rows[5] = (await claim(db, r13.operationId)).outcome;
@@ -520,7 +520,7 @@ describe.skipIf(!ADMIN_URL)(
           await claim(db, p.operationId);
           const out = await report(db, p.operationId, 1, unknown());
 
-          return { ...p, caseId: out.case_id as string };
+          return { ...p, caseId: readText(out.case_id) };
         };
 
         const p17 = await parkedRow();

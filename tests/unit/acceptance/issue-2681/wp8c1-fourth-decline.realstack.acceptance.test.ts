@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -363,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
 
           const [swept, declined] =
             order === "sweep first"
@@ -431,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
 
           const [declined, paid] =
             order === "decline first"
@@ -567,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
           const pidB = await pidOf(b);
           await a.query("BEGIN");
           await a.query("SET LOCAL ROLE service_role");
-          const won = (await a.query(claim, [event.id])).rows[0].r as Outcome;
+          const won = readCommand((await a.query(claim, [event.id])).rows[0]);
           await b.query("BEGIN");
           await b.query("SET LOCAL ROLE service_role");
           const racing = launch(b, claim, [event.id]);
@@ -706,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
 
           const declined =
             order === "processing first" ? own(answer) : own(first);
@@ -793,8 +801,9 @@ describe.skipIf(!ADMIN_URL)(
 
           if (ending === "cancel confirmed") {
             const [cancel] = await cancels(db, gift.donationId);
-            const claimed = await claim(db, cancel!.id);
-            await report(db, cancel!.id, readInteger(claimed.attempt), {
+            assert.isDefined(cancel);
+            const claimed = await claim(db, cancel.id);
+            await report(db, cancel.id, readInteger(claimed.attempt), {
               result: "succeeded",
               provider_object_id: gift.pi,
             });
@@ -821,11 +830,13 @@ describe.skipIf(!ADMIN_URL)(
         const sweep = async (donationId: string) => {
           await role(db, "service_role");
 
-          const r = (
-            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              donationId,
-            ])
-          ).rows[0].r as Outcome;
+          const r = readCommand(
+            (
+              await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                donationId,
+              ])
+            ).rows[0],
+          );
 
           await role(db, null);
 
@@ -967,8 +978,9 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const [cancel] = await cancels(client, gift.donationId);
+      assert.isDefined(cancel);
 
-      return { ...gift, cancel: cancel!.id };
+      return { ...gift, cancel: cancel.id };
     }
 
     it("third list A14 (a): a cancel the provider cannot perform while an attempt is in flight is tried again; the attempt fails, the retried cancel is performed, and the key's replay answers closed", () =>
@@ -1015,13 +1027,15 @@ describe.skipIf(!ADMIN_URL)(
         for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
           await due(db, gift.cancel);
           const claimed = await claim(db, gift.cancel);
-          outcome = (
-            await report(db, gift.cancel, readInteger(claimed.attempt), {
-              result: "not_performed",
-              error_code: "stripe_unexpected_state",
-              retry_delay_seconds: 30,
-            })
-          ).outcome as string;
+          outcome = readText(
+            (
+              await report(db, gift.cancel, readInteger(claimed.attempt), {
+                result: "not_performed",
+                error_code: "stripe_unexpected_state",
+                retry_delay_seconds: 30,
+              })
+            ).outcome,
+          );
         }
 
         expect(outcome).toBe("dead_letter");
@@ -1058,18 +1072,20 @@ describe.skipIf(!ADMIN_URL)(
           for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
             await due(db, started.operation_id);
             const claimed = await claim(db, started.operation_id);
-            outcome = (
-              await report(
-                db,
-                started.operation_id,
-                readInteger(claimed.attempt),
-                {
-                  result: "not_performed",
-                  error_code: "stripe_rate_limited",
-                  retry_delay_seconds: 30,
-                },
-              )
-            ).outcome as string;
+            outcome = readText(
+              (
+                await report(
+                  db,
+                  started.operation_id,
+                  readInteger(claimed.attempt),
+                  {
+                    result: "not_performed",
+                    error_code: "stripe_rate_limited",
+                    retry_delay_seconds: 30,
+                  },
+                )
+              ).outcome,
+            );
           }
 
           expect(outcome).toBe("dead_letter");

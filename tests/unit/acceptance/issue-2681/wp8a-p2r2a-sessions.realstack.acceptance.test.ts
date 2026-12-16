@@ -95,12 +95,14 @@ describe.skipIf(!ADMIN_URL)(
         await s.query("SET LOCAL ROLE tenant_guard");
         await s.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-        return (
-          await s.query(
-            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-            [eventId],
-          )
-        ).rows[0].r as Outcome;
+        return readCommand(
+          (
+            await s.query(
+              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+              [eventId],
+            )
+          ).rows[0],
+        );
       })().then(
         (value) => ({ value }),
         (error: unknown) => ({ error }),
@@ -220,11 +222,11 @@ describe.skipIf(!ADMIN_URL)(
           );
         };
 
-        const first = (await coreIn(s1, e1.id)).rows[0].r as Outcome;
+        const first = readCommand((await coreIn(s1, e1.id)).rows[0]);
         const early: { settled?: { value: Outcome } | { error: unknown } } = {};
 
         const pending = coreIn(s2, e2.id).then(
-          (r) => ({ value: r.rows[0].r as Outcome }),
+          (r) => ({ value: readCommand(r.rows[0]) }),
           (error: unknown) => ({ error }),
         );
 
@@ -336,12 +338,14 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("SET LOCAL ROLE tenant_guard");
         await holder.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-        const recorded = (
-          await holder.query(
-            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-            [e.id],
-          )
-        ).rows[0].r as Outcome;
+        const recorded = readCommand(
+          (
+            await holder.query(
+              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+              [e.id],
+            )
+          ).rows[0],
+        );
 
         await holder.query("RESET ROLE");
         await holder.query(
@@ -556,12 +560,14 @@ describe.skipIf(!ADMIN_URL)(
           await caller.query("SET LOCAL ROLE tenant_guard");
           await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return (
-            await caller.query(
-              "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
-              [intake.donationId],
-            )
-          ).rows[0].r as Outcome;
+          return readCommand(
+            (
+              await caller.query(
+                "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
+                [intake.donationId],
+              )
+            ).rows[0],
+          );
         })().then(
           (value) => ({ value }),
           (error: unknown) => ({ error }),

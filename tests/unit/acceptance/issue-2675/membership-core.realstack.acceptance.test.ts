@@ -8,6 +8,13 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -34,13 +41,15 @@ const SUITE_TITLE =
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
+  const tenantA = readText(id.TA);
+  const tenantB = readText(id.TB);
   const as = asRole(db, id);
 
   const keyOf = (v: unknown) =>
     Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
   const header = (m: string) => ({
-    "x-asym-tenant": id.TA!,
+    "x-asym-tenant": tenantA,
     "x-asym-assignment": id[m] ?? m,
   });
 
@@ -60,10 +69,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   const rows = async (sql: string, params: unknown[] = []) =>
-    (await db.query(sql, params)).rows as Record<string, unknown>[];
+    readRows((await db.query(sql, params)).rows);
 
   const one = async (sql: string, params: unknown[] = []) =>
-    (await rows(sql, params))[0]!;
+    readRow((await rows(sql, params))[0]);
 
   const membership = (m: string) =>
     one(
@@ -290,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           "select count(*)::int n from authz.memberships where is_active <> (revoked_at is null)",
         );
 
-        expect(live[0]!.n).toBe(0);
+        expect(readInteger(readRow(live[0]).n)).toBe(0);
       }));
   });
 
@@ -361,15 +370,15 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       tx(async () => {
         const ok = await as(
           "tenant_guard",
-          { sub: "UADM", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UADM", headers: { "x-asym-tenant": tenantA } },
           begin("TA", "people.manage_members"),
         );
 
         expect(ok.code, ok.message).toBeNull();
         expect({
           ...ok.rows[0],
-          assignment_id: keyOf(ok.rows[0]!.assignment_id),
-          entered: keyOf(ok.rows[0]!.entered),
+          assignment_id: keyOf(readRow(ok.rows[0]).assignment_id),
+          entered: keyOf(readRow(ok.rows[0]).entered),
         }).toEqual({
           assignment_id: "mAdm",
           is_tenant_admin: true,
@@ -403,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         );
 
         expect(care.code, care.message).toBeNull();
-        expect(keyOf(care.rows[0]!.assignment_id)).toBe("mCare");
+        expect(keyOf(readRow(care.rows[0]).assignment_id)).toBe("mCare");
 
         const none = await as(
           "tenant_guard",
@@ -439,7 +448,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           "tenant_guard: the caller has several live assignments in this tenant and the request names none",
         );
 
-        for (const row of [id.mDev!, String(donor.id)]) {
+        for (const row of [readText(id.mDev), String(donor.id)]) {
           const named = await as(
             "tenant_guard",
             { sub: "UDEV", headers: header(row) },
@@ -447,8 +456,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           );
 
           expect(named.code, named.message).toBeNull();
-          expect(named.rows[0]!.assignment_id).toBe(row);
-          expect(keyOf(named.rows[0]!.entered)).toBe("TA");
+          expect(readRow(named.rows[0]).assignment_id).toBe(row);
+          expect(keyOf(readRow(named.rows[0]).entered)).toBe("TA");
         }
       }));
 
@@ -464,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const sole = await as(
           "tenant_guard",
-          { sub: "UREV", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UREV", headers: { "x-asym-tenant": tenantA } },
           begin("TA", null),
         );
 
@@ -475,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const before = await as(
           "tenant_guard",
-          { sub: "UDEV", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UDEV", headers: { "x-asym-tenant": tenantA } },
           begin("TA", "web_studio.publish"),
         );
 
@@ -487,7 +496,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const after = await as(
           "tenant_guard",
-          { sub: "UDEV", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UDEV", headers: { "x-asym-tenant": tenantA } },
           begin("TA", "web_studio.publish"),
         );
 
@@ -509,16 +518,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const plain = await as(
           "tenant_guard",
-          { sub: "UDON", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UDON", headers: { "x-asym-tenant": tenantA } },
           begin("TA", null),
         );
 
         expect(plain.code, plain.message).toBeNull();
-        expect(keyOf(plain.rows[0]!.assignment_id)).toBe("mDonA");
+        expect(keyOf(readRow(plain.rows[0]).assignment_id)).toBe("mDonA");
 
         const wrapper = await as(
           "authenticated",
-          { sub: "UADM", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UADM", headers: { "x-asym-tenant": tenantA } },
           `select public.resolve_command_assignment('${id.TA}') r`,
         );
 
@@ -583,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       tx(async () => {
         const r = await as(
           "authenticated",
-          { sub: "UDEV", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "UDEV", headers: { "x-asym-tenant": tenantA } },
           DIRECTORY("TA"),
         );
 
@@ -615,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const b = await as(
           "authenticated",
-          { sub: "UB", headers: { "x-asym-tenant": id.TB! } },
+          { sub: "UB", headers: { "x-asym-tenant": tenantB } },
           DIRECTORY("TB"),
         );
 
@@ -629,10 +638,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     it("refuses a caller with no live staff row in that tenant, an ambiguous caller, a foreign header and anon (D-18: AL-2676, D-16 ruling on caller_assignment Q3: authenticated refusals send x-asym-tenant matching the tenant argument and assert exact message)", () =>
       tx(async () => {
         for (const [caller, tenant] of [
-          [{ sub: "UDEV", headers: { "x-asym-tenant": id.TB! } }, "TB"],
-          [{ sub: "UDON", headers: { "x-asym-tenant": id.TA! } }, "TA"],
-          [{ sub: "UREV", headers: { "x-asym-tenant": id.TA! } }, "TA"],
-          [{ sub: "UFC", headers: { "x-asym-tenant": id.TA! } }, "TA"],
+          [{ sub: "UDEV", headers: { "x-asym-tenant": tenantB } }, "TB"],
+          [{ sub: "UDON", headers: { "x-asym-tenant": tenantA } }, "TA"],
+          [{ sub: "UREV", headers: { "x-asym-tenant": tenantA } }, "TA"],
+          [{ sub: "UFC", headers: { "x-asym-tenant": tenantA } }, "TA"],
           [{ sub: "UDEV", headers: header("mAdm") }, "TA"],
           [{ sub: "UFC", headers: header("mDonA") }, "TA"],
         ] as const) {
@@ -668,12 +677,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
         const r = await as(
           "authenticated",
-          { sub: "UB", headers: { "x-asym-tenant": id.TB! } },
+          { sub: "UB", headers: { "x-asym-tenant": tenantB } },
           `select * from public.tenant_member_directory('${id.TB}')`,
         );
 
         expect(r.code, r.message).toBeNull();
-        expect(Object.keys(r.rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRow(r.rows[0])).sort()).toEqual([
           "display_name",
           "email",
           "is_tenant_admin",
@@ -707,7 +716,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
     it("refuses at the next request once the caller's row is revoked (D-18: AL-2676, D-16 ruling on caller_assignment Q3: member directory calls send x-asym-tenant matching TA and assert exact message on revocation refusal)", () =>
       tx(async () => {
-        const caller = { sub: "UDEV", headers: { "x-asym-tenant": id.TA! } };
+        const caller = { sub: "UDEV", headers: { "x-asym-tenant": tenantA } };
         const before = await as("authenticated", caller, DIRECTORY("TA"));
         expect(before.code, before.message).toBeNull();
         await db.query(
@@ -856,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             break;
           }
 
-          after = seen.at(-1)!;
+          after = readText(seen.at(-1));
         }
 
         expect(seen).toEqual(ordered);
@@ -891,7 +900,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             "TB",
             "donor",
             null,
-            String(first.rows.at(-1)!.membership_id),
+            String(readRow(first.rows.at(-1)).membership_id),
             5000,
           ),
         );
@@ -1013,9 +1022,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           expect(r.caps).not.toContain("care.access");
         }
 
-        expect(
-          after.find((r) => r.k === "adminNone")!.caps as string[],
-        ).toContain("people.manage_members");
+        expect(readRow(after.find((r) => r.k === "adminNone")).caps).toContain(
+          "people.manage_members",
+        );
       }));
 
     // Council round 1 on WP2a, F4. Hosted Supabase's auth.users has
@@ -1144,11 +1153,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       "insert into public.contribution_approval_notification_preferences (tenant_id, profile_id) values ($1, $2) returning id";
 
     const profileOf = async (user: string) =>
-      (
+      readRowId(
         await one("select id from public.profiles where user_id = $1", [
           id[user],
-        ])
-      ).id as string;
+        ]),
+      );
 
     it("accepts a profile whose login is a live member of the row's tenant, whatever the profile's tenant", () =>
       tx(async () => {

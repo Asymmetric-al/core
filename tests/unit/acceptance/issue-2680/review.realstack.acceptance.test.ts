@@ -22,6 +22,7 @@ import {
 } from "./harness";
 
 import type { Ids, Who } from "./harness";
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -642,10 +643,9 @@ describe.skipIf(!ADMIN_URL)(
           review_state: string;
         }[];
 
-        expect(inserted.rows.map((r) => r.review_state)).toEqual([
-          "submitted",
-          "submitted",
-        ]);
+        expect(inserted.rows.map((r) => readColumn(r, "review_state"))).toEqual(
+          ["submitted", "submitted"],
+        );
         await anonRefused(organization!.id);
         await expect(sees(follower, organization!.id)).resolves.toBe(false);
         const own = await decide(reviewer, "approve", organization!.id);
@@ -716,7 +716,9 @@ describe.skipIf(!ADMIN_URL)(
             [`public.${table}`],
           );
 
-          expect(forced.rows[0].relforcerowsecurity, table).toBe(true);
+          expect(readColumn(forced.rows[0], "relforcerowsecurity"), table).toBe(
+            true,
+          );
           const reactions = `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`;
 
           const seen = async (caller: Who) => {
@@ -774,8 +776,10 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int n, count(*) filter (where review_state = 'approved')::int approved from public.posts where tenant_id = '00000000-0000-0000-0000-000000000001'",
       );
 
-      expect(seeded.rows[0].n).toBeGreaterThan(0);
-      expect(seeded.rows[0].approved).toBe(seeded.rows[0].n);
+      expect(readInteger(readColumn(seeded.rows[0], "n"))).toBeGreaterThan(0);
+      expect(readColumn(seeded.rows[0], "approved")).toBe(
+        readInteger(readColumn(seeded.rows[0], "n")),
+      );
     });
   },
 );

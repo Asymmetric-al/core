@@ -20,9 +20,11 @@ import {
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 import {
+  readBoolean,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -208,12 +210,16 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
   it("returns one successor on identical replay and refuses a changed digest or stale revision", () =>
     inTx(db, async () => {
       const priorFacts = async () =>
-        (
-          await db.query(
-            "select to_jsonb(f) as facts from public.gift_receipt_facts f where posted_gift_id=$1 and facts_version=1",
-            [original.id],
-          )
-        ).rows[0].facts;
+        readRow(
+          readRow(
+            (
+              await db.query(
+                "select to_jsonb(f) as facts from public.gift_receipt_facts f where posted_gift_id=$1 and facts_version=1",
+                [original.id],
+              )
+            ).rows[0],
+          ).facts,
+        );
 
       const issued = await priorFacts();
 
@@ -222,16 +228,18 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       const file = async () =>
-        (
-          await db.query(
-            "select to_jsonb(r) as frozen from public.gift_receipt_files r where facts_id=$1",
-            [issued.id],
-          )
-        ).rows[0].frozen;
+        readRow(
+          (
+            await db.query(
+              "select to_jsonb(r) as frozen from public.gift_receipt_files r where facts_id=$1",
+              [issued.id],
+            )
+          ).rows[0],
+        ).frozen;
 
       let issuedFile;
 
-      if (fileTable.rows[0].installed) {
+      if (readBoolean(readRow(fileTable.rows[0]).installed)) {
         const ready = await db.query(
           `update public.gift_receipt_files set status='ready',pending_reason=null,
           rendered_at=now(),sha256=encode(sha256(convert_to('fixture PDF bytes','UTF8')),'hex'),byte_size=17
@@ -623,13 +631,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
   it("admits only the latest non-void facts and holds an unsafe worker label", () =>
     inTx(db, async () => {
       const current = async () =>
-        (
-          await db.query(
-            `select facts_version, private.posted_receipt_claim_current(tenant_id,id) as admitted
+        readRows(
+          (
+            await db.query(
+              `select facts_version, private.posted_receipt_claim_current(tenant_id,id) as admitted
           from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version`,
-            [original.id],
-          )
-        ).rows;
+              [original.id],
+            )
+          ).rows,
+        );
 
       await expect(current()).resolves.toEqual([
         { facts_version: 1, admitted: true },
@@ -862,7 +872,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
            join private.receipt_reissues r on r.tenant_id=s.tenant_id and r.posted_gift_id=$3
            join public.gift_receipt_facts f on f.tenant_id=r.tenant_id and f.id=r.successor_facts_id
           where s.tenant_id=$1 and s.id=$2 and f.fact_reason='worker_restricted'`,
-        [A.tenant, sealed.rows[0]!.id, postedId],
+        [A.tenant, readRowId(sealed.rows[0]), postedId],
       );
 
       expect(proof.rows).toEqual([
@@ -890,12 +900,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         );
 
       const seal = async (adjustment: string) =>
-        (
-          await db.query(
-            "select outcome,snapshot_id from public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,0)",
-            [...ids, adjustment],
-          )
-        ).rows[0];
+        readRow(
+          (
+            await db.query(
+              "select outcome,snapshot_id from public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,0)",
+              [...ids, adjustment],
+            )
+          ).rows[0],
+        );
 
       const current = async (adjustment: string, snapshot: string) =>
         readRow(
@@ -911,7 +923,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const originalSnapshot = await seal(earlier);
       expect(originalSnapshot.outcome).toBe("proceed");
       await expect(
-        current(earlier, originalSnapshot.snapshot_id),
+        current(earlier, readText(originalSnapshot.snapshot_id)),
       ).resolves.toBe(true);
 
       expect(
@@ -942,7 +954,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         },
       ]);
       await expect(
-        current(earlier, originalSnapshot.snapshot_id),
+        current(earlier, readText(originalSnapshot.snapshot_id)),
       ).resolves.toBe(false);
       await expect(seal(earlier)).resolves.toEqual(originalSnapshot);
       expect(
@@ -959,13 +971,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([{ earlier_correction: true, retried_after_reissue: true }]);
       await expect(
-        current(earlier, originalSnapshot.snapshot_id),
+        current(earlier, readText(originalSnapshot.snapshot_id)),
       ).resolves.toBe(false);
 
       const later = await makeCorrection("0 seconds");
       const updated = await seal(later);
       expect(updated.outcome).toBe("proceed");
-      await expect(current(later, updated.snapshot_id)).resolves.toBe(true);
+      await expect(current(later, readText(updated.snapshot_id))).resolves.toBe(
+        true,
+      );
 
       await db.query("savepoint before_provider_refund");
       await db.query(
@@ -974,7 +988,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ),
         [postedId, "refund", 800],
       );
-      await expect(current(later, updated.snapshot_id)).resolves.toBe(false);
+      await expect(current(later, readText(updated.snapshot_id))).resolves.toBe(
+        false,
+      );
       await db.query("rollback to savepoint before_provider_refund");
 
       const financial = await write(
@@ -987,7 +1003,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       expect(financial.ok, financial.message).toBe(true);
-      await expect(current(later, updated.snapshot_id)).resolves.toBe(false);
+      await expect(current(later, readText(updated.snapshot_id))).resolves.toBe(
+        false,
+      );
     }));
 
   it("keeps CRM totals on the effective view when a receipt records a void", () =>

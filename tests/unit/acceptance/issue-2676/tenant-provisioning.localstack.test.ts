@@ -240,7 +240,7 @@ describe.skipIf(!READY)(
     let operatorAal1 = "";
     let connected = false;
 
-    beforeAll(async () => {
+    async function prepareOperator() {
       assertLoopbackHttp(API);
       assertLoopbackHttp(MAIL_URL);
 
@@ -275,7 +275,9 @@ describe.skipIf(!READY)(
       expect(added.status, added.stderr).toBe(0);
 
       operatorAal1 = await signIn(operator.email);
-    });
+    }
+
+    beforeAll(prepareOperator);
 
     afterAll(async () => {
       const ids = [operator.id, outsider.id].filter(Boolean);

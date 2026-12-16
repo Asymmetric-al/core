@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -74,7 +82,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(reasons(holds)).toEqual(["name_mismatch"]);
-          expect(holds[0]!.details).toEqual({ donor_id: donorId });
+          const [nameHold] = holds;
+          assert.isDefined(nameHold);
+          expect(nameHold.details).toEqual({ donor_id: donorId });
           expect(gift).toMatchObject({
             donor_id: donorId,
             donor_match_status: "needs_review",
@@ -129,7 +139,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const byCity = await paidGift(cityIntake);
           expect(reasons(byCity.holds)).toEqual(["possible_duplicate"]);
-          expect(byCity.holds[0]!.details).toMatchObject({
+          const [cityHold] = byCity.holds;
+          assert.isDefined(cityHold);
+          expect(cityHold.details).toMatchObject({
             candidates: [twin],
           });
           await role(db, null);
@@ -267,8 +279,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const { gift, holds } = await paidGift(intake);
+        const [hold] = holds;
+        assert.isDefined(hold);
 
-        return { fx, intake, gift, hold: holds[0]! };
+        return { fx, intake, gift, hold };
       }
 
       it("deleting, truncating, editing anchors of or clearing a hold outside the command is refused for every role, each with its SQLSTATE", () =>
@@ -442,10 +456,11 @@ describe.skipIf(!ADMIN_URL)(
             hold_reason: "restricted_worker",
           });
           const [after] = await holdsOf(db, readStagedGift(gift).id);
+          assert.isDefined(after);
           expect(after).toMatchObject({
             resolution_reason: "Checked the worker's file",
           });
-          expect(after!.resolved_at).not.toBeNull();
+          expect(after.resolved_at).not.toBeNull();
           await role(db, null);
 
           const audit = await db.query(

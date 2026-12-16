@@ -318,7 +318,7 @@ describe.skipIf(!ADMIN_URL)(
                     END
               ORDER BY 1`,
           )
-        ).rows.map((row) => row.grant as string);
+        ).rows.map((row) => readText(row.grant));
 
       await db.query("BEGIN");
 

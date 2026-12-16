@@ -12,6 +12,7 @@ import {
   fixtureSql,
   keepAs,
 } from "./harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -169,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
-    beforeAll(async () => {
+    async function prepareWorkerNames() {
       await db.connect();
       await db.query("begin");
       await db.query(fixtureSql(id as never));
@@ -240,7 +241,9 @@ describe.skipIf(!ADMIN_URL)(
         "update public.profiles set avatar_url = 'https://example.test/' || id || '.png' where id = any($1::uuid[])",
         [[id.UM, id.UM2, id.UX, id.UR, id.UDA, id.UDC, id.UD2, id.US, id.UBS]],
       );
-    });
+    }
+
+    beforeAll(prepareWorkerNames);
 
     afterAll(async () => {
       await db.query("rollback");
@@ -258,7 +261,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(
-        r.rows.map((row) => [hex(row.c), row.trailing, row.inside, row.alone]),
+        r.rows.map((row) => [
+          hex(row.c),
+          readColumn(row, "trailing"),
+          readColumn(row, "inside"),
+          readColumn(row, "alone"),
+        ]),
       ).toEqual(NEW_REMOVED.map((c) => [hex(c), "Alice", "Alice", null]));
     });
 
@@ -311,8 +319,11 @@ describe.skipIf(!ADMIN_URL)(
                   public.worker_public_display_name(${sql}, null, null) as projected`,
         );
 
-        const want = expected === "" ? r.rows[0].raw : expected;
-        expect([r.rows[0].n, r.rows[0].projected], label).toEqual([want, want]);
+        const want = expected === "" ? readColumn(r.rows[0], "raw") : expected;
+        expect(
+          [readColumn(r.rows[0], "n"), readColumn(r.rows[0], "projected")],
+          label,
+        ).toEqual([want, want]);
       }
     });
 
@@ -339,7 +350,14 @@ describe.skipIf(!ADMIN_URL)(
           [[...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]],
         );
 
-        expect(r.rows.map((row) => [hex(row.c), row.n, row.a, row.p])).toEqual(
+        expect(
+          r.rows.map((row) => [
+            hex(row.c),
+            readColumn(row, "n"),
+            readColumn(row, "a"),
+            readColumn(row, "p"),
+          ]),
+        ).toEqual(
           [...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]
             .sort((x, y) => x - y)
             .map((c) => [hex(c), "Alice", "Alice", "Alice"]),
@@ -350,8 +368,8 @@ describe.skipIf(!ADMIN_URL)(
             `select private.normalize_safety_text(${sql}) as n, ${sql} as raw`,
           );
 
-          expect(g.rows[0].n, label).toBe(
-            expected === "" ? g.rows[0].raw : expected,
+          expect(readColumn(g.rows[0], "n"), label).toBe(
+            expected === "" ? readColumn(g.rows[0], "raw") : expected,
           );
         }
       } finally {
@@ -618,12 +636,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const name = async () =>
-          (
-            await db.query(
-              "select public.worker_public_name(m) as name from public.missionaries as m where m.id = $1",
-              [id.m2],
-            )
-          ).rows[0].name;
+          readColumn(
+            (
+              await db.query(
+                "select public.worker_public_name(m) as name from public.missionaries as m where m.id = $1",
+                [id.m2],
+              )
+            ).rows[0],
+            "name",
+          );
 
         await db.query(
           "update public.parties set security_level = 'critical' where id = $1",

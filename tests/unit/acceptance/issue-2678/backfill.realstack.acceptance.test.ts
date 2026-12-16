@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)(
     const TA = randomUUID();
     const TB = randomUUID();
 
-    beforeAll(async () => {
+    async function prepareBackfillDatabase() {
       await admin.connect();
       await admin.query(`create database ${name}`);
 
@@ -73,7 +73,9 @@ describe.skipIf(!ADMIN_URL)(
 
       db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareBackfillDatabase, 900_000);
 
     afterAll(async () => {
       await db?.end();

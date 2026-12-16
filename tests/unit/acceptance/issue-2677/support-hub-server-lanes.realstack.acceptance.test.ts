@@ -12,6 +12,13 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  readBlockingPids,
+  readColumn,
+  readInteger,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
@@ -209,25 +216,23 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    const inTx = (name: string, fn: () => Promise<void>) =>
-      it(name, async () => {
-        await db.query("BEGIN");
+    const inTx = async (fn: () => Promise<void>) => {
+      await db.query("BEGIN");
 
-        try {
-          await seedSupportFixture(db);
-          await fn();
-        } finally {
-          await db.query("ROLLBACK");
-        }
-      });
+      try {
+        await seedSupportFixture(db);
+        await fn();
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
 
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    inTx(
-      "isolates conversations across organizations and refuses missionary/donor reply commands with 42501",
-      async () => {
+    it("isolates conversations across organizations and refuses missionary/donor reply commands with 42501", () =>
+      inTx(async () => {
         const own = await as(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
@@ -277,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA],
         );
 
-        expect(msgCount.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(msgCount.rows[0], "n"))).toBe(0);
 
         for (const [sub, tenantKey, assignment] of [
           ["UMISS", "TA", "mMiss"],
@@ -320,12 +325,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(forgedAssigner.code).toBe("42501");
-      },
-    );
+      }));
 
-    inTx(
-      "enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing",
-      async () => {
+    it("enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing", () =>
+      inTx(async () => {
         const reply = await as(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
@@ -432,7 +435,7 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA, CONV_A1],
         );
 
-        expect(convAfter.rows[0].status).toBe("pending");
+        expect(readColumn(convAfter.rows[0], "status")).toBe("pending");
 
         const macroNote = await db.query(
           `select author, body->>'text' as body_text from public.support_messages
@@ -441,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(macroNote.rows).toHaveLength(1);
-        expect(macroNote.rows[0].author).toMatchObject({
+        expect(readColumn(macroNote.rows[0], "author")).toMatchObject({
           id: AGENT_DEV,
           role: "agent",
         });
@@ -469,25 +472,27 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(directInboxMove.code).toBe("42501");
-      },
-    );
+      }));
 
-    inTx(
-      "ensures tenant admin and all five staff sub-roles keep entitled reads including revoked assignee names and email_inbound_messages",
-      async () => {
-        const revokedProfileId = (
-          await db.query(
-            `select id from public.profiles where user_id = $1 limit 1`,
-            [allIds.UREV],
-          )
-        ).rows[0].id as string;
+    it("ensures tenant admin and all five staff sub-roles keep entitled reads including revoked assignee names and email_inbound_messages", () =>
+      inTx(async () => {
+        const revokedProfileId = readRowId(
+          (
+            await db.query(
+              `select id from public.profiles where user_id = $1 limit 1`,
+              [allIds.UREV],
+            )
+          ).rows[0],
+        );
 
-        const foreignProfileId = (
-          await db.query(
-            `select id from public.profiles where user_id = $1 limit 1`,
-            [allIds.UB],
-          )
-        ).rows[0].id as string;
+        const foreignProfileId = readRowId(
+          (
+            await db.query(
+              `select id from public.profiles where user_id = $1 limit 1`,
+              [allIds.UB],
+            )
+          ).rows[0],
+        );
 
         const staffRoles: [string, string, string][] = [
           ["UADM", "mAdm", AGENT_ADM],
@@ -546,12 +551,10 @@ describe.skipIf(!ADMIN_URL)(
             [allIds.inboundA1, allIds.inboundA2].sort(),
           );
         }
-      },
-    );
+      }));
 
-    inTx(
-      "enforces routing authority: tenant admin manages routes; non-admin staff cannot read, update, or delete routes but can save-and-resume",
-      async () => {
+    it("enforces routing authority: tenant admin manages routes; non-admin staff cannot read, update, or delete routes but can save-and-resume", () =>
+      inTx(async () => {
         const nonAdminList = await as(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
@@ -609,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(staffSave.code, staffSave.message).toBeNull();
-        expect((staffSave.rows[0]?.res as { status: string }).status).toBe(
+        expect(readText(readColumn(staffSave.rows[0]?.res, "status"))).toBe(
           "saved",
         );
 
@@ -620,15 +623,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(crossRetry.code, crossRetry.message).toBeNull();
-        expect((crossRetry.rows[0]?.res as { status: string }).status).toBe(
+        expect(readText(readColumn(crossRetry.rows[0]?.res, "status"))).toBe(
           "not_found",
         );
-      },
-    );
+      }));
 
-    inTx(
-      "worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock",
-      async () => {
+    it("worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock", () =>
+      inTx(async () => {
         const bodyOk = await asKeep(
           "service_role",
           { sub: null },
@@ -688,7 +689,7 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA, allIds.inboundA2],
         );
 
-        expect(routedCount.rows[0].n).toBe(1);
+        expect(readInteger(readColumn(routedCount.rows[0], "n"))).toBe(1);
 
         const mismatched = await as(
           "service_role",
@@ -727,12 +728,10 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(direct.code).toBe("42501");
         }
-      },
-    );
+      }));
 
-    inTx(
-      "enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries",
-      async () => {
+    it("enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries", () =>
+      inTx(async () => {
         const replyOk = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
@@ -741,9 +740,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(replyOk.code, replyOk.message).toBeNull();
 
-        const storedReplyId = (
-          replyOk.rows[0]?.res as { message: { id: string } }
-        ).message.id;
+        const storedReplyId = readText(
+          readColumn(replyOk.rows[0]?.res, "message", "id"),
+        );
 
         const storedReply = await db.query(
           `select m.delivery_state, a.metadata ->> 'deliveryState' as audited
@@ -877,7 +876,9 @@ describe.skipIf(!ADMIN_URL)(
           [retryPayload.request.id],
         );
 
-        expect(pendingAfterRelease.rows[0].status).toBe("pending");
+        expect(readColumn(pendingAfterRelease.rows[0], "status")).toBe(
+          "pending",
+        );
 
         const recordFailure = await asKeep(
           "authenticated",
@@ -886,10 +887,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(recordFailure.code, recordFailure.message).toBeNull();
-        expect(
-          (recordFailure.rows[0]?.res as { outcome: string; status: string })
-            .status,
-        ).toBe("failed");
+        expect(readText(readColumn(recordFailure.rows[0]?.res, "status"))).toBe(
+          "failed",
+        );
 
         await db.query(
           `update public.workflow_dispatch_requests
@@ -934,14 +934,16 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.inboundA1],
         );
 
-        expect(stillFailedBody.rows[0].body_retrieval_status).toBe("failed");
+        expect(
+          readColumn(stillFailedBody.rows[0], "body_retrieval_status"),
+        ).toBe("failed");
 
         const auditVerbs = await db.query(
           `select verb from public.support_audit_log where tenant_id = $1 order by created_at asc`,
           [allIds.TA],
         );
 
-        const verbs = auditVerbs.rows.map((r) => r.verb);
+        const verbs = auditVerbs.rows.map((r) => readColumn(r, "verb"));
         expect(verbs).toEqual(
           expect.arrayContaining([
             "reply_recorded",
@@ -1068,9 +1070,10 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA, matchingInbound],
         );
 
-        expect(matchReviewStatus.rows[0].status).toBe("resolved");
-      },
-    );
+        expect(readColumn(matchReviewStatus.rows[0], "status")).toBe(
+          "resolved",
+        );
+      }));
 
     describe("two concurrent committed sessions", () => {
       const s1 = new Client({ connectionString: ADMIN_URL });
@@ -1307,8 +1310,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("refuses reply after waiting on the tenant lock when session 1 suspends A and commits", async () => {
-        const s2Pid = (await s2.query("select pg_backend_pid() as pid")).rows[0]
-          .pid as number;
+        const s2Pid = readInteger(
+          readColumn(
+            (await s2.query("select pg_backend_pid() as pid")).rows[0],
+            "pid",
+          ),
+        );
 
         await s1.query("BEGIN");
         await s1.query(
@@ -1326,9 +1333,13 @@ describe.skipIf(!ADMIN_URL)(
         let waited = false;
 
         for (let i = 0; i < 120; i += 1) {
-          const blockers = (
-            await db.query("select pg_blocking_pids($1) as pids", [s2Pid])
-          ).rows[0].pids as number[];
+          const blockers = readBlockingPids(
+            readColumn(
+              (await db.query("select pg_blocking_pids($1) as pids", [s2Pid]))
+                .rows[0],
+              "pids",
+            ),
+          );
 
           if (blockers.length > 0) {
             waited = true;
@@ -1351,7 +1362,7 @@ describe.skipIf(!ADMIN_URL)(
           [tA],
         );
 
-        expect(written.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(written.rows[0], "n"))).toBe(0);
 
         await s1.query(
           `update public.tenants set status = 'active' where id = $1`,

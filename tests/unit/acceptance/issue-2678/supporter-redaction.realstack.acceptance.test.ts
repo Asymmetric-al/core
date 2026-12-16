@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -356,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
         "select public.donor_is_restricted_party(null::public.donors) as v",
       );
 
-      expect(r.rows[0].v).toBe(true);
+      expect(readColumn(r.rows[0], "v")).toBe(true);
     });
 
     it("the function is a service-key definer owned by postgres with an empty search path, stable, boolean, executable only by postgres and service_role, and its body never names profiles", async () => {
@@ -422,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int as n from public.donors as d where public.donor_is_restricted_party(d)",
       );
 
-      expect(r.rows[0].n).toBe(0);
+      expect(readInteger(readColumn(r.rows[0], "n"))).toBe(0);
     });
   },
 );

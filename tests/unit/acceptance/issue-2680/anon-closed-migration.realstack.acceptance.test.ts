@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -82,7 +83,8 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const committed = async () =>
-      (await db.query<{ committed: boolean }>(CHECK)).rows[0]!.committed;
+      readRequiredRow((await db.query<{ committed: boolean }>(CHECK)).rows[0])
+        .committed;
 
     const anonReads = async () =>
       (
@@ -111,11 +113,13 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((row) => row.policy);
 
     const currencyRows = async () =>
-      (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
-        )
-      ).rows[0]!.n;
+      readRequiredRow(
+        (
+          await db.query<{ n: number }>(
+            "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
+          )
+        ).rows[0],
+      ).n;
 
     const signedInOnLocations = async () =>
       (

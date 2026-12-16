@@ -23,6 +23,11 @@ import {
 } from "./harness";
 
 import type { Ids, Who } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -263,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM2, id.m2],
         );
 
-        const post = inserted.rows[0].id as string;
+        const post = readRowId(inserted.rows[0]);
         await expect(state(post)).resolves.toMatchObject({
           ministry_assignment_id: id.m2,
           review_state: "submitted",
@@ -363,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           privileges.rows
-            .filter((r) => r.can_update)
+            .filter((r) => readColumn(r, "can_update"))
             .map((r) => r.attname as string),
         ).toEqual(SERVICE_UPDATES);
 
@@ -403,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
             order by attname`,
         );
 
-        expect(readable.rows.map((r) => r.attname)).toEqual([]);
+        expect(readable.rows.map((r) => readColumn(r, "attname"))).toEqual([]);
       }));
 
     it("S6: under automatic, an author's edit of an update a reviewer rejected or withdrew, or the author withdrew, waits again instead of being approved; an approved one stays approved", () =>
@@ -673,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
 
-        expect(withdrawals.rows[0].n).toBe(1);
+        expect(readInteger(readColumn(withdrawals.rows[0], "n"))).toBe(1);
       }));
 
     it("C4: a donor's follow reads only a partners-only update, never another visibility; a reviewer reads a hidden or flagged update and nobody else does", () =>
@@ -806,7 +811,9 @@ describe.skipIf(!ADMIN_URL)(
         "select unnest(enum_range(null::authz.staff_role))::text as role order by 1",
       );
 
-      expect(roles.rows.map((r) => r.role)).toEqual([...STAFF_ROLES].sort());
+      expect(roles.rows.map((r) => readColumn(r, "role"))).toEqual(
+        [...STAFF_ROLES].sort(),
+      );
 
       for (const role of STAFF_ROLES) {
         const held = await db.query(
@@ -814,7 +821,7 @@ describe.skipIf(!ADMIN_URL)(
           [id[`m_${role}`]],
         );
 
-        expect(held.rows[0].holds, role).toBe(true);
+        expect(readColumn(held.rows[0], "holds"), role).toBe(true);
       }
 
       await db.query("savepoint no_role");

@@ -1,8 +1,22 @@
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { z } from "zod";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -89,13 +103,14 @@ function executedPlan(plan: unknown): ExecutedPlanNode {
   }
 
   const [first, ...rest] = parsed.error.issues;
+  assert.isDefined(first);
 
-  const at = first!.path
+  const at = first.path
     .map((key) => (typeof key === "number" ? `[${key}]` : `["${String(key)}"]`))
     .join("");
 
   throw new Error(
-    `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first!.message}${
+    `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first.message}${
       rest.length > 0 ? ` (and ${rest.length} more)` : ""
     }. Every plan node must carry "Actual Rows" and "Actual Loops" (auto_explain.log_analyze on); a plan without them measures no work, and both scaling bounds would pass whatever the statement does.`,
   );
@@ -107,6 +122,14 @@ const visits = (node: ExecutedPlanNode): number =>
       (node["Rows Removed by Filter"] ?? 0) +
       (node["Rows Removed by Join Filter"] ?? 0)) +
   (node.Plans ?? []).reduce((sum, child) => sum + visits(child), 0);
+
+function giftRows(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected an annual activity gift list");
+  }
+
+  return readRows(value);
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the annual statement database",
@@ -133,20 +156,24 @@ describe.skipIf(!ADMIN_URL)(
         [user, `${user}@example.test`],
       );
 
-      const assignment = (
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
-          [user, side.tenant],
-        )
-      ).rows[0].id as string;
+      const assignment = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
+            [user, side.tenant],
+          )
+        ).rows[0],
+      );
 
       const donor = party
-        ? ((
-            await db.query(
-              "SELECT id FROM public.donors WHERE tenant_id=$1 AND party_id=$2 ORDER BY id LIMIT 1",
-              [side.tenant, party],
-            )
-          ).rows[0].id as string)
+        ? readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.donors WHERE tenant_id=$1 AND party_id=$2 ORDER BY id LIMIT 1",
+                [side.tenant, party],
+              )
+            ).rows[0],
+          )
         : await existingDonor(db, side, {
             name: "Annual donor",
             email: `${user}@example.test`,
@@ -161,12 +188,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function workerFund(side: Side, workerId: string, name: string) {
-      return (
-        await db.query(
-          "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,$3,$4,'direct_link_only') RETURNING id",
-          [side.tenant, side.entity, name, workerId],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,$3,$4,'direct_link_only') RETURNING id",
+            [side.tenant, side.entity, name, workerId],
+          )
+        ).rows[0],
+      );
     }
 
     async function otherWorkers(side: Side, count: number) {
@@ -187,21 +216,23 @@ describe.skipIf(!ADMIN_URL)(
       target: { fund?: string; worker?: string } = {},
       values: { amount?: number; currency?: string; status?: string } = {},
     ) {
-      return (
-        await db.query(
-          "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date,fund_id,missionary_id) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8) RETURNING id",
-          [
-            side.tenant,
-            donor,
-            values.amount ?? 1000,
-            values.currency ?? "usd",
-            values.status ?? "completed",
-            date,
-            target.fund ?? null,
-            target.worker ?? null,
-          ],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date,fund_id,missionary_id) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8) RETURNING id",
+            [
+              side.tenant,
+              donor,
+              values.amount ?? 1000,
+              values.currency ?? "usd",
+              values.status ?? "completed",
+              date,
+              target.fund ?? null,
+              target.worker ?? null,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     const range = (count: number) => Array.from({ length: count }, (_, i) => i);
@@ -212,24 +243,28 @@ describe.skipIf(!ADMIN_URL)(
       label: string,
       count: number,
     ) {
-      const workers = (
-        await db.query(
-          `WITH party AS (
+      const workers = readRows(
+        (
+          await db.query(
+            `WITH party AS (
              INSERT INTO public.parties(tenant_id,display_name,public_alias,security_level,security_level_source,do_not_publish)
              SELECT $1,$3||' worker '||n,$3||' alias '||n,'standard','manual',n%10=0 FROM generate_series(1,$4::integer) n
              RETURNING id)
            INSERT INTO public.missionaries(tenant_id,legal_entity_id,party_id) SELECT $1,$2,id FROM party RETURNING id`,
-          [side.tenant, side.entity, label, count],
-        )
-      ).rows.map((r) => r.id as string);
+            [side.tenant, side.entity, label, count],
+          )
+        ).rows,
+      ).map((r) => readText(r.id));
 
       const funds = async (names: string[], owners: (string | null)[]) =>
-        (
-          await db.query(
-            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) SELECT $1,$2,t.name,t.worker,'direct_link_only' FROM unnest($3::text[],$4::uuid[]) AS t(name,worker) RETURNING id",
-            [side.tenant, side.entity, names, owners],
-          )
-        ).rows.map((r) => r.id as string);
+        readRows(
+          (
+            await db.query(
+              "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) SELECT $1,$2,t.name,t.worker,'direct_link_only' FROM unnest($3::text[],$4::uuid[]) AS t(name,worker) RETURNING id",
+              [side.tenant, side.entity, names, owners],
+            )
+          ).rows,
+        ).map((r) => readText(r.id));
 
       const ordinary = await funds(
         range(count).map((i) => `${label} fund ${i}`),
@@ -288,11 +323,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function nameCalls() {
       return Number(
-        (
-          await db.query(
-            "SELECT pg_catalog.pg_stat_get_xact_function_calls('public.worker_public_name(public.missionaries)'::regprocedure) AS n",
-          )
-        ).rows[0].n ?? 0,
+        readRow(
+          (
+            await db.query(
+              "SELECT pg_catalog.pg_stat_get_xact_function_calls('public.worker_public_name(public.missionaries)'::regprocedure) AS n",
+            )
+          ).rows[0],
+        ).n ?? 0,
       );
     }
 
@@ -324,9 +361,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(annual.rows.map((r) => Number(r.gift_count))).toEqual([60]);
           expect(
             new Set(
-              (annual.rows[0]!.gifts as { designation: string }[]).map(
-                (g) => g.designation,
-              ),
+              giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
             ),
           ).toEqual(new Set(["Field partner", "General fund"]));
           expect(
@@ -364,9 +399,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(annual.ok, annual.message).toBe(true);
         expect(annual.rows.map((r) => Number(r.gift_count))).toEqual([101]);
         expect(
-          (annual.rows[0]!.gifts as { designation: string }[]).map(
-            (g) => g.designation,
-          ),
+          giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
         ).toEqual([...range(100).map(() => "R1a fund"), "Field partner"]);
         expect(calls, "only the direct gift needs worker_public_name").toBe(1);
       }));
@@ -410,7 +443,9 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect(annual.ok, annual.message).toBe(true);
-          expect(Number(annual.rows[0]!.gift_count)).toBe(expected.gifts);
+          expect(Number(readRow(annual.rows[0]).gift_count)).toBe(
+            expected.gifts,
+          );
 
           const plans = notices
             .filter((m) => m.includes('"Query Text"'))
@@ -423,7 +458,8 @@ describe.skipIf(!ADMIN_URL)(
             plans,
             "auto_explain logged the statement's plan",
           ).toHaveLength(1);
-          const work = visits(executedPlan(plans[0]!.Plan));
+          assert.isDefined(plans[0]);
+          const work = visits(executedPlan(plans[0].Plan));
           expect(
             calls,
             `public.worker_public_name ran ${calls} times for ${expected.published} publishable workers`,
@@ -444,7 +480,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const designations = new Set(
           large.annual.rows.flatMap((page) =>
-            (page.gifts as { designation: string }[]).map((g) => g.designation),
+            giftRows(page.gifts).map((g) => readText(g.designation)),
           ),
         );
 
@@ -482,15 +518,17 @@ describe.skipIf(!ADMIN_URL)(
     it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly", () =>
       inTx(db, async () => {
         const definition = async () =>
-          (
-            await db.query(
-              "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body, p.proowner, p.proacl::text FROM pg_catalog.pg_proc p WHERE p.oid = $1::regprocedure",
-              [FUNCTION],
-            )
-          ).rows[0];
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body, p.proowner, p.proacl::text FROM pg_catalog.pg_proc p WHERE p.oid = $1::regprocedure",
+                [FUNCTION],
+              )
+            ).rows[0],
+          );
 
         const check = async () =>
-          (await db.query(block("Check", ADJUSTMENTS))).rows[0];
+          readRow((await db.query(block("Check", ADJUSTMENTS))).rows[0]);
 
         const deployed = await definition();
         await expect(check()).resolves.toEqual({
@@ -516,30 +554,36 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one, whatever white space separates worker_names, AS and MATERIALIZED", () =>
       inTx(db, async () => {
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT p.proargtypes::text, p.proallargtypes::text, p.proargmodes::text, p.proargnames::text,
+          readRow(
+            (
+              await db.query(
+                `SELECT p.proargtypes::text, p.proallargtypes::text, p.proargmodes::text, p.proargnames::text,
                       p.prorettype::regtype::text, p.proretset, p.provolatile::text, p.proparallel::text,
                       p.prosecdef, p.proleakproof, p.proconfig, pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                       p.proacl::text, p.prolang::text
                  FROM pg_catalog.pg_proc p WHERE p.oid = $1::regprocedure`,
-              [FUNCTION],
-            )
-          ).rows[0];
+                [FUNCTION],
+              )
+            ).rows[0],
+          );
 
-        const check = async () => (await db.query(block("Check"))).rows[0];
+        const check = async () =>
+          readRow((await db.query(block("Check"))).rows[0]);
+
         const current = await catalog();
         await expect(check()).resolves.toEqual({ names_once: true });
 
         const definition = z
           .string()
           .parse(
-            (
-              await db.query(
-                "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body",
-                [FUNCTION],
-              )
-            ).rows[0].body,
+            readRow(
+              (
+                await db.query(
+                  "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body",
+                  [FUNCTION],
+                )
+              ).rows[0],
+            ).body,
           );
 
         const written = "worker_names AS MATERIALIZED";
@@ -629,11 +673,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(annual.ok, annual.message).toBe(true);
         expect(annual.rows).toHaveLength(1);
         expect(
-          Number(annual.rows[0]!.gift_count),
+          Number(readRow(annual.rows[0]).gift_count),
           "the legacy gift and the posted gift count; the line-based gifts do not count again",
         ).toBe(2);
         expect(
-          annual.rows[0]!.gifts,
+          readRow(annual.rows[0]).gifts,
           "the recorded line-based gift's id appears once, as the posted gift (2024-09-15, 300 refunded, its line's fund, source posted), never as its intake dated 2024-06-01; the unposted line-based gift does not appear",
         ).toEqual([
           {
@@ -678,19 +722,23 @@ describe.skipIf(!ADMIN_URL)(
           "Restricted fund",
         );
 
-        const relief = (
-          await db.query(
-            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
-            [A.tenant, A.entity],
-          )
-        ).rows[0].id as string;
+        const relief = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
+              [A.tenant, A.entity],
+            )
+          ).rows[0],
+        );
 
-        const blank = (
-          await db.query(
-            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'','direct_link_only') RETURNING id",
-            [A.tenant, A.entity],
-          )
-        ).rows[0].id as string;
+        const blank = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'','direct_link_only') RETURNING id",
+              [A.tenant, A.entity],
+            )
+          ).rows[0],
+        );
 
         await otherWorkers(B, 3);
 
@@ -804,21 +852,23 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const [n, line] of lines.entries()) {
             ids.push(
-              (
-                await db.query(
-                  "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',$4,$5,$6,$7,$8) RETURNING id",
-                  [
-                    A.tenant,
-                    id,
-                    A.entity,
-                    n + 1,
-                    "fund" in line ? line.fund : null,
-                    "worker" in line ? line.worker : null,
-                    line.amount,
-                    line.fee ?? false,
-                  ],
-                )
-              ).rows[0].id as string,
+              readRowId(
+                (
+                  await db.query(
+                    "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',$4,$5,$6,$7,$8) RETURNING id",
+                    [
+                      A.tenant,
+                      id,
+                      A.entity,
+                      n + 1,
+                      "fund" in line ? line.fund : null,
+                      "worker" in line ? line.worker : null,
+                      line.amount,
+                      line.fee ?? false,
+                    ],
+                  )
+                ).rows[0],
+              ),
             );
           }
 
@@ -953,21 +1003,29 @@ describe.skipIf(!ADMIN_URL)(
         const shared = await viewer(A);
         await legacyGift(A, shared.donor, "2024-05-01", { fund: relief });
 
-        const sharedParty = (
-          await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
-            shared.donor,
-          ])
-        ).rows[0].party_id as string;
+        const sharedParty = readText(
+          readRow(
+            (
+              await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
+                shared.donor,
+              ])
+            ).rows[0],
+          ).party_id,
+        );
 
         const second = await viewer(A, sharedParty);
 
         const twin = await viewer(A);
 
-        const twinParty = (
-          await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
-            twin.donor,
-          ])
-        ).rows[0].party_id as string;
+        const twinParty = readText(
+          readRow(
+            (
+              await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
+                twin.donor,
+              ])
+            ).rows[0],
+          ).party_id,
+        );
 
         await expectSecondDonorRefused(db, A.tenant, twinParty);
         const twinDonor = await existingDonor(db, A, { name: "Annual donor" });
@@ -994,7 +1052,8 @@ describe.skipIf(!ADMIN_URL)(
         const years = [1999, 2000, 2023, 2024, 2025, nextYear, nextYear + 1];
 
         const read = async () => {
-          const pages: Record<string, unknown> = {};
+          const pages: Partial<Record<string, ReturnType<typeof readRows>>> =
+            {};
 
           for (const [label, who] of Object.entries(viewers)) {
             for (const year of years) {
@@ -1002,7 +1061,7 @@ describe.skipIf(!ADMIN_URL)(
               expect(result.ok, `${label} ${year}: ${result.message}`).toBe(
                 true,
               );
-              pages[`${label} ${year}`] = result.rows;
+              pages[`${label} ${year}`] = readRows(result.rows);
             }
           }
 
@@ -1012,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
         const current = await read();
         expect(
           Object.entries(current)
-            .filter(([, rows]) => (rows as unknown[]).length > 0)
+            .filter(([, rows]) => rows !== undefined && rows.length > 0)
             .map(([key]) => key)
             .sort(),
           "each account reads a page for each year from 2000 to next year",
@@ -1038,13 +1097,16 @@ describe.skipIf(!ADMIN_URL)(
           { gifts: [{ id: ownGift }] },
         ]);
 
-        const mixed = (
-          current["legacy 2024"] as {
-            gifts: { date: string; designation: string }[];
-          }[]
-        ).flatMap((page) =>
-          page.gifts
-            .filter((g) => g.date >= "2024-02-07" && g.date <= "2024-02-09")
+        const legacyPages = current["legacy 2024"];
+        assert.isDefined(legacyPages);
+
+        const mixed = legacyPages.flatMap((page) =>
+          giftRows(page.gifts)
+            .filter(
+              (g) =>
+                readText(g.date) >= "2024-02-07" &&
+                readText(g.date) <= "2024-02-09",
+            )
             .map((g) => g.designation),
         );
 
@@ -1053,9 +1115,12 @@ describe.skipIf(!ADMIN_URL)(
           "a blank, publishable-worker or withheld-worker fund always takes precedence over the legacy worker",
         ).toEqual(["Designated fund", "Field partner", "Project"]);
 
-        const postedGifts = (
-          current["posted 2024"] as { gifts: { designation: string }[] }[]
-        ).flatMap((page) => page.gifts.map((g) => g.designation));
+        const postedPages = current["posted 2024"];
+        assert.isDefined(postedPages);
+
+        const postedGifts = postedPages.flatMap((page) =>
+          giftRows(page.gifts).map((g) => g.designation),
+        );
 
         expect(postedGifts).toEqual(
           expect.arrayContaining([
@@ -1073,15 +1138,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET LOCAL statement_timeout = 0");
         await expect(read()).resolves.toEqual(previous);
 
-        const expectedCurrent = structuredClone(previous) as Record<
-          string,
-          {
-            gifts: { id: string; gross: number; refunded: number }[];
-          }[]
-        >;
+        const expectedCurrent = structuredClone(previous);
 
         for (const page of expectedCurrent["posted 2024"] ?? []) {
-          for (const item of page.gifts) {
+          for (const item of giftRows(page.gifts)) {
             if (item.id === imported.id) {
               item.refunded = 1900;
             }

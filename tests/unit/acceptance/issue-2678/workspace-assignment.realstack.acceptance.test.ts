@@ -9,6 +9,7 @@ import {
   backendPid,
   waitsOrSettles,
 } from "./harness";
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -118,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         .map((row) => row.id)
         .sort();
 
-    beforeAll(async () => {
+    async function prepareWorkspaceAssignments() {
       await Promise.all([admin.connect(), s1.connect(), s2.connect()]);
       const q = (k: Key) => `'${id[k]}'::uuid`;
       const users = LOGINS.map(q).join(", ");
@@ -225,7 +226,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const keyOf = Object.fromEntries(
-        keys.rows.map((row) => [row.id, row.key]),
+        keys.rows.map((row) => [readColumn(row, "id"), readColumn(row, "key")]),
       );
 
       expect(keyOf).toEqual({
@@ -235,7 +236,9 @@ describe.skipIf(!ADMIN_URL)(
         [id.tCross]: id.wXA,
         [id.tNull]: null,
       });
-    });
+    }
+
+    beforeAll(prepareWorkspaceAssignments);
 
     afterAll(async () => {
       try {
@@ -368,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
           "select (select count(*) from public.missionary_tasks where title = 'dark')::int + (select count(*) from public.donor_activities where title = 'dark')::int as n",
         );
 
-        expect(dark.rows[0].n).toBe(0);
+        expect(readColumn(dark.rows[0], "n")).toBe(0);
       },
     );
 
@@ -569,7 +572,12 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(
-            Object.fromEntries(bios.rows.map((row) => [row.id, row.bio])),
+            Object.fromEntries(
+              bios.rows.map((row) => [
+                readColumn(row, "id"),
+                readColumn(row, "bio"),
+              ]),
+            ),
           ).toEqual({ [id.wXA]: null, [wY()]: "Y's bio" });
         },
       );
@@ -605,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.postXA],
           );
 
-          expect(left.rows[0].n).toBe(0);
+          expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
 
           const audit = await client.query(
             "select user_id, action, resource_type, resource_id, ip_address, user_agent from public.audit_logs where tenant_id = $1 and resource_id = $2",
@@ -719,7 +727,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(
-        Object.fromEntries(result.rows.map((row) => [row.name, row.ok])),
+        Object.fromEntries(
+          result.rows.map((row) => [
+            readColumn(row, "name"),
+            readColumn(row, "ok"),
+          ]),
+        ),
       ).toEqual(Object.fromEntries(names.map((name) => [name, true])));
     });
 
@@ -871,7 +884,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.tXA],
         );
 
-        expect(keys.rows[0].key).toBe(id.wXA);
+        expect(readColumn(keys.rows[0], "key")).toBe(id.wXA);
       },
     );
   },

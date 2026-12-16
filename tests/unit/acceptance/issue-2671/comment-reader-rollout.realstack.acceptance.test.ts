@@ -1,3 +1,4 @@
+import { readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -36,8 +37,8 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
       {
         sub: "UDON",
         headers: {
-          "x-asym-tenant": ids[secondTenant ? "TB" : "TA"]!,
-          "x-asym-assignment": ids[secondTenant ? "mDonB" : "mDonA"]!,
+          "x-asym-tenant": readText(ids[secondTenant ? "TB" : "TA"]),
+          "x-asym-assignment": readText(ids[secondTenant ? "mDonB" : "mDonA"]),
         },
       },
       sql,

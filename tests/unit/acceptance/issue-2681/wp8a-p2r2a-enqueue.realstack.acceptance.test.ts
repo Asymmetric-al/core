@@ -4,6 +4,7 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -36,7 +37,7 @@ import {
   createStripeProviderFake,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
-import { readRow, readRowId } from "./postgres-result";
+import { readRow, readRowId, readText } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -119,7 +120,7 @@ describe.skipIf(!ADMIN_URL)(
           const row = await stored(id);
           expect(row.request_digest).toBe(
             createHash("sha256")
-              .update(row.params_text as string)
+              .update(readText(row.params_text))
               .digest("hex"),
           );
           rows.push({ method, id, intake: intake.donationId, ...row });
@@ -149,11 +150,16 @@ describe.skipIf(!ADMIN_URL)(
               }),
         });
 
+        const [defaultRow, cardRow, achRow, walletRow] = rows;
+        assert.isDefined(defaultRow);
+        assert.isDefined(cardRow);
+        assert.isDefined(achRow);
+        assert.isDefined(walletRow);
         expect(rows.map((r) => r.request_params)).toEqual([
-          expectedParams(rows[0]!, 10_300, 10_000, 300),
-          expectedParams(rows[1]!, 5000, 5000, 0),
-          expectedParams(rows[2]!, 5000, 5000, 0),
-          expectedParams(rows[3]!, 700, 700, 0),
+          expectedParams(defaultRow, 10_300, 10_000, 300),
+          expectedParams(cardRow, 5000, 5000, 0),
+          expectedParams(achRow, 5000, 5000, 0),
+          expectedParams(walletRow, 700, 700, 0),
         ]);
 
         for (const r of rows) {
@@ -165,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
             fund_id: null,
             missionary_id: null,
             currency: "usd",
-            idempotency_key: `gift:${r.intake as string}:create_payment`,
+            idempotency_key: `gift:${readText(r.intake)}:create_payment`,
             status: "queued",
             attempt_count: 0,
             max_attempts: 5,
@@ -291,19 +297,20 @@ describe.skipIf(!ADMIN_URL)(
           report: { data: { outcome: "linked" } },
         });
         const [request] = fake.requests();
+        assert.isDefined(request);
         expect(request).toMatchObject({
           method: "POST",
           path: "/v1/payment_intents",
           key: `gift:${intake.donationId}:create_payment`,
           account: fx.A.account,
         });
-        expect(Object.keys(request!.body).sort()).toEqual([
+        expect(Object.keys(request.body).sort()).toEqual([
           "amount",
           "currency",
           "metadata",
           "payment_method_types",
         ]);
-        expect(request!.body).toMatchObject({
+        expect(request.body).toMatchObject({
           amount: "2090",
           currency: "usd",
           metadata: {
@@ -315,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
             payment_method: "card",
           },
         });
-        expect(Object.keys(request!.body.metadata as object).sort()).toEqual([
+        expect(Object.keys(request.body.metadata as object).sort()).toEqual([
           "asym_intake",
           "asym_operation",
           "cover_amount_cents",
@@ -323,7 +330,7 @@ describe.skipIf(!ADMIN_URL)(
           "gift_amount_cents",
           "payment_method",
         ]);
-        expect(request!.rawBody).not.toMatch(/customer|email|name=/);
+        expect(request.rawBody).not.toMatch(/customer|email|name=/);
         await role(db, null);
         expect(
           readRow(

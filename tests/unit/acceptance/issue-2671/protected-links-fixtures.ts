@@ -1,9 +1,16 @@
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { expect } from "vitest";
 
-export type Answer = Record<string, unknown>;
+export type Answer = ReturnType<typeof readCommand>;
 
 export type Login = { user: string; email: string };
 
@@ -33,6 +40,10 @@ const DEFAULT_CORE_HOSTS: Record<Surface, string> = {
   donor_account: "give.asymmetric.al",
 };
 
+function isSurface(value: string): value is Surface {
+  return Object.hasOwn(DEFAULT_CORE_HOSTS, value);
+}
+
 export const digest = (text: string) =>
   createHash("sha256").update(text).digest();
 
@@ -53,16 +64,24 @@ function bytesOf(value: unknown, column: string): Buffer | null {
   throw new TypeError(`${column} is not a byte column`);
 }
 
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number";
+}
+
 function storedLinkOf(row: StoredRow | undefined): StoredLink {
   if (!row) {
     throw new TypeError("no stored link");
   }
 
-  if (typeof row.status !== "string") {
+  if (!isString(row.status)) {
     throw new TypeError("status is not text");
   }
 
-  if (row.seal_version !== null && typeof row.seal_version !== "number") {
+  if (row.seal_version !== null && !isNumber(row.seal_version)) {
     throw new TypeError("seal_version is not a number");
   }
 
@@ -91,7 +110,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const g = { A: 0, A2: 0, B: 0, C: 0, claimed: 0 };
   const core: Record<Surface, string> = { ...DEFAULT_CORE_HOSTS };
 
-  const sites: Record<string, string> = {
+  const sites: Partial<Record<string, string>> = {
     [tenantA]: randomUUID(),
     [tenantB]: randomUUID(),
     [tenantC]: randomUUID(),
@@ -128,7 +147,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       );
     }
 
-    return Number(row.rows[0].generation);
+    return Number(readRow(row.rows[0]).generation);
   }
 
   async function login(options: { confirmed?: boolean } = {}): Promise<Login> {
@@ -170,7 +189,9 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       [who.user, tenant],
     );
 
-    return (rows[0]?.id as string | undefined) ?? randomUUID();
+    const id = readRows(rows)[0]?.id;
+
+    return id === null || id === undefined ? randomUUID() : readText(id);
   }
 
   async function asService<T>(run: (c: Client) => Promise<T>) {
@@ -187,7 +208,12 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   }
 
   const call = (sql: string, params: unknown[]) =>
-    asService(async (c) => (await c.query(sql, params)).rows[0].r as Answer);
+    asService(async (c) => readCommand((await c.query(sql, params)).rows[0]));
+
+  const callAdmission = (sql: string, params: unknown[]) =>
+    asService(async (c) =>
+      readBoolean(readRow((await c.query(sql, params)).rows[0]).r),
+    );
 
   const callCode = (sql: string, params: unknown[]) =>
     asService(async (c) => {
@@ -370,11 +396,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     const epoch =
       options.epoch ??
       Number(
-        (
-          await asService((c) =>
-            c.query("select public.login_link_epoch($1) as r", [who.user]),
-          )
-        ).rows[0].r,
+        readRow(
+          (
+            await asService((c) =>
+              c.query("select public.login_link_epoch($1) as r", [who.user]),
+            )
+          ).rows[0],
+        ).r,
       );
 
     const surface = options.surface ?? "staff";
@@ -460,14 +488,17 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     surface: Surface = "staff",
     kind = "recovery",
   ) =>
-    asService(
-      async (c) =>
-        (
-          await c.query(
-            "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
-            [sites[tenant] ?? randomUUID(), surface, kind, email],
-          )
-        ).rows[0].r as boolean,
+    asService(async (c) =>
+      readBoolean(
+        readRow(
+          (
+            await c.query(
+              "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
+              [sites[tenant] ?? randomUUID(), surface, kind, email],
+            )
+          ).rows[0],
+        ).r,
+      ),
     );
 
   async function redeemedAndSealed(who: Login) {
@@ -519,7 +550,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       ],
     );
 
-    return rows[0].selector as string;
+    return readText(readRow(rows[0]).selector);
   }
 
   const trackWindowKey = (key: string) => windowKeys.add(key.trim());
@@ -595,8 +626,14 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       "select surface, host from private.core_surface_hosts",
     );
 
-    for (const row of mapped.rows) {
-      core[row.surface as Surface] = row.host;
+    for (const row of readRows(mapped.rows)) {
+      const surface = readText(row.surface);
+
+      if (!isSurface(surface)) {
+        throw new TypeError("Unexpected core surface");
+      }
+
+      core[surface] = readText(row.host);
     }
   }
 
@@ -680,6 +717,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     staff,
     asService,
     call,
+    callAdmission,
     callCode,
     issue,
     redeem,

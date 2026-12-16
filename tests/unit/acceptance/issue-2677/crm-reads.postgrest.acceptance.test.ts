@@ -29,6 +29,13 @@ import {
   PUT_TENANT_DEFAULT as setDefault,
 } from "../../../../packages/api/src/admin/crm/table-preferences/route";
 import { createRequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -89,7 +96,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     let dual: { token: string; assignment: string };
     let provedSession: string | undefined;
 
-    beforeAll(async () => {
+    async function prepareCrmRecords() {
       const database = process.env.CRM_READ_IT_ADMIN_DATABASE_URL;
       const key = process.env.CRM_READ_IT_ANON_KEY;
 
@@ -144,7 +151,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           tenantB,
           entityA,
           entityB,
-          dualParty.rows[0]!.party_id,
+          readRequiredRow(dualParty.rows[0]).party_id,
         ],
       );
       const staleLegacyLogin = "33333333-3333-3333-3333-333333333333";
@@ -166,7 +173,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "select party_id from public.donors where id=any($1::uuid[])",
           [donorIds],
         )
-      ).rows.map((row) => row.party_id as string);
+      ).rows.map((row) => readText(readColumn(row, "party_id")));
       await db.query(
         "insert into authz.memberships (id,user_id,tenant_id,role,staff_role) values ($1,$3,$4,'staff','development'),($2,$3,$5,'staff','development')",
         [dualA, dualB, dualUser, tenantA, tenantB],
@@ -282,7 +289,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [data.user.id, provedSession, proofTenant],
           );
 
-          expect(proof.rows[0].recorded).toBe(true);
+          expect(readColumn(proof.rows[0], "recorded")).toBe(true);
         }
 
         return {
@@ -293,7 +300,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       sole = await signIn("demo-owner@givehope.test");
       dual = await signIn("two-organizations@donors.test", tenantA);
-    });
+    }
+
+    beforeAll(prepareCrmRecords);
 
     afterAll(async () => {
       vi.unstubAllEnvs();
@@ -747,7 +756,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         [tenantA],
       );
 
-      return count.rows[0]!.n;
+      return readRequiredRow(count.rows[0]).n;
     }
 
     it("refuses all moved reads for a suspended tenant and writes no export audit", async () => {
@@ -804,7 +813,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       } finally {
         await db.query("update public.tenants set status=$2 where id=$1", [
           tenantA,
-          held.rows[0]!.status,
+          readRequiredRow(held.rows[0]).status,
         ]);
       }
     });
@@ -840,12 +849,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         };
 
         const auditCount = async () =>
-          (
-            await db.query(
-              "select count(*)::int as n from public.crm_table_preference_audit_events where tenant_id=$1",
-              [tenantB],
-            )
-          ).rows[0].n;
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from public.crm_table_preference_audit_events where tenant_id=$1",
+                  [tenantB],
+                )
+              ).rows[0],
+              "n",
+            ),
+          );
 
         const before = await auditCount();
         const refused = await invoke(sole, tenantB);
@@ -853,8 +867,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
         await expect(auditCount()).resolves.toBe(before);
 
-        const stamp = (await db.query("select clock_timestamp()::text as ts"))
-          .rows[0].ts;
+        const stamp = readColumn(
+          (await db.query("select clock_timestamp()::text as ts")).rows[0],
+          "ts",
+        );
 
         const res = await invoke(dual, tenantA);
 
@@ -865,7 +881,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
                 "select id from public.crm_table_preference_audit_events where tenant_id=$1 and actor_profile_id=$2 and table_id=$3 and created_at >= $4",
                 [tenantA, dualUser, tableId, stamp],
               )
-            ).rows.map((row) => row.id),
+            ).rows.map((row) => readRowId(row)),
           );
         }
 
@@ -1221,7 +1237,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             "select party_id from public.donors where id=any($1::uuid[])",
             [ids],
           )
-        ).rows.map((row) => row.party_id as string);
+        ).rows.map((row) => readText(readColumn(row, "party_id")));
 
         await db.query("delete from public.donors where id=any($1::uuid[])", [
           ids,
@@ -1592,7 +1608,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             "select party_id from public.donors where id=any($1::uuid[])",
             [ids],
           )
-        ).rows.map((row) => row.party_id as string);
+        ).rows.map((row) => readText(readColumn(row, "party_id")));
 
         for (const table of ["donors", "funds", "missionaries"]) {
           await db.query(

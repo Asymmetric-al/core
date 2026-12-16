@@ -35,6 +35,7 @@ import {
   reviewKey,
   reviewLater,
 } from "../issue-2680/later-gate-data";
+import { readRows } from "./postgres-result";
 
 const BUILD_TIMEOUT = 900_000;
 
@@ -157,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
     let fx: Fixture;
 
     const rows = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows as Record<string, unknown>[];
+      readRows((await db.query(sql, params)).rows);
 
     const answer = async (
       who: "service_role" | null,
@@ -581,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        const bodies: Record<string, string> = {
+        const bodies = {
           acc2841_bare: "LOCK TABLE public.acc2841_t2;",
           acc2841_only: "LOCK TABLE ONLY public.acc2841_t2 IN SHARE MODE;",
           acc2841_two: "LOCK public.funds, public.acc2841_t2 IN SHARE MODE;",
@@ -687,7 +688,7 @@ describe.skipIf(!ADMIN_URL)(
     let db: Client;
 
     const rows = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows as Record<string, unknown>[];
+      readRows((await db.query(sql, params)).rows);
 
     let applied: string | null = "not run";
 

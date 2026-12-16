@@ -1,5 +1,13 @@
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -65,15 +73,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(count(after.donors) - count(before.donors)).toBe(1);
         expect(after.links).toEqual(before.links);
         expect(after.memberships).toEqual(before.memberships);
-        const donor = after.donors.at(-1)!;
+        const donor = after.donors.at(-1);
+        assert.isDefined(donor);
         expect(donor).toMatchObject({
           name: "Ann Lee",
           email: intake.contact!.email,
           profile_id: null,
           party_id: readRow(after.parties.at(-1)).id,
         });
-        expect(after.parties.at(-1)!.display_name).toBe("Ann Lee");
-        expect((await giftOf(db, intake.donationId))!).toMatchObject({
+        expect(readRow(after.parties.at(-1)).display_name).toBe("Ann Lee");
+        await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
           donor_id: donor.id,
           donor_match_status: "matched",
           review_reason: "awaiting_review",

@@ -18,7 +18,7 @@ import {
 import type { Side } from "./wp8a-rest2a-harness";
 
 import type pg from "pg";
-import { readStagedGift } from "./postgres-result";
+import { readRow, readRows, readStagedGift, readText } from "./postgres-result";
 
 type Kind = "refund" | "dispute";
 
@@ -168,16 +168,18 @@ export function deferredFixtures(db: pg.Client) {
   async function due(ids: string[]) {
     await role(db, "service_role");
 
-    const rows = (
-      await db.query(
-        "select id from public.money_due_work(25) where id=any($1::uuid[]) order by id",
-        [ids],
-      )
-    ).rows;
+    const rows = readRows(
+      (
+        await db.query(
+          "select id from public.money_due_work(25) where id=any($1::uuid[]) order by id",
+          [ids],
+        )
+      ).rows,
+    );
 
     await role(db, null);
 
-    return rows.map((r) => r.id);
+    return rows.map((r) => readText(r.id));
   }
 
   async function age(e: Delivery, attempts?: number) {
@@ -188,35 +190,41 @@ export function deferredFixtures(db: pg.Client) {
   }
 
   async function cases(side: Side) {
-    return (
-      await db.query(
-        `select c.id,c.kind,c.payment_object_id pi,c.resolution,c.resolved_at,c.resolved_by,
+    return readRows(
+      (
+        await db.query(
+          `select c.id,c.kind,c.payment_object_id pi,c.resolution,c.resolved_at,c.resolved_by,
  t.id task,t.status,t.description from public.payment_event_cases c
  left join public.mission_control_task_links l on l.tenant_id=c.tenant_id and l.record_type='payment_event_case' and l.record_id=c.id::text
  left join public.mission_control_tasks t on t.tenant_id=l.tenant_id and t.id=l.task_id where c.tenant_id=$1`,
-        [side.tenant],
-      )
-    ).rows;
+          [side.tenant],
+        )
+      ).rows,
+    );
   }
 
   const openTasks = async (side: Side) =>
-    (
-      await db.query(
-        "select id,description from public.mission_control_tasks where tenant_id=$1 and source_module='payments' and status in ('open','in_progress')",
-        [side.tenant],
-      )
-    ).rows;
+    readRows(
+      (
+        await db.query(
+          "select id,description from public.mission_control_tasks where tenant_id=$1 and source_module='payments' and status in ('open','in_progress')",
+          [side.tenant],
+        )
+      ).rows,
+    );
 
   const fields = async (e: Delivery) =>
-    (
-      await db.query(
-        `select s.process_attempts attempts,s.max_attempts budget,s.processing_status status,s.processing_outcome->>'outcome' outcome,
+    readRow(
+      (
+        await db.query(
+          `select s.process_attempts attempts,s.max_attempts budget,s.processing_status status,s.processing_outcome->>'outcome' outcome,
 s.processing_outcome->>'case_id' case_id,s.raw_payload#>>'{data,object,id}' evidence,t.description,t.status task_status,
 t.id task,t.issue_type,s.processing_outcome->>'recovery_attempt' recovery
 from public.stripe_connect_events s left join public.mission_control_tasks t on t.tenant_id=s.tenant_id and t.id=(s.processing_outcome->>'task_id')::uuid where s.id=$1`,
-        [e.id],
-      )
-    ).rows[0];
+          [e.id],
+        )
+      ).rows[0],
+    );
 
   async function intake(side: Side, auto = true) {
     const admin = await staff(db, side, "admin");
@@ -242,16 +250,18 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
   }
 
   async function amounts(side: Side) {
-    return (
-      await db.query(
-        `select (select refund_amount::int from public.donations where tenant_id=$1) refunded,
+    return readRow(
+      (
+        await db.query(
+          `select (select refund_amount::int from public.donations where tenant_id=$1) refunded,
  (select amount::int from public.posted_gifts where tenant_id=$1) posted,
  array(select entry_kind||':'||amount_delta_cents from public.posted_gift_entries where tenant_id=$1 order by entry_kind) entries,
  array(select total_amount_cents::int from public.gift_receipt_facts where tenant_id=$1 order by facts_version) facts,
  array(select tax_deductible_amount_cents::int from public.gift_receipt_facts where tenant_id=$1 order by facts_version) deductible`,
-        [side.tenant],
-      )
-    ).rows[0];
+          [side.tenant],
+        )
+      ).rows[0],
+    );
   }
 
   async function stageLinkedGift(side: Side, pi: string, donation: string) {
@@ -265,13 +275,15 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
     service(db, "select public.auto_post_staged_gift($1) r", [stage]);
 
   const disputes = async (side: Side) =>
-    (
-      await db.query(
-        `select dispute_id, status, amount_cents::int cents, reserved_cents::int reserved, loss_posted
+    readRows(
+      (
+        await db.query(
+          `select dispute_id, status, amount_cents::int cents, reserved_cents::int reserved, loss_posted
        from public.gift_disputes where tenant_id=$1 order by amount_cents`,
-        [side.tenant],
-      )
-    ).rows;
+          [side.tenant],
+        )
+      ).rows,
+    );
 
   return {
     service,

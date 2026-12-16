@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { legacySagaGift } from "./wp8a-p2r1a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
@@ -44,7 +52,7 @@ import {
   loseAfterActing,
 } from "../../../fixtures/stripe-provider-fake";
 import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
-import { readInteger, readRow } from "./postgres-result";
+import { readCommand, readInteger, readRow, readRows } from "./postgres-result";
 
 function autocommitWorker(
   client: Client,
@@ -55,7 +63,7 @@ function autocommitWorker(
     try {
       const res = await client.query(sql, params);
 
-      return { data: res.rows[0].r as unknown, error: null };
+      return { data: readRow(res.rows[0]).r, error: null };
     } catch (error) {
       const err = error as { code?: string; message?: string };
 
@@ -118,14 +126,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function legacyRows(client: Client, tenant: string) {
-      return (
-        await client.query(
-          `SELECT d.id, d.status, d.intake_format, o.status AS outbox_status, o.attempt_count
+      return readRows(
+        (
+          await client.query(
+            `SELECT d.id, d.status, d.intake_format, o.status AS outbox_status, o.attempt_count
              FROM public.donations AS d JOIN public.donation_saga_outbox AS o ON o.donation_id = d.id
             WHERE d.tenant_id = $1 AND d.intake_format = 'legacy_header' ORDER BY d.id`,
-          [tenant],
-        )
-      ).rows;
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function effects(
@@ -134,9 +144,10 @@ describe.skipIf(!ADMIN_URL)(
       donationId: string,
       email: string,
     ) {
-      return (
-        await client.query(
-          `SELECT (SELECT count(*)::int FROM public.donations WHERE id = $2) AS intakes,
+      return readRow(
+        (
+          await client.query(
+            `SELECT (SELECT count(*)::int FROM public.donations WHERE id = $2) AS intakes,
                   (SELECT count(*)::int FROM public.donation_saga_outbox WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates,
                   (SELECT count(*)::int FROM public.staged_gifts WHERE donation_id = $2) AS gifts,
                   (SELECT count(*)::int FROM public.payment_observations WHERE tenant_id = $1 AND donation_id = $2) AS observations,
@@ -144,9 +155,10 @@ describe.skipIf(!ADMIN_URL)(
                   (SELECT count(DISTINCT party_id)::int FROM public.donors WHERE tenant_id = $1 AND email = $3) AS parties,
                   (SELECT stripe_payment_intent_id FROM public.donations WHERE id = $2) AS payment,
                   (SELECT status FROM public.donations WHERE id = $2) AS status`,
-          [tenant, donationId, email],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [tenant, donationId, email],
+          )
+        ).rows[0],
+      );
     }
 
     async function expireEventLease(eventId: string) {
@@ -431,20 +443,23 @@ describe.skipIf(!ADMIN_URL)(
                   "SELECT public.claim_provider_event($1::uuid, 300) AS r",
                   [event.id],
                 )
-                .then((res) => res.rows[0].r as Record<string, unknown>),
+                .then((res) => readCommand(res.rows[0])),
             ),
           );
 
           expect(claims.filter((c) => c.claimed === true)).toHaveLength(1);
-          const winner = claims.find((c) => c.claimed === true)!;
+          const winner = claims.find((c) => c.claimed === true);
+          assert.isDefined(winner);
           const session = claims[0] === winner ? s1 : s2;
 
-          const applied = (
-            await session.query(
-              "SELECT public.apply_payment_outcome($1::uuid, $2) AS r",
-              [event.id, winner.attempt],
-            )
-          ).rows[0].r as Record<string, unknown>;
+          const applied = readCommand(
+            (
+              await session.query(
+                "SELECT public.apply_payment_outcome($1::uuid, $2) AS r",
+                [event.id, winner.attempt],
+              )
+            ).rows[0],
+          );
 
           expect(applied.outcome).toBe("applied");
           expect(

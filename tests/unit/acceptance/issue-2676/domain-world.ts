@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 export type Org = {
   tenantId: string;
@@ -62,10 +63,16 @@ export function createDomainWorld(url: string) {
     await s2.connect();
     await observer.connect();
     pids.s1 = Number(
-      (await s1.query("select pg_backend_pid() as pid")).rows[0].pid,
+      readColumn(
+        (await s1.query("select pg_backend_pid() as pid")).rows[0],
+        "pid",
+      ),
     );
     pids.s2 = Number(
-      (await s2.query("select pg_backend_pid() as pid")).rows[0].pid,
+      readColumn(
+        (await s2.query("select pg_backend_pid() as pid")).rows[0],
+        "pid",
+      ),
     );
   }
 
@@ -433,7 +440,7 @@ export function createDomainWorld(url: string) {
       [org.tenantId, org.host],
     );
 
-    return { ...res.rows[0]!.row, is_home: false };
+    return { ...readRequiredRow(res.rows[0]).row, is_home: false };
   }
 
   async function clock(): Promise<string> {
@@ -441,7 +448,7 @@ export function createDomainWorld(url: string) {
       "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as at",
     );
 
-    return res.rows[0]!.at;
+    return readRequiredRow(res.rows[0]).at;
   }
 
   async function waitForBlocker(waitingPid: number, blockerPid: number) {

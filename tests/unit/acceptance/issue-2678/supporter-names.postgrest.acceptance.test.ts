@@ -18,9 +18,10 @@ import * as partners from "../../../../packages/api/src/missionary-portal/donors
 import * as task from "../../../../packages/api/src/missionary-portal/task";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type * as EnvModule from "../../../../packages/env";
+import { readRows } from "../../../fixtures/pg-results";
 
 const url = process.env.WP5_IDENTITY_IT_URL;
 const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
@@ -48,22 +49,6 @@ vi.mock("@asym/database/supabase/admin", () => {
 
       return { client, error: null };
     },
-  };
-});
-
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
-          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, key),
-    }),
   };
 });
 
@@ -277,7 +262,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   () => {
     let db: Client;
 
-    beforeAll(async () => {
+    async function prepareSupporters() {
       if (
         !url ||
         !database ||
@@ -289,6 +274,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ) {
         throw new Error("A disposable local Supabase stack is required");
       }
+
+      stubSupabasePublicEnv(url, anon);
 
       for (const who of PEOPLE) {
         const credentials = {
@@ -405,9 +392,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareSupporters);
+
+    async function cleanUpSupporters() {
+      vi.unstubAllEnvs();
+
       try {
         if (db) {
           try {
@@ -467,7 +458,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpSupporters);
 
     describe("the fact through PostgREST (test 3)", () => {
       it("the service key reads the computed column: R and E restricted, S not", async () => {
@@ -914,12 +907,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     describe("the colleague cannot write to a hidden donor (test 7)", () => {
       const row = async (donor: string) =>
-        (
-          await db.query(
-            "select name, email, tags, notes, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
-            [donor],
-          )
-        ).rows[0];
+        readRows(
+          (
+            await db.query(
+              "select name, email, tags, notes, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
+              [donor],
+            )
+          ).rows,
+        )[0];
 
       it.each([
         ["R", "dR", "Donor Rook", "rook@example.test"],

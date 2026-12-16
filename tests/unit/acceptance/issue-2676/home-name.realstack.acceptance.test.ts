@@ -14,6 +14,7 @@ import {
   setProofsSql,
 } from "./site-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -324,7 +325,9 @@ describe.skipIf(!ADMIN_URL)(
         })),
       );
       expect(
-        rows.filter((row) => row.visible).map((row) => row.surface),
+        rows
+          .filter((row) => readColumn(row, "visible"))
+          .map((row) => row.surface),
       ).toEqual(["mission_control", "public"]);
       expect(rows.some((row) => row.editable || row.exportable)).toBe(false);
     });

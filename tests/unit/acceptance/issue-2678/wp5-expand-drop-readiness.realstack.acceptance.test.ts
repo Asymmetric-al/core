@@ -26,6 +26,12 @@ import {
   person,
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -642,9 +648,9 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT pg_catalog.pg_get_functiondef('${crm}'::regprocedure) AS def`,
         );
 
-        expect(current.rows[0]!.def).toContain(guard);
+        expect(readRequiredRow(current.rows[0]).def).toContain(guard);
         await db.query(
-          current.rows[0]!.def.replace(
+          readRequiredRow(current.rows[0]).def.replace(
             guard,
             "p_column NOT IN ('name', 'type', 'status', 'profile_id')",
           ),
@@ -1315,12 +1321,14 @@ describe.skipIf(!ADMIN_URL)(
           [worker, id.TA],
         );
 
-        const workerRow = (
-          await db.query(
-            "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
-            [id.TA, worker],
-          )
-        ).rows[0].id as string;
+        const workerRow = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
+              [id.TA, worker],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.posts (tenant_id, missionary_id, content, visibility, status) VALUES ($1, $2, 'written before', 'public', 'published')",
@@ -1365,12 +1373,17 @@ describe.skipIf(!ADMIN_URL)(
           id.TA,
         ]);
 
-        const claimedParty = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
-            [id.TA, claimEmail],
-          )
-        ).rows[0].p as string;
+        const claimedParty = readText(
+          readColumn(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
+                [id.TA, claimEmail],
+              )
+            ).rows[0],
+            "p",
+          ),
+        );
 
         await db.query(
           "SELECT private.insert_giver_donor($1, $2, 'Claimed giver', $3, null)",
@@ -1407,12 +1420,12 @@ describe.skipIf(!ADMIN_URL)(
         const issued = await db.query(
           "SELECT public.issue_account_claim_token($1, $2) AS r",
           [
-            pending.rows[0].id,
+            readRowId(pending.rows[0]),
             createHash("sha256").update(token, "utf-8").digest(),
           ],
         );
 
-        expect(issued.rows[0].r).toMatchObject({ issued: true });
+        expect(readColumn(issued.rows[0], "r")).toMatchObject({ issued: true });
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
         await expect(
           as(

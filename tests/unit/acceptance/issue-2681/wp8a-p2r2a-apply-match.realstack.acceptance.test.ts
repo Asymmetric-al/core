@@ -4,6 +4,7 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -120,7 +121,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const run = await runWorker(db, first.operationId, fake, {
           beforeReport: async () => {
-            const object = fake.objects()[0]!;
+            const [object] = fake.objects();
+            assert.isDefined(object);
             expect(object.metadata).toMatchObject(
               metadataOf(first.operationId, first.intake.donationId),
             );
@@ -136,7 +138,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const object = fake.objects()[0]!.id;
+        const [providerObject] = fake.objects();
+        assert.isDefined(providerObject);
+        const object = providerObject.id;
         expect(applied).toMatchObject({
           outcome: "applied",
           status: "completed",
@@ -166,7 +170,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(crashed).toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, second.operationId);
         const reclaimed = await runWorker(db, second.operationId, replaying);
-        const replayed = replaying.objects()[0]!;
+        const [replayed] = replaying.objects();
+        assert.isDefined(replayed);
         expect(reclaimed).toMatchObject({
           attempt: 2,
           report: {
@@ -580,7 +585,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(parked).toMatchObject({ outcome: "parked" });
         const before = await moneyRows(db, fx.A.tenant);
-        const object = fake.objects()[0]!;
+        const [object] = fake.objects();
+        assert.isDefined(object);
 
         const e = await storeEvent(db, fx.A, {
           pi: object.id,

@@ -2,7 +2,15 @@ import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -34,11 +42,14 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Outcome } from "./wp8a-rest1-harness";
 import {
+  readBoolean,
+  readCommand,
   readInteger,
   readRow,
   readRowId,
   readRows,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -83,7 +94,12 @@ describe.skipIf(!ADMIN_URL)(
       return s;
     }
 
-    const pidOf = (s: Client) => backend.get(s)!;
+    const pidOf = (s: Client) => {
+      const backendPid = backend.get(s);
+      assert.isDefined(backendPid);
+
+      return backendPid;
+    };
 
     async function pid(s: Client) {
       return readInteger(
@@ -98,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
           [waiter, holder],
         );
 
-        if (r.rows[0].blocked) {
+        if (readBoolean(readRow(r.rows[0]).blocked)) {
           return;
         }
 
@@ -133,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
           [waiter],
         );
 
-        if (r.rows[0].blocked) {
+        if (readBoolean(readRow(r.rows[0]).blocked)) {
           return;
         }
 
@@ -154,11 +170,13 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("SELECT set_config('app.current_tenant_id', '', true)");
       await s.query("SET LOCAL ROLE service_role");
 
-      return (
-        await s.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-          donationId,
-        ])
-      ).rows[0].r as Outcome;
+      return readCommand(
+        (
+          await s.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+            donationId,
+          ])
+        ).rows[0],
+      );
     }
 
     async function closeIn(s: Client, eventId: string) {
@@ -166,11 +184,13 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("SELECT set_config('app.current_tenant_id', '', true)");
       await s.query("SET LOCAL ROLE service_role");
 
-      return (
-        await s.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
-          eventId,
-        ])
-      ).rows[0].r as Outcome;
+      return readCommand(
+        (
+          await s.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
+            eventId,
+          ])
+        ).rows[0],
+      );
     }
 
     async function committed(body: (fx: Fixture) => Promise<void>) {
@@ -234,12 +254,14 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("SET LOCAL ROLE tenant_guard");
       await s.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-      return (
-        await s.query(
-          "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-          [eventId],
-        )
-      ).rows[0].r as Outcome;
+      return readCommand(
+        (
+          await s.query(
+            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+            [eventId],
+          )
+        ).rows[0],
+      );
     }
 
     it("two success events with one new email at once: one Party and one donor, the second attributed to it (the email lock and the re-select on the winner)", () =>
@@ -373,12 +395,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       await s.query("SET LOCAL ROLE authenticated");
 
-      return (
-        await s.query(
-          "SELECT public.resolve_gift_hold($1, $2, 'Reviewed the gift') AS r",
-          [fx.A.tenant, holdId],
-        )
-      ).rows[0].r as Outcome;
+      return readCommand(
+        (
+          await s.query(
+            "SELECT public.resolve_gift_hold($1, $2, 'Reviewed the gift') AS r",
+            [fx.A.tenant, holdId],
+          )
+        ).rows[0],
+      );
     }
 
     async function promoteIn(s: Client, giftId: string) {
@@ -425,12 +449,14 @@ describe.skipIf(!ADMIN_URL)(
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return (
-            await s.query(
-              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-              [eventId],
-            )
-          ).rows[0].r as Outcome;
+          return readCommand(
+            (
+              await s.query(
+                "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+                [eventId],
+              )
+            ).rows[0],
+          );
         };
 
         const s1 = await openSession();
@@ -448,32 +474,41 @@ describe.skipIf(!ADMIN_URL)(
         );
         await role(db, null);
 
-        const gifts = (
-          await db.query(
-            "SELECT id, donor_id FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
-            [[a.donationId, b.donationId]],
-          )
-        ).rows as { id: string; donor_id: string | null }[];
+        const gifts = readRows(
+          (
+            await db.query(
+              "SELECT id, donor_id FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
+              [[a.donationId, b.donationId]],
+            )
+          ).rows,
+        );
 
         expect(gifts).toHaveLength(2);
-        expect(gifts[0]!.donor_id).not.toBeNull();
-        expect(gifts[1]!.donor_id).toBe(gifts[0]!.donor_id);
+        const [giftA, giftB] = gifts;
+        assert.isDefined(giftA);
+        assert.isDefined(giftB);
+        expect(giftA.donor_id).not.toBeNull();
+        expect(giftB.donor_id).toBe(giftA.donor_id);
 
-        const parties = (
-          await db.query(
-            "SELECT DISTINCT party_id FROM public.donors WHERE tenant_id = $1 AND id IN (SELECT donor_id FROM public.donations WHERE id = ANY($2::uuid[]))",
-            [fx.A.tenant, [a.donationId, b.donationId]],
-          )
-        ).rows;
+        const parties = readRows(
+          (
+            await db.query(
+              "SELECT DISTINCT party_id FROM public.donors WHERE tenant_id = $1 AND id IN (SELECT donor_id FROM public.donations WHERE id = ANY($2::uuid[]))",
+              [fx.A.tenant, [a.donationId, b.donationId]],
+            )
+          ).rows,
+        );
 
         expect(parties).toHaveLength(1);
+        const [sharedParty] = parties;
+        assert.isDefined(sharedParty);
         expect(
           readInteger(
             readRow(
               (
                 await db.query(
                   "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND party_id = $2",
-                  [fx.A.tenant, parties[0]!.party_id],
+                  [fx.A.tenant, sharedParty.party_id],
                 )
               ).rows[0],
             ).n,
@@ -500,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.donor_party_for_insert($1, $2, 'Dana Writer', $3) AS party",
               [fx.A.tenant, login.user, login.email],
             )
-            .then((r) => r.rows[0].party as string);
+            .then((r) => readText(readRow(r.rows[0]).party));
 
         await limited(s1);
         await limited(s2);
@@ -604,11 +639,13 @@ describe.skipIf(!ADMIN_URL)(
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE service_role");
 
-          return (
-            await s.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              intake.donationId,
-            ])
-          ).rows[0].r as Outcome;
+          return readCommand(
+            (
+              await s.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                intake.donationId,
+              ])
+            ).rows[0],
+          );
         };
 
         const first = await sweepIn(s1);
@@ -642,18 +679,20 @@ describe.skipIf(!ADMIN_URL)(
           await pay(db, intake);
           const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-          const revRow = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [gift.id],
-            )
-          ).rows[0] as { updated_at: string };
+          const revRow = readRow(
+            (
+              await db.query(
+                "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                [gift.id],
+              )
+            ).rows[0],
+          );
 
           const financeUser = await staff(db, fx.A, "finance");
 
           return {
             giftId: gift.id,
-            rev: revRow.updated_at,
+            rev: readText(revRow.updated_at),
             finance: financeUser,
           };
         });
@@ -834,11 +873,13 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "service_role");
 
-          const r = (
-            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              intake.donationId,
-            ])
-          ).rows[0].r as Outcome;
+          const r = readCommand(
+            (
+              await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                intake.donationId,
+              ])
+            ).rows[0],
+          );
 
           await role(db, null);
 
@@ -869,18 +910,20 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "service_role");
 
-          const swept = (
-            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              i.donationId,
-            ])
-          ).rows[0].r as Outcome;
+          const swept = readCommand(
+            (
+              await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                i.donationId,
+              ])
+            ).rows[0],
+          );
 
           await role(db, null);
           const e = await storeEvent(db, fx.A, { pi, amount: i.amount });
 
           return {
             intake: i,
-            cancel: swept.cancel_operation_id as string,
+            cancel: readText(swept.cancel_operation_id),
             event: e,
           };
         });
@@ -920,19 +963,21 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "service_role");
 
-          const swept = (
-            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              i.donationId,
-            ])
-          ).rows[0].r as Outcome;
+          const swept = readCommand(
+            (
+              await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                i.donationId,
+              ])
+            ).rows[0],
+          );
 
           await role(db, null);
-          await claim(db, swept.cancel_operation_id as string);
+          await claim(db, readText(swept.cancel_operation_id));
           const e = await storeEvent(db, fx.A, { pi, amount: i.amount });
 
           return {
             intake: i,
-            cancel: swept.cancel_operation_id as string,
+            cancel: readText(swept.cancel_operation_id),
             event: e,
           };
         });
@@ -1061,7 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.mission_control_task_links AS l
              JOIN public.mission_control_tasks AS t ON t.id = l.task_id AND t.tenant_id = l.tenant_id
             WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
-          [String(cancels[0]!.id)],
+          [readRowId(cancels[0])],
         );
 
         expect(links.rows).toEqual([
@@ -1092,12 +1137,14 @@ describe.skipIf(!ADMIN_URL)(
               fx.A.tenant,
             ]);
 
-            return (
-              await enqueuer.query(
-                "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
-                [intake.donationId],
-              )
-            ).rows[0].r as unknown;
+            return readRow(
+              (
+                await enqueuer.query(
+                  "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
+                  [intake.donationId],
+                )
+              ).rows[0],
+            ).r;
           })(),
         );
 
@@ -1111,7 +1158,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             (res) =>
-              res.rows[0]?.id === intake.donationId ? "free" : "no row",
+              readRows(res.rows)[0]?.id === intake.donationId
+                ? "free"
+                : "no row",
             (error: { code?: string }) => error.code,
           );
 
@@ -1155,12 +1204,14 @@ describe.skipIf(!ADMIN_URL)(
           );
           await s.query("SET LOCAL ROLE authenticated");
 
-          return (
-            await s.query(
-              "SELECT public.set_large_gift_threshold($1, $2, 'the first threshold') AS r",
-              [fx.A.tenant, cents],
-            )
-          ).rows[0].r as Outcome;
+          return readCommand(
+            (
+              await s.query(
+                "SELECT public.set_large_gift_threshold($1, $2, 'the first threshold') AS r",
+                [fx.A.tenant, cents],
+              )
+            ).rows[0],
+          );
         };
 
         const s1 = await opened();

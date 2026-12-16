@@ -11,6 +11,12 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
@@ -360,7 +366,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       expect(publishedVersions.rows).toHaveLength(1);
-      const publishedVersionId = publishedVersions.rows[0].id as string;
+      const publishedVersionId = readRowId(publishedVersions.rows[0]);
 
       await publishRealHead({
         sessionToken: "pub-a",
@@ -424,8 +430,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         [publishedVersionId],
       );
 
-      expect(stillPublished.rows[0].version__status).toBe("published");
-      expect(stillPublished.rows[0].version_title).toBe("Published Title");
+      expect(readColumn(stillPublished.rows[0], "version__status")).toBe(
+        "published",
+      );
+      expect(readColumn(stillPublished.rows[0], "version_title")).toBe(
+        "Published Title",
+      );
 
       const latestVersion = await s.admin.query(
         "select id, version__status, version_title from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc",
@@ -433,8 +443,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       expect(latestVersion.rows).toHaveLength(1);
-      expect(latestVersion.rows[0].version__status).toBe("draft");
-      expect(latestVersion.rows[0].version_title).toBe("Published Title");
+      expect(readColumn(latestVersion.rows[0], "version__status")).toBe(
+        "draft",
+      );
+      expect(readColumn(latestVersion.rows[0], "version_title")).toBe(
+        "Published Title",
+      );
 
       const headAfter = (
         await s.admin.query(
@@ -466,19 +480,23 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `live-page-b-${randomUUID().slice(0, 8)}`,
       });
 
-      const vA = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [livePageA.id],
-        )
-      ).rows[0].id as string;
+      const vA = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [livePageA.id],
+          )
+        ).rows[0],
+      );
 
-      const vB = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [livePageB.id],
-        )
-      ).rows[0].id as string;
+      const vB = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [livePageB.id],
+          )
+        ).rows[0],
+      );
 
       await publishRealHead({
         sessionToken: "pub-a",
@@ -741,7 +759,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         [page.id],
       );
 
-      const v1 = versions1.rows[0].id as string;
+      const v1 = readRowId(versions1.rows[0]);
 
       const okRead = await s.service.readPublishDocuments(s.payload as never, {
         tenantId: A,
@@ -798,7 +816,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           [pageId],
         );
 
-        return res.rows[0].n as number;
+        return readInteger(readColumn(res.rows[0], "n"));
       };
 
       const readHeadState = async (pageId: string): Promise<string | null> => {
@@ -823,7 +841,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
                 and query ilike '%from cms.pages%'`,
           );
 
-          if ((res.rows[0].n as number) > 0) {
+          if (readInteger(readColumn(res.rows[0], "n")) > 0) {
             return;
           }
 
@@ -842,12 +860,14 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `n6-order-a-${randomUUID().slice(0, 8)}`,
       });
 
-      const vOrderA = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [pageOrderA.id],
-        )
-      ).rows[0].id as string;
+      const vOrderA = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [pageOrderA.id],
+          )
+        ).rows[0],
+      );
 
       const tokenA = `n6-a-${randomUUID().slice(0, 8)}`;
       SESSION_SPECS.set(tokenA, SESSION_SPECS.get("pub-a")!);
@@ -906,12 +926,14 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `n6-order-b-${randomUUID().slice(0, 8)}`,
       });
 
-      const vOrderB = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [pageOrderB.id],
-        )
-      ).rows[0].id as string;
+      const vOrderB = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [pageOrderB.id],
+          )
+        ).rows[0],
+      );
 
       const tokenB = `n6-b-${randomUUID().slice(0, 8)}`;
       SESSION_SPECS.set(tokenB, SESSION_SPECS.get("pub-a")!);
@@ -1078,7 +1100,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: pageOrderB.id,
         p_locale: "en",
         p_reason: "Prepare withdrawn-head republish bulk delete race, order B",
-        p_expected_release_id: liveOrderB.rows[0]?.release_id ?? null,
+        p_expected_release_id:
+          readOptionalColumn(liveOrderB.rows[0], "release_id") ?? null,
       });
 
       expect(wOrderB.error, JSON.stringify(wOrderB.error)).toBeNull();

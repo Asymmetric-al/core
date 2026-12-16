@@ -1,3 +1,8 @@
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { NextRequest } from "next/server";
@@ -50,10 +55,10 @@ async function signOutDuringCheck(
       .poll(async () => {
         const locks = await other.query<{ waiting: boolean }>(
           "select pg_backend_pid() = any(pg_blocking_pids($1)) as waiting",
-          [rows[0]!.pid],
+          [readInteger(readRow(rows[0]).pid)],
         );
 
-        return locks.rows[0]!.waiting;
+        return readBoolean(readRow(locks.rows[0]).waiting);
       })
       .toBe(true);
   } finally {
@@ -180,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
                 throw new Error("Unexpected role command");
               }
 
-              return { data: query.rows[0].data, error: null };
+              return { data: readRow(query.rows[0]).data, error: null };
             },
           });
 
@@ -198,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
                   staffRole: "hr",
                   isTenantAdmin: false,
                   reason: "Fixture",
-                  expectedUpdatedAt: row.rows[0].revision,
+                  expectedUpdatedAt: readRow(row.rows[0]).revision,
                 }),
               }),
             );
@@ -214,14 +219,14 @@ describe.skipIf(!ADMIN_URL)(
               [tenant],
             );
 
-            expect(written.rows[0].n).toBeGreaterThan(0);
+            expect(readRow(written.rows[0]).n).toBeGreaterThan(0);
 
             const changed = await actor.query(
               "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
               [targetUser, tenant],
             );
 
-            expect(changed.rows[0].staff_role).toBe("hr");
+            expect(readRow(changed.rows[0]).staff_role).toBe("hr");
           } finally {
             await actor.query("rollback");
           }
@@ -253,14 +258,14 @@ describe.skipIf(!ADMIN_URL)(
             [tenant],
           );
 
-          expect(count.rows[0].n).toBe(0);
+          expect(readRow(count.rows[0]).n).toBe(0);
 
           const unchanged = await other.query(
             "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
             [targetUser, tenant],
           );
 
-          expect(unchanged.rows[0].staff_role).toBe("development");
+          expect(readRow(unchanged.rows[0]).staff_role).toBe("development");
         } finally {
           await actor.end();
 

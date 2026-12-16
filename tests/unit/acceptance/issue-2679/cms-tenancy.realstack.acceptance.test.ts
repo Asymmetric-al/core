@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,6 +22,13 @@ import {
   uploadNode,
 } from "./cms-harness";
 import type { CmsStack, Doc, Person } from "./cms-harness";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 vi.mock(
   "@payload-config",
@@ -74,17 +90,22 @@ describe.skipIf(!ADMIN_URL)(
 
     const versionsOf = async (id: string) =>
       Number(
-        (
-          await s.admin.query(
-            "select count(*) from cms._pages_v where parent_id = $1",
-            [id],
-          )
-        ).rows[0].count,
+        readColumn(
+          (
+            await s.admin.query(
+              "select count(*) from cms._pages_v where parent_id = $1",
+              [id],
+            )
+          ).rows[0],
+          "count",
+        ),
       );
 
     const row = async (table: string, id: string) =>
-      (await s.admin.query(`select * from cms.${table} where id = $1`, [id]))
-        .rows[0] as Record<string, unknown> | undefined;
+      readRows(
+        (await s.admin.query(`select * from cms.${table} where id = $1`, [id]))
+          .rows,
+      )[0];
 
     describe("test 1: isolation and write limits", () => {
       const others = () =>
@@ -157,12 +178,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(versionsB.length).toBeGreaterThan(0);
 
-        const bVersion = (
-          await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 limit 1",
-            [pageB.id],
-          )
-        ).rows[0].id as string;
+        const bVersion = readRowId(
+          (
+            await s.admin.query(
+              "select id from cms._pages_v where parent_id = $1 limit 1",
+              [pageB.id],
+            )
+          ).rows[0],
+        );
 
         const listed = await s.payload.findVersions(
           asA({ collection: "pages", limit: 0, pagination: false }),
@@ -422,11 +445,8 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(outcome.ok, collection).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("tenant");
-          }
+          assert.isFalse(outcome.ok, collection);
+          expect(outcome.paths).toContain("tenant");
         }
       });
 
@@ -466,11 +486,8 @@ describe.skipIf(!ADMIN_URL)(
                   }),
                 );
 
-            expect(refused.ok, collection).toBe(false);
-
-            if (!refused.ok) {
-              expect(refused.paths, collection).toContain("tenant");
-            }
+            assert.isFalse(refused.ok, collection);
+            expect(refused.paths, collection).toContain("tenant");
 
             expect(
               (await row(collection.replace("-", "_"), doc.id))?.tenant,
@@ -698,12 +715,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(created.ok).toBe(false);
-
-        if (!created.ok) {
-          expect(created.name).toBe("ValidationError");
-          expect(created.paths).toContain("site");
-        }
+        assert.isFalse(created.ok);
+        expect(created.name).toBe("ValidationError");
+        expect(created.paths).toContain("site");
 
         const before = await versionsOf(pageA.id);
 
@@ -718,11 +732,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(drafted.ok).toBe(false);
-
-        if (!drafted.ok) {
-          expect(drafted.paths).toContain("site");
-        }
+        assert.isFalse(drafted.ok);
+        expect(drafted.paths).toContain("site");
 
         await expect(versionsOf(pageA.id)).resolves.toBe(before);
       });
@@ -920,11 +931,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(outcome.ok).toBe(false);
-
-        if (!outcome.ok) {
-          expect(outcome.status).toBe(400);
-        }
+        assert.isFalse(outcome.ok);
+        expect(outcome.status).toBe(400);
       });
     });
 
@@ -946,12 +954,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(response.status).toBe(400);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.pages where slug = $1",
-              [slug],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.pages where slug = $1",
+                  [slug],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("0");
       });
 
@@ -1141,12 +1154,15 @@ describe.skipIf(!ADMIN_URL)(
 
       const slugCount = async (slug: string) =>
         Number(
-          (
-            await s.admin.query(
-              "select (select count(*) from cms.pages where slug = $1) + (select count(*) from cms._pages_v where version_slug = $1) as n",
-              [slug],
-            )
-          ).rows[0].n,
+          readColumn(
+            (
+              await s.admin.query(
+                "select (select count(*) from cms.pages where slug = $1) + (select count(*) from cms._pages_v where version_slug = $1) as n",
+                [slug],
+              )
+            ).rows[0],
+            "n",
+          ),
         );
 
       describe.each(placements)("%s", (placement, build) => {
@@ -1176,11 +1192,8 @@ describe.skipIf(!ADMIN_URL)(
                   s.created.push(["pages", (outcome.value as Doc).id]);
                 }
 
-                expect(outcome.ok).toBe(false);
-
-                if (!outcome.ok) {
-                  expect(outcome.status).toBe(400);
-                }
+                assert.isFalse(outcome.ok);
+                expect(outcome.status).toBe(400);
 
                 await expect(slugCount(slug)).resolves.toBe(0);
 
@@ -1202,11 +1215,8 @@ describe.skipIf(!ADMIN_URL)(
                 ),
               );
 
-              expect(outcome.ok).toBe(false);
-
-              if (!outcome.ok) {
-                expect(outcome.status).toBe(400);
-              }
+              assert.isFalse(outcome.ok);
+              expect(outcome.status).toBe(400);
 
               await expect(versionsOf(target.id)).resolves.toBe(before);
               await expect(stored(target.id)).resolves.toEqual(rowBefore);
@@ -1310,11 +1320,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          expect(outcome.ok).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("site");
-          }
+          assert.isFalse(outcome.ok);
+          expect(outcome.paths).toContain("site");
 
           await expect(versionsOf(target.id)).resolves.toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
@@ -1340,7 +1347,9 @@ describe.skipIf(!ADMIN_URL)(
           [target.id],
         );
 
-        expect(latest.rows[0]?.version_site_id).toBe(siteA.id);
+        expect(readOptionalColumn(latest.rows[0], "version_site_id")).toBe(
+          siteA.id,
+        );
       });
 
       it("the service port cannot move a page either", async () => {
@@ -1373,11 +1382,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(outcome.ok).toBe(false);
-
-        if (!outcome.ok) {
-          expect(outcome.paths).toEqual(["site"]);
-        }
+        assert.isFalse(outcome.ok);
+        expect(outcome.paths).toEqual(["site"]);
 
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
@@ -1448,7 +1454,7 @@ describe.skipIf(!ADMIN_URL)(
                 asA({
                   collection: "pages",
                   draft: true,
-                  id: version.rows[0].id,
+                  id: readRowId(version.rows[0]),
                 }),
               ),
             ),
@@ -1469,12 +1475,15 @@ describe.skipIf(!ADMIN_URL)(
         const live = await s.page(A, siteA.id, { title: "Live title" });
 
         const draftVersion = String(
-          (
-            await s.admin.query(
-              "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
-              [live.id],
-            )
-          ).rows[0].id,
+          readColumn(
+            (
+              await s.admin.query(
+                "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
+                [live.id],
+              )
+            ).rows[0],
+            "id",
+          ),
         );
 
         await s.service.serviceUpdate(s.payload as never, {
@@ -1563,12 +1572,14 @@ describe.skipIf(!ADMIN_URL)(
 
       describe("unpublishAllLocales (confirmation finding 1): a person's write never changes or replaces a published version row", () => {
         const versionRows = async (id: string) =>
-          (
-            await s.admin.query(
-              "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
-              [id],
-            )
-          ).rows as Record<string, unknown>[];
+          readRows(
+            (
+              await s.admin.query(
+                "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
+                [id],
+              )
+            ).rows,
+          );
 
         const publishedWithSnapshot = async () => {
           const { live } = await published();
@@ -1645,11 +1656,8 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expectUnchanged(state);
-          expect(outcome.ok).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("_status");
-          }
+          assert.isFalse(outcome.ok);
+          expect(outcome.paths).toContain("_status");
         });
 
         it("guard: a plain ?draft=true save succeeds and adds a draft version beside the published snapshot", async () => {
@@ -1737,12 +1745,17 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.site_presentations where id = $1",
-              [siteId],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.site_presentations where id = $1",
+                  [siteId],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1768,12 +1781,17 @@ describe.skipIf(!ADMIN_URL)(
           "fulfilled",
         ]);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.media where id = $1",
-              [id],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.media where id = $1",
+                  [id],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1822,12 +1840,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(again.id).toBe(id);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.media where id = $1",
-              [id],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.media where id = $1",
+                  [id],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1941,12 +1964,14 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        version = (
-          await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
-            [page.id],
-          )
-        ).rows[0].id as string;
+        version = readRowId(
+          (
+            await s.admin.query(
+              "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
+              [page.id],
+            )
+          ).rows[0],
+        );
         lockHolder = await s.person(A);
       });
 

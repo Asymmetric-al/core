@@ -60,7 +60,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    beforeAll(async () => {
+    async function prepareCrmPages() {
       if (
         !url ||
         !database ||
@@ -175,9 +175,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    }, 120_000);
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareCrmPages, 120_000);
+
+    async function cleanUpCrmPages() {
       vi.unstubAllEnvs();
 
       try {
@@ -221,7 +223,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpCrmPages);
 
     function request(path: string, who: Person) {
       return new NextRequest(new URL(path, url), {

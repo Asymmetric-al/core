@@ -24,7 +24,7 @@ import {
   seedTwoTenants,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -129,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, hosts } = await world();
         const rows = await configRead(db, hosts.site, [{ fund: fx.A.fund }]);
         expect(rows).toHaveLength(1);
-        expect(Object.keys(rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRow(rows[0])).sort()).toEqual([
           "connected_account_id",
           "recipient_name",
           "way_back_host",
@@ -365,13 +365,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(times).toHaveLength(2);
         expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
 
-        const fallback = (
-          await db.query(
-            `SELECT column_default FROM information_schema.columns
+        const fallback = readText(
+          readRow(
+            (
+              await db.query(
+                `SELECT column_default FROM information_schema.columns
               WHERE table_schema = 'private' AND table_name = 'intake_rate_attempts'
                 AND column_name = 'created_at'`,
-          )
-        ).rows[0].column_default as string;
+              )
+            ).rows[0],
+          ).column_default,
+        );
 
         expect(fallback).toMatch(/clock_timestamp\(\)/);
       }));
@@ -380,11 +384,15 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const body = (
-          await db.query(
-            "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
-          )
-        ).rows[0].body as string;
+        const body = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
+              )
+            ).rows[0],
+          ).body,
+        );
 
         const where = body.slice(body.indexOf("WHERE"));
         expect(where).not.toMatch(/clock_timestamp|now\(\)/);

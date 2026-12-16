@@ -232,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
       return found!;
     };
 
-    beforeAll(async () => {
+    async function prepareDirectory() {
       await db.connect();
       await db.query("BEGIN");
 
@@ -303,7 +303,9 @@ describe.skipIf(!ADMIN_URL)(
           WORKER_KEYS.map((key) => [worker[key].id, WORKERS[key].publishable]),
         ),
       );
-    });
+    }
+
+    beforeAll(prepareDirectory);
 
     afterAll(async () => {
       try {

@@ -13,6 +13,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -33,7 +34,7 @@ describe.skipIf(!ADMIN_URL)(
   "Web Studio's fund lookup as a staff editor",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const id = readMembershipIds(fixtureIds());
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());
 
@@ -46,11 +47,11 @@ describe.skipIf(!ADMIN_URL)(
 
       const editor = {
         sub: "UDEV",
-        headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+        headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
       };
 
       const session: CoreSession = {
-        tenantId: id.TA!,
+        tenantId: id.TA,
         client: {
           rpc: async (fn: string, args: Record<string, string>) => {
             if (

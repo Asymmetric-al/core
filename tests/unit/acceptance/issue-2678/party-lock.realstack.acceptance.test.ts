@@ -9,6 +9,11 @@ import {
   backendPid,
   waitsOrSettles,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -76,12 +81,14 @@ async function inWorld(run: (w: World) => Promise<void>) {
         return { user, mail };
       },
       async party(name) {
-        return (
-          await admin.query(
-            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-            [tenant, name],
-          )
-        ).rows[0].id as string;
+        return readRowId(
+          (
+            await admin.query(
+              "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+              [tenant, name],
+            )
+          ).rows[0],
+        );
       },
       async donor(party, columns = {}) {
         const donor = randomUUID();
@@ -103,12 +110,14 @@ async function inWorld(run: (w: World) => Promise<void>) {
         return donor;
       },
       async worker(party, user) {
-        const id = (
-          await admin.query(
-            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
-            [tenant, party],
-          )
-        ).rows[0].id as string;
+        const id = readRowId(
+          (
+            await admin.query(
+              "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+              [tenant, party],
+            )
+          ).rows[0],
+        );
 
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
@@ -679,12 +688,17 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ status: "pending", token_redeemed_at: null }]);
           expect(
-            (
-              await w.admin.query(
-                "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
-                [w.tenant, user],
-              )
-            ).rows[0].n,
+            readInteger(
+              readColumn(
+                (
+                  await w.admin.query(
+                    "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
+                    [w.tenant, user],
+                  )
+                ).rows[0],
+                "n",
+              ),
+            ),
           ).toBe(0);
         }),
     );

@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import { readRowId, readRows } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -141,7 +142,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("commit");
         await first.connect();
         await second.connect();
-        await run(f, submitted.rows[0].id as string, [first, second, admin]);
+        await run(f, readRowId(submitted.rows[0]), [first, second, admin]);
       } finally {
         try {
           await first.end().catch(() => undefined);
@@ -176,12 +177,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const reviewState = async (client: Client, post: string) =>
-      (
-        await client.query(
-          "select review_state, worker_withheld from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await client.query(
+            "select review_state, worker_withheld from public.posts where id = $1",
+            [post],
+          )
+        ).rows,
+      )[0];
 
     const readers = async (f: Fixture, client: Client, post: string) => {
       const byPost = "select id from public.posts where id = $1";
@@ -242,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         const restrictorPid = await backendPid(restrictor);
         await signIn(submitter, f.author, f.tenant, f.authorAssignment);
         const submitted = await submitter.query(SUBMIT, [f.tenant]);
-        const post = submitted.rows[0].id as string;
+        const post = readRowId(submitted.rows[0]);
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
 
         const restriction = outcome(

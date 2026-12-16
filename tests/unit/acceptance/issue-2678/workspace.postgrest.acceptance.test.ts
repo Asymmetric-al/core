@@ -29,6 +29,7 @@ import * as profile from "../../../../packages/api/src/profile";
 
 import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
 
@@ -113,7 +114,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     };
 
     const rowCount = async (sql: string, params: unknown[]) =>
-      Number((await f.db.query(sql, params)).rows[0].n);
+      readText(readColumn((await f.db.query(sql, params)).rows[0], "count"));
 
     async function workspace(who: Person, tenant: "TA" | "TB") {
       const c = as(who, tenant);
@@ -321,7 +322,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(
-        Object.fromEntries(fields.rows.map((r) => [r.id, r.mission_field])),
+        Object.fromEntries(
+          fields.rows.map((r) => [
+            readColumn(r, "id"),
+            readColumn(r, "mission_field"),
+          ]),
+        ),
       ).toEqual({
         [id.wXA]: "Serving in A",
         [id.wXB]: null,
@@ -391,7 +397,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [[id.tXA, id.tXB]],
       );
 
-      expect(titles.rows.every((row) => row.title !== "Taken")).toBe(true);
+      expect(
+        titles.rows.every((row) => readColumn(row, "title") !== "Taken"),
+      ).toBe(true);
     });
 
     it("an anonymous partner's name and contact reach the worker through none of the new entries: partner list, dashboard, follower requests (never-5)", async () => {

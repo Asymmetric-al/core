@@ -16,6 +16,7 @@ import {
 import { claimSql } from "../issue-2676/site-fixture";
 
 import type { Ids } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -150,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
             where tenant_id = $1 and asset_id = $2 order by release_id`,
           [id.TA, asset],
         )
-      ).rows.map((row) => row.release_id as string);
+      ).rows.map((row) => readText(readColumn(row, "release_id")));
 
     it("refuses the image a republish of the same page dropped, keeps admitting the image it kept, and keeps the older release and its use", () =>
       inSavepoint(async () => {

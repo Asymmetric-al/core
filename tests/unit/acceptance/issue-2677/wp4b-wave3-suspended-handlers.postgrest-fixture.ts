@@ -10,6 +10,7 @@ import {
   emailTemplateRowSchema,
   emailTemplateVersionRowSchema,
 } from "../../../../packages/api/src/email/template-answers";
+import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
 
 export const url = process.env.WP3_TENANT_IT_URL;
 export const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -284,7 +285,7 @@ export function suspendedHandlersFixture() {
             AND t.table_type = 'BASE TABLE' AND c.table_name <> 'tenants'
           ORDER BY 1`,
       )
-    ).rows.map((row) => row.table_name as string);
+    ).rows.map((row) => readText(readColumn(row, "table_name")));
   });
 
   afterAll(async () => {
@@ -315,7 +316,7 @@ export function suspendedHandlersFixture() {
         "SELECT name FROM storage.objects WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = ANY($1::text[])",
         [tenants],
       )
-    ).rows.map((row) => row.name as string);
+    ).rows.map((row) => readText(readColumn(row, "name")));
 
     if (objects.length > 0) {
       const removed = await createClient(url!, service!, {
@@ -375,18 +376,20 @@ export function suspendedHandlersFixture() {
         [people[who].user, tenant],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-          [
-            people[who].user,
-            tenant,
-            who === "admin" ? "finance" : "development",
-            who === "admin",
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              people[who].user,
+              tenant,
+              who === "admin" ? "finance" : "development",
+              who === "admin",
+            ],
+          )
+        ).rows[0],
+      );
 
       seats[who] = {
         user: people[who].user,

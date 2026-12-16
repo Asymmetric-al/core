@@ -10,6 +10,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -227,7 +228,9 @@ describe.skipIf(!ADMIN_URL)(
           accepted_at: null,
           revoked_at: null,
         });
-        expect(stored.rows[0].serialized).not.toContain(row.verifier);
+        expect(readColumn(stored.rows[0], "serialized")).not.toContain(
+          row.verifier,
+        );
 
         await expect(
           db.query(
@@ -270,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
           `update public.membership_invitations
               set status = 'revoked', revoked_at = pg_catalog.now(), revoked_by = $2
             where id = $1`,
-          [first.rows[0]!.invitation_id, id.UADM],
+          [readRequiredRow(first.rows[0]).invitation_id, id.UADM],
         );
 
         const replacement = await db.query<{ invitation_id: string }>(
@@ -357,8 +360,10 @@ describe.skipIf(!ADMIN_URL)(
           "status",
           "tenant_id",
         ]);
-        expect(allowed.rows[0]!.id).toBe(issued.rows[0]!.invitation_id);
-        expect(allowed.rows[0]!.mail_delivery).toBeNull();
+        expect(readColumn(allowed.rows[0], "id")).toBe(
+          readRequiredRow(issued.rows[0]).invitation_id,
+        );
+        expect(readColumn(allowed.rows[0], "mail_delivery")).toBeNull();
 
         for (const [label, role, caller] of [
           [
@@ -407,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
           "select attname from pg_attribute where attrelid='public.membership_invitations'::regclass and attname in ('dispatch_id','issuance_key','issuance_host','recipient_digest','minted_at') order by attname",
         );
 
-        expect(result.rows.map((r) => r.attname)).toEqual([
+        expect(result.rows.map((r) => readColumn(r, "attname"))).toEqual([
           "dispatch_id",
           "issuance_host",
           "issuance_key",

@@ -72,7 +72,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     }
   };
 
-  beforeAll(async () => {
+  async function prepareRollbackDatabase() {
     const target = new URL(ADMIN_URL);
     target.pathname = `/${name}`;
     url = target.toString();
@@ -112,7 +112,9 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       "insert into public.tenants (id, name, slug) values ($1, 'Active', $2)",
       [randomUUID(), randomUUID()],
     );
-  }, 600_000);
+  }
+
+  beforeAll(prepareRollbackDatabase, 600_000);
 
   afterAll(async () => {
     try {

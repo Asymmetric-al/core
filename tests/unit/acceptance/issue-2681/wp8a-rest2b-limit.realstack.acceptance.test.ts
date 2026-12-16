@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -32,7 +40,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Hosts, Side } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -425,12 +433,14 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           expect(removed).toBeGreaterThanOrEqual(1);
 
-          const left = (
-            await db.query(
-              "SELECT bucket_digest FROM private.intake_rate_attempts WHERE tenant_id = $1",
-              [fx.A.tenant],
-            )
-          ).rows.map((r) => r.bucket_digest);
+          const left = readRows(
+            (
+              await db.query(
+                "SELECT bucket_digest FROM private.intake_rate_attempts WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows,
+          ).map((r) => r.bucket_digest);
 
           expect(left).not.toContain(stale);
           expect(left).toHaveLength(1);
@@ -579,7 +589,9 @@ describe.skipIf(!ADMIN_URL)(
             admitted: false,
             bucket: "person",
           });
-          expect((await signedIn(fx.A, actor, keys[0]!, 1))?.admitted).toBe(
+          const [repeatKey] = keys;
+          assert.isDefined(repeatKey);
+          expect((await signedIn(fx.A, actor, repeatKey, 1))?.admitted).toBe(
             true,
           );
         }));
@@ -652,6 +664,8 @@ describe.skipIf(!ADMIN_URL)(
               const pid2 = await pidOf(s2);
               await s1.query("BEGIN");
               await s1.query("SET LOCAL ROLE service_role");
+              const [replayKey] = keys;
+              assert.isDefined(replayKey);
 
               const first = (
                 await s1.query(SIGNED_IN_SQL.fund, [
@@ -661,7 +675,7 @@ describe.skipIf(!ADMIN_URL)(
                     signedInRequest(
                       {
                         host: CORE,
-                        key: keys[0]!,
+                        key: replayKey,
                         lines: [{ fund: fx.B.fund, amount: 1000 }],
                         actor,
                       },

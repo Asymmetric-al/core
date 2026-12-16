@@ -15,6 +15,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
 
 describe.skipIf(!ADMIN_URL)(
   "operator handoffs and website observations",
@@ -88,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query("reset role");
-      const replacement = reissue.rows[0].id as string;
+      const replacement = readRowId(reissue.rows[0]);
       expect(replacement).not.toBe(invite);
       expect(
         (
@@ -230,12 +231,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local role service_role");
 
         const press = async (selector: string) =>
-          (
-            await db.query(
-              "select public.press_protected_link($1,'staff',sha256('digest'),0,null,sha256('landing'),'sealed landing')->>'status' as status",
-              [selector],
-            )
-          ).rows[0].status;
+          readColumn(
+            (
+              await db.query(
+                "select public.press_protected_link($1,'staff',sha256('digest'),0,null,sha256('landing'),'sealed landing')->>'status' as status",
+                [selector],
+              )
+            ).rows[0],
+            "status",
+          );
 
         await expect(press("a".repeat(43))).resolves.toBe("refused");
         await expect(press("b".repeat(43))).resolves.toBe("redeemed");
@@ -267,16 +271,23 @@ describe.skipIf(!ADMIN_URL)(
       const save =
         "select public.record_website_recheck($1,$2,$3,$4,$5,$6,$7) as saved";
 
-      expect((await db.query(save, args)).rows[0].saved).toBe(true);
-      expect((await db.query(save, args)).rows[0].saved).toBe(false);
+      expect(readColumn((await db.query(save, args)).rows[0], "saved")).toBe(
+        true,
+      );
+      expect(readColumn((await db.query(save, args)).rows[0], "saved")).toBe(
+        false,
+      );
       await db.query("reset role");
       expect(
-        (
-          await db.query(
-            "select website_recheck from public.site_domains where host=$1",
-            [host],
-          )
-        ).rows[0].website_recheck,
+        readColumn(
+          (
+            await db.query(
+              "select website_recheck from public.site_domains where host=$1",
+              [host],
+            )
+          ).rows[0],
+          "website_recheck",
+        ),
       ).toMatchObject({ status: "degraded", registration: "critical" });
     });
   },

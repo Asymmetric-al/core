@@ -137,14 +137,16 @@ describe.skipIf(!ADMIN_URL)(
         const passed = await attempt(db, gateStatements());
         expect(passed.ok).toBe(true);
 
-        const now = (
-          await db.query(
-            `SELECT a.attnotnull, c.convalidated
+        const now = readRow(
+          (
+            await db.query(
+              `SELECT a.attnotnull, c.convalidated
                FROM pg_attribute AS a
                JOIN pg_constraint AS c ON c.conrelid = a.attrelid AND c.conname = 'donations_tenant_id_present'
               WHERE a.attrelid = 'public.donations'::regclass AND a.attname = 'tenant_id'`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(now).toEqual({ attnotnull: true, convalidated: true });
       }));

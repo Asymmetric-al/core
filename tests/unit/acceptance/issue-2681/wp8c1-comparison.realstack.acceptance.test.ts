@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -368,48 +376,49 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
+        assert.isDefined(first);
+        assert.isDefined(second);
+        assert.isDefined(last);
+
         await expect(
-          compare(accountRow, bounded(page([first!], false, first!.id), bound)),
+          compare(accountRow, bounded(page([first], false, first.id), bound)),
         ).resolves.toMatchObject({
           outcome: "compared",
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
         });
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
           window_from: bound,
         });
         await expect(
           reconcile(accountRow, reading(w.A.account)),
         ).resolves.toMatchObject({
           outcome: "in_line",
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
           payments_window_from: bound,
         });
 
         await expect(
           compare(
             accountRow,
-            bounded(page([second!], false, second!.id), bound + DAY),
+            bounded(page([second], false, second.id), bound + DAY),
           ),
         ).resolves.toEqual({ refusal: "22023 comparison_window_changed" });
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
           window_from: bound,
         });
 
         await expect(
-          compare(
-            accountRow,
-            bounded(page([second!], false, second!.id), bound),
-          ),
-        ).resolves.toMatchObject({ payments_cursor: second!.id });
+          compare(accountRow, bounded(page([second], false, second.id), bound)),
+        ).resolves.toMatchObject({ payments_cursor: second.id });
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: second!.id,
+          payments_cursor: second.id,
           window_from: bound,
         });
 
         await expect(
-          compare(accountRow, bounded(page([last!]), bound)),
+          compare(accountRow, bounded(page([last]), bound)),
         ).resolves.toMatchObject({ complete: true, payments_cursor: null });
         await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: null,
@@ -449,31 +458,36 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
-        await compare(accountRow, page([a!], false, a!.id));
+        assert.isDefined(a);
+        assert.isDefined(b);
+        assert.isDefined(c);
+        assert.isDefined(d);
+
+        await compare(accountRow, page([a], false, a.id));
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: a!.id,
+          payments_cursor: a.id,
           window_from: null,
         });
         await expect(
           reconcile(accountRow, reading(w.A.account)),
         ).resolves.toMatchObject({
-          payments_cursor: a!.id,
+          payments_cursor: a.id,
           payments_window_from: null,
         });
 
-        await compare(accountRow, bounded(page([b!], false, b!.id), bound));
+        await compare(accountRow, bounded(page([b], false, b.id), bound));
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: b!.id,
+          payments_cursor: b.id,
           window_from: bound,
         });
 
-        await compare(accountRow, page([c!], false, c!.id));
+        await compare(accountRow, page([c], false, c.id));
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: c!.id,
+          payments_cursor: c.id,
           window_from: bound,
         });
 
-        await compare(accountRow, page([d!]));
+        await compare(accountRow, page([d]));
         await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: null,
           window_from: null,
@@ -481,7 +495,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const odd of [bound + 0.5, String(bound), -1, true]) {
           await expect(
-            compare(accountRow, bounded(page([], false, a!.id), odd)),
+            compare(accountRow, bounded(page([], false, a.id), odd)),
           ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
         }
 
@@ -508,41 +522,42 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
+        assert.isDefined(a);
+        assert.isDefined(b);
+        assert.isDefined(c);
+
         await expect(
-          compare(
-            accountRow,
-            continuing(page([a!], false, a!.id), bound, null),
-          ),
+          compare(accountRow, continuing(page([a], false, a.id), bound, null)),
         ).resolves.toMatchObject({
           outcome: "compared",
-          payments_cursor: a!.id,
+          payments_cursor: a.id,
         });
 
         for (const stale of ["pi_elsewhere1", null]) {
           await expect(
             compare(
               accountRow,
-              continuing(page([b!], false, b!.id), bound, stale),
+              continuing(page([b], false, b.id), bound, stale),
             ),
           ).resolves.toEqual({ refusal: "22023 comparison_cursor_changed" });
         }
 
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: a!.id,
+          payments_cursor: a.id,
           window_from: bound,
         });
         await expect(comparisonCases(w.A.tenant)).resolves.toEqual([]);
 
         await expect(
-          compare(accountRow, page([b!], false, b!.id)),
-        ).resolves.toMatchObject({ payments_cursor: b!.id });
+          compare(accountRow, page([b], false, b.id)),
+        ).resolves.toMatchObject({ payments_cursor: b.id });
         await expect(
-          compare(accountRow, continuing(page([c!]), bound, b!.id)),
+          compare(accountRow, continuing(page([c]), bound, b.id)),
         ).resolves.toMatchObject({ complete: true, payments_cursor: null });
 
         for (const odd of ["ch_notapayment", 7, true]) {
           await expect(
-            compare(accountRow, continuing(page([], false, a!.id), bound, odd)),
+            compare(accountRow, continuing(page([], false, a.id), bound, odd)),
           ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
         }
       }));
@@ -556,6 +571,9 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
+        assert.isDefined(first);
+        assert.isDefined(second);
+
         const sql =
           "SELECT public.compare_provider_payments($1, $2::jsonb) AS r";
 
@@ -566,26 +584,26 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
 
-        const taken = (await s1.query(sql, [accountRow, body(first!)])).rows[0]
+        const taken = (await s1.query(sql, [accountRow, body(first)])).rows[0]
           .r as Outcome;
 
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE service_role");
-        const late = launch(s2, sql, [accountRow, body(second!)]);
+        const late = launch(s2, sql, [accountRow, body(second)]);
         const waited = await blockedBy(db, pid2);
         await s1.query("COMMIT");
         const answer = await late;
         await s2.query("ROLLBACK");
         expect(taken).toMatchObject({
           outcome: "compared",
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
         });
         expect({ waited, second: said(answer) }).toEqual({
           waited: true,
           second: "22023 comparison_cursor_changed",
         });
         await expect(windowOf(accountRow)).resolves.toEqual({
-          payments_cursor: first!.id,
+          payments_cursor: first.id,
           window_from: bound,
         });
       }));
@@ -649,12 +667,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
 
-        const can = (
-          await db.query(
-            `SELECT r, has_function_privilege(r, 'public.compare_provider_payments(uuid,jsonb)', 'EXECUTE') AS can
+        const can = readRows(
+          (
+            await db.query(
+              `SELECT r, has_function_privilege(r, 'public.compare_provider_payments(uuid,jsonb)', 'EXECUTE') AS can
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
-          )
-        ).rows.map((r) => r.can);
+            )
+          ).rows,
+        ).map((r) => r.can);
 
         expect(can).toEqual([false, false, true]);
       }));
@@ -709,12 +729,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const account = (
-            await db.query(
-              "SELECT reconciled_at FROM public.payment_provider_accounts WHERE id = $1",
-              [accountRow],
-            )
-          ).rows[0];
+          const account = readRow(
+            (
+              await db.query(
+                "SELECT reconciled_at FROM public.payment_provider_accounts WHERE id = $1",
+                [accountRow],
+              )
+            ).rows[0],
+          );
 
           expect(account.reconciled_at).not.toBeNull();
           await expect(reconcile(accountRow, lost)).resolves.toMatchObject({
@@ -807,14 +829,16 @@ describe.skipIf(!ADMIN_URL)(
             task_id: first.task_id,
           });
 
-          const observed = (
-            await db.query(
-              `SELECT l.metadata ->> 'observed' AS observed
+          const observed = readRows(
+            (
+              await db.query(
+                `SELECT l.metadata ->> 'observed' AS observed
                  FROM public.mission_control_task_links AS l
                 WHERE l.task_id = $1 AND l.metadata ? 'observed'`,
-              [first.task_id],
-            )
-          ).rows.map((r) => r.observed);
+                [first.task_id],
+              )
+            ).rows,
+          ).map((r) => r.observed);
 
           expect(observed).toEqual(["disconnected"]);
 
@@ -853,8 +877,9 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "compared",
         });
 
-        const stored = (await comparisonCases(w.A.tenant))[0]!
-          .provider_object as Record<string, unknown>;
+        const [storedCase] = await comparisonCases(w.A.tenant);
+        assert.isDefined(storedCase);
+        const stored = readRow(storedCase.provider_object);
 
         expect(Object.keys(stored).sort()).toEqual(
           [

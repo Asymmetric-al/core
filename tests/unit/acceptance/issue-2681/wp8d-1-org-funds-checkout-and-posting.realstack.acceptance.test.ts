@@ -33,6 +33,7 @@ import {
   readRow,
   readRowId,
   readRows,
+  readStagedGift,
   readText,
 } from "./postgres-result";
 
@@ -171,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
             public_note: "International operations",
           },
         ]);
-        expect(Object.keys(rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRow(rows[0])).sort()).toEqual([
           "id",
           "name",
           "public_note",
@@ -187,12 +188,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const priv = (
-          await db.query(
-            `SELECT has_function_privilege('anon', 'public.list_public_organization_funds(text)', 'EXECUTE') AS can_exec,
+        const priv = readRow(
+          (
+            await db.query(
+              `SELECT has_function_privilege('anon', 'public.list_public_organization_funds(text)', 'EXECUTE') AS can_exec,
                     has_table_privilege('anon', 'public.funds', 'SELECT') AS funds_select`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(priv).toEqual({ can_exec: true, funds_select: false });
       }));
@@ -265,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(
-          configRead(db, hostsA.site, [{ fund: listed.id as string }]),
+          configRead(db, hostsA.site, [{ fund: readText(listed.id) }]),
         ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
@@ -274,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         await expect(
-          configRead(db, hostsA.site, [{ fund: directOnly.id as string }]),
+          configRead(db, hostsA.site, [{ fund: readText(directOnly.id) }]),
         ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
@@ -284,13 +287,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const targets of [
-          [{ fund: hidden.id as string }],
-          [{ fund: closed.id as string }],
-          [{ fund: bindingless.id as string }],
+          [{ fund: readText(hidden.id) }],
+          [{ fund: readText(closed.id) }],
+          [{ fund: readText(bindingless.id) }],
           [{ fund: feeA }],
-          [{ fund: orgBFund.id as string }],
+          [{ fund: readText(orgBFund.id) }],
           [{ fund: randomUUID() }],
-          [{ fund: listed.id as string }, { fund: bindingless.id as string }],
+          [{ fund: readText(listed.id) }, { fund: readText(bindingless.id) }],
         ]) {
           await expect(configRead(db, hostsA.site, targets)).resolves.toEqual(
             [],
@@ -313,7 +316,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const hiddenIntake = await begin(db, {
           host: hostsA.site,
-          lines: [{ fund: hidden.id as string, amount: 1500 }],
+          lines: [{ fund: readText(hidden.id), amount: 1500 }],
         });
 
         expect(`${hiddenIntake.code} ${hiddenIntake.message}`).toBe(
@@ -322,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const closedIntake = await begin(db, {
           host: hostsA.site,
-          lines: [{ fund: closed.id as string, amount: 1500 }],
+          lines: [{ fund: readText(closed.id), amount: 1500 }],
         });
 
         expect(`${closedIntake.code} ${closedIntake.message}`).toBe(
@@ -331,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const bindinglessIntake = await begin(db, {
           host: hostsA.site,
-          lines: [{ fund: bindingless.id as string, amount: 1500 }],
+          lines: [{ fund: readText(bindingless.id), amount: 1500 }],
         });
 
         expect(`${bindinglessIntake.code} ${bindinglessIntake.message}`).toBe(
@@ -341,8 +344,8 @@ describe.skipIf(!ADMIN_URL)(
         const mixedEntityIntake = await begin(db, {
           host: hostsA.site,
           lines: [
-            { fund: listed.id as string, amount: 1000 },
-            { fund: bindingless.id as string, amount: 1000 },
+            { fund: readText(listed.id), amount: 1000 },
+            { fund: readText(bindingless.id), amount: 1000 },
           ],
         });
 
@@ -436,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(db, {
             host: hostsA.site,
             key: clientKey,
-            lines: [{ fund: orgFundA.id as string, amount: 5000 }],
+            lines: [{ fund: readText(orgFundA.id), amount: 5000 }],
             contact,
           }),
         );
@@ -454,7 +457,7 @@ describe.skipIf(!ADMIN_URL)(
           await begin(db, {
             host: hostsA.site,
             key: clientKey,
-            lines: [{ fund: orgFundA.id as string, amount: 5000 }],
+            lines: [{ fund: readText(orgFundA.id), amount: 5000 }],
             contact,
           }),
         );
@@ -480,7 +483,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect((await work(db, event.id)).outcome).toBe("applied");
 
-        const staged = (await giftOf(db, first.donation_id))!;
+        const staged = readStagedGift(await giftOf(db, first.donation_id));
 
         const readUpdatedAt = async () => {
           await role(db, null);
@@ -574,12 +577,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const snapshot = (
-          await db.query(
-            "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-            [posted.receipt_fact_id],
-          )
-        ).rows[0].lines_snapshot as Record<string, unknown>[];
+        const snapshot = readRow(
+          (
+            await db.query(
+              "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+              [posted.receipt_fact_id],
+            )
+          ).rows[0],
+        ).lines_snapshot;
 
         expect(snapshot).toEqual([
           expect.objectContaining({
@@ -638,7 +643,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect((await work(db, ev2.id)).outcome).toBe("applied");
-        const projStaged = (await giftOf(db, projGift.donation_id))!;
+
+        const projStaged = readStagedGift(
+          await giftOf(db, projGift.donation_id),
+        );
+
         await role(db, null);
 
         const projUpd = readText(
@@ -773,7 +782,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-            return { ok: true as const, r: res.rows[0].r };
+            return { ok: true as const, r: readRow(res.rows[0]).r };
           } catch (error) {
             const err = error as { code?: string; message?: string };
 
@@ -784,20 +793,20 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        await expect(checkRepeat(listed.id as string)).resolves.toEqual({
+        await expect(checkRepeat(readText(listed.id))).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        await expect(checkRepeat(directOnly.id as string)).resolves.toEqual({
+        await expect(checkRepeat(readText(directOnly.id))).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        await expect(checkRepeat(hidden.id as string)).resolves.toEqual({
+        await expect(checkRepeat(readText(hidden.id))).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        await expect(checkRepeat(closed.id as string)).resolves.toEqual({
+        await expect(checkRepeat(readText(closed.id))).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
@@ -807,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
           code: "22023",
           message: "target_not_found",
         });
-        await expect(checkRepeat(listed.id as string, [feeA])).resolves.toEqual(
+        await expect(checkRepeat(readText(listed.id), [feeA])).resolves.toEqual(
           {
             ok: false,
             code: "22023",
@@ -881,8 +890,8 @@ describe.skipIf(!ADMIN_URL)(
             await begin(db, {
               host: hostsA.site,
               lines: [
-                { fund: fundX.id as string, amount: 5000 },
-                { fund: fundY.id as string, amount: 5000 },
+                { fund: readText(fundX.id), amount: 5000 },
+                { fund: readText(fundY.id), amount: 5000 },
               ],
               contact: {
                 email: uniqueEmail(`r7-${mode}`),
@@ -930,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect((await work(db, ev.id)).outcome).toBe("applied");
 
-          const staged = (await giftOf(db, intake.donation_id))!;
+          const staged = readStagedGift(await giftOf(db, intake.donation_id));
 
           const readUpd = async () => {
             await role(db, null);
@@ -1089,8 +1098,8 @@ describe.skipIf(!ADMIN_URL)(
           await begin(db, {
             host: hostsA.site,
             lines: [
-              { fund: fundA.id as string, amount: 5000 },
-              { fund: fundB.id as string, amount: 5000 },
+              { fund: readText(fundA.id), amount: 5000 },
+              { fund: readText(fundB.id), amount: 5000 },
             ],
             contact: {
               email: uniqueEmail("a3restore"),
@@ -1127,7 +1136,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect((await work(db, ev.id)).outcome).toBe("applied");
 
-        const staged = (await giftOf(db, intake.donation_id))!;
+        const staged = readStagedGift(await giftOf(db, intake.donation_id));
 
         const readUpd = async () => {
           await role(db, null);

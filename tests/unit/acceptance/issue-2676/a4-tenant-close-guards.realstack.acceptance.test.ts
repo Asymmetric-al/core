@@ -21,6 +21,11 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Fixture, Hosts, Side } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -67,10 +72,18 @@ describe.skipIf(!ADMIN_URL)(
         closer.connect(),
         blocker.connect(),
       ]);
-      closerPid = (await closer.query("select pg_backend_pid() as p")).rows[0]
-        .p;
-      checkoutPid = (await checkout.query("select pg_backend_pid() as p"))
-        .rows[0].p;
+      closerPid = readInteger(
+        readColumn(
+          (await closer.query("select pg_backend_pid() as p")).rows[0],
+          "p",
+        ),
+      );
+      checkoutPid = readInteger(
+        readColumn(
+          (await checkout.query("select pg_backend_pid() as p")).rows[0],
+          "p",
+        ),
+      );
 
       for (let i = 0; i < 2; i += 1) {
         const world = await rest2aWorld(admin);
@@ -196,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") {
+        if (readOptionalColumn(r.rows[0], "wait_event_type") === "Lock") {
           return true;
         }
 
@@ -365,7 +378,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("reset role");
         await db.query(`release savepoint ${sp}`);
 
-        return { code: null, message: "", result: res.rows[0]?.r };
+        return {
+          code: null,
+          message: "",
+          result: readOptionalColumn(res.rows[0], "r"),
+        };
       } catch (error) {
         await db.query(`rollback to savepoint ${sp}`);
         await db.query(`release savepoint ${sp}`);

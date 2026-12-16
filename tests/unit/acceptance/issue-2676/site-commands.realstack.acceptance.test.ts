@@ -13,6 +13,12 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+} from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -20,7 +26,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 describe.skipIf(!ADMIN_URL)("Site commands", () => {
   const db = new Client({ connectionString: ADMIN_URL });
-  const id = fixtureIds();
+  const id = readMembershipIds(fixtureIds());
 
   for (const key of [
     "UBADM",
@@ -51,17 +57,17 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
   const ADM: Caller = {
     sub: "UADM",
-    headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+    headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
   };
 
   const DEV: Caller = {
     sub: "UDEV",
-    headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+    headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
   };
 
   const BADM: Caller = {
     sub: "UBADM",
-    headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+    headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mBAdm! },
   };
 
   const db2 = new Client({ connectionString: ADMIN_URL });
@@ -108,19 +114,19 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       for (const claim of [
         claimSql({
           host: host.readyA,
-          tenant: id.TA!,
+          tenant: id.TA,
           site: id.siteA,
           proofs: 5,
         }),
-        claimSql({ host: host.homeOnlyA, tenant: id.TA!, proofs: 5 }),
-        claimSql({ host: host.claimedA, tenant: id.TA!, proofs: 4 }),
+        claimSql({ host: host.homeOnlyA, tenant: id.TA, proofs: 5 }),
+        claimSql({ host: host.claimedA, tenant: id.TA, proofs: 4 }),
         claimSql({
           host: host.lackingA,
-          tenant: id.TA!,
+          tenant: id.TA,
           site: id.siteA,
           surfaces: ["website", "donor_account"],
         }),
-        claimSql({ host: host.hostB, tenant: id.TB!, site: id.siteB }),
+        claimSql({ host: host.hostB, tenant: id.TB, site: id.siteB }),
       ]) {
         await db.query(claim);
       }
@@ -141,8 +147,8 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     }
   }
 
-  const both = () => snapshot(db, [id.TA!, id.TB!]);
-  const onlyB = () => snapshot(db, [id.TB!]);
+  const both = () => snapshot(db, [id.TA, id.TB]);
+  const onlyB = () => snapshot(db, [id.TB]);
 
   async function refused(who: Caller, sql: string, code: string) {
     const before = await both();
@@ -187,12 +193,17 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await forEachInactiveStatus(() => refused(ADM, create, "42501"));
 
       const names = async () =>
-        (
-          await db.query(
-            "select count(*)::int as n from public.site_domains where tenant_id=$1",
-            [id.TA],
-          )
-        ).rows[0].n;
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.site_domains where tenant_id=$1",
+                [id.TA],
+              )
+            ).rows[0],
+            "n",
+          ),
+        );
 
       const before = await names();
       const site = await changesOnlyA(ADM, create);
@@ -205,12 +216,17 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       });
       await expect(names()).resolves.toBe(before);
       expect(
-        (
-          await db.query(
-            "select count(*)::int as n from public.sites where tenant_id=$1",
-            [id.TA],
-          )
-        ).rows[0].n,
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.sites where tenant_id=$1",
+                [id.TA],
+              )
+            ).rows[0],
+            "n",
+          ),
+        ),
       ).toBe(2);
     }));
 
@@ -222,22 +238,22 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       const before = await both();
 
       for (const [who, tenant, value] of [
-        [BADM, id.TB!, host.hostB],
-        [ADM, id.TA!, null],
-        [ADM, id.TA!, host.hostB],
-        [ADM, id.TA!, `missing.${id.TA}.example.org`],
-        [ADM, id.TA!, host.claimedA],
-        [ADM, id.TA!, host.lackingA],
-        [ADM, id.TA!, host.homeOnlyA],
-        [ADM, id.TA!, host.readyA],
-        [DEV, id.TA!, host.readyA],
-        [ADM, id.TB!, host.hostB],
+        [BADM, id.TB, host.hostB],
+        [ADM, id.TA, null],
+        [ADM, id.TA, host.hostB],
+        [ADM, id.TA, `missing.${id.TA}.example.org`],
+        [ADM, id.TA, host.claimedA],
+        [ADM, id.TA, host.lackingA],
+        [ADM, id.TA, host.homeOnlyA],
+        [ADM, id.TA, host.readyA],
+        [DEV, id.TA, host.readyA],
+        [ADM, id.TB, host.hostB],
       ] as [Caller, string, string | null][]) {
         await refused(who, designate(tenant, value), "42501");
       }
 
       await forEachInactiveStatus(() =>
-        refused(ADM, designate(id.TA!, host.readyA), "42501"),
+        refused(ADM, designate(id.TA, host.readyA), "42501"),
       );
       await expect(both()).resolves.toEqual(before);
       await expect(resolveAsAnon(db, host.readyA)).resolves.toMatchObject([
@@ -260,18 +276,18 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       const status = (tenant: string, site: string, value: string) =>
         `select public.set_site_status('${tenant}','${site}','${value}') as result`;
 
-      await refused(ADM, status(id.TA!, id.siteA!, "inactive"), "23514");
-      await refused(ADM, status(id.TA!, second, "paused"), "23514");
-      await refused(ADM, status(id.TA!, id.siteB2!, "inactive"), "P0002");
-      await refused(ADM, status(id.TB!, id.siteB2!, "inactive"), "42501");
-      await refused(DEV, status(id.TA!, second, "inactive"), "42501");
+      await refused(ADM, status(id.TA, id.siteA!, "inactive"), "23514");
+      await refused(ADM, status(id.TA, second, "paused"), "23514");
+      await refused(ADM, status(id.TA, id.siteB2!, "inactive"), "P0002");
+      await refused(ADM, status(id.TB, id.siteB2!, "inactive"), "42501");
+      await refused(DEV, status(id.TA, second, "inactive"), "42501");
       await forEachInactiveStatus(() =>
-        refused(ADM, status(id.TA!, second, "inactive"), "42501"),
+        refused(ADM, status(id.TA, second, "inactive"), "42501"),
       );
 
       for (const value of ["inactive", "active"]) {
         await expect(
-          changesOnlyA(ADM, status(id.TA!, second, value)),
+          changesOnlyA(ADM, status(id.TA, second, value)),
         ).resolves.toMatchObject({
           id: second,
           status: value,
@@ -284,20 +300,20 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       const brand = (tenant: string, value: string) =>
         `select public.set_account_brand('${tenant}','${value}') as result`;
 
-      await refused(ADM, brand(id.TB!, "Taken"), "42501");
-      await refused(DEV, brand(id.TA!, "New name"), "42501");
+      await refused(ADM, brand(id.TB, "Taken"), "42501");
+      await refused(DEV, brand(id.TA, "New name"), "42501");
       await forEachInactiveStatus(() =>
-        refused(ADM, brand(id.TA!, "New name"), "42501"),
+        refused(ADM, brand(id.TA, "New name"), "42501"),
       );
-      await refused(ADM, brand(id.TA!, " padded "), "23514");
+      await refused(ADM, brand(id.TA, " padded "), "23514");
       await expect(
-        changesOnlyA(ADM, brand(id.TA!, "New name")),
+        changesOnlyA(ADM, brand(id.TA, "New name")),
       ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "New name",
       });
       await expect(
-        changesOnlyA(ADM, brand(id.TA!, "Newer name")),
+        changesOnlyA(ADM, brand(id.TA, "Newer name")),
       ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "Newer name",
@@ -307,7 +323,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [id.TA],
       );
       await expect(
-        changesOnlyA(ADM, brand(id.TA!, "First name")),
+        changesOnlyA(ADM, brand(id.TA, "First name")),
       ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "First name",
@@ -401,7 +417,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "authenticated",
         {
           sub: "UB",
-          headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mB! },
+          headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mB },
         },
         `select id from public.audit_logs where tenant_id='${id.TA}'`,
       );
@@ -455,7 +471,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
       const fromA: Caller = {
         sub: "UDUAL",
-        headers: { "x-asym-tenant": id.TA! },
+        headers: { "x-asym-tenant": id.TA },
       };
 
       for (const command of [
@@ -475,7 +491,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await refused(
         {
           sub: "UDUAL",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDualA! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDualA! },
         },
         `select public.create_site('${id.TB}','X')`,
         "42501",
@@ -483,7 +499,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
       const inB = await run(
         "authenticated",
-        { sub: "UDUAL", headers: { "x-asym-tenant": id.TB! } },
+        { sub: "UDUAL", headers: { "x-asym-tenant": id.TB } },
         `select public.set_account_brand('${id.TB}','Named in B') as result`,
       );
 
@@ -666,7 +682,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [tenant],
       );
 
-      expect(first.rows[0].result).toEqual({
+      expect(readColumn(first.rows[0], "result")).toEqual({
         tenant_id: tenant,
         display_name: "Alpha",
       });
@@ -699,7 +715,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           [pid2],
         );
 
-        if (state.rows[0]?.wait_event_type === "Lock") {
+        if (readOptionalColumn(state.rows[0], "wait_event_type") === "Lock") {
           waiting = true;
           break;
         }

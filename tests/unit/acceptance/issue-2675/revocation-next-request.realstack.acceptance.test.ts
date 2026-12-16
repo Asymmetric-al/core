@@ -1,3 +1,9 @@
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
@@ -102,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("release savepoint call");
 
-        return { rows: r.rows, code: null, message: "" };
+        return { rows: readRows(r.rows), code: null, message: "" };
       } catch (error) {
         await db.query("rollback to savepoint call");
         const err = error as { code?: string; message?: string };
@@ -132,16 +138,20 @@ describe.skipIf(!ADMIN_URL)(
     async function missionControl(who: string, row: string) {
       const named = await resolveActiveAssignment(
         {
-          userId: id[who]!,
+          userId: readText(id[who]),
           roleClass: "staff",
-          proposedAssignmentId: id[row]!,
-          expectedTenantId: id.TA!,
+          proposedAssignmentId: readText(id[row]),
+          expectedTenantId: readText(id.TA),
         },
         readerFor(who),
       );
 
       const unnamed = await resolveActiveAssignment(
-        { userId: id[who]!, roleClass: "staff", expectedTenantId: id.TA! },
+        {
+          userId: readText(id[who]),
+          roleClass: "staff",
+          expectedTenantId: readText(id.TA),
+        },
         readerFor(who),
       );
 
@@ -155,8 +165,11 @@ describe.skipIf(!ADMIN_URL)(
       const counts: number[] = [];
 
       for (const headers of [
-        { "x-asym-tenant": id.TA!, "x-asym-assignment": id[row]! },
-        { "x-asym-tenant": id.TA! },
+        {
+          "x-asym-tenant": readText(id.TA),
+          "x-asym-assignment": readText(id[row]),
+        },
+        { "x-asym-tenant": readText(id.TA) },
         undefined,
       ]) {
         const out = await call(
@@ -166,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(out.code, out.message).toBeNull();
-        counts.push(out.rows[0]!.n as number);
+        counts.push(readInteger(readRow(out.rows[0]).n));
       }
 
       return counts;
@@ -243,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const cookie = await signWebStudioSelection(
-        { tenantId: id.TA!, assignmentId: id[row]! },
+        { tenantId: readText(id.TA), assignmentId: readText(id[row]) },
         SECRET,
       );
 
@@ -299,11 +312,14 @@ describe.skipIf(!ADMIN_URL)(
         const revoked = await call(
           "UADM",
           `select public.revoke_membership('${id.TA}', '${id.mDev}', 'Left the organization') as r`,
-          { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+          {
+            "x-asym-tenant": readText(id.TA),
+            "x-asym-assignment": readText(id.mAdm),
+          },
         );
 
         expect([revoked.code, revoked.message]).toEqual([null, ""]);
-        expect(revoked.rows[0]!.r).toMatchObject({
+        expect(readRow(revoked.rows[0]).r).toMatchObject({
           changed: true,
           membership_id: id.mDev,
         });

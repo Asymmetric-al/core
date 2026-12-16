@@ -23,6 +23,12 @@ import {
   who,
 } from "./harness";
 import type { Who } from "./harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -111,7 +117,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
     expect(answer.code, answer.message).toBeNull();
 
-    return answer.rows[0]!.allowed;
+    return readColumn(answer.rows[0], "allowed");
   };
 
   const expectAnonDenied = async (revision: string | null, asset: string) => {
@@ -199,12 +205,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     const revision = await submit("Public story", asset);
 
     const project = async () =>
-      (
-        await db.query(
-          "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
-          [id.mA],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
+            [id.mA],
+          )
+        ).rows,
+      )[0];
 
     await expect(project()).resolves.toEqual({
       name: "Missionary A",
@@ -283,7 +291,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       [id.TA, id.mA, id.UM],
     );
 
-    const postId = postRow.rows[0]!.id;
+    const postId = readRequiredRow(postRow.rows[0]).id;
     await db.query(
       "update public.posts set review_state = 'approved' where id = $1",
       [postId],
@@ -890,14 +898,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       from pg_catalog.pg_proc p
      where p.oid = 'authz.ministry_update_asset_ids(text,jsonb)'::pg_catalog.regprocedure`;
 
-    const before = (await db.query(catalogSql)).rows[0];
+    const before = readRow((await db.query(catalogSql)).rows[0]);
     expect(before.auth_exec).toBe(true);
     expect(before.guard_exec).toBe(true);
     expect(before.def).toContain("WITH RECURSIVE nodes");
 
     await db.query(downSql);
 
-    const after = (await db.query(catalogSql)).rows[0];
+    const after = readRow((await db.query(catalogSql)).rows[0]);
     expect(after.def).toContain("jsonb_path_query");
     expect(after.def).not.toContain("WITH RECURSIVE nodes");
     expect(after.owner).toBe(before.owner);

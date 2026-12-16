@@ -11,6 +11,11 @@ import {
   setDisposableRolePassword,
 } from "./disposable-cluster";
 import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+} from "../../../fixtures/pg-results";
 
 vi.mock(
   "@payload-config",
@@ -236,7 +241,10 @@ describe.skipIf(!ADMIN_URL)(
 
             await client.query("commit");
 
-            return { data: result.rows[0]?.result ?? null, error: null };
+            return {
+              data: readOptionalColumn(result.rows[0], "result") ?? null,
+              error: null,
+            };
           } catch (error) {
             await client.query("rollback").catch(() => undefined);
             const failure = error as { code?: string; message?: string };
@@ -375,7 +383,7 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int as n from cms.site_presentations",
       );
 
-      return rows[0].n as number;
+      return readInteger(readColumn(rows[0], "n"));
     }
 
     async function sweepInProcess(query: Query) {

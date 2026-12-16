@@ -1,7 +1,17 @@
+import { readInteger, readRow } from "../issue-2681/postgres-result";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { createClient as createSupabase } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
@@ -215,11 +225,12 @@ describe.skipIf(!READY)(
 
       expect(created.status).toBe(200);
       const row = await login(email);
-      await f.member({ user: row!.id, email });
+      assert.isNotNull(row);
+      await f.member({ user: row.id, email });
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
 
-      return { user: row!.id, email, password };
+      return { user: row.id, email, password };
     }
 
     async function confirmElsewhere(user: string) {
@@ -262,12 +273,16 @@ describe.skipIf(!READY)(
     }
 
     const sessions = async (user: string) =>
-      (
-        await f.admin.query<{ n: number }>(
-          "select count(*)::int as n from auth.sessions where user_id = $1",
-          [user],
-        )
-      ).rows[0]!.n;
+      readInteger(
+        readRow(
+          (
+            await f.admin.query<{ n: number }>(
+              "select count(*)::int as n from auth.sessions where user_id = $1",
+              [user],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     function mailed(email: string): (Link & { subject: string })[] {
       return h.sent
@@ -279,10 +294,14 @@ describe.skipIf(!READY)(
             return { selector: "", verifier: "", subject: mail.subject };
           }
 
-          const url = new URL(found[1]!);
+          assert.isDefined(found[1]);
+          const url = new URL(found[1]);
+
+          const selector = url.pathname.split("/").pop();
+          assert.isDefined(selector);
 
           return {
-            selector: url.pathname.split("/").pop()!,
+            selector,
             verifier: url.hash.replace(/^#v1\./, ""),
             subject: mail.subject,
           };
@@ -292,9 +311,10 @@ describe.skipIf(!READY)(
     function keep(who: Browser, response: Response) {
       for (const line of response.headers.getSetCookie()) {
         const [pair] = line.split(";");
-        const at = pair!.indexOf("=");
-        const name = pair!.slice(0, at).trim();
-        const value = pair!.slice(at + 1);
+        assert.isDefined(pair);
+        const at = pair.indexOf("=");
+        const name = pair.slice(0, at).trim();
+        const value = pair.slice(at + 1);
 
         if (
           !value ||
@@ -405,7 +425,9 @@ describe.skipIf(!READY)(
       expect(answer.status, await answer.clone().text()).toBe(200);
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const [toCurrent] = mailed(person.email);
@@ -413,7 +435,10 @@ describe.skipIf(!READY)(
       expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
       expect(toNew?.selector, "a link to the new address").toBeTruthy();
 
-      return { current: toCurrent!, fresh: toNew! };
+      assert.isDefined(toCurrent);
+      assert.isDefined(toNew);
+
+      return { current: toCurrent, fresh: toNew };
     }
 
     const press = (who: Browser, link: Link) =>
@@ -429,7 +454,8 @@ describe.skipIf(!READY)(
       expect(token).toMatchObject({ email: direct });
       const made = await login(direct);
       expect(made).toMatchObject({ confirmed: false });
-      await confirmElsewhere(made!.id);
+      assert.isNotNull(made);
+      await confirmElsewhere(made.id);
       await expect(
         links.redeemProviderToken(
           "signup",
@@ -458,28 +484,32 @@ describe.skipIf(!READY)(
       expect((await register(request)).status).toBe(200);
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const [link] = mailed(email);
       expect(link?.selector).toBeTruthy();
+      assert.isDefined(link);
       const before = await login(email);
       expect(before).toMatchObject({ confirmed: false });
-      await confirmElsewhere(before!.id);
+      assert.isNotNull(before);
+      await confirmElsewhere(before.id);
       const pressing = browser();
 
       const pressed = await post(
         pressing,
-        link!,
-        { step: "redeem", verifier: link!.verifier },
+        link,
+        { step: "redeem", verifier: link.verifier },
         "",
       );
 
       expect(pressed.status).toBe(410);
-      await expect(linkStatus(link!)).resolves.toBe("issued");
+      await expect(linkStatus(link)).resolves.toBe("issued");
       await expect(login(email)).resolves.toMatchObject({
         confirmed: true,
-        hash: before!.hash,
+        hash: before.hash,
       });
       expect(
         [...pressing.jar.keys()].some((name) => name.includes("auth-token")),
@@ -558,7 +588,9 @@ describe.skipIf(!READY)(
       expect((await f.press(earlier, f.landing())).status).toBe("refused");
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const notice = h.sent.filter((mail) => mail.to === person.email);

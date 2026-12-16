@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -52,7 +53,9 @@ test.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          rows.filter((row) => row.readable).map((row) => row.attname),
+          rows
+            .filter((row) => readColumn(row, "readable"))
+            .map((row) => row.attname),
           table,
         ).toEqual(columns.split(" "));
         expect(
@@ -60,12 +63,15 @@ test.skipIf(!ADMIN_URL)(
           table,
         ).toBe(false);
         expect(
-          (
-            await db.query(
-              "select has_table_privilege('authenticated',$1,'delete') as can_delete",
-              [`public.${table}`],
-            )
-          ).rows[0].can_delete,
+          readColumn(
+            (
+              await db.query(
+                "select has_table_privilege('authenticated',$1,'delete') as can_delete",
+                [`public.${table}`],
+              )
+            ).rows[0],
+            "can_delete",
+          ),
           table,
         ).toBe(false);
       }

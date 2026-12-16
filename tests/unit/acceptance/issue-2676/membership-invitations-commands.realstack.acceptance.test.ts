@@ -6,6 +6,13 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
 
@@ -439,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
           const result = await worker(sql, [tenant, dispatch, invitation]);
           expect(result.code, result.message ?? "").toBeNull();
 
-          return result.rows[0]!.r;
+          return readColumn(result.rows[0], "r");
         };
 
         await expect(
@@ -685,12 +692,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.keys(repeated.rows[0]!.r as object)).not.toContain(
           "verifier",
         );
-        expect((repeated.rows[0]!.r as Record<string, string>).outcome).toBe(
+        expect(readText(readColumn(repeated.rows[0], "r", "outcome"))).toBe(
           "already_issued",
         );
         const queued = await call(randomUUID());
         expect(queued.code).toBeNull();
-        expect((queued.rows[0]!.r as Record<string, string>).outcome).toBe(
+        expect(readText(readColumn(queued.rows[0], "r", "outcome"))).toBe(
           "queued",
         );
         expect(Object.keys(queued.rows[0]!.r as object)).not.toContain(
@@ -1227,7 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(staffRes.code, staffRes.message ?? "").toBeNull();
-        const staffOut = staffRes.rows[0]!.r as Record<string, unknown>;
+        const staffOut = readRow(readColumn(staffRes.rows[0], "r"));
         expect(staffOut).toMatchObject({
           tenant_id: i.tenantA,
           role: "staff",
@@ -1257,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(missRes.code, missRes.message ?? "").toBeNull();
-        expect(missRes.rows[0]!.r).toMatchObject({
+        expect(readColumn(missRes.rows[0], "r")).toMatchObject({
           tenant_id: i.tenantA,
           role: "missionary",
           staff_role: null,
@@ -1282,7 +1289,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA],
         );
 
-        expect(dispatches.rows[0].c).toBe(0);
+        expect(readInteger(readColumn(dispatches.rows[0], "c"))).toBe(0);
 
         for (const [role, sub, header] of [
           ["authenticated", i.staffA, { "x-asym-assignment": i.mStaffA }],
@@ -1432,7 +1439,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(revoked.code, revoked.message ?? "").toBeNull();
-        expect(revoked.rows[0]!.r).toMatchObject({
+        expect(readColumn(revoked.rows[0], "r")).toMatchObject({
           invitation_id: issued.invitation_id,
           tenant_id: i.tenantA,
           status: "revoked",
@@ -1614,7 +1621,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(newAccept.code, newAccept.message ?? "").toBeNull();
-        expect(newAccept.rows[0]!.r).toMatchObject({
+        expect(readColumn(newAccept.rows[0], "r")).toMatchObject({
           tenant_id: i.tenantNoAdmin,
           role: "staff",
           staff_role: "finance",
@@ -1636,7 +1643,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin],
         );
 
-        expect(dispatches.rows[0].c).toBe(0);
+        expect(readInteger(readColumn(dispatches.rows[0], "c"))).toBe(0);
       }));
 
     it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use (a replay by the login that accepted is answered as the first and writes nothing: N4 1b, issue 2835 item 3), expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
@@ -1733,7 +1740,7 @@ describe.skipIf(!ADMIN_URL)(
             [issued.invitation_id],
           );
 
-          expect(stillIssued.rows[0].status).toBe("issued");
+          expect(readColumn(stillIssued.rows[0], "status")).toBe("issued");
         }
 
         await db.query(
@@ -1750,7 +1757,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(ok.code, ok.message ?? "").toBeNull();
-        expect(ok.rows[0]!.r).toMatchObject({
+        expect(readColumn(ok.rows[0], "r")).toMatchObject({
           invitation_id: issued.invitation_id,
           tenant_id: i.tenantA,
           role: "staff",
@@ -1768,7 +1775,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(replay.code, replay.message ?? "").toBeNull();
-        expect(replay.rows[0]!.r).toEqual(ok.rows[0]!.r);
+        expect(readColumn(replay.rows[0], "r")).toEqual(
+          readColumn(ok.rows[0], "r"),
+        );
 
         const dupInv = (
           await runAs(
@@ -1799,7 +1808,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.inviteeStaff, i.tenantA],
         );
 
-        expect(mobRow.rows[0].is_tenant_admin).toBe(false);
+        expect(readColumn(mobRow.rows[0], "is_tenant_admin")).toBe(false);
 
         const expInv = (
           await runAs(
@@ -1854,7 +1863,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(revived.code, revived.message ?? "").toBeNull();
-        expect(revived.rows[0]!.r).toMatchObject({
+        expect(readColumn(revived.rows[0], "r")).toMatchObject({
           membership_id: i.mRevokedStaff,
           revived: true,
           is_tenant_admin: true,
@@ -1878,7 +1887,9 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, i.mRevokedStaff],
         );
 
-        expect(priorAuditStillThere.rows[0].c).toBe(1);
+        expect(readInteger(readColumn(priorAuditStillThere.rows[0], "c"))).toBe(
+          1,
+        );
 
         const donorToStaffInv = (
           await runAs(
@@ -2085,7 +2096,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin, opInv.invitation_id],
         );
 
-        expect(revokedAudit.rows[0].c).toBe(1);
+        expect(readInteger(readColumn(revokedAudit.rows[0], "c"))).toBe(1);
       }));
 
     it("F2: wrong-email, bad-verifier, and unconfirmed-email accept calls return generic refusal immediately without touching any locked tenant/membership/invitation row or setting tenant context", async () => {
@@ -2143,11 +2154,14 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        const tenantCtxAfterWrongEmail = (
-          await c1.query(
-            "select coalesce(current_setting('app.current_tenant_id', true), '') as v",
-          )
-        ).rows[0].v;
+        const tenantCtxAfterWrongEmail = readColumn(
+          (
+            await c1.query(
+              "select coalesce(current_setting('app.current_tenant_id', true), '') as v",
+            )
+          ).rows[0],
+          "v",
+        );
 
         await c1.query("rollback");
 
@@ -2175,14 +2189,14 @@ describe.skipIf(!ADMIN_URL)(
           [issued.invitation_id],
         );
 
-        expect(invAfter.rows[0].status).toBe("issued");
+        expect(readColumn(invAfter.rows[0], "status")).toBe("issued");
 
         const auditAfter = await c1.query(
           "select count(*)::int as c from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_accepted'",
           [i.tenantA],
         );
 
-        expect(auditAfter.rows[0].c).toBe(0);
+        expect(readInteger(readColumn(auditAfter.rows[0], "c"))).toBe(0);
 
         const redeemed = await runCommittedAs(
           c1,
@@ -2383,7 +2397,9 @@ describe.skipIf(!ADMIN_URL)(
         const [r1, r2] = await Promise.all([a1, a2]);
         expect(r1.code, r1.message).toBeNull();
         expect(r2.code, r2.message).toBeNull();
-        expect(r2.rows[0]!.r).toEqual(r1.rows[0]!.r);
+        expect(readColumn(r2.rows[0], "r")).toEqual(
+          readColumn(r1.rows[0], "r"),
+        );
 
         const revInv = (
           await runCommittedAs(
@@ -2540,14 +2556,14 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, i.adminA],
         );
 
-        expect(selfCareCount.rows[0]!.c).toBe(0);
+        expect(readRequiredRow(selfCareCount.rows[0]).c).toBe(0);
 
         const selfMemberStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [selfMemberInv.invitation_id],
         );
 
-        expect(selfMemberStatus.rows[0]!.status).toBe("issued");
+        expect(readRequiredRow(selfMemberStatus.rows[0]).status).toBe("issued");
 
         const selfOpRes = await runAs(
           db,
@@ -2576,14 +2592,14 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin, i.operatorUser],
         );
 
-        expect(opNoAdminRows.rows[0]!.c).toBe(0);
+        expect(readRequiredRow(opNoAdminRows.rows[0]).c).toBe(0);
 
         const selfOpStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [selfOpInv.invitation_id],
         );
 
-        expect(selfOpStatus.rows[0]!.status).toBe("issued");
+        expect(readRequiredRow(selfOpStatus.rows[0]).status).toBe("issued");
 
         await db.query(
           "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'test-runner', 'Temporary operator for R14')",
@@ -2622,7 +2638,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin, i.nonOperatorUser],
         );
 
-        expect(exOpRows.rows[0]!.c).toBe(0);
+        expect(readRequiredRow(exOpRows.rows[0]).c).toBe(0);
       }));
 
     it("R15: refuses platform-operator callers in accept_membership_invitation with generic 42501 independently of issuer", () =>
@@ -2662,14 +2678,14 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, i.operatorUser],
         );
 
-        expect(opTenantARows.rows[0]!.c).toBe(0);
+        expect(readRequiredRow(opTenantARows.rows[0]).c).toBe(0);
 
         const opByAdminStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [opByAdminInv.invitation_id],
         );
 
-        expect(opByAdminStatus.rows[0]!.status).toBe("issued");
+        expect(readRequiredRow(opByAdminStatus.rows[0]).status).toBe("issued");
 
         await db.query(
           "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'test-runner', 'Second operator for R15')",
@@ -2703,7 +2719,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin, i.nonOperatorUser],
         );
 
-        expect(secondOpRows.rows[0]!.c).toBe(0);
+        expect(readRequiredRow(secondOpRows.rows[0]).c).toBe(0);
       }));
 
     it("R17: revoke_membership against invite_member (both orders) never deadlocks (40P01) and tenant-referencing inserts are not blocked while tenant locks are held", async () => {
@@ -2740,8 +2756,10 @@ describe.skipIf(!ADMIN_URL)(
         const tag = i.tenantA.slice(0, 8);
 
         const c2Pid = Number(
-          (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
-            .rows[0]!.pid,
+          readRequiredRow(
+            (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
+              .rows[0],
+          ).pid,
         );
 
         await c1.query("begin");
@@ -2902,7 +2920,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(res.rows).toHaveLength(10);
-        const byFn = Object.fromEntries(res.rows.map((r) => [String(r.fn), r]));
+
+        const byFn = Object.fromEntries(
+          res.rows.map((r) => [String(readColumn(r, "fn")), r]),
+        );
+
         expect(
           byFn["tenant_guard.invite_member(uuid,text,text,text,boolean,text)"],
         ).toMatchObject({
@@ -2978,10 +3000,10 @@ describe.skipIf(!ADMIN_URL)(
           "select prosrc from pg_proc where oid = to_regprocedure('private.resolve_invitation_for_caller(text,text,uuid)')",
         );
 
-        expect(String(resolveSrc.rows[0].prosrc)).toContain(
+        expect(String(readColumn(resolveSrc.rows[0], "prosrc"))).toContain(
           "to_jsonb(u) ->> 'deleted_at'",
         );
-        expect(String(resolveSrc.rows[0].prosrc)).not.toMatch(
+        expect(String(readColumn(resolveSrc.rows[0], "prosrc"))).not.toMatch(
           /\bu\.deleted_at\b/,
         );
       }));

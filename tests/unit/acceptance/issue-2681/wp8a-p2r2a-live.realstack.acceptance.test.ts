@@ -27,6 +27,7 @@ import {
 import { attempt, refusal } from "./wp8a-p2r1a-harness";
 
 import type * as AuthContext from "@asym/auth/context";
+import { readRows } from "./postgres-result";
 
 vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: vi.fn() }));
 
@@ -117,12 +118,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         await role(db, "service_role");
 
-        const listed = (
-          await db.query(
-            "SELECT id, name FROM public.funds WHERE tenant_id = $1 AND system_purpose IS NULL ORDER BY name",
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.name);
+        const listed = readRows(
+          (
+            await db.query(
+              "SELECT id, name FROM public.funds WHERE tenant_id = $1 AND system_purpose IS NULL ORDER BY name",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => r.name);
 
         expect(listed).toEqual(["R1a fund", "Water Project"]);
 

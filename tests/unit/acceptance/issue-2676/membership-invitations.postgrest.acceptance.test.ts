@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
+import { readRequiredRow, readRows } from "../../../fixtures/pg-results";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -162,7 +163,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
-    afterAll(async () => {
+    async function cleanUpInvitations() {
       try {
         if (db) {
           await db.query("begin");
@@ -209,7 +210,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       }
-    });
+    }
+
+    afterAll(cleanUpInvitations);
 
     it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
       const invitation = randomUUID();
@@ -542,7 +545,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(profileRes.rows).toHaveLength(1);
-      const adminProfileId = profileRes.rows[0]!.id;
+      const adminProfileId = readRequiredRow(profileRes.rows[0]).id;
 
       await db!.query("begin");
 
@@ -568,7 +571,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ],
         );
 
-        plantedInvitationId = issued.rows[0]!.invitation_id;
+        plantedInvitationId = readRequiredRow(issued.rows[0]).invitation_id;
         await db!.query(
           `insert into public.crm_table_named_views (
              id, tenant_id, profile_id, table_id, name, is_default,
@@ -675,13 +678,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       let testError: unknown;
 
       try {
-        const beforeView = (
-          await db!.query(
-            `select id, name, is_default, pinned_action_id, settings, updated_at
+        const beforeView = readRows(
+          (
+            await db!.query(
+              `select id, name, is_default, pinned_action_id, settings, updated_at
                from public.crm_table_named_views where id = $1`,
-            [plantedViewId],
-          )
-        ).rows[0];
+              [plantedViewId],
+            )
+          ).rows,
+        )[0];
 
         const refusalVariants: readonly {
           label: string;
@@ -731,26 +736,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
         }
 
-        const afterRefusalsView = (
-          await db!.query(
-            `select id, name, is_default, pinned_action_id, settings, updated_at
+        const afterRefusalsView = readRows(
+          (
+            await db!.query(
+              `select id, name, is_default, pinned_action_id, settings, updated_at
                from public.crm_table_named_views where id = $1`,
-            [plantedViewId],
-          )
-        ).rows[0];
+              [plantedViewId],
+            )
+          ).rows,
+        )[0];
 
         expect(afterRefusalsView).toEqual(beforeView);
 
-        const afterRefusalsCounts = (
-          await db!.query(
-            `select
+        const afterRefusalsCounts = readRows(
+          (
+            await db!.query(
+              `select
                (select count(*)::int from public.crm_table_named_views where tenant_id = $1) as named_views,
                (select count(*)::int from public.crm_table_user_preferences where tenant_id = $1) as user_prefs,
                (select count(*)::int from public.crm_table_tenant_defaults where tenant_id = $1) as tenant_defaults,
                (select count(*)::int from public.crm_table_preference_audit_events where tenant_id = $1) as pref_audit`,
-            [tenantB],
-          )
-        ).rows[0];
+              [tenantB],
+            )
+          ).rows,
+        )[0];
 
         expect(afterRefusalsCounts).toEqual({
           named_views: 1,

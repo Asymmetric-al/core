@@ -11,6 +11,11 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
@@ -214,7 +219,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         [page.id],
       );
 
-      const versionId = versions.rows[0].id as string;
+      const versionId = readRowId(versions.rows[0]);
       const navUpdatedAt = String(nav.updatedAt);
 
       const postPublish = async () => {
@@ -256,8 +261,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
 
       expect(pendingIntents.rows).toHaveLength(1);
-      expect(pendingIntents.rows[0].status).toBe("pending");
-      const failedIntentId = pendingIntents.rows[0].id as string;
+      expect(readColumn(pendingIntents.rows[0], "status")).toBe("pending");
+      const failedIntentId = readRowId(pendingIntents.rows[0]);
 
       const headsBeforeRetry = await s.admin.query(
         "select id from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3)",
@@ -334,7 +339,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         [failedIntentId],
       );
 
-      expect(stillPending.rows[0].status).toBe("pending");
+      expect(readColumn(stillPending.rows[0], "status")).toBe("pending");
     });
 
     it("B1: resolves linked page addresses from live heads rather than renamed drafts and refuses links to non-live pages naming the link", async () => {
@@ -362,12 +367,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         slug: `draft-only-${randomUUID().slice(0, 8)}`,
       });
 
-      const aboutVer = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
-          [aboutPage.id],
-        )
-      ).rows[0].id as string;
+      const aboutVer = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
+            [aboutPage.id],
+          )
+        ).rows[0],
+      );
 
       const callPublish = (payloadBody: Record<string, unknown>) => {
         const req = Object.assign(
@@ -432,7 +439,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         [navLiveJson.navigationReleaseId],
       );
 
-      expect(navRelease.rows[0].body).toMatchObject({
+      expect(readColumn(navRelease.rows[0], "body")).toMatchObject({
         items: [{ label: "About Us", href: `/${aboutSlug}` }],
       });
 
@@ -490,12 +497,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         );
 
       const latestVersionOf = async (pageId: string) =>
-        (
-          await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
-            [pageId],
-          )
-        ).rows[0].id as string;
+        readRowId(
+          (
+            await s.admin.query(
+              "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
+              [pageId],
+            )
+          ).rows[0],
+        );
 
       const deleteAsActor = async (pageId: string) =>
         await s.settle(
@@ -538,12 +547,15 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             p_doc_id: pageOrder1.id,
             p_locale: "en",
             p_reason: "Withdraw before B2 race",
-            p_expected_release_id: (
-              await s.admin.query(
-                "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
-                [A, SITE_A, pageOrder1.id],
-              )
-            ).rows[0]?.release_id,
+            p_expected_release_id: readOptionalColumn(
+              (
+                await s.admin.query(
+                  "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
+                  [A, SITE_A, pageOrder1.id],
+                )
+              ).rows[0],
+              "release_id",
+            ),
           });
 
           expect(wd.error).toBeNull();
@@ -578,7 +590,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           [A, pageOrder1.id],
         );
 
-        expect(liveHead1.rows[0]?.status).toBe("live");
+        expect(readOptionalColumn(liveHead1.rows[0], "status")).toBe("live");
 
         const pageOrder2 = await s.page(A, SITE_A, {
           title: `A5 ${mode} Order 2`,
@@ -606,12 +618,15 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             p_doc_id: pageOrder2.id,
             p_locale: "en",
             p_reason: "Withdraw before B2 order 2",
-            p_expected_release_id: (
-              await s.admin.query(
-                "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
-                [A, SITE_A, pageOrder2.id],
-              )
-            ).rows[0]?.release_id,
+            p_expected_release_id: readOptionalColumn(
+              (
+                await s.admin.query(
+                  "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
+                  [A, SITE_A, pageOrder2.id],
+                )
+              ).rows[0],
+              "release_id",
+            ),
           });
 
           expect(wd.error).toBeNull();
@@ -624,8 +639,11 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           await deleter.query("begin");
 
           const deleterPid = Number(
-            (await deleter.query("select pg_catalog.pg_backend_pid() as pid"))
-              .rows[0].pid,
+            readColumn(
+              (await deleter.query("select pg_catalog.pg_backend_pid() as pid"))
+                .rows[0],
+              "pid",
+            ),
           );
 
           await deleter.query("delete from cms.pages where id = $1", [

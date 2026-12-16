@@ -1,3 +1,10 @@
+import { z } from "zod";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -28,6 +35,11 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
+
+const checkoutBody = z.looseObject({
+  intakeId: z.string().optional(),
+  clientSecret: z.string().optional(),
+});
 
 const CORE = "give.asymmetric.al";
 
@@ -75,7 +87,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     await wire.after?.(name, wire.calls.filter((c) => c === name).length);
 
     return a.ok
-      ? { data: a.rows[0]!.r, error: null }
+      ? { data: readRow(a.rows[0]).r, error: null }
       : { data: null, error: { code: a.code, message: a.message ?? "" } };
   };
 
@@ -92,11 +104,13 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     sendFirst: async (operationId: string) => {
       counts.sendFirst += 1;
 
-      if (!sent.has(operationId)) {
-        sent.set(operationId, `pi_http${sent.size + 1}`);
+      let paymentIntentId = sent.get(operationId);
+
+      if (paymentIntentId === undefined) {
+        paymentIntentId = `pi_http${sent.size + 1}`;
+        sent.set(operationId, paymentIntentId);
       }
 
-      const paymentIntentId = sent.get(operationId)!;
       await role(db, null);
       await db.query(
         `UPDATE public.donations SET stripe_payment_intent_id = $2
@@ -138,12 +152,12 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     give: async (body: Record<string, unknown>) => {
       const res = await intake(post("/api/donate/guest", body));
 
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
     read: async (body: Record<string, unknown>) => {
       const res = await config(post("/api/checkout/config", body));
 
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
   };
 }
@@ -192,7 +206,9 @@ describe.skipIf(!ADMIN_URL)(
         const second = await http.give(body);
         expect(second).toMatchObject({ status: 200 });
         expect(second.body.intakeId).not.toBe(first.body.intakeId);
-        await expect(giftRow(db, second.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(second.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           actor_user_id: other.user,
         });
@@ -225,7 +241,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await recordReference(
           db,
-          earlier.donation_id as string,
+          readText(earlier.donation_id),
           paymentIntent(),
         );
         const who: { actor: GuestActor | null } = { actor: actorOf(g) };
@@ -240,12 +256,14 @@ describe.skipIf(!ADMIN_URL)(
         const pauses = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows;
+          return readRows(
+            (
+              await db.query(
+                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows,
+          );
         };
 
         const held = await pauses();
@@ -254,7 +272,9 @@ describe.skipIf(!ADMIN_URL)(
         who.actor = actorOf(other);
         const theirs = await http.give(decided);
         expect(theirs.status).toBe(200);
-        await expect(giftRow(db, theirs.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(theirs.body.intakeId)),
+        ).resolves.toMatchObject({
           actor_user_id: other.user,
         });
         await expect(pauses()).resolves.toEqual(held);
@@ -262,7 +282,9 @@ describe.skipIf(!ADMIN_URL)(
         const mine = await http.give(decided);
         expect(mine.status).toBe(200);
         expect(mine.body.intakeId).not.toBe(theirs.body.intakeId);
-        await expect(giftRow(db, mine.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(mine.body.intakeId)),
+        ).resolves.toMatchObject({
           actor_user_id: g.user,
         });
       }));
@@ -284,7 +306,9 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.A.account },
         });
-        await expect(giftRow(db, toA.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(toA.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           site_id: null,
         });
@@ -299,7 +323,9 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.B.account },
         });
-        await expect(giftRow(db, toB.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(toB.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.B.tenant,
           site_id: null,
         });
@@ -322,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staffToA.status).toBe(200);
         await expect(
-          giftRow(db, staffToA.body.intakeId),
+          giftRow(db, z.string().parse(staffToA.body.intakeId)),
         ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
         });
@@ -375,13 +401,15 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const fund = async (column: string, value: string | boolean) =>
-          (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, ${column})
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, ${column})
                VALUES ($1, $2, 'Unlisted', $3) RETURNING id`,
-              [w.A.tenant, w.A.entity, value],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity, value],
+              )
+            ).rows[0],
+          );
 
         const hidden = await fund("public_visibility", "hidden");
         const inactive = await fund("is_active", false);
@@ -426,7 +454,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await recordReference(
           db,
-          earlier.donation_id as string,
+          readText(earlier.donation_id),
           paymentIntent(),
         );
         const who: { actor: GuestActor | null } = { actor: actorOf(g) };

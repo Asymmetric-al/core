@@ -23,6 +23,7 @@ import {
 } from "../../../../packages/api/src/profile";
 import { readMemberCareDashboardSnapshot } from "../../../../packages/api/src/reads/member-care";
 import { createRequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 const adminGuard = vi.hoisted(() => ({
   allowAdminClient: false,
@@ -251,7 +252,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       };
     }
 
-    beforeAll(async () => {
+    async function prepareMemberCare() {
       const database = process.env.MEMBER_CARE_IT_ADMIN_DATABASE_URL;
       anonKey = process.env.MEMBER_CARE_IT_ANON_KEY ?? "";
       serviceRoleKey = process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY ?? "";
@@ -398,7 +399,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         userId: uBackfill.userId,
         email: uBackfill.email,
         token: await signInUser(uBackfill.email, uBackfill.password),
-        assignments: { A: backfilled.rows[0]!.id },
+        assignments: { A: readRequiredRow(backfilled.rows[0]).id },
       };
 
       const uSuper = await createAuthUser("super-legacy", {
@@ -459,19 +460,23 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         assignments: { A: peerAssignmentId },
       };
 
-      const uMisProfileId = (
-        await db.query<{ id: string }>(
-          "select id from public.profiles where user_id = $1",
-          [uMis.userId],
-        )
-      ).rows[0]!.id;
+      const uMisProfileId = readRequiredRow(
+        (
+          await db.query<{ id: string }>(
+            "select id from public.profiles where user_id = $1",
+            [uMis.userId],
+          )
+        ).rows[0],
+      ).id;
 
-      const uPeerProfileId = (
-        await db.query<{ id: string }>(
-          "select id from public.profiles where user_id = $1",
-          [uPeer.userId],
-        )
-      ).rows[0]!.id;
+      const uPeerProfileId = readRequiredRow(
+        (
+          await db.query<{ id: string }>(
+            "select id from public.profiles where user_id = $1",
+            [uPeer.userId],
+          )
+        ).rows[0],
+      ).id;
 
       await db.query(
         `insert into public.parties (id, tenant_id, display_name) values
@@ -584,7 +589,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         [noteB1, tenantB, mB1, careA.userId],
       );
       createdNoteIds.push(noteB1);
-    });
+    }
+
+    beforeAll(prepareMemberCare);
 
     afterAll(async () => {
       vi.unstubAllEnvs();
@@ -754,9 +761,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(detailMiss.status).toBe(404);
       }
 
-      const auditMarker = (
-        await db.query<{ ts: string }>("select now()::text as ts")
-      ).rows[0]!.ts;
+      const auditMarker = readRequiredRow(
+        (await db.query<{ ts: string }>("select now()::text as ts")).rows[0],
+      ).ts;
 
       await expect(scopedAuditCounts(auditMarker)).resolves.toEqual({
         audit: 0,
@@ -1041,12 +1048,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(adminGuard.revalidateTag).not.toHaveBeenCalled();
       expect(adminGuard.adminClientCalls).toBe(0);
 
-      const tenantBAttention = (
-        await db.query<{ manual_attention: boolean }>(
-          "select manual_attention from public.missionaries where id = $1",
-          [mB1],
-        )
-      ).rows[0]!.manual_attention;
+      const tenantBAttention = readRequiredRow(
+        (
+          await db.query<{ manual_attention: boolean }>(
+            "select manual_attention from public.missionaries where id = $1",
+            [mB1],
+          )
+        ).rows[0],
+      ).manual_attention;
 
       expect(tenantBAttention).toBe(true);
     });
@@ -1846,12 +1855,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(patchedMis).not.toHaveProperty("manual_attention");
         expect(patchedMis).not.toHaveProperty("health_signals");
 
-        const storedField = (
-          await db.query<{ mission_field: string }>(
-            "select mission_field from public.missionaries where id = $1",
-            [mA1],
-          )
-        ).rows[0]!.mission_field;
+        const storedField = readRequiredRow(
+          (
+            await db.query<{ mission_field: string }>(
+              "select mission_field from public.missionaries where id = $1",
+              [mA1],
+            )
+          ).rows[0],
+        ).mission_field;
 
         expect(storedField).toBe(updatedField);
 

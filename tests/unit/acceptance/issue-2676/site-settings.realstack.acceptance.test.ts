@@ -11,6 +11,8 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
+import { readColumn, readRows } from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -22,7 +24,7 @@ describe.skipIf(!ADMIN_URL)(
   "The staff read of an organization's Sites and brand (WP3b part 3, T1)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const id = readMembershipIds(fixtureIds());
 
     for (const key of [
       "UBADM",
@@ -51,12 +53,12 @@ describe.skipIf(!ADMIN_URL)(
 
     const ADM: Caller = {
       sub: "UADM",
-      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+      headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
     };
 
     const BADM: Caller = {
       sub: "UBADM",
-      headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+      headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mBAdm! },
     };
 
     beforeAll(async () => {
@@ -164,9 +166,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("gives A's administrator exactly A's Sites (default first, then name, then id) and A's brand, nothing of B", () =>
       fixture(async () => {
-        const answer = await settings(ADM, id.TA!);
+        const answer = await settings(ADM, id.TA);
         expect(Object.keys(answer).sort()).toEqual(["brand", "sites"]);
-        expect(answer.sites).toEqual(await ownerSites(id.TA!));
+        expect(answer.sites).toEqual(await ownerSites(id.TA));
         expect(answer.sites.map((site) => site.name)).toEqual([
           "Default A",
           "Alpha A",
@@ -187,62 +189,56 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.brand).toEqual({ display_name: "Brand A" });
         const text = JSON.stringify(answer);
 
-        for (const absent of [
-          id.TB!,
-          id.siteB!,
-          id.siteB2!,
-          "secret",
-          id.TA!,
-        ]) {
+        for (const absent of [id.TB, id.siteB!, id.siteB2!, "secret", id.TA]) {
           expect(text).not.toContain(absent);
         }
       }));
 
     it("refuses with 42501 every caller who may not manage A's Sites, and NULL with 22004", () =>
       fixture(async () => {
-        await refused(ADM, id.TB!, "42501");
-        await refused(BADM, id.TA!, "42501");
+        await refused(ADM, id.TB, "42501");
+        await refused(BADM, id.TA, "42501");
         await refused(
-          { sub: "UADM", headers: { "x-asym-assignment": id.mAdm! } },
-          id.TA!,
+          { sub: "UADM", headers: { "x-asym-assignment": id.mAdm } },
+          id.TA,
           "42501",
         );
-        await refused({ sub: "UADM", headers: {} }, id.TA!, "42501");
+        await refused({ sub: "UADM", headers: {} }, id.TA, "42501");
         await refused(
           {
             sub: "UDEV",
-            headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+            headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
           },
-          id.TA!,
+          id.TA,
           "42501",
         );
         await refused(
           {
             sub: "UDON",
             headers: {
-              "x-asym-tenant": id.TA!,
-              "x-asym-assignment": id.mDonA!,
+              "x-asym-tenant": id.TA,
+              "x-asym-assignment": id.mDonA,
             },
           },
-          id.TA!,
+          id.TA,
           "42501",
         );
         await refused(
           {
             sub: "UMIS",
-            headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mMis! },
+            headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMis! },
           },
-          id.TA!,
+          id.TA,
           "42501",
         );
         await refused(
-          { sub: "UNONE", headers: { "x-asym-tenant": id.TA! } },
-          id.TA!,
+          { sub: "UNONE", headers: { "x-asym-tenant": id.TA } },
+          id.TA,
           "42501",
         );
         await refused(
-          { sub: null, headers: { "x-asym-tenant": id.TA! } },
-          id.TA!,
+          { sub: null, headers: { "x-asym-tenant": id.TA } },
+          id.TA,
           "42501",
         );
 
@@ -252,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           await db.query("savepoint lost_authority");
           await db.query(change, [id.mAdm]);
-          await refused(ADM, id.TA!, "42501");
+          await refused(ADM, id.TA, "42501");
           await db.query("rollback to savepoint lost_authority");
         }
 
@@ -262,12 +258,12 @@ describe.skipIf(!ADMIN_URL)(
             status,
             id.TA,
           ]);
-          await refused(ADM, id.TA!, "42501");
+          await refused(ADM, id.TA, "42501");
           await db.query("rollback to savepoint inactive_tenant");
         }
 
         await refused(ADM, null, "22004");
-        expect((await settings(ADM, id.TA!)).brand).toEqual({
+        expect((await settings(ADM, id.TA)).brand).toEqual({
           display_name: "Brand A",
         });
       }));
@@ -276,34 +272,34 @@ describe.skipIf(!ADMIN_URL)(
       fixture(async () => {
         const fromA: Caller = {
           sub: "UDUAL",
-          headers: { "x-asym-tenant": id.TA! },
+          headers: { "x-asym-tenant": id.TA },
         };
 
         const fromB: Caller = {
           sub: "UDUAL",
-          headers: { "x-asym-tenant": id.TB! },
+          headers: { "x-asym-tenant": id.TB },
         };
 
-        const inA = await settings(fromA, id.TA!);
+        const inA = await settings(fromA, id.TA);
         expect(inA.brand).toEqual({ display_name: "Brand A" });
         expect(JSON.stringify(inA)).not.toContain("secret");
-        const inB = await settings(fromB, id.TB!);
+        const inB = await settings(fromB, id.TB);
         expect(inB.brand).toEqual({ display_name: "Brand B secret" });
         expect(inB.sites.map((site) => site.id)).toEqual(
-          (await ownerSites(id.TB!)).map((site) => site.id),
+          (await ownerSites(id.TB)).map((site) => site.id),
         );
         expect(JSON.stringify(inB)).not.toContain("Brand A");
-        await refused(fromA, id.TB!, "42501");
-        await refused(fromB, id.TA!, "42501");
+        await refused(fromA, id.TB, "42501");
+        await refused(fromB, id.TA, "42501");
         await refused(
           {
             sub: "UDUAL",
             headers: {
-              "x-asym-tenant": id.TA!,
+              "x-asym-tenant": id.TA,
               "x-asym-assignment": id.mDualA!,
             },
           },
-          id.TB!,
+          id.TB,
           "42501",
         );
       }));
@@ -327,17 +323,19 @@ describe.skipIf(!ADMIN_URL)(
     it("writes no audit row and changes no Site or brand", () =>
       fixture(async () => {
         const state = async () =>
-          (
-            await db.query(
-              `select (select count(*)::int from public.audit_logs where tenant_id=$1) as audits,
+          readRows(
+            (
+              await db.query(
+                `select (select count(*)::int from public.audit_logs where tenant_id=$1) as audits,
                       (select jsonb_agg(to_jsonb(s) order by s.id) from public.sites s where s.tenant_id=$1) as sites,
                       (select to_jsonb(b) from public.donor_account_brands b where b.tenant_id=$1) as brand`,
-              [id.TA],
-            )
-          ).rows[0];
+                [id.TA],
+              )
+            ).rows,
+          )[0];
 
         const before = await state();
-        const outcome = await run("authenticated", ADM, read(id.TA!), true);
+        const outcome = await run("authenticated", ADM, read(id.TA), true);
         expect(outcome.code, outcome.message).toBeNull();
         await expect(state()).resolves.toEqual(before);
       }));
@@ -352,7 +350,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          grants.rows.map((row) => [row.name, row.role_name, row.granted]),
+          grants.rows.map((row) => [
+            readColumn(row, "name"),
+            readColumn(row, "role_name"),
+            readColumn(row, "granted"),
+          ]),
         ).toEqual([
           ["public.tenant_site_settings(uuid)", "anon", false],
           ["public.tenant_site_settings(uuid)", "authenticated", true],
@@ -363,7 +365,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const role of ["anon", "service_role"]) {
-          const outcome = await run(role, ADM, read(id.TA!));
+          const outcome = await run(role, ADM, read(id.TA));
           expect(outcome.code, `${role}: ${outcome.message}`).toBe("42501");
         }
       }));

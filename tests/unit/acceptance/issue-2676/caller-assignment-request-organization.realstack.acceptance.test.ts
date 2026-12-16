@@ -5,6 +5,12 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRows,
+  readStrings,
+} from "../../../fixtures/pg-results";
 
 const DIR_ONE_ARG_MSG =
   "Forbidden: the member directory requires a live staff membership in this tenant.";
@@ -351,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.tenantB, `pending-${f.tenantB.slice(0, 8)}@example.org`, f.uDual],
         );
 
-        f.invB = issued.rows[0]!.invitation_id;
+        f.invB = readRequiredRow(issued.rows[0]).invitation_id;
 
         await db.query(
           `insert into public.crm_table_named_views (
@@ -445,17 +451,19 @@ describe.skipIf(!ADMIN_URL)(
         [f.tenantA, f.tenantB],
       );
 
-      const plantedView = (
-        await db.query(
-          `select id, tenant_id, profile_id, table_id, name, is_default,
+      const plantedView = readRows(
+        (
+          await db.query(
+            `select id, tenant_id, profile_id, table_id, name, is_default,
                   schema_version, pinned_action_id, settings, updated_at
              from public.crm_table_named_views where id = $1`,
-          [f.viewB],
-        )
-      ).rows[0];
+            [f.viewB],
+          )
+        ).rows,
+      )[0];
 
       return {
-        counts: counts.rows[0],
+        counts: readRows(counts.rows)[0],
         plantedView,
       };
     }
@@ -474,7 +482,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.mDualB],
         );
 
-        const list = caps.rows[0].caps as string[];
+        const list = readStrings(readColumn(caps.rows[0], "caps"));
 
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);
@@ -645,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
-          expect(outcome.rows[0]!.a, label).toBeNull();
+          expect(readColumn(outcome.rows[0], "a"), label).toBeNull();
         }
 
         for (const [label, headers] of [
@@ -685,7 +693,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
-          expect(outcome.rows[0]!.a, label).toBe(f.mDualB);
+          expect(readColumn(outcome.rows[0], "a"), label).toBe(f.mDualB);
         }
       }));
 
@@ -772,7 +780,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(asciiSpacePadded.code, asciiSpacePadded.message).toBeNull();
-        expect(asciiSpacePadded.rows[0]!.a).toBe(f.mDualB);
+        expect(readColumn(asciiSpacePadded.rows[0], "a")).toBe(f.mDualB);
       }));
 
     it("preserves SECURITY INVOKER, STABLE, empty search_path, postgres-only EXECUTE, no profiles reference, and updated comment on authz.caller_assignment", async () => {

@@ -6,6 +6,7 @@ import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -33,8 +34,8 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       "select count(*)::int as total, count(*) filter(where confdeltype<>'r')::int as invalid from pg_constraint where contype='f' and confrelid='public.tenants'::regclass",
     );
 
-    expect(rows[0].total).toBeGreaterThan(100);
-    expect(rows[0].invalid).toBe(0);
+    expect(readColumn(rows[0], "total")).toBeGreaterThan(100);
+    expect(readColumn(rows[0], "invalid")).toBe(0);
   });
 
   it("the seed owns, for each tenant, a legal entity with its fee-cover fund and an explicit approval policy", async () => {
@@ -46,7 +47,11 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       where t.id in ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002') order by t.id`);
 
     expect(
-      result.rows.map((row) => [row.id, row.ownership_mode, row.name]),
+      result.rows.map((row) => [
+        readColumn(row, "id"),
+        readColumn(row, "ownership_mode"),
+        readColumn(row, "name"),
+      ]),
     ).toEqual([
       [
         "00000000-0000-0000-0000-000000000001",
@@ -315,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         await db.query(backfill.join("\n"));
         await expect(locks()).resolves.toEqual(expected);
         await db.query(`delete from public.${source} where id=$1`, [
-          inserted.rows[0].id,
+          readColumn(inserted.rows[0], "id"),
         ]);
         await expect(locks()).resolves.toEqual(expected);
       } finally {

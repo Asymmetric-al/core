@@ -22,6 +22,8 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import { giftIntake, pay, storeEvent } from "../issue-2681/wp8a-rest1-harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
@@ -75,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3a part 2b: platform.set_tenant_status lifecycle transitions (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const id = readMembershipIds(fixtureIds());
 
     for (const key of [
       "UOP",
@@ -303,8 +305,8 @@ describe.skipIf(!ADMIN_URL)(
               sub: "UADM",
               aal: "aal2",
               headers: {
-                "x-asym-tenant": id.TA!,
-                "x-asym-assignment": id.mAdm!,
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mAdm,
               },
             },
             NOT_OPERATOR,
@@ -316,7 +318,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const fn of FUNCTIONS) {
           for (const [who, expectedMessage] of refusals) {
             for (const args of [
-              [id.TA!, "suspended", "Compliance review"],
+              [id.TA, "suspended", "Compliance review"],
               [null, null, null],
             ] as const) {
               const out = await callStatus(who, args[0], args[1], args[2], fn);
@@ -334,7 +336,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const role of ["anon", "service_role"]) {
           const out = await callStatus(
             OPERATOR,
-            id.TA!,
+            id.TA,
             "suspended",
             "Compliance review",
             "public.set_tenant_status",
@@ -348,22 +350,22 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        expect((await tenantState(id.TA!)).status).toBe("active");
-        await expect(statusAuditRows(id.TA!)).resolves.toEqual([]);
+        expect((await tenantState(id.TA)).status).toBe("active");
+        await expect(statusAuditRows(id.TA)).resolves.toEqual([]);
       }));
 
     it("validates inputs (22023) and missing tenant (P0002) without mutating state", () =>
       tx(async () => {
         const invalidCases: [string | null, string | null, string | null][] = [
           [null, "suspended", "Valid reason"],
-          [id.TA!, null, "Valid reason"],
-          [id.TA!, "", "Valid reason"],
-          [id.TA!, "ACTIVE", "Valid reason"],
-          [id.TA!, "archived", "Valid reason"],
-          [id.TA!, "suspended", null],
-          [id.TA!, "suspended", ""],
-          [id.TA!, "suspended", " \t\n\u00A0 "],
-          [id.TA!, "suspended", "r".repeat(501)],
+          [id.TA, null, "Valid reason"],
+          [id.TA, "", "Valid reason"],
+          [id.TA, "ACTIVE", "Valid reason"],
+          [id.TA, "archived", "Valid reason"],
+          [id.TA, "suspended", null],
+          [id.TA, "suspended", ""],
+          [id.TA, "suspended", " \t\n\u00A0 "],
+          [id.TA, "suspended", "r".repeat(501)],
         ];
 
         for (const [tenantId, status, reason] of invalidCases) {
@@ -381,35 +383,35 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(missing.code).toBe("P0002");
-        expect((await tenantState(id.TA!)).status).toBe("active");
-        await expect(statusAuditRows(id.TA!)).resolves.toEqual([]);
+        expect((await tenantState(id.TA)).status).toBe("active");
+        await expect(statusAuditRows(id.TA)).resolves.toEqual([]);
       }));
 
     it("suspends an active tenant, cuts off staff/donor/missionary access while keeping Tenant B unaffected, handles idempotent no-op, and reactivates access", () =>
       tx(async () => {
         const staffA: Who = {
           sub: "UADM",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
         };
 
         const donorA: Who = {
           sub: "UDON",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonA },
         };
 
         const missionaryA: Who = {
           sub: "UMIS",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mMisA! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMisA! },
         };
 
         const staffB: Who = {
           sub: "UB",
-          headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mB! },
+          headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mB },
         };
 
         const donorB: Who = {
           sub: "UDON",
-          headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mDonB! },
+          headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mDonB },
         };
 
         for (const caller of [staffA, donorA, missionaryA]) {
@@ -435,20 +437,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const suspend = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "suspended",
           "  Compliance review hold \t",
         );
 
         expect(suspend.code, suspend.message).toBeNull();
-        expect(suspend.rows[0]!.r).toEqual({
+        expect(readColumn(suspend.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "active",
           status: "suspended",
           changed: true,
           updatedAt: expect.any(String),
         });
-        const afterSuspend = await tenantState(id.TA!);
+        const afterSuspend = await tenantState(id.TA);
         expect(afterSuspend.status).toBe("suspended");
 
         await db.query(
@@ -458,14 +460,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const noopSuspend = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "suspended",
           "Repeated suspend call",
         );
 
         expect(noopSuspend.code, noopSuspend.message).toBeNull();
         expect(
-          noopSuspend.rows[0]!.r,
+          readColumn(noopSuspend.rows[0], "r"),
           "AL-2671 lane A4 (wp3a #2): a now() write inside this one transaction equals the suspension's own time, so the repeated call is compared with a time no write in it could produce",
         ).toEqual({
           tenantId: id.TA,
@@ -474,10 +476,10 @@ describe.skipIf(!ADMIN_URL)(
           changed: false,
           updatedAt: "2001-02-03T04:05:06+00:00",
         });
-        expect((await tenantState(id.TA!)).updated_at.toISOString()).toBe(
+        expect((await tenantState(id.TA)).updated_at.toISOString()).toBe(
           "2001-02-03T04:05:06.000Z",
         );
-        await expect(statusAuditRows(id.TA!)).resolves.toEqual([
+        await expect(statusAuditRows(id.TA)).resolves.toEqual([
           {
             tenant_id: id.TA,
             user_id: id.UOP,
@@ -546,20 +548,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const reactivate = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "active",
           "Compliance review cleared",
         );
 
         expect(reactivate.code, reactivate.message).toBeNull();
-        expect(reactivate.rows[0]!.r).toEqual({
+        expect(readColumn(reactivate.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "suspended",
           status: "active",
           changed: true,
           updatedAt: expect.any(String),
         });
-        expect((await tenantState(id.TA!)).status).toBe("active");
+        expect((await tenantState(id.TA)).status).toBe("active");
 
         const guardReactivated = await act(
           "tenant_guard",
@@ -590,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(gifts.rows).toEqual([{ id: id.donA }]);
         }
 
-        await expect(statusAuditRows(id.TA!)).resolves.toHaveLength(2);
+        await expect(statusAuditRows(id.TA)).resolves.toHaveLength(2);
       }));
 
     it("refuses closing while active recurring pledges, unsettled staged gifts, pending correction requests, or pending refund attempts exist, ignores Tenant B obligations, and closes once cleared", () =>
@@ -611,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const out = await callStatus(
             OPERATOR,
-            id.TA!,
+            id.TA,
             "closed",
             "Offboarding tenant",
           );
@@ -621,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
             "40001",
             "tenant_has_active_obligations",
           ]);
-          expect((await tenantState(id.TA!)).status).toBe("active");
+          expect((await tenantState(id.TA)).status).toBe("active");
           await db.query("rollback to savepoint pledge_case");
         }
 
@@ -645,7 +647,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const out = await callStatus(
             OPERATOR,
-            id.TA!,
+            id.TA,
             "closed",
             "Offboarding tenant",
           );
@@ -655,7 +657,7 @@ describe.skipIf(!ADMIN_URL)(
             "40001",
             "tenant_has_active_obligations",
           ]);
-          expect((await tenantState(id.TA!)).status).toBe("active");
+          expect((await tenantState(id.TA)).status).toBe("active");
           await db.query("rollback to savepoint staged_case");
         }
 
@@ -669,7 +671,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const blockedByCorrection = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Offboarding tenant",
         );
@@ -689,7 +691,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const blockedByClaimedRefund = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Offboarding tenant",
         );
@@ -710,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const blockedByPendingRefund = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Offboarding tenant",
         );
@@ -731,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const blockedByConnectedRefund = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Offboarding tenant",
         );
@@ -746,13 +748,13 @@ describe.skipIf(!ADMIN_URL)(
 
         const directClosed = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Direct close from active",
         );
 
         expect(directClosed.code, directClosed.message).toBeNull();
-        expect(directClosed.rows[0]!.r).toMatchObject({
+        expect(readColumn(directClosed.rows[0], "r")).toMatchObject({
           tenantId: id.TA,
           previousStatus: "active",
           status: "closed",
@@ -780,7 +782,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const suspended = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "suspended",
           "Preparing offboarding",
         );
@@ -789,30 +791,30 @@ describe.skipIf(!ADMIN_URL)(
 
         const closed = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Offboarding completed",
         );
 
         expect(closed.code, closed.message).toBeNull();
-        expect(closed.rows[0]!.r).toEqual({
+        expect(readColumn(closed.rows[0], "r")).toEqual({
           tenantId: id.TA,
           previousStatus: "suspended",
           status: "closed",
           changed: true,
           updatedAt: expect.any(String),
         });
-        expect((await tenantState(id.TA!)).status).toBe("closed");
+        expect((await tenantState(id.TA)).status).toBe("closed");
 
         const noopClose = await callStatus(
           OPERATOR,
-          id.TA!,
+          id.TA,
           "closed",
           "Idempotent retry",
         );
 
         expect(noopClose.code, noopClose.message).toBeNull();
-        expect(noopClose.rows[0]!.r).toMatchObject({
+        expect(readColumn(noopClose.rows[0], "r")).toMatchObject({
           tenantId: id.TA,
           previousStatus: "closed",
           status: "closed",
@@ -822,7 +824,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const target of ["active", "suspended"]) {
           const refused = await callStatus(
             OPERATOR,
-            id.TA!,
+            id.TA,
             target,
             "Attempt to reopen closed tenant",
           );
@@ -834,8 +836,8 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        expect((await tenantState(id.TA!)).status).toBe("closed");
-        await expect(statusAuditRows(id.TA!)).resolves.toHaveLength(2);
+        expect((await tenantState(id.TA)).status).toBe("closed");
+        await expect(statusAuditRows(id.TA)).resolves.toHaveLength(2);
       }));
 
     async function expectClosure(tenant: string, allowed: boolean) {
@@ -898,7 +900,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([]);
-          await expectClosure(id.TA!, true);
+          await expectClosure(id.TA, true);
           await expectClosure(
             A.tenant,
             status === "completed" || status === "abandoned",
@@ -949,7 +951,7 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toEqual([{ status }]);
           }
 
-          await expectClosure(id.TA!, true);
+          await expectClosure(id.TA, true);
           await expectClosure(
             A.tenant,
             ["refused", "adopted", "abandoned"].includes(status),
@@ -966,8 +968,8 @@ describe.skipIf(!ADMIN_URL)(
           values ($1,$2,$3,2550,'usd',$4,$5)`,
             [id.TA, id.donA, id.donorA, randomUUID(), status],
           );
-          await expectClosure(id.TB!, true);
-          await expectClosure(id.TA!, status === "completed");
+          await expectClosure(id.TB, true);
+          await expectClosure(id.TA, status === "completed");
         }),
     );
 
@@ -993,7 +995,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        await expectClosure(id.TA!, true);
+        await expectClosure(id.TA, true);
         await expectClosure(
           A.tenant,
           ["processed", "ignored"].includes(status),
@@ -1018,8 +1020,8 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, randomUUID(), status],
           ),
         ).resolves.toEqual([{ processing_status: status }]);
-        await expectClosure(id.TB!, true);
-        await expectClosure(id.TA!, ["processed", "ignored"].includes(status));
+        await expectClosure(id.TB, true);
+        await expectClosure(id.TA, ["processed", "ignored"].includes(status));
       }),
     );
 
@@ -1048,7 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "update public.gift_disputes set loss_posted=true where id=$1",
-              [loss.rows[0].id],
+              [readRowId(loss.rows[0])],
             )
           ).rowCount,
         ).toBe(1);
@@ -1095,7 +1097,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        await expectClosure(id.TA!, false);
+        await expectClosure(id.TA, false);
         expect(
           (
             await db.query(
@@ -1104,7 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        await expectClosure(id.TA!, true);
+        await expectClosure(id.TA, true);
       }));
 
     it("allows a full pre-post refund once signed evidence settles the staged gift", () =>
@@ -1178,13 +1180,13 @@ describe.skipIf(!ADMIN_URL)(
           values ($1, $2, $3, 2550, 'usd', 'failed')`,
           [id.TA, id.donA, id.donorA],
         );
-        await expectClosure(id.TA!, true);
+        await expectClosure(id.TA, true);
         await db.query(
           `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state)
         values($1,$2,'acct_test',false,'re_unposted',1000,'usd','confirmed')`,
           [id.TA, id.donA],
         );
-        await expectClosure(id.TA!, false);
+        await expectClosure(id.TA, false);
       }));
 
     it("executes the migration -- Down rollback cleanly inside a rolled-back transaction", () =>

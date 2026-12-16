@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
@@ -31,7 +39,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest, Outcome, Side } from "./wp8a-rest2a-harness";
-import { readCommand, readRow, readRowId } from "./postgres-result";
+import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the recording states database",
@@ -431,9 +439,11 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE service_role");
       await s.query("SET LOCAL lock_timeout = '3s'");
+      const [firstLine] = r.lines;
+      assert.isDefined(firstLine);
 
       return await launch(s, CHECKED, [
-        r.lines[0]!.fund,
+        firstLine.fund,
         JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
       ]);
     }
@@ -476,11 +486,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("SET LOCAL ROLE service_role");
 
-        const swept = (
-          await s1.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-            old.donation_id,
-          ])
-        ).rows[0].r as Outcome;
+        const swept = readCommand(
+          (
+            await s1.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+              old.donation_id,
+            ])
+          ).rows[0],
+        );
 
         expect(swept).toMatchObject({ outcome: "abandoned" });
 
@@ -533,9 +545,11 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query("BEGIN");
           await s2.query("SET LOCAL ROLE service_role");
           await s2.query("SET LOCAL lock_timeout = '20s'");
+          const [firstLine] = r.lines;
+          assert.isDefined(firstLine);
 
           const racing = launch(s2, CHECKED, [
-            r.lines[0]!.fund,
+            firstLine.fund,
             JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
           ]);
 
@@ -567,11 +581,13 @@ describe.skipIf(!ADMIN_URL)(
       );
       await role(db, "service_role");
 
-      const answer = (
-        await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-          donationId,
-        ])
-      ).rows[0].r as Outcome;
+      const answer = readCommand(
+        (
+          await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+            donationId,
+          ])
+        ).rows[0],
+      );
 
       await role(db, null);
 
@@ -581,11 +597,16 @@ describe.skipIf(!ADMIN_URL)(
     async function status(donationId: string) {
       await role(db, null);
 
-      return (
-        await db.query("SELECT status FROM public.donations WHERE id = $1", [
-          donationId,
-        ])
-      ).rows[0].status as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT status FROM public.donations WHERE id = $1",
+              [donationId],
+            )
+          ).rows[0],
+        ).status,
+      );
     }
 
     it("the sweep answers not_due for an unpaid gift begun seven days less a minute ago and leaves it pending, and abandons one begun seven days and a minute ago", () =>
@@ -625,7 +646,7 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error(`check refused: ${a.code} ${a.message}`);
           }
 
-          return a.rows[0]!.r as Outcome;
+          return readCommand(a.rows[0]);
         };
 
         await expect(check(DAY - 1)).resolves.toMatchObject({

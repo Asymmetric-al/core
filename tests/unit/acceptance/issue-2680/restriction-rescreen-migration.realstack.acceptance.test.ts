@@ -18,6 +18,12 @@ import { insertRelease } from "./public-admission-fixture";
 
 import type { ReleaseWorld } from "../../../e2e/helpers/public-release";
 import type pg from "pg";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const SUFFIX = "_wp7_restriction_rescreen_linear";
 
@@ -145,12 +151,14 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         )
       ).rows[0];
 
-      const fund = (
-        await db.query(
-          "insert into public.funds (tenant_id,legal_entity_id,name,fund_kind,is_active,public_visibility,missionary_id) values ($1,$2,'Field team','missionary',true,'direct_link_only',$3) returning id",
-          [world.tenant, entity, worker],
-        )
-      ).rows[0].id;
+      const fund = readRowId(
+        (
+          await db.query(
+            "insert into public.funds (tenant_id,legal_entity_id,name,fund_kind,is_active,public_visibility,missionary_id) values ($1,$2,'Field team','missionary',true,'direct_link_only',$3) returning id",
+            [world.tenant, entity, worker],
+          )
+        ).rows[0],
+      );
 
       const directFund = await add(
         "/the-fund",
@@ -287,12 +295,17 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 0);
 
-      const worker = (
-        await db.query(
-          "select ministry_assignment_id from public.site_releases where id=$1",
-          [world.releases.restrict],
-        )
-      ).rows[0].ministry_assignment_id;
+      const worker = readText(
+        readColumn(
+          (
+            await db.query(
+              "select ministry_assignment_id from public.site_releases where id=$1",
+              [world.releases.restrict],
+            )
+          ).rows[0],
+          "ministry_assignment_id",
+        ),
+      );
 
       await withdrawPath(db, world, "/");
       await restrictWorker(db, world);
@@ -348,21 +361,25 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         active: boolean,
         visibility: "listed" | "hidden",
       ) => {
-        const site = (
-          await db.query<{ id: string }>(
-            "insert into public.sites (tenant_id, name) values ($1,$2) returning id",
-            [world.tenant, name],
-          )
-        ).rows[0]!.id;
+        const site = readRequiredRow(
+          (
+            await db.query<{ id: string }>(
+              "insert into public.sites (tenant_id, name) values ($1,$2) returning id",
+              [world.tenant, name],
+            )
+          ).rows[0],
+        ).id;
 
-        const fund = (
-          await db.query<{ id: string }>(
-            `insert into public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, public_visibility)
+        const fund = readRequiredRow(
+          (
+            await db.query<{ id: string }>(
+              `insert into public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, public_visibility)
            select tenant_id, legal_entity_id, $2, 'organization', $3, $4
            from public.funds where id = $1 returning id`,
-            [giving.funds.A1, name, active, visibility],
-          )
-        ).rows[0]!.id;
+              [giving.funds.A1, name, active, visibility],
+            )
+          ).rows[0],
+        ).id;
 
         await add("/", {}, { site, subject: { kind: "project", fund } });
 

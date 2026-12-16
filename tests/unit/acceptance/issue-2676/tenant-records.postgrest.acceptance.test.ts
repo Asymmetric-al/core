@@ -39,7 +39,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     }
 
-    beforeAll(async () => {
+    async function prepareTenantRecords() {
       if (
         !url ||
         !database ||
@@ -100,9 +100,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareTenantRecords);
+
+    async function cleanUpTenantRecords() {
       try {
         if (db) {
           await db.query("begin");
@@ -142,7 +144,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).toBe(true);
         }
       }
-    });
+    }
+
+    afterAll(cleanUpTenantRecords);
 
     it.each([
       ["donations", "fund:funds(id),missionary:missionaries(id)"],

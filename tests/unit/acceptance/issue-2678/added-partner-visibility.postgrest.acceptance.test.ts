@@ -24,6 +24,7 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import { readOptionalColumn } from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
 
@@ -229,7 +230,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       };
     }
 
-    beforeAll(async () => {
+    async function preparePartnerFixture() {
       if (
         !url ||
         !database ||
@@ -313,9 +314,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(preparePartnerFixture);
+
+    async function cleanUpPartnerFixture() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
 
@@ -359,7 +362,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpPartnerFixture);
 
     it("the adding missionary adds a partner with a name and a phone and no e-mail and sees it named: its name and phone, no e-mail, not anonymous; tags, a logged activity and an edit without an e-mail succeed, and the e-mail stays empty (F7 item 1, F1 rule 7, F17 case 2; red: the route requires an e-mail, the row reads Anonymous partner with 404 on every write, and the edit requires an e-mail)", async () => {
       const response = await addPartner(
@@ -418,12 +423,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const { donorId } = (await response.json()) as { donorId: string };
 
       const stored = async () =>
-        (
-          await db.query(
-            "select preferred_contact from public.donors where id = $1",
-            [donorId],
-          )
-        ).rows[0]?.preferred_contact;
+        readOptionalColumn(
+          (
+            await db.query(
+              "select preferred_contact from public.donors where id = $1",
+              [donorId],
+            )
+          ).rows[0],
+          "preferred_contact",
+        );
 
       await expect(stored()).resolves.toBeNull();
 

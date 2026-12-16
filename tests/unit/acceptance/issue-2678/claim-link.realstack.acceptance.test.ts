@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, keepAs } from "./harness";
+import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -63,19 +64,29 @@ describe.skipIf(!ADMIN_URL)(
         id[tenant],
       ]);
 
-      const party = (
-        await db.query(
-          "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
-          [id[tenant], email],
-        )
-      ).rows[0].p as string;
+      const party = readText(
+        readColumn(
+          (
+            await db.query(
+              "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
+              [id[tenant], email],
+            )
+          ).rows[0],
+          "p",
+        ),
+      );
 
-      id[k] = (
-        await db.query(
-          "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
-          [id[tenant], party, email],
-        )
-      ).rows[0].d as string;
+      id[k] = readText(
+        readColumn(
+          (
+            await db.query(
+              "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
+              [id[tenant], party, email],
+            )
+          ).rows[0],
+          "d",
+        ),
+      );
       await db.query("select set_config('app.current_tenant_id', '', true)");
     }
 
@@ -161,12 +172,14 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'E', 'US', 'usd', 'E')",
           [id[t]],
         );
-        id[`S${t}`] = (
-          await db.query(
-            "insert into public.sites (tenant_id, name, is_default, primary_domain) values ($1, 'Claim link Site', true, $2) returning id",
-            [id[t], `claim-link-${id[t]}.give.example.test`],
-          )
-        ).rows[0].id as string;
+        id[`S${t}`] = readRowId(
+          (
+            await db.query(
+              "insert into public.sites (tenant_id, name, is_default, primary_domain) values ($1, 'Claim link Site', true, $2) returning id",
+              [id[t], `claim-link-${id[t]}.give.example.test`],
+            )
+          ).rows[0],
+        );
       }
 
       await db.query(
@@ -469,11 +482,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a claim's token lives one hour, the longest a link may live", async () => {
       expect(
-        (
-          await db.query(
-            "select extract(epoch from private.account_claim_token_lifetime())::int as s",
-          )
-        ).rows[0].s,
+        readColumn(
+          (
+            await db.query(
+              "select extract(epoch from private.account_claim_token_lifetime())::int as s",
+            )
+          ).rows[0],
+          "s",
+        ),
       ).toBe(3600);
     });
   },

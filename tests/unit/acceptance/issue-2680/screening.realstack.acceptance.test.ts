@@ -17,6 +17,7 @@ import {
   createProviderSession,
   fixtureSessionId,
 } from "../shared/provider-session";
+import { readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -455,8 +456,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const pidOf = async (client: Client) =>
       Number(
-        (await client.query("select pg_catalog.pg_backend_pid() as pid"))
-          .rows[0].pid,
+        readColumn(
+          (await client.query("select pg_catalog.pg_backend_pid() as pid"))
+            .rows[0],
+          "pid",
+        ),
       );
 
     const blockedOrDone = async (
@@ -1242,12 +1246,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const auditCount = async () =>
           Number(
-            (
-              await db.query(
-                "select count(*)::int as n from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn' and details->>'doc_id' = $2",
-                [id.TA, doc],
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn' and details->>'doc_id' = $2",
+                  [id.TA, doc],
+                )
+              ).rows[0],
+              "n",
+            ),
           );
 
         const stale = await runAs(dev, withdrawSql, [
@@ -2174,12 +2181,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(withdrawn.ok, withdrawn.message).toBe(true);
         manualRevision = Number(
-          (
-            await sessA.query(
-              "select head_revision from public.site_release_heads where tenant_id = $1 and doc_id = $2",
-              [id.TA, doc],
-            )
-          ).rows[0].head_revision,
+          readColumn(
+            (
+              await sessA.query(
+                "select head_revision from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+                [id.TA, doc],
+              )
+            ).rows[0],
+            "head_revision",
+          ),
         );
 
         await sessB.query("begin");

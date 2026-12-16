@@ -28,6 +28,7 @@ import { expectSecondDonorRefused } from "../shared/donor-party";
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import { readRowId } from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
 
@@ -188,7 +189,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       }) as unknown as RequestSessionClient;
 
-    beforeAll(async () => {
+    async function prepareDonors() {
       if (
         !url ||
         !database ||
@@ -337,9 +338,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareDonors);
+
+    async function cleanUpDonors() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
 
@@ -384,7 +387,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpDonors);
 
     async function readAll(who: Person, tenant = TA) {
       s.auth = auth(who, tenant);
@@ -536,17 +541,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [TA, k.dLA, "2007-02-01"],
       );
 
-      const sorted = ids.rows.map((row) => row.id as string).sort();
+      const sorted = ids.rows.map((row) => readRowId(row)).sort();
 
       const first = sorted[0]!;
       const last = sorted.at(-1)!;
 
-      const late = (
-        await db.query(
-          "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,100,'usd','processing','2007-12-31') RETURNING id",
-          [TA, k.dLA],
-        )
-      ).rows[0].id;
+      const late = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,100,'usd','processing','2007-12-31') RETURNING id",
+            [TA, k.dLA],
+          )
+        ).rows[0],
+      );
 
       const transport = globalThis.fetch;
       let committed = false;

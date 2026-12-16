@@ -1,8 +1,10 @@
+import { z } from "zod";
+import { readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
@@ -111,11 +113,15 @@ function request(method: string, path: string, body?: unknown) {
   });
 }
 
+const missionaryProfile = z.looseObject({
+  missionary: z.looseObject({ id: z.string() }),
+});
+
 async function json(response: Response, status: number) {
-  const body = await response.json();
+  const body: unknown = await response.json();
   expect(response.status, JSON.stringify(body)).toBe(status);
 
-  return body;
+  return z.looseObject({}).parse(body);
 }
 
 describe.skipIf(!configured)(
@@ -146,7 +152,7 @@ describe.skipIf(!configured)(
       });
 
       expect(created.ok, `Auth user create: ${created.status}`).toBe(true);
-      const { id } = (await created.json()) as { id: string };
+      const { id } = z.object({ id: z.string() }).parse(await created.json());
 
       const signedIn = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
@@ -159,9 +165,9 @@ describe.skipIf(!configured)(
 
       expect(signedIn.ok, `Auth sign-in: ${signedIn.status}`).toBe(true);
 
-      const { access_token: token } = (await signedIn.json()) as {
-        access_token: string;
-      };
+      const { access_token: token } = z
+        .object({ access_token: z.string() })
+        .parse(await signedIn.json());
 
       tokens.set(id, token);
 
@@ -332,9 +338,17 @@ describe.skipIf(!configured)(
                 200,
               );
 
-              expect(body.task.donor?.id ?? null).toBe(body.task.donor_id);
+              const moved = z
+                .looseObject({
+                  donor: z.looseObject({ id: z.string() }).nullish(),
+                  donor_id: z.string().nullable(),
+                  title: z.string(),
+                })
+                .parse(body.task);
 
-              return body.task;
+              expect(moved.donor?.id ?? null).toBe(moved.donor_id);
+
+              return moved;
             },
             movedUser.id,
           );
@@ -369,7 +383,7 @@ describe.skipIf(!configured)(
         );
         await db.query(
           "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
-          [org.donor, newOwner, newWorker.rows[0]!.id],
+          [org.donor, newOwner, readRow(newWorker.rows[0]).id],
         );
         const path = "/api/missionary/tasks";
         expect(
@@ -428,7 +442,8 @@ describe.skipIf(!configured)(
         expect(listed.tasks).toMatchObject([
           { id: org.task, donor: { id: org.donor, name: org.donor } },
         ]);
-        const foreign = orgs.find((other) => other.tenant !== org.tenant)!;
+        const foreign = orgs.find((other) => other.tenant !== org.tenant);
+        assert.isDefined(foreign);
         expect(
           (
             await json(
@@ -490,18 +505,22 @@ describe.skipIf(!configured)(
           ).missionaries,
         ).toMatchObject([{ id: org.missionary, profile: { id: person } }]);
         expect(
-          (await json(await profile.GET(request("GET", "/api/profile")), 200))
-            .profile.missionary.id,
+          missionaryProfile.parse(
+            (await json(await profile.GET(request("GET", "/api/profile")), 200))
+              .profile,
+          ).missionary.id,
         ).toBe(org.missionary);
         expect(
-          (
-            await json(
-              await profile.PATCH(
-                request("PATCH", "/api/profile", { location: org.tenant }),
-              ),
-              200,
-            )
-          ).profile.missionary,
+          missionaryProfile.parse(
+            (
+              await json(
+                await profile.PATCH(
+                  request("PATCH", "/api/profile", { location: org.tenant }),
+                ),
+                200,
+              )
+            ).profile,
+          ).missionary,
         ).toMatchObject({ id: org.missionary, location: org.tenant });
 
         const activity = () =>
@@ -537,14 +556,19 @@ describe.skipIf(!configured)(
         });
         const taskPath = "/api/missionary/tasks";
 
-        const created = (
-          await json(
-            await tasks.POST(
-              request("POST", taskPath, { title: "Call", donor_id: org.donor }),
-            ),
-            201,
-          )
-        ).task;
+        const created = z.looseObject({ id: z.string() }).parse(
+          (
+            await json(
+              await tasks.POST(
+                request("POST", taskPath, {
+                  title: "Call",
+                  donor_id: org.donor,
+                }),
+              ),
+              201,
+            )
+          ).task,
+        );
 
         expect(created).toMatchObject({
           title: "Call",

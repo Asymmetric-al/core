@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { fixtureSessionId } from "../shared/provider-session";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
 
@@ -237,7 +238,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(res.rows).toHaveLength(1);
 
-      return res.rows[0]!.updated_at;
+      return readRequiredRow(res.rows[0]).updated_at;
     }
 
     async function acceptInvitation(
@@ -541,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          stillIssued.rows[0]!.status,
+          readRequiredRow(stillIssued.rows[0]).status,
           "sub-role change retaining is_tenant_admin must not falsely revoke open invitations",
         ).toBe("issued");
 
@@ -568,12 +569,14 @@ describe.skipIf(!ADMIN_URL)(
           revokeFirstOfTwo.message ?? "",
         ).toBeNull();
         expect(
-          (
-            await db.query<{ status: string }>(
-              "select status from public.membership_invitations where id = $1",
-              [inviteRetainedSubrole.invitation_id],
-            )
-          ).rows[0]!.status,
+          readRequiredRow(
+            (
+              await db.query<{ status: string }>(
+                "select status from public.membership_invitations where id = $1",
+                [inviteRetainedSubrole.invitation_id],
+              )
+            ).rows[0],
+          ).status,
           "multi-row admin safety: second live admin row keeps open invitation issued",
         ).toBe("issued");
 
@@ -608,7 +611,7 @@ describe.skipIf(!ADMIN_URL)(
           revoked_by: i.adminB,
           revocation_reason: ADMIN_LOSS_REASON,
         });
-        expect(afterDemote.rows[0]!.revoked_at).not.toBeNull();
+        expect(readRequiredRow(afterDemote.rows[0]).revoked_at).not.toBeNull();
 
         const demoteAudit = await db.query<{
           details: Record<string, unknown>;
@@ -618,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(demoteAudit.rows).toHaveLength(1);
-        expect(demoteAudit.rows[0]!.details).toMatchObject({
+        expect(readRequiredRow(demoteAudit.rows[0]).details).toMatchObject({
           reason: ADMIN_LOSS_REASON,
           automatic: true,
           trigger_cause: "admin_role_removed",
@@ -699,7 +702,7 @@ describe.skipIf(!ADMIN_URL)(
           revoked_by: null,
           revocation_reason: ACCOUNT_REMOVED_REASON,
         });
-        expect(row.rows[0]!.revoked_at).not.toBeNull();
+        expect(readRequiredRow(row.rows[0]).revoked_at).not.toBeNull();
 
         const audits = await db.query<{
           user_id: string | null;
@@ -710,8 +713,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(audits.rows).toHaveLength(1);
-        expect(audits.rows[0]!.user_id).toBeNull();
-        expect(audits.rows[0]!.details).toMatchObject({
+        expect(readRequiredRow(audits.rows[0]).user_id).toBeNull();
+        expect(readRequiredRow(audits.rows[0]).details).toMatchObject({
           reason: ACCOUNT_REMOVED_REASON,
           automatic: true,
           trigger_cause: "issuer_account_deleted",
@@ -769,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(setNullAudits.rows).toHaveLength(1);
-        expect(setNullAudits.rows[0]!.details).toMatchObject({
+        expect(readRequiredRow(setNullAudits.rows[0]).details).toMatchObject({
           reason: ACCOUNT_REMOVED_REASON,
           automatic: true,
           trigger_cause: "issuer_account_deleted",

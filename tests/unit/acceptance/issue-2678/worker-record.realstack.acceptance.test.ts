@@ -25,6 +25,11 @@ import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  readBoolean,
+  readColumn,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -428,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await audits(id.pK);
         const result = await reveal(admin, id.pK, "  Field visit\u00A0check ");
         expect(result.code, result.message).toBeNull();
-        expect(result.rows[0]!.r).toEqual({
+        expect(readColumn(result.rows[0], "r")).toEqual({
           party_id: id.pK,
           legal_name: "Legal Kestrel",
           real_country: "Country Kestrel",
@@ -454,12 +459,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const count = async () =>
           Number(
-            (
-              await db.query(
-                "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
-                [[id.TA, id.TB]],
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
           );
 
         const start = await count();
@@ -525,11 +533,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("read_party_restricted has no signed-in grantee: every caller, the administrator included, is refused (R2B-Q1)", async () => {
       expect(
-        (
-          await db.query(
-            "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
-          )
-        ).rows[0].x,
+        readColumn(
+          (
+            await db.query(
+              "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
+            )
+          ).rows[0],
+          "x",
+        ),
       ).toBe(false);
 
       for (const who of [admin, plain, adminB, donor]) {
@@ -638,11 +649,14 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (
-          await db.query(
-            "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
-          )
-        ).rows[0].oid,
+        readColumn(
+          (
+            await db.query(
+              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+            )
+          ).rows[0],
+          "oid",
+        ),
       ).toBeNull();
       expect(
         (
@@ -677,12 +691,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const partyRow = async (party: string) =>
-      (
-        await db.query(
-          "select security_level, public_alias, do_not_publish from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select security_level, public_alias, do_not_publish from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
 
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
@@ -698,12 +714,15 @@ describe.skipIf(!ADMIN_URL)(
       for (const alias of BLANK_ALIASES) {
         expect(normalizesToNothing(alias), codePoints(alias)).toBe(true);
         expect(
-          (
-            await db.query(
-              "select private.normalize_safety_text($1) is null as blank",
-              [alias],
-            )
-          ).rows[0].blank,
+          readColumn(
+            (
+              await db.query(
+                "select private.normalize_safety_text($1) is null as blank",
+                [alias],
+              )
+            ).rows[0],
+            "blank",
+          ),
           codePoints(alias),
         ).toBe(true);
       }
@@ -791,7 +810,7 @@ describe.skipIf(!ADMIN_URL)(
               "select details->'alias_changed' as changed from public.audit_logs where resource_id = $1 and action = 'worker_publication_restricted' and details->>'reason' = 'audit (e)' order by created_at, id",
               [id.pS],
             )
-          ).rows.map((r) => r.changed as boolean),
+          ).rows.map((r) => readBoolean(readColumn(r, "changed"))),
         ).toEqual(BLANK_ALIASES.map(() => false));
       }));
   },
@@ -831,7 +850,7 @@ describe.skipIf(!ADMIN_URL)(
     const committed = async () =>
       (await db.query(COMMITTED)).rows[0].committed as boolean;
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
       const version = path.basename(file).slice(0, 14);
       const target = new URL(ADMIN_URL);
@@ -857,7 +876,9 @@ describe.skipIf(!ADMIN_URL)(
 
       db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {

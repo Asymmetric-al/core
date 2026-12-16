@@ -182,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows[0]!.r as Record<string, unknown>;
+      return readCommand(result.rows[0]);
     }
 
     async function disputeEvent(f: Posted, id: string, status: string) {
@@ -394,16 +394,18 @@ describe.skipIf(!ADMIN_URL)(
       const digest: Record<string, string> = {};
 
       for (const table of [...tables, "public.tenants"]) {
-        const row = (
-          await db.query(
-            `SELECT count(*)::int AS n,
+        const row = readRow(
+          (
+            await db.query(
+              `SELECT count(*)::int AS n,
                     md5(coalesce(string_agg(t::text || '@' || t.xmin::text, '|' ORDER BY t::text), '')) AS d
                FROM ${table} AS t WHERE ${table === "public.tenants" ? "t.id" : "t.tenant_id"}=$1`,
-            [tenant],
-          )
-        ).rows[0];
+              [tenant],
+            )
+          ).rows[0],
+        );
 
-        digest[table] = `${row.n}:${row.d}`;
+        digest[table] = `${readInteger(row.n)}:${readText(row.d)}`;
       }
 
       expect(digest["public.posted_gifts"]).toMatch(/^1:/);

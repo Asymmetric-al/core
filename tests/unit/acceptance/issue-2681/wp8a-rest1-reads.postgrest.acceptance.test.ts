@@ -229,15 +229,22 @@ describe.skipIf(!ready)(
     beforeAll(async () => {
       await db.connect();
       fx = await commit(() => seedTwoTenants(db));
-      logins.alice = await signedIn("alice");
-      logins.bee = await signedIn("bee");
-      logins.carol = await signedIn("carol");
-      logins.missionary = await signedIn("missionary");
-      logins.staffer = await signedIn("staffer");
-      logins.finance = await signedIn("finance");
-      logins.financeB = await signedIn("finance-b");
+      const aliceLogin = await signedIn("alice");
+      const beeLogin = await signedIn("bee");
+      const carolLogin = await signedIn("carol");
+      const missionaryLogin = await signedIn("missionary");
+      const stafferLogin = await signedIn("staffer");
+      const financeLogin = await signedIn("finance");
+      const financeBLogin = await signedIn("finance-b");
+      logins.alice = aliceLogin;
+      logins.bee = beeLogin;
+      logins.carol = carolLogin;
+      logins.missionary = missionaryLogin;
+      logins.staffer = stafferLogin;
+      logins.finance = financeLogin;
+      logins.financeB = financeBLogin;
       await commit(async () => {
-        ids.login = logins.alice!.id;
+        ids.login = aliceLogin.id;
         ids.aliceEmail = `rest1-reads-donor-${randomUUID().slice(0, 8)}@example.test`;
         ids.party = await linkedParty(ids.login, "Pat Linked");
         assignments.alice = await membership(ids.login, "donor");
@@ -261,7 +268,7 @@ describe.skipIf(!ready)(
 
         const actor = {
           user: ids.login,
-          email: logins.alice!.email,
+          email: aliceLogin.email,
           confirmed: true,
         };
 
@@ -333,8 +340,8 @@ describe.skipIf(!ready)(
         ids.attributed = attributed.donationId;
         await pay(db, attributed);
 
-        ids.bee = logins.bee!.id;
-        const beeEmail = logins.bee!.email;
+        ids.bee = beeLogin.id;
+        const beeEmail = beeLogin.email;
         const beeParty = await linkedParty(ids.bee, "Bee Giver");
         assignments.bee = await membership(ids.bee, "donor");
         ids.beeDonor = readRowId(
@@ -384,7 +391,7 @@ describe.skipIf(!ready)(
         );
 
         const missionaryParty = await linkedParty(
-          logins.missionary!.id,
+          missionaryLogin.id,
           "Missionary Login",
         );
 
@@ -392,17 +399,12 @@ describe.skipIf(!ready)(
           (
             await db.query(
               "INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id) VALUES ($1, $2, $3, $4) RETURNING id",
-              [
-                fx.A.tenant,
-                fx.A.entity,
-                missionaryParty,
-                logins.missionary!.id,
-              ],
+              [fx.A.tenant, fx.A.entity, missionaryParty, missionaryLogin.id],
             )
           ).rows[0],
         );
         assignments.missionary = await membership(
-          logins.missionary!.id,
+          missionaryLogin.id,
           "missionary",
         );
         ids.received = readRowId(
@@ -414,23 +416,23 @@ describe.skipIf(!ready)(
           ).rows[0],
         );
         assignments.staffer = await membership(
-          logins.staffer!.id,
+          stafferLogin.id,
           "staff",
           "development",
         );
         assignments.finance = await membership(
-          logins.finance!.id,
+          financeLogin.id,
           "staff",
           "finance",
         );
         assignments.financeB = await membership(
-          logins.financeB!.id,
+          financeBLogin.id,
           "staff",
           "finance",
           fx.B.tenant,
         );
 
-        ids.carol = logins.carol!.id;
+        ids.carol = carolLogin.id;
         const carolParty = await linkedParty(ids.carol, "Carol Many");
         assignments.carol = await membership(ids.carol, "donor");
         ids.carolDonor = readRowId(
@@ -449,7 +451,7 @@ describe.skipIf(!ready)(
              FROM generate_series(1, 251) AS g`,
           [fx.A.tenant, ids.carolDonor, fx.A.fund],
         );
-        const carolEmail = logins.carol!.email;
+        const carolEmail = carolLogin.email;
 
         const carolLine = await giftIntake(db, fx.A, {
           actor: { user: ids.carol, email: carolEmail, confirmed: true },

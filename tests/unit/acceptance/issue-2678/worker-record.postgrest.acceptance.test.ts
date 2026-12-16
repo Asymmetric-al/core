@@ -53,6 +53,14 @@ import type * as InvitationLinkModule from "../../../../packages/api/src/auth/in
 import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
 import type pg from "pg";
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
 
@@ -277,13 +285,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect.arrayContaining([id.wU, id.wK, id.wV, id.wR, id.wC]),
       );
       expect(Object.keys(before)).not.toContain(id.wZ);
-      expect(before[id.wU!]).toMatchObject({
+      expect(before[id.wU]).toMatchObject({
         securityLevelSource: "unreviewed_default",
         hasLegalIdentity: false,
       });
-      expect(before[id.wK!]).toMatchObject({ hasLegalIdentity: true });
+      expect(before[id.wK]).toMatchObject({ hasLegalIdentity: true });
       await expect(count(who)).resolves.toBe(1);
-      const k = await answer(await record(who, id.wK!), 200);
+      const k = await answer(await record(who, id.wK), 200);
       expect(k.worker).toMatchObject({
         assignmentId: id.wK,
         partyId: id.pK,
@@ -291,7 +299,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       const confirmed = await answer(
-        await command(who, "confirm", id.wU!, {
+        await command(who, "confirm", id.wU, {
           level: "standard",
           reason: "Reviewed with the field director",
         }),
@@ -303,12 +311,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         securityLevelSource: "manual",
       });
       await expect(count(who)).resolves.toBe(0);
-      expect((await directory(who))[id.wU!]).toMatchObject({
+      expect((await directory(who))[id.wU]).toMatchObject({
         securityLevelSource: "manual",
       });
       await expect(
         answer(
-          await command(who, "confirm", id.wU!, {
+          await command(who, "confirm", id.wU, {
             level: "standard",
             reason: "Again",
           }),
@@ -320,7 +328,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       const restricted = await answer(
-        await command(who, "restrict", id.wK!, {
+        await command(who, "restrict", id.wK, {
           level: "restricted",
           alias: "Heron",
           reason: "Field security",
@@ -334,7 +342,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       const lifted = await answer(
-        await command(who, "lift", id.wK!, {
+        await command(who, "lift", id.wK, {
           level: "standard",
           reason: "Back home",
         }),
@@ -347,7 +355,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       const keptAlias = await answer(
-        await command(who, "restrict", id.wV!, {
+        await command(who, "restrict", id.wV, {
           doNotPublish: true,
           reason: "Hold publishing",
         }),
@@ -360,10 +368,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         securityLevel: "restricted",
       });
 
-      await expect(reveals(id.pK!)).resolves.toEqual([]);
+      await expect(reveals(id.pK)).resolves.toEqual([]);
 
       const revealed = await answer(
-        await command(who, "reveal", id.wK!, { reason: "Visa paperwork" }),
+        await command(who, "reveal", id.wK, { reason: "Visa paperwork" }),
         200,
       );
 
@@ -372,7 +380,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         realCountry: "Country Kestrel",
         preciseLocation: "Place Kestrel",
       });
-      const audit = await reveals(id.pK!);
+      const audit = await reveals(id.pK);
       expect(audit).toEqual([
         { details: { reason: "Visa paperwork", assignment_id: id.mA } },
       ]);
@@ -387,11 +395,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(row.hasLegalIdentity).toBeNull();
       }
 
-      const k = await answer(await record(who, id.wK!), 200);
+      const k = await answer(await record(who, id.wK), 200);
       expect((k.worker as Record<string, unknown>).hasLegalIdentity).toBeNull();
       await expect(count(who)).resolves.toBeTypeOf("number");
       const state = await parties();
-      const revealedBefore = (await reveals(id.pK!)).length;
+      const revealedBefore = (await reveals(id.pK)).length;
 
       for (const [name, body] of [
         ["restrict", { level: "high_risk", alias: "Owl", reason: "x" }],
@@ -400,7 +408,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["reveal", { reason: "x" }],
       ] as const) {
         const refused = await answer(
-          await command(who, name, id.wK!, body),
+          await command(who, name, id.wK, body),
           403,
         );
 
@@ -412,7 +420,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       await expect(parties()).resolves.toEqual(state);
-      await expect(reveals(id.pK!)).resolves.toHaveLength(revealedBefore);
+      await expect(reveals(id.pK)).resolves.toHaveLength(revealedBefore);
       seen.push(rows, k);
     });
 
@@ -422,13 +430,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(Object.keys(await directory(who))).toEqual([id.wZ]);
 
       for (const response of [
-        await record(who, id.wK!),
-        await command(who, "restrict", id.wK!, {
+        await record(who, id.wK),
+        await command(who, "restrict", id.wK, {
           level: "high_risk",
           alias: "Owl",
           reason: "x",
         }),
-        await command(who, "reveal", id.wK!, { reason: "x" }),
+        await command(who, "reveal", id.wK, { reason: "x" }),
       ]) {
         await expect(answer(response, 404)).resolves.toMatchObject({
           error: "Worker not found.",
@@ -450,8 +458,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       s.auth = { isAuthenticated: false, memberships: [] };
 
       for (const response of [
-        await record(null, id.wK!),
-        await command(null, "reveal", id.wK!, { reason: "x" }),
+        await record(null, id.wK),
+        await command(null, "reveal", id.wK, { reason: "x" }),
       ]) {
         const refused = await answer(response, 401);
         expect(refused).toEqual({
@@ -462,7 +470,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       as("D");
-      const staffOnly = await answer(await record("D", id.wK!), 403);
+      const staffOnly = await answer(await record("D", id.wK), 403);
       expect(staffOnly.error).toBe("Forbidden: requires a staff membership");
       expect(staffOnly.code).toBeUndefined();
       const who = as("A");
@@ -470,58 +478,58 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const cases: [Command, string, unknown, number, string, string?][] = [
         ["reveal", "not-a-uuid", { reason: "x" }, 404, "NOT_FOUND"],
         ["reveal", randomUUID(), { reason: "x" }, 404, "NOT_FOUND"],
-        ["reveal", id.wU!, { reason: "x" }, 404, "NO_IDENTITY"],
+        ["reveal", id.wU, { reason: "x" }, 404, "NO_IDENTITY"],
         [
           "restrict",
-          id.wK!,
+          id.wK,
           { level: "high_risk", reason: "  " },
           400,
           "REASON_REQUIRED",
         ],
         [
           "restrict",
-          id.wK!,
+          id.wK,
           { level: "high_risk", reason: "\u200B\u2060" },
           400,
           "REASON_REQUIRED",
         ],
-        ["restrict", id.wK!, { reason: "x" }, 400, "NOTHING_TO_CHANGE"],
+        ["restrict", id.wK, { reason: "x" }, 400, "NOTHING_TO_CHANGE"],
         [
           "lift",
-          id.wK!,
+          id.wK,
           { level: "high_risk", reason: "x" },
           409,
           "LEVEL_CHANGED",
         ],
         [
           "restrict",
-          id.wV!,
+          id.wV,
           { level: "sensitive", reason: "x" },
           409,
           "LEVEL_CHANGED",
         ],
         [
           "restrict",
-          id.wU!,
+          id.wU,
           { level: "restricted", reason: "x" },
           400,
           "ALIAS_REQUIRED",
         ],
         [
           "restrict",
-          id.wK!,
+          id.wK,
           { level: "restricted", alias: "legal kestrel", reason: "x" },
           400,
           "ALIAS_IS_LEGAL_NAME",
         ],
         [
           "restrict",
-          id.wK!,
+          id.wK,
           { level: "high_risk", alias: "Owl", reason: "x", tenantId: TB },
           400,
           "INVALID_INPUT",
         ],
-        ["reveal", id.wK!, "x", 415, "INVALID_INPUT", "text/plain"],
+        ["reveal", id.wK, "x", 415, "INVALID_INPUT", "text/plain"],
       ];
 
       const state = await parties();
@@ -541,7 +549,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       await expect(parties()).resolves.toEqual(state);
-      await expect(reveals(id.pU!)).resolves.toEqual([]);
+      await expect(reveals(id.pU)).resolves.toEqual([]);
     });
 
     it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its myDonations read leaves the surfaces. AL-2671 gives a member comment text and display names without commenter login ids)", async () => {
@@ -559,7 +567,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const before = await getComments(
         request("D", "GET", `/api/posts/${id.postR}/comments`),
-        { params: Promise.resolve({ postId: id.postR! }) },
+        { params: Promise.resolve({ postId: id.postR }) },
       );
 
       expect(before.status).toBe(200);
@@ -583,7 +591,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       as("A");
 
       const restricted = await answer(
-        await command("A", "restrict", id.wR!, {
+        await command("A", "restrict", id.wR, {
           level: "restricted",
           alias: "Wren",
           reason: "Field security",
@@ -621,7 +629,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const comments = await getComments(
         request("D", "GET", `/api/posts/${id.postR}/comments`),
-        { params: Promise.resolve({ postId: id.postR! }) },
+        { params: Promise.resolve({ postId: id.postR }) },
       );
 
       const commentsBody = await comments.json();
@@ -695,7 +703,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       as("A");
 
       const lowered = await answer(
-        await command("A", "lift", id.wR!, {
+        await command("A", "lift", id.wR, {
           level: "standard",
           reason: "Back home",
         }),
@@ -711,7 +719,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       as("A");
 
       const updated = await answer(
-        await command("A", "restrict", id.wR!, {
+        await command("A", "restrict", id.wR, {
           doNotPublish: true,
           alias: "\u200B\u2060 \u00A0\uFEFF",
           reason: "Hold publishing",
@@ -729,16 +737,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       as("A");
 
       const disclosed = await answer(
-        await command("A", "reveal", id.wR!, { reason: "Visa paperwork" }),
+        await command("A", "reveal", id.wR, { reason: "Visa paperwork" }),
         200,
       );
 
       expect(disclosed.legalName).toBe("Legal Rowan");
-      const afterReveal = await answer(await record("A", id.wR!), 200);
+      const afterReveal = await answer(await record("A", id.wR), 200);
       expect(afterReveal.worker).toMatchObject({ publicAlias: "Wren" });
 
       const cleared = await answer(
-        await command("A", "lift", id.wR!, {
+        await command("A", "lift", id.wR, {
           clearDoNotPublish: true,
           reason: "Publishing allowed",
         }),
@@ -779,26 +787,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
     const partyRow = async (party: string) =>
-      (
-        await db.query(
-          "select security_level, public_alias, do_not_publish from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select security_level, public_alias, do_not_publish from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
 
     it("A1 (r2b1 last round) (a) an administrator calling restrict_worker_publication through PostgREST, with no route between, with a level and an alias the database reduces to nothing: the level rises and the stored alias stays", async () => {
       for (const alias of BLANK_ALIASES) {
         const label = codePoints(alias);
-        const raised = await restrictRpc(id.pS!, "sensitive", alias, null);
+        const raised = await restrictRpc(id.pS, "sensitive", alias, null);
         expect(raised.status, `${label}: ${JSON.stringify(raised.body)}`).toBe(
           200,
         );
-        await expect(partyRow(id.pS!)).resolves.toEqual({
+        await expect(partyRow(id.pS)).resolves.toEqual({
           security_level: "sensitive",
           public_alias: "Ash",
           do_not_publish: false,
         });
-        const lowered = await liftRpc(id.pS!, "standard", false);
+        const lowered = await liftRpc(id.pS, "standard", false);
         expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
       }
     });
@@ -806,7 +816,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("A1 (b) through PostgREST with only such an alias: 400, 22023 Nothing to change, and the stored alias stays", async () => {
       for (const alias of BLANK_ALIASES) {
         const label = codePoints(alias);
-        const nothing = await restrictRpc(id.pN!, null, alias, null);
+        const nothing = await restrictRpc(id.pN, null, alias, null);
         expect(
           {
             status: nothing.status,
@@ -815,7 +825,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
           label,
         ).toEqual({ status: 400, code: "22023", message: "Nothing to change" });
-        await expect(partyRow(id.pN!)).resolves.toEqual({
+        await expect(partyRow(id.pN)).resolves.toEqual({
           security_level: "standard",
           public_alias: "Ash",
           do_not_publish: false,
@@ -826,22 +836,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("A1 (c) through PostgREST with such an alias and do-not-publish: a restricted worker keeps its stored alias, no 23514", async () => {
       for (const alias of BLANK_ALIASES) {
         const label = codePoints(alias);
-        const kept = await restrictRpc(id.pX!, null, alias, true);
+        const kept = await restrictRpc(id.pX, null, alias, true);
         expect(kept.status, `${label}: ${JSON.stringify(kept.body)}`).toBe(200);
-        await expect(partyRow(id.pX!)).resolves.toEqual({
+        await expect(partyRow(id.pX)).resolves.toEqual({
           security_level: "restricted",
           public_alias: "Elm",
           do_not_publish: true,
         });
-        const cleared = await liftRpc(id.pX!, null, true);
+        const cleared = await liftRpc(id.pX, null, true);
         expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
       }
     });
 
     it("A1 (d) through PostgREST a real alias between invisible characters is stored normalized", async () => {
-      const real = await restrictRpc(id.pY!, null, REAL_ALIAS, null);
+      const real = await restrictRpc(id.pY, null, REAL_ALIAS, null);
       expect(real.status, JSON.stringify(real.body)).toBe(200);
-      await expect(partyRow(id.pY!)).resolves.toEqual({
+      await expect(partyRow(id.pY)).resolves.toEqual({
         security_level: "standard",
         public_alias: "Oak Two",
         do_not_publish: false,
@@ -851,7 +861,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("A1 (e) through PostgREST the audit row of each case (a) records no alias change", async () => {
       for (const alias of BLANK_ALIASES) {
         const raised = await restrictRpc(
-          id.pE!,
+          id.pE,
           "sensitive",
           alias,
           null,
@@ -859,7 +869,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(raised.status, JSON.stringify(raised.body)).toBe(200);
-        const lowered = await liftRpc(id.pE!, "standard", false);
+        const lowered = await liftRpc(id.pE, "standard", false);
         expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
       }
 
@@ -869,7 +879,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "select details->'alias_changed' as changed from public.audit_logs where resource_id = $1 and action = 'worker_publication_restricted' and details->>'reason' = 'audit (e)' order by created_at, id",
             [id.pE],
           )
-        ).rows.map((r) => r.changed as boolean),
+        ).rows.map((r) => readBoolean(readColumn(r, "changed"))),
       ).toEqual(BLANK_ALIASES.map(() => false));
     });
 
@@ -880,7 +890,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           headers: {
             Authorization: `Bearer ${token.A}`,
             "x-asym-tenant": TA,
-            "x-asym-assignment": id.mA!,
+            "x-asym-assignment": id.mA,
           },
         },
       });
@@ -964,19 +974,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     async function newWorker(name: string) {
-      const party = (
-        await db.query(
-          "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, $2, 'standard', 'manual') returning id",
-          [TA, name],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, $2, 'standard', 'manual') returning id",
+            [TA, name],
+          )
+        ).rows[0],
+      );
 
-      const worker = (
-        await db.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, null, $1) returning id",
-          [TA, party],
-        )
-      ).rows[0].id as string;
+      const worker = readRowId(
+        (
+          await db.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, null, $1) returning id",
+            [TA, party],
+          )
+        ).rows[0],
+      );
 
       return { party, worker };
     }
@@ -1062,12 +1076,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const email = `invite-${randomUUID()}@example.test`;
 
       const issued = async () =>
-        (
-          await db.query(
-            "select count(*)::int as n from public.membership_invitations where tenant_id=$1 and email=$2",
-            [TA, email],
-          )
-        ).rows[0].n;
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.membership_invitations where tenant_id=$1 and email=$2",
+                [TA, email],
+              )
+            ).rows[0],
+            "n",
+          ),
+        );
 
       await db.query(
         "delete from private.staff_session_proofs where tenant_id=$1 and session_id in (select id from auth.sessions where user_id=$2)",
@@ -1111,17 +1130,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toEqual([{ status: "issued", role: "missionary", party_id: w.party }]);
 
       const issuedCount = async () =>
-        (
-          await db.query(
-            "select count(*)::int n from public.membership_invitations where tenant_id = $1",
-            [TA],
-          )
-        ).rows[0].n as number;
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int n from public.membership_invitations where tenant_id = $1",
+                [TA],
+              )
+            ).rows[0],
+            "n",
+          ),
+        );
 
       const before = await issuedCount();
 
       const refused = await invite(
-        id.wR!,
+        id.wR,
         `r2b1-rowan-${randomUUID()}@example.test`,
       );
 
@@ -1239,7 +1263,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "select status from public.membership_invitations where tenant_id = $1 and party_id = $2",
             [TA, w.party],
           )
-        ).rows.map((r) => r.status as string);
+        ).rows.map((r) => readText(readColumn(r, "status")));
 
       await db.query("begin");
 

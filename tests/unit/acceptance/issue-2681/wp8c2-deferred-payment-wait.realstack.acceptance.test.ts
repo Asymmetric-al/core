@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -121,6 +129,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         expect((await drain(first)).outcome).toBe("needs_review");
         const [parked] = await cases(A);
+        assert.isDefined(parked);
         expect(parked).toMatchObject({
           kind: "unmatched_payment",
           pi,

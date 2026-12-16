@@ -21,7 +21,15 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Side } from "./wp8a-p2r1a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
+
+type SqlValue = string | number | boolean | null;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -92,9 +100,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function guardInsertDonation(
       side: Side,
-      columns: Record<string, unknown>,
+      columns: Record<string, SqlValue>,
     ) {
-      const base: Record<string, unknown> = {
+      const base = {
         tenant_id: side.tenant,
         legal_entity_id: side.entity,
         payment_account_binding_id: side.binding,
@@ -104,8 +112,7 @@ describe.skipIf(!ADMIN_URL)(
         currency: "usd",
       };
 
-      const merged = { ...base, ...columns };
-      const names = Object.keys(merged);
+      const merged = Object.entries({ ...base, ...columns });
       await grant(db, [
         "GRANT INSERT (intake_format, fund_id, missionary_id, donor_id, stripe_payment_intent_id, stripe_charge_id) ON public.donations TO tenant_guard",
       ]);
@@ -113,8 +120,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const r = await attempt(
         db,
-        `INSERT INTO public.donations (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`,
-        names.map((n) => merged[n]),
+        `INSERT INTO public.donations (${merged.map(([name]) => name).join(", ")}) VALUES (${merged.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`,
+        merged.map(([, value]) => value),
       );
 
       await role(db, null);
@@ -125,23 +132,31 @@ describe.skipIf(!ADMIN_URL)(
     const formatOf = async (id: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT intake_format FROM public.donations WHERE id = $1",
-          [id],
-        )
-      ).rows[0]?.intake_format;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT intake_format FROM public.donations WHERE id = $1",
+              [id],
+            )
+          ).rows[0],
+        ).intake_format,
+      );
     };
 
     const kindOf = async (id: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT kind FROM public.donation_saga_outbox WHERE id = $1",
-          [id],
-        )
-      ).rows[0]?.kind;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT kind FROM public.donation_saga_outbox WHERE id = $1",
+              [id],
+            )
+          ).rows[0],
+        ).kind,
+      );
     };
 
     it("A1: postgres inserts are stamped legacy and a service_role legacy insert is refused (D-18, AL-2681 WP8b: 23514 donation_legacy_intake_retired and donation_saga_outbox_legacy_retired), the guard's line-based and provider_request; a differing value is 42501; a changed marker is 23514 for every role (D-18, AL-2681 R2a: the guard's outbox INSERT is now its enqueue's thirteen columns, so this rolled-back test grants the table INSERT to reach the kind rule)", () =>
@@ -310,12 +325,14 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
 
-      const direct = (
-        await db.query(
-          `SELECT m.inherit_option, m.set_option FROM pg_auth_members AS m
+      const direct = readRow(
+        (
+          await db.query(
+            `SELECT m.inherit_option, m.set_option FROM pg_auth_members AS m
             WHERE m.roleid = 'tenant_guard'::regrole AND m.member = 'postgres'::regrole`,
-        )
-      ).rows[0];
+          )
+        ).rows[0],
+      );
 
       expect(direct).toEqual({ inherit_option: false, set_option: true });
       expect(
@@ -339,14 +356,16 @@ describe.skipIf(!ADMIN_URL)(
         const again = await legacySagaGift(db, fx.A.tenant, 5000);
         const third = await legacySagaGift(db, fx.A.tenant, 5000);
 
-        const stored = (
-          await db.query(
-            `SELECT d.intake_format, d.status, o.kind, o.status AS outbox_status, o.donor_id IS NOT NULL AS has_donor
+        const stored = readRow(
+          (
+            await db.query(
+              `SELECT d.intake_format, d.status, o.kind, o.status AS outbox_status, o.donor_id IS NOT NULL AS has_donor
                FROM public.donations AS d JOIN public.donation_saga_outbox AS o ON o.donation_id = d.id
               WHERE d.id = $1`,
-            [first.donation_id],
-          )
-        ).rows[0];
+              [first.donation_id],
+            )
+          ).rows[0],
+        );
 
         expect(stored).toEqual({
           intake_format: "legacy_header",
@@ -358,14 +377,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, "service_role");
 
-        const scanner = (
-          await db.query(
-            `SELECT id FROM public.donation_saga_outbox
+        const scanner = readRows(
+          (
+            await db.query(
+              `SELECT id FROM public.donation_saga_outbox
               WHERE status IN ('pending', 'failed') AND next_attempt_at <= now() AND tenant_id = $1
               ORDER BY next_attempt_at`,
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => readText(r.id));
 
         expect(scanner.sort()).toEqual(
           [first.outbox_id, again.outbox_id, third.outbox_id].sort(),
@@ -432,12 +453,14 @@ describe.skipIf(!ADMIN_URL)(
           [first.donation_id],
         );
 
-        const reconciliation = (
-          await db.query(
-            "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed'",
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+        const reconciliation = readRows(
+          (
+            await db.query(
+              "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => readText(r.id));
 
         expect(reconciliation).toEqual([first.outbox_id]);
 
@@ -510,16 +533,18 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
 
-          const stored = (
-            await db.query(
-              "SELECT status, donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0];
+          const stored = readRow(
+            (
+              await db.query(
+                "SELECT status, donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          );
 
           results.push(
             r.ok
-              ? `${as} ${stored.status} ${stored.donor_id === donors[as]}`
+              ? `${as} ${readText(stored.status)} ${stored.donor_id === donors[as]}`
               : `${as} ${refusal(r)}`,
           );
         }
@@ -535,7 +560,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const donor = await newDonor(fx.A);
 
-        const cases: [string, Record<string, unknown>][] = [
+        const cases: [string, Record<string, SqlValue>][] = [
           ["no entity", { legal_entity_id: null }],
           ["no binding", { payment_account_binding_id: null }],
           ["no account", { provider_account_ref: null }],

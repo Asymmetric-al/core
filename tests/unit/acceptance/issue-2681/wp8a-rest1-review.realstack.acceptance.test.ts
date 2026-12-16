@@ -44,7 +44,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
       await grant(db, SERVICE_REVIEW_GRANTS);
 
       return { fx, fee, gift };

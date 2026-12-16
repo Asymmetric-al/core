@@ -1,5 +1,13 @@
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -25,7 +33,7 @@ import {
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
-import { readRow } from "./postgres-result";
+import { readInteger, readRow, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -131,7 +139,8 @@ describe.skipIf(!ADMIN_URL)(
         const requests: Intake[] = [];
 
         for (let i = 0; i < 30; i += 1) {
-          const status = PROVIDER_STATUSES[i % PROVIDER_STATUSES.length]!;
+          const status = PROVIDER_STATUSES[i % PROVIDER_STATUSES.length];
+          assert.isDefined(status);
           requests.push(
             await requestIn(
               fx,
@@ -143,12 +152,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const statuses = (
-          await db.query(
-            "SELECT DISTINCT status FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY status",
-            [requests.map((r) => r.operationId)],
-          )
-        ).rows.map((r) => r.status);
+        const statuses = readRows(
+          (
+            await db.query(
+              "SELECT DISTINCT status FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY status",
+              [requests.map((r) => r.operationId)],
+            )
+          ).rows,
+        ).map((r) => readText(r.status));
 
         expect(statuses).toEqual([...PROVIDER_STATUSES].sort());
         const legacy = await legacySagaGift(db, fx.A.tenant);
@@ -160,28 +171,32 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const snapshot = async () =>
-          (
-            await db.query(
-              "SELECT id, status, attempt_count, updated_at, lease_expires_at FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY id",
-              [requests.map((r) => r.operationId)],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT id, status, attempt_count, updated_at, lease_expires_at FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY id",
+                [requests.map((r) => r.operationId)],
+              )
+            ).rows,
+          );
 
         const before = await snapshot();
         const ids = new Set(requests.map((r) => r.operationId));
 
         await role(db, "service_role");
 
-        const dueRows = (
-          await db.query(
-            "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
-            [["pending", "failed"]],
-          )
-        ).rows as {
-          id: string;
-          tenant_id: string;
-          attempt_count: number;
-        }[];
+        const dueRows = readRows(
+          (
+            await db.query(
+              "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
+              [["pending", "failed"]],
+            )
+          ).rows,
+        ).map((row) => ({
+          id: readText(row.id),
+          tenant_id: readText(row.tenant_id),
+          attempt_count: readInteger(row.attempt_count),
+        }));
 
         await role(db, null);
 
@@ -194,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 row.tenant_id,
                 row.id,
-                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count ?? 0}`,
+                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count}`,
               ],
             );
           }
@@ -231,12 +246,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(new Set(dropped)).toEqual(new Set(["42883"]));
 
-        const reconciliation = (
-          await db.query(
-            "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed' LIMIT 500",
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+        const reconciliation = readRows(
+          (
+            await db.query(
+              "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed' LIMIT 500",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => readText(r.id));
 
         expect(reconciliation.filter((id) => ids.has(id))).toEqual([]);
         await role(db, null);
@@ -268,15 +285,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(summaries.filter((s) => ids.has(s.subjectId))).toEqual([]);
         await expect(snapshot()).resolves.toEqual(before);
 
-        const target = requests.find((r) => r.side === fx.A)!;
+        const target = requests.find((r) => r.side === fx.A);
+        assert.isDefined(target);
         await role(db, "service_role");
 
         const counts = async () =>
-          (
-            await db.query(
-              "SELECT (SELECT count(*) FROM public.donations)::int AS d, (SELECT count(*) FROM public.donation_saga_outbox)::int AS o, (SELECT count(*) FROM public.audit_logs)::int AS a",
-            )
-          ).rows[0];
+          readRow(
+            (
+              await db.query(
+                "SELECT (SELECT count(*) FROM public.donations)::int AS d, (SELECT count(*) FROM public.donation_saga_outbox)::int AS o, (SELECT count(*) FROM public.audit_logs)::int AS a",
+              )
+            ).rows[0],
+          );
 
         const beforeCounts = await counts();
 
@@ -290,12 +310,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.code).toBe("42883");
         await expect(counts()).resolves.toEqual(beforeCounts);
 
-        const stored = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [target.donationId],
-          )
-        ).rows[0];
+        const stored = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [target.donationId],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         expect(stored.donor_id).toBeNull();
@@ -551,9 +573,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F27: only the guard reads repair cases, opens an anchored case, and writes its staff resolution under tenant isolation", () =>
       inTx(db, async () => {
-        const row = (
-          await db.query(
-            `SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner) AS owner,
+        const row = readRow(
+          (
+            await db.query(
+              `SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner) AS owner,
                     (SELECT string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' ORDER BY a.grantee::regrole::text, a.privilege_type)
                        FROM aclexplode(c.relacl) AS a WHERE a.grantee <> c.relowner) AS grants,
                     (SELECT string_agg(polname || ' ' || polcmd::text || ' ' || polroles::regrole[]::text, ',') FROM pg_policy WHERE polrelid = c.oid) AS policies,
@@ -561,8 +584,9 @@ describe.skipIf(!ADMIN_URL)(
                        FROM pg_attribute AS t CROSS JOIN LATERAL aclexplode(t.attacl) a
                       WHERE t.attrelid = c.oid AND a.grantee<>c.relowner) AS column_grants
                FROM pg_class AS c WHERE c.oid = 'public.payment_repair_cases'::regclass`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(row).toEqual({
           relrowsecurity: true,

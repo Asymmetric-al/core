@@ -26,6 +26,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Intake } from "./wp8a-p2r1a-harness";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -250,12 +251,14 @@ describe.skipIf(!ADMIN_URL)(
         keys.claimed = keysOf(claimed);
         await role(db, null);
 
-        const stored = (
-          await db.query(
-            "SELECT request_params, request_digest, idempotency_key FROM public.donation_saga_outbox WHERE id = $1",
-            [a.operationId],
-          )
-        ).rows[0];
+        const stored = readRow(
+          (
+            await db.query(
+              "SELECT request_params, request_digest, idempotency_key FROM public.donation_saga_outbox WHERE id = $1",
+              [a.operationId],
+            )
+          ).rows[0],
+        );
 
         types.claimed = [
           typeof claimed.lease_expires_at,

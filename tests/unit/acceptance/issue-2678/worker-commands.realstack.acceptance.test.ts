@@ -5,6 +5,14 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readWorkerCounts } from "./fixture-counts";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -34,7 +42,7 @@ async function blockedOrSettled(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readColumn(r.rows[0], "blocked")) {
       return true;
     }
 
@@ -79,12 +87,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function worker(level: string, source: string) {
-      const party = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, 'Worker Fen', $2, $3) returning id",
-          [tenant, level, source],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, 'Worker Fen', $2, $3) returning id",
+            [tenant, level, source],
+          )
+        ).rows[0],
+      );
 
       await admin.query(
         "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
@@ -146,12 +156,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const state = async (party: string) =>
-      (
-        await admin.query(
-          "select security_level, security_level_source from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await admin.query(
+            "select security_level, security_level_source from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
 
     const audits = async (party: string) =>
       (
@@ -159,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           "select action from public.audit_logs where tenant_id = $1 and resource_id = $2 order by created_at, id",
           [tenant, party],
         )
-      ).rows.map((row) => row.action as string);
+      ).rows.map((row) => readText(readColumn(row, "action")));
 
     beforeAll(async () => {
       await admin.connect();
@@ -357,15 +369,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
     const counts = async () =>
-      (
-        await admin.query(
-          `select (select count(*) from public.parties where tenant_id = $1)::int parties,
+      readWorkerCounts(
+        (
+          await admin.query(
+            `select (select count(*) from public.parties where tenant_id = $1)::int parties,
                   (select count(*) from public.missionaries where tenant_id = $1)::int workers,
                   (select count(*) from private.party_restricted where tenant_id = $1)::int identities,
                   (select count(*) from public.audit_logs where tenant_id = $1)::int audits`,
-          [tenant],
-        )
-      ).rows[0];
+            [tenant],
+          )
+        ).rows[0],
+      );
 
     it("create_worker with no level makes one Party and one worker with no login at standard, unreviewed, under the organization's only legal entity, with two audit rows (worker_created and worker_identity_set, written in one transaction at one time), raises the unreviewed signal, answers no legal name, and a confirm at standard clears the signal (red: no create_worker)", async () => {
       const user = await staffLogin();
@@ -416,23 +430,33 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         expect(
-          (
-            await c2.query(
-              "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
-              [party],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await c2.query(
+                  "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
+                  [party],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(1);
         await expect(
           confirm(c2, party, "standard", "unreviewed_default"),
         ).resolves.toMatchObject({ ok: true });
         expect(
-          (
-            await c2.query(
-              "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
-              [party],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await c2.query(
+                  "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
+                  [party],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
         await c2.query("commit");
       } finally {

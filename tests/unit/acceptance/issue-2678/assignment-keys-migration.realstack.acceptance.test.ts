@@ -14,6 +14,7 @@ import {
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 import { reviewLater } from "../issue-2680/later-gate-data";
+import { readBoolean, readColumn } from "../../../fixtures/pg-results";
 
 const SUFFIX = "_wp5_2r3_assignment_keys";
 
@@ -68,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
 
     const committed = async () =>
-      (await db.query(COMMITTED)).rows[0].committed as boolean;
+      readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
 
     const policies = async () =>
       (
@@ -80,7 +81,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0] as { key_rows: number; total: number; digest: string };
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
       const version = path.basename(file).slice(0, 14);
       const target = new URL(ADMIN_URL);
@@ -106,7 +107,9 @@ describe.skipIf(!ADMIN_URL)(
 
       db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {

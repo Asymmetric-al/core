@@ -30,6 +30,13 @@
  * skips, except in the CI `migrate` job, where it fails. Every check runs in
  * its own transaction, rolled back.
  */
+import { z } from "zod";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRows,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -177,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
          'authenticated_admin', $3::text)`,
       [
         tenant,
-        state.rows[0].state_version,
+        readRow(state.rows[0]).state_version,
         people[person],
         people[person],
         role,
@@ -190,21 +197,32 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     safetyControl(person, tenant, role, "emergency_off");
 
   const emergencyIsOff = async () =>
-    (
-      await db.query(
-        "select emergency_off from public.eve_governance_state where id = 'global'",
-      )
-    ).rows[0].emergency_off as boolean;
+    readBoolean(
+      readRow(
+        (
+          await db.query(
+            "select emergency_off from public.eve_governance_state where id = 'global'",
+          )
+        ).rows[0],
+      ).emergency_off,
+    );
 
   async function hold(person: Person, tenant: string) {
     const user = people[person];
 
-    const staffRow = (
-      await db.query(
-        "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
-        [user, tenant],
-      )
-    ).rows[0]?.id as string | undefined;
+    const staffRow = z
+      .string()
+      .optional()
+      .parse(
+        readRows(
+          (
+            await db.query(
+              "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
+              [user, tenant],
+            )
+          ).rows,
+        )[0]?.id,
+      );
 
     const session = await fixtureSessionId(db, "authenticated", user, tenant);
     await db.query("savepoint call");
@@ -251,12 +269,16 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     );
 
   const holds = async (person: Person) =>
-    (
-      await db.query(
-        "select count(*)::int as n from public.eve_retention_holds where set_by_profile_id = $1",
-        [people[person]],
-      )
-    ).rows[0].n as number;
+    readInteger(
+      readRow(
+        (
+          await db.query(
+            "select count(*)::int as n from public.eve_retention_holds where set_by_profile_id = $1",
+            [people[person]],
+          )
+        ).rows[0],
+      ).n,
+    );
 
   describe("emergency off (set_eve_release_safety_control)", () => {
     it.each([
@@ -296,11 +318,13 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("requires a second-factor operator for disable, independent of profile role, and since AL-2681 C refuses clear to everyone on this path", () =>
       tx(async () => {
         const state = async () =>
-          (
-            await db.query(
-              "select state_version::int as version, release_enabled, emergency_off from public.eve_governance_state where id = 'global'",
-            )
-          ).rows[0];
+          readRow(
+            (
+              await db.query(
+                "select state_version::int as version, release_enabled, emergency_off from public.eve_governance_state where id = 'global'",
+              )
+            ).rows[0],
+          );
 
         const session = async (person: Person, aal: string) => {
           await db.query("savepoint operator_session");
@@ -318,11 +342,13 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
               ],
             );
 
-            return (
-              await db.query(
-                "select public.platform_operator_session() as session",
-              )
-            ).rows[0].session;
+            return readRow(
+              (
+                await db.query(
+                  "select public.platform_operator_session() as session",
+                )
+              ).rows[0],
+            ).session;
           } finally {
             await db.query("rollback to savepoint operator_session");
             await db.query("release savepoint operator_session");
@@ -367,7 +393,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             safetyControl("staffProfileFlagged", TA, "super_admin", mode),
           ).resolves.toBeNull();
           await expect(state()).resolves.toEqual({
-            version: before.version + 1,
+            version: readInteger(before.version) + 1,
             release_enabled: false,
             emergency_off: mode === "disable",
           });
@@ -459,12 +485,16 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("requires a listed login for platform budget authority", () =>
       tx(async () => {
         const allowed = async (role: string | null) =>
-          (
-            await db.query(
-              "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
-              [TA, people.platformOwner, role],
-            )
-          ).rows[0].allowed;
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
+                  [TA, people.platformOwner, role],
+                )
+              ).rows[0],
+            ).allowed,
+          );
 
         await expect(allowed("super_admin")).resolves.toBe(false);
         await expect(allowed(null)).resolves.toBe(false);
@@ -808,11 +838,19 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       );
 
     const firstName = async (person: Person) =>
-      (
-        await db.query("select first_name from public.profiles where id = $1", [
-          people[person],
-        ])
-      ).rows[0].first_name as string | null;
+      z
+        .string()
+        .nullable()
+        .parse(
+          readRow(
+            (
+              await db.query(
+                "select first_name from public.profiles where id = $1",
+                [people[person]],
+              )
+            ).rows[0],
+          ).first_name,
+        );
 
     it("edits the profile of a live member whose profile names another tenant", () =>
       tx(async () => {
@@ -866,12 +904,16 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     }
 
     const permitted = async (profile: Person, role: string) =>
-      (
-        await db.query(
-          "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
-          [TA, people[profile], role],
-        )
-      ).rows[0].allowed as boolean;
+      readBoolean(
+        readRow(
+          (
+            await db.query(
+              "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
+              [TA, people[profile], role],
+            )
+          ).rows[0],
+        ).allowed,
+      );
 
     async function launchProfile(profile: Person) {
       await db.query("savepoint launch_profile");
@@ -961,7 +1003,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         ],
       );
 
-      expect(definers.rows.map((r) => r.fn)).toEqual([]);
+      expect(readRows(definers.rows).map((r) => r.fn)).toEqual([]);
 
       const creators = await db.query(
         `select r.grantee

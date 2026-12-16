@@ -23,7 +23,13 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
-import { readRow, readRowId } from "./postgres-result";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -833,12 +839,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       });
       await expect(due(A)).resolves.toBe(false);
 
-      const handedOff = (
-        await db.query(
-          "select l.metadata->>'payment_intent' pi from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' order by 1",
-          [A.tenant],
-        )
-      ).rows.map((r) => r.pi as string);
+      const handedOff = readRows(
+        (
+          await db.query(
+            "select l.metadata->>'payment_intent' pi from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' order by 1",
+            [A.tenant],
+          )
+        ).rows,
+      ).map((r) => readText(r.pi));
 
       expect(handedOff).toHaveLength(27);
       expect(new Set(handedOff).size).toBe(27);
@@ -864,7 +872,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const parked = await tryClaim(db, opId);
       expect(parked.ok, parked.message).toBe(true);
       expect(readRow(parked.rows[0]).r).toMatchObject({ outcome: "parked" });
-      const caseId = (parked.rows[0]!.r as { case_id: string }).case_id;
+      const caseId = readText(readCommand(parked.rows[0]).case_id);
 
       const metadata = (
         await db.query(

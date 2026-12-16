@@ -1,7 +1,23 @@
+import { z } from "zod";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { createClient as createSupabase } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
@@ -161,9 +177,14 @@ describe.skipIf(!READY)(
         [email],
       );
 
-      const row = rows[0] as
-        | { id: string; confirmed: boolean; hash: string }
-        | undefined;
+      const row = z
+        .looseObject({
+          id: z.string(),
+          confirmed: z.boolean(),
+          hash: z.string().nullable(),
+        })
+        .optional()
+        .parse(rows[0]);
 
       if (row && !f.users.includes(row.id)) {
         f.users.push(row.id);
@@ -192,7 +213,9 @@ describe.skipIf(!READY)(
       expect(answer.status).toBe(200);
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       await login(email);
@@ -202,10 +225,15 @@ describe.skipIf(!READY)(
       return h.sent
         .filter((mail) => mail.to === email)
         .map((mail) => {
-          const url = new URL(/open this link: (\S+)/.exec(mail.text)![1]!);
+          const href = /open this link: (\S+)/.exec(mail.text)?.[1];
+          assert.isDefined(href);
+          const url = new URL(href);
+
+          const selector = url.pathname.split("/").pop();
+          assert.isDefined(selector);
 
           return {
-            selector: url.pathname.split("/").pop()!,
+            selector,
             verifier: url.hash.replace(/^#v1\./, ""),
           };
         });
@@ -214,9 +242,10 @@ describe.skipIf(!READY)(
     function keep(who: Browser, response: Response) {
       for (const line of response.headers.getSetCookie()) {
         const [pair] = line.split(";");
-        const at = pair!.indexOf("=");
-        const name = pair!.slice(0, at).trim();
-        const value = pair!.slice(at + 1);
+        assert.isDefined(pair);
+        const at = pair.indexOf("=");
+        const name = pair.slice(0, at).trim();
+        const value = pair.slice(at + 1);
 
         if (
           !value ||
@@ -300,12 +329,19 @@ describe.skipIf(!READY)(
     }
 
     const linkStatus = async (link: Link) =>
-      (
-        await f.admin.query(
-          "select status from public.protected_action_links where selector = $1",
-          [link.selector],
-        )
-      ).rows[0]?.status as string | undefined;
+      z
+        .string()
+        .optional()
+        .parse(
+          readRows(
+            (
+              await f.admin.query(
+                "select status from public.protected_action_links where selector = $1",
+                [link.selector],
+              )
+            ).rows,
+          )[0]?.status,
+        );
 
     it("(a) a squatter's password from the provider's public sign-up endpoint stops working when the owner registers through Core: only the password typed at the landing step signs in", async () => {
       const email = `d4-a-${randomUUID()}@example.test`;
@@ -321,10 +357,11 @@ describe.skipIf(!READY)(
 
       await ask(email);
       const [link] = links(email);
+      assert.isDefined(link);
       expect(link).toBeDefined();
       const owner_browser = browser();
-      expect((await press(owner_browser, link!)).status).toBe(200);
-      const landed = await land(owner_browser, link!, owner);
+      expect((await press(owner_browser, link)).status).toBe(200);
+      const landed = await land(owner_browser, link, owner);
       expect(landed.status).toBe(303);
       expect(landed.headers.get("location")).toMatch(/\/donor-dashboard$/);
       expect(
@@ -337,7 +374,7 @@ describe.skipIf(!READY)(
       await expect(login(email)).resolves.toMatchObject({ confirmed: true });
       await expect(signsIn(email, squatter)).resolves.toBe(false);
       await expect(signsIn(email, owner)).resolves.toBe(true);
-      await expect(linkStatus(link!)).resolves.toBe("landed");
+      await expect(linkStatus(link)).resolves.toBe("landed");
     });
 
     it("(b) of two overlapping registrations, only the password typed at a landing step signs in, and the other link is refused, whichever is pressed", async () => {
@@ -345,31 +382,35 @@ describe.skipIf(!READY)(
       await ask(older);
       await ask(older);
       const [first, second] = links(older);
-      expect((await press(browser(), first!)).status).toBe(410);
+      assert.isDefined(first);
+      assert.isDefined(second);
+      expect((await press(browser(), first)).status).toBe(410);
       const kept = browser();
-      expect((await press(kept, second!)).status).toBe(200);
+      expect((await press(kept, second)).status).toBe(200);
       const chosen = phrase();
-      expect((await land(kept, second!, chosen)).status).toBe(303);
+      expect((await land(kept, second, chosen)).status).toBe(303);
       await expect(signsIn(older, chosen)).resolves.toBe(true);
-      expect((await press(browser(), first!)).status).toBe(410);
+      expect((await press(browser(), first)).status).toBe(410);
 
       const racing = `d4-b2-${randomUUID()}@example.test`;
       await ask(racing);
       const [pressedFirst] = links(racing);
+      assert.isDefined(pressedFirst);
       const early = browser();
-      expect((await press(early, pressedFirst!)).status).toBe(200);
+      expect((await press(early, pressedFirst)).status).toBe(200);
       await ask(racing);
       const [, later] = links(racing);
+      assert.isDefined(later);
       const typedTooLate = phrase();
-      expect((await land(early, pressedFirst!, typedTooLate)).status).toBe(410);
+      expect((await land(early, pressedFirst, typedTooLate)).status).toBe(410);
       await expect(login(racing)).resolves.toMatchObject({ confirmed: false });
       const finishing = browser();
-      expect((await press(finishing, later!)).status).toBe(200);
+      expect((await press(finishing, later)).status).toBe(200);
       const typed = phrase();
-      expect((await land(finishing, later!, typed)).status).toBe(303);
+      expect((await land(finishing, later, typed)).status).toBe(303);
       await expect(signsIn(racing, typedTooLate)).resolves.toBe(false);
       await expect(signsIn(racing, typed)).resolves.toBe(true);
-      expect((await press(browser(), pressedFirst!)).status).toBe(410);
+      expect((await press(browser(), pressedFirst)).status).toBe(410);
     });
 
     it("(c) a link pressed and its landing step abandoned sets no password and confirms nothing, and the link is used: another browser is told it was opened", async () => {
@@ -377,15 +418,17 @@ describe.skipIf(!READY)(
       await ask(email);
       const before = await login(email);
       expect(before).toMatchObject({ confirmed: false });
+      assert.isNotNull(before);
       const [link] = links(email);
-      expect((await press(browser(), link!)).status).toBe(200);
+      assert.isDefined(link);
+      expect((await press(browser(), link)).status).toBe(200);
       const after = await login(email);
-      expect(after).toMatchObject({ confirmed: false, hash: before!.hash });
-      await expect(linkStatus(link!)).resolves.toBe("redeemed");
-      expect((await press(browser(), link!)).status).toBe(409);
+      expect(after).toMatchObject({ confirmed: false, hash: before.hash });
+      await expect(linkStatus(link)).resolves.toBe("redeemed");
+      expect((await press(browser(), link)).status).toBe(409);
       await expect(login(email)).resolves.toMatchObject({
         confirmed: false,
-        hash: before!.hash,
+        hash: before.hash,
       });
     });
 
@@ -413,7 +456,7 @@ describe.skipIf(!READY)(
         [email],
       );
 
-      expect(rows[0].n).toBe(0);
+      expect(readRow(rows[0]).n).toBe(0);
       await expect(login(email)).resolves.toEqual(before);
       await expect(signsIn(email, password)).resolves.toBe(true);
     });
@@ -430,36 +473,38 @@ describe.skipIf(!READY)(
       const pressedAfter = `d4-e1-${randomUUID()}@example.test`;
       await ask(pressedAfter);
       const [first] = links(pressedAfter);
+      assert.isDefined(first);
       await move(moved);
 
       try {
-        expect((await press(browser(), first!)).status).toBe(410);
+        expect((await press(browser(), first)).status).toBe(410);
       } finally {
         await move(f.core.donor_account);
       }
 
-      await expect(linkStatus(first!)).resolves.toBe("issued");
+      await expect(linkStatus(first)).resolves.toBe("issued");
       const owner = browser();
-      expect((await press(owner, first!)).status).toBe(200);
+      expect((await press(owner, first)).status).toBe(200);
       const chosen = phrase();
-      expect((await land(owner, first!, chosen)).status).toBe(303);
+      expect((await land(owner, first, chosen)).status).toBe(303);
       await expect(signsIn(pressedAfter, chosen)).resolves.toBe(true);
 
       const landedDuring = `d4-e2-${randomUUID()}@example.test`;
       await ask(landedDuring);
       const [second] = links(landedDuring);
+      assert.isDefined(second);
       const during = browser();
-      expect((await press(during, second!)).status).toBe(200);
+      expect((await press(during, second)).status).toBe(200);
       const typed = phrase();
       await move(moved);
 
       try {
-        expect((await land(during, second!, typed)).status).toBe(410);
+        expect((await land(during, second, typed)).status).toBe(410);
       } finally {
         await move(f.core.donor_account);
       }
 
-      expect((await land(during, second!, typed)).status).toBe(410);
+      expect((await land(during, second, typed)).status).toBe(410);
       await expect(login(landedDuring)).resolves.toMatchObject({
         confirmed: false,
       });
@@ -486,9 +531,10 @@ describe.skipIf(!READY)(
       await squatted(email, squatter);
       await ask(email);
       const [link] = links(email);
+      assert.isDefined(link);
       const owner = browser();
-      expect((await press(owner, link!)).status).toBe(200);
-      const refused = await land(owner, link!, REFUSED);
+      expect((await press(owner, link)).status).toBe(200);
+      const refused = await land(owner, link, REFUSED);
       expect(refused.status, "the provider refused the password").toBe(422);
       expect(authCookies(owner)).toEqual([]);
       expect(
@@ -497,9 +543,9 @@ describe.skipIf(!READY)(
           .filter((cookie) => /^sb-.+-auth-token/.test(cookie)),
       ).toEqual([]);
       await expect(signsIn(email, squatter)).resolves.toBe(false);
-      await expect(linkStatus(link!)).resolves.toBe("redeemed");
+      await expect(linkStatus(link)).resolves.toBe("redeemed");
       const chosen = phrase();
-      expect((await land(owner, link!, chosen)).status).toBe(303);
+      expect((await land(owner, link, chosen)).status).toBe(303);
       expect(authCookies(owner)).not.toEqual([]);
       await expect(signsIn(email, squatter)).resolves.toBe(false);
       await expect(signsIn(email, chosen)).resolves.toBe(true);
@@ -537,7 +583,7 @@ describe.skipIf(!READY)(
         invitation: {
           selector,
           verifier,
-          expiresAt: new Date(rows[0].expires_at).toISOString(),
+          expiresAt: z.date().parse(readRow(rows[0]).expires_at).toISOString(),
         },
         visitor: null,
         sender: {
@@ -551,25 +597,41 @@ describe.skipIf(!READY)(
       expect(outcome).toBe("sent");
       await login(email);
 
-      return { selector, link: () => links(email).at(-1)! };
+      return {
+        selector,
+        link: () => {
+          const link = links(email).at(-1);
+          assert.isDefined(link);
+
+          return link;
+        },
+      };
     }
 
     const membershipOf = async (email: string) =>
-      (
-        await f.admin.query(
-          `select count(*)::int as n from authz.memberships m join auth.users u on u.id = m.user_id
+      readInteger(
+        readRow(
+          (
+            await f.admin.query(
+              `select count(*)::int as n from authz.memberships m join auth.users u on u.id = m.user_id
             where u.email = $1 and m.tenant_id = $2 and m.role = 'staff' and m.revoked_at is null`,
-          [email, f.tenantA],
-        )
-      ).rows[0].n as number;
+              [email, f.tenantA],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const invitationStatus = async (selector: string) =>
-      (
-        await f.admin.query(
-          "select status from public.membership_invitations where selector = $1",
-          [selector],
-        )
-      ).rows[0].status as string;
+      readText(
+        readRow(
+          (
+            await f.admin.query(
+              "select status from public.membership_invitations where selector = $1",
+              [selector],
+            )
+          ).rows[0],
+        ).status,
+      );
 
     it("(F1, case 1) an administrator's invitation to a squatted address: a password the provider refuses grants no membership and leaves no session, the squatter's password no longer signs in, and a stronger password joins and signs in", async () => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -640,7 +702,7 @@ describe.skipIf(!READY)(
         [f.sites[f.tenantA], lastRevoked],
       );
 
-      expect(rows[0].r).toBe(true);
+      expect(readRow(rows[0]).r).toBe(true);
     });
   },
 );

@@ -25,9 +25,15 @@ import {
   storeEvent,
   work,
 } from "./wp8a-rest1-harness";
-import type { Outcome, Side } from "./wp8a-rest1-harness";
+import type { Side } from "./wp8a-rest1-harness";
 import { TABLE_RULES } from "../../packages/api/admin/contribution-receipt-stub";
-import { readRow, readRowId, readRows } from "./postgres-result";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -63,12 +69,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SET LOCAL ROLE tenant_guard");
       await db.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-      const r = (
-        await db.query(
-          "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-          [eventId],
-        )
-      ).rows[0].r as Outcome;
+      const r = readCommand(
+        (
+          await db.query(
+            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+            [eventId],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
 
@@ -79,11 +87,14 @@ describe.skipIf(!ADMIN_URL)(
       const eventId = await accountClosedEvent(db, side);
       await role(db, "service_role");
 
-      const applied = (
-        await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
-          eventId,
-        ])
-      ).rows[0].r as Outcome;
+      const applied = readCommand(
+        (
+          await db.query(
+            "SELECT public.apply_account_event($1, 1, NULL) AS r",
+            [eventId],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
 
@@ -247,11 +258,13 @@ describe.skipIf(!ADMIN_URL)(
         await ageIntake(db, intake.donationId, 8);
         await role(db, "service_role");
 
-        const swept = (
-          await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-            intake.donationId,
-          ])
-        ).rows[0].r as Outcome;
+        const swept = readCommand(
+          (
+            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+              intake.donationId,
+            ])
+          ).rows[0],
+        );
 
         await role(db, null);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
@@ -271,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(audited).toEqual([{ cancels: [swept.cancel_operation_id] }]);
         await expect(
-          requestRow(db, swept.cancel_operation_id as string),
+          requestRow(db, readText(swept.cancel_operation_id)),
         ).resolves.toMatchObject({ status: "abandoned" });
       }));
 

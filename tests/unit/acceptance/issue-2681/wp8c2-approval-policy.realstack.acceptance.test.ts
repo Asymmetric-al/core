@@ -22,6 +22,7 @@ import {
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
 } from "./postgres-result";
 
@@ -645,7 +646,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(entries.rowCount).toBe(8);
 
-      for (const row of entries.rows) {
+      for (const row of readRows(entries.rows)) {
         expect(row).toMatchObject({
           owner: row.nspname === "public" ? "postgres" : "tenant_guard",
           definer: row.nspname === "tenant_guard",
@@ -737,7 +738,9 @@ describe.skipIf(!ADMIN_URL)(
             status: "pending",
           },
         ]);
-        expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
+        expect((await decision(admin, readRowId(legacy.rows[0]))).code).toBe(
+          "P0002",
+        );
         await role(db, "service_role");
 
         const changed = await db.query(
@@ -758,14 +761,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
 
         const counts = async () =>
-          (
-            await db.query(
-              `SELECT (SELECT count(*) FROM public.posted_gift_entries WHERE posted_gift_id=$1) entries,
+          readRow(
+            (
+              await db.query(
+                `SELECT (SELECT count(*) FROM public.posted_gift_entries WHERE posted_gift_id=$1) entries,
                 (SELECT count(*) FROM public.gift_receipt_facts WHERE posted_gift_id=$1) receipts,
                 (SELECT count(*) FROM public.donation_saga_outbox WHERE donation_id=$2) operations`,
-              [gift.id, gift.intake],
-            )
-          ).rows[0];
+                [gift.id, gift.intake],
+              )
+            ).rows[0],
+          );
 
         const before = await counts();
         await db.query("BEGIN");

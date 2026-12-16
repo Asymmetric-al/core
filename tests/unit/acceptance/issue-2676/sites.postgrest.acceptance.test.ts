@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ALL_SURFACES, HOME_SURFACES, claimSql } from "./site-fixture";
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -67,7 +68,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       designate_home: { p_tenant_id: tenant, p_host: host },
     });
 
-    beforeAll(async () => {
+    async function prepareSiteFixture() {
       if (
         !url ||
         !database ||
@@ -138,9 +139,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareSiteFixture);
+
+    async function cleanUpSiteFixture() {
       try {
         if (db) {
           await db.query("begin");
@@ -185,7 +188,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).toBe(true);
         }
       }
-    });
+    }
+
+    afterAll(cleanUpSiteFixture);
 
     it("lets anon resolve a ready name and call none of the commands", async () => {
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
@@ -226,7 +231,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(
         grants.rows.filter(
-          (row) => row.granted !== (row.role_name === "authenticated"),
+          (row) =>
+            readColumn(row, "granted") !==
+            (readColumn(row, "role_name") === "authenticated"),
         ),
       ).toEqual([]);
 
@@ -236,7 +243,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           where p.oid = 'public.resolve_verified_host(text)'::regprocedure and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
       );
 
-      expect(lookupAcl.rows[0].grantees).toEqual([
+      expect(readColumn(lookupAcl.rows[0], "grantees")).toEqual([
         "anon",
         "authenticated",
         "service_role",
@@ -486,8 +493,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                     and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) g`,
       );
 
-      expect(acl.rows[0].grantees).not.toContain("PUBLIC");
-      expect(acl.rows[0].grantees).toEqual([
+      expect(readColumn(acl.rows[0], "grantees")).not.toContain("PUBLIC");
+      expect(readColumn(acl.rows[0], "grantees")).toEqual([
         "anon",
         "authenticated",
         "service_role",
@@ -629,7 +636,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       ).rows;
 
-    beforeAll(async () => {
+    async function prepareSiteFixture() {
       if (
         !url ||
         !database ||
@@ -713,9 +720,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
       delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareSiteFixture);
+
+    async function cleanUpSiteFixture() {
       for (const key of ENV_KEYS) {
         if (savedEnv[key] === undefined) {
           delete process.env[key];
@@ -772,7 +781,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).toBe(true);
         }
       }
-    });
+    }
+
+    afterAll(cleanUpSiteFixture);
 
     it("reads the Sites and brand through the RPC for the signed-in administrator, and refuses anon and service_role", async () => {
       const response = await rpcAs(anon!, token);
@@ -864,12 +875,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const snapshotOther = async () => ({
         sites: await sitesOf(other),
-        audits: (
-          await db!.query(
-            "select count(*)::int as n from public.audit_logs where tenant_id=$1",
-            [other],
-          )
-        ).rows[0].n,
+        audits: readInteger(
+          readColumn(
+            (
+              await db!.query(
+                "select count(*)::int as n from public.audit_logs where tenant_id=$1",
+                [other],
+              )
+            ).rows[0],
+            "n",
+          ),
+        ),
       });
 
       const before = await snapshotOther();

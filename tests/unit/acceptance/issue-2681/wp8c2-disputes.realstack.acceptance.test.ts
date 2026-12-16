@@ -37,9 +37,11 @@ import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
   readBlockingPids,
+  readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -72,7 +74,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       throw new Error(`${r.code} ${r.message}`);
     }
 
-    return r.rows[0]?.r as Record<string, unknown>;
+    return readCommand(r.rows[0]);
   }
 
   async function gift(post = true, enabled = true, anonymousWorker = false) {
@@ -404,12 +406,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await change("lost");
 
       const ledger = async () =>
-        (
-          await db.query(
-            "select entry_kind,sum(amount_delta_cents)::int cents,count(*)::int n from public.posted_gift_entries where tenant_id=$1 group by entry_kind order by entry_kind",
-            [f.A.tenant],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select entry_kind,sum(amount_delta_cents)::int cents,count(*)::int n from public.posted_gift_entries where tenant_id=$1 group by entry_kind order by entry_kind",
+              [f.A.tenant],
+            )
+          ).rows,
+        );
 
       await expect(ledger()).resolves.toEqual([
         { entry_kind: "dispute_reversal", cents: -10_000, n: 3 },
@@ -1030,7 +1034,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           await sending;
         }
 
-        const before = (await recordsOf(db, f.A.tenant))[0]!;
+        const before = readRow((await recordsOf(db, f.A.tenant))[0]);
         expect(before.status).toBe(answer === "sent" ? "sent" : "submitting");
         await committed(async () => {
           await drain(db, (await defer(f.A, f.pi, id, "lost", 3000)).id);
@@ -1139,7 +1143,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         "tenant_id",
       ];
 
-      for (const row of full.rows) {
+      for (const row of readRows(full.rows)) {
         expect(Object.keys(row).sort()).toEqual(donorColumns);
       }
     }));
@@ -1187,15 +1191,17 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const e = await defer(f.A, f.pi, id, "lost", 3500);
       await drain(db, e.id);
 
-      const task = (
-        await db.query(
-          "select title,description from public.mission_control_tasks where id=$1",
-          [e.task],
-        )
-      ).rows[0];
+      const task = readRow(
+        (
+          await db.query(
+            "select title,description from public.mission_control_tasks where id=$1",
+            [e.task],
+          )
+        ).rows[0],
+      );
 
       expect(task.description).toContain("3,500");
-      expect(task.description.toLowerCase()).toContain("lost");
+      expect(readText(task.description).toLowerCase()).toContain("lost");
       expect(task.description).not.toContain(id);
       const limited = await staff(db, f.A, "development");
       const hidden = await asCaller(db, limited, read, [f.donation]);
@@ -1231,12 +1237,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ]);
 
       const disputeState = async () =>
-        (
-          await db.query(
-            "select status, reserved_cents::int from public.gift_disputes where tenant_id=$1 and donation_id=$2",
-            [f.A.tenant, f.donation],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select status, reserved_cents::int from public.gift_disputes where tenant_id=$1 and donation_id=$2",
+              [f.A.tenant, f.donation],
+            )
+          ).rows,
+        );
 
       const first = await claim();
       expect(first.claimed).toBe(true);
@@ -1440,12 +1448,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       await drain(db, (await defer(f.A, f.pi, id, "lost", 3500)).id);
 
-      const hold = (
-        await db.query(
-          "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='dispute_review' and resolved_at is null",
-          [f.stage],
-        )
-      ).rows[0];
+      const hold = readRow(
+        (
+          await db.query(
+            "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='dispute_review' and resolved_at is null",
+            [f.stage],
+          )
+        ).rows[0],
+      );
 
       outcomeOf(
         await asCaller(

@@ -13,6 +13,12 @@ import {
 import { codeOf, createDomainWorld, FAIL_REFUSALS } from "./domain-world";
 import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -53,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
         [org.host, org.tenantId, org.siteId, ALL],
       );
 
-      org.generation = Number(inserted.rows[0]!.generation);
+      org.generation = Number(readRequiredRow(inserted.rows[0]).generation);
 
       return org;
     }
@@ -91,7 +97,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return inserted.rows[0]!.id;
+      return readRequiredRow(inserted.rows[0]).id;
     }
 
     async function attemptRow(attemptId: string) {
@@ -100,7 +106,7 @@ describe.skipIf(!ADMIN_URL)(
         [attemptId],
       );
 
-      return res.rows[0]!.row;
+      return readRequiredRow(res.rows[0]).row;
     }
 
     async function seedOlderName(
@@ -125,7 +131,7 @@ describe.skipIf(!ADMIN_URL)(
         [org.host, org.tenantId, org.siteId, surfaces, project],
       );
 
-      org.generation = Number(inserted.rows[0]!.generation);
+      org.generation = Number(readRequiredRow(inserted.rows[0]).generation);
     }
 
     async function attemptState(attemptId: string) {
@@ -134,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
         [attemptId],
       );
 
-      return res.rows[0];
+      return readRows(res.rows)[0];
     }
 
     async function nameState(org: Org) {
@@ -145,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
         [org.tenantId, org.host],
       );
 
-      return res.rows[0];
+      return readRows(res.rows)[0];
     }
 
     async function websiteOnlyRefusal(
@@ -212,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenantId],
         );
 
-        expect(names.rows[0]!.c).toBe(0);
+        expect(readInteger(readColumn(names.rows[0], "c"))).toBe(0);
       },
     );
 
@@ -345,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
         [[staffOrg.tenantId, opOrg.tenantId]],
       );
 
-      expect(attempts.rows[0]!.c).toBe(2);
+      expect(readRequiredRow(attempts.rows[0]).c).toBe(2);
     });
 
     it("staff and operators can start only a website name; any other surface is refused with 23514", async () => {
@@ -470,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenantId],
         );
 
-        expect(home.rows[0]!.primary_domain).toBeNull();
+        expect(readColumn(home.rows[0], "primary_domain")).toBeNull();
       }
     });
 

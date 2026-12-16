@@ -25,7 +25,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
-import { readRow, readRowId } from "./postgres-result";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the parked follow-up database",
@@ -124,7 +124,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       [side.tenant],
     );
 
-    return result.rows[0];
+    return readRow(result.rows[0]);
   }
 
   async function workerCommand(sql: string, args: unknown[]) {
@@ -230,14 +230,16 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       const f = await fixture();
 
       const state = async () =>
-        (
-          await db.query(
-            `select o.status,c.resolved_at is null as open
+        readRows(
+          (
+            await db.query(
+              `select o.status,c.resolved_at is null as open
     from public.donation_saga_outbox o join public.payment_repair_cases c on c.tenant_id=o.tenant_id and c.operation_id=o.id
     where o.tenant_id=$1 and o.id=$2`,
-            [f.A.tenant, f.id],
-          )
-        ).rows;
+              [f.A.tenant, f.id],
+            )
+          ).rows,
+        );
 
       await expect(state()).resolves.toEqual([
         { status: "parked", open: true },
@@ -433,7 +435,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         f.A.fund,
         f.B.fund,
         await feeFund(db, f.A),
-        ...other.rows.map((row) => row.id),
+        ...readRows(other.rows).map((row) => readText(row.id)),
       ];
 
       const funds = await eligible(f.admin, "fund", candidates);

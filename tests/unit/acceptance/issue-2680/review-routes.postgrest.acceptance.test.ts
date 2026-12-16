@@ -23,6 +23,7 @@ import {
 
 import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import { readRowId } from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
 
@@ -448,12 +449,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             expect(approved.status).toBe(200);
           }
 
-          const comment = (
-            await fx.db!.query(
-              "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
-              [TA, post.id, user.giver],
-            )
-          ).rows[0].id as string;
+          const comment = readRowId(
+            (
+              await fx.db!.query(
+                "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
+                [TA, post.id, user.giver],
+              )
+            ).rows[0],
+          );
 
           return { post: post.id, comment };
         };
@@ -636,33 +639,41 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
-      const post = (
-        await fx.db!.query(
-          "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
-          [TA, user.missionary, ids.mi],
-        )
-      ).rows[0].id as string;
+      const post = readRowId(
+        (
+          await fx.db!.query(
+            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+            [TA, user.missionary, ids.mi],
+          )
+        ).rows[0],
+      );
 
-      const comment = (
-        await fx.db!.query(
-          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
-          [TA, post, user.donor],
-        )
-      ).rows[0].id as string;
+      const comment = readRowId(
+        (
+          await fx.db!.query(
+            "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
+            [TA, post, user.donor],
+          )
+        ).rows[0],
+      );
 
-      const postB = (
-        await fx.db!.query(
-          "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
-          [TB],
-        )
-      ).rows[0].id as string;
+      const postB = readRowId(
+        (
+          await fx.db!.query(
+            "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
+            [TB],
+          )
+        ).rows[0],
+      );
 
-      const commentB = (
-        await fx.db!.query(
-          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
-          [TB, postB, user.staffB],
-        )
-      ).rows[0].id as string;
+      const commentB = readRowId(
+        (
+          await fx.db!.query(
+            "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
+            [TB, postB, user.staffB],
+          )
+        ).rows[0],
+      );
 
       const admin = createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },

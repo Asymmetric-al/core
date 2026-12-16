@@ -12,6 +12,12 @@ import {
   migration,
 } from "./harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -111,12 +117,15 @@ describe.skipIf(!ADMIN_URL)(
 
     const count = async (table: string, tenant: string) =>
       Number(
-        (
-          await db.query(
-            `select count(*) n from public.${table} where tenant_id = $1`,
-            [tenant],
-          )
-        ).rows[0].n,
+        readColumn(
+          (
+            await db.query(
+              `select count(*) n from public.${table} where tenant_id = $1`,
+              [tenant],
+            )
+          ).rows[0],
+          "n",
+        ),
       );
 
     const gift = (tenant: string, profile: string) =>
@@ -218,7 +227,10 @@ describe.skipIf(!ADMIN_URL)(
           where n.nspname not in ('pg_catalog', 'information_schema') and p.prosrc ~* 'insert\\s+into\\s+(public\\s*\\.\\s*)?donors'`,
       );
 
-      const writers = r.rows.map((row) => row.fn as string).sort();
+      const writers = r.rows
+        .map((row) => readText(readColumn(row, "fn")))
+        .sort();
+
       expect(
         writers.filter((w) =>
           /^(atomic_create_donation_with_audit|begin_donation_saga)\(/.test(w),
@@ -228,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const omitting = r.rows
         .filter((row) =>
-          donorInsertColumns(row.prosrc as string).some(
+          donorInsertColumns(readText(readColumn(row, "prosrc"))).some(
             (columns) => !columns.includes("party_id"),
           ),
         )
@@ -302,12 +314,14 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, name, email],
           );
 
-          return (
-            await db.query(
-              "select id, display_name from public.parties where id = $1",
-              [made.rows[0].id],
-            )
-          ).rows[0];
+          return readRow(
+            (
+              await db.query(
+                "select id, display_name from public.parties where id = $1",
+                [readRowId(made.rows[0])],
+              )
+            ).rows[0],
+          );
         };
 
         const first = await call("  Jo   Guest ", "jo@example.test");

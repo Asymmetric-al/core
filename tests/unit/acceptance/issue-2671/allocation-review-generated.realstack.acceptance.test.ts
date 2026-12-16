@@ -1,5 +1,13 @@
-import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { sample } from "fast-check";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   SEED,
@@ -88,7 +96,9 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(close);
 
     async function paid(c: GiftCase): Promise<Staged> {
-      const entity = c.lines[0]!.target.entity;
+      const [firstLine] = c.lines;
+      assert.isDefined(firstLine);
+      const entity = firstLine.target.entity;
       const amount = total(c.lines.map((line) => line.amount)) + c.fee;
       const a = await call(c);
 
@@ -344,7 +354,7 @@ describe.skipIf(!ADMIN_URL)(
         reviews = [];
 
         const raws = [
-          ...fc.sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS }),
+          ...sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS }),
           ...REVIEW_EDGES.map(edgeReview),
         ];
 
@@ -382,7 +392,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(reviews).toHaveLength(REVIEW_RUNS + REVIEW_EDGES.length);
 
         for (const [i, edge] of REVIEW_EDGES.entries()) {
-          const { gift, review } = reviews[REVIEW_RUNS + i]!;
+          const sampleReview = reviews[REVIEW_RUNS + i];
+          assert.isDefined(sampleReview);
+          const { gift, review } = sampleReview;
           expect(gift.fee, review.label).toBe(edge.covered ? 32 : 0);
           expect(review.edit, review.label).toBe(edge.edit);
           expect(
@@ -457,7 +469,8 @@ describe.skipIf(!ADMIN_URL)(
 
           if (review.edit === "fee_changed") {
             expect(fees, why).toHaveLength(1);
-            expect(fees[0]!.amount, why).not.toBe(gift.fee);
+            assert.isDefined(fees[0]);
+            expect(fees[0].amount, why).not.toBe(gift.fee);
           } else if (review.edit === "fee_doubled") {
             expect(
               fees.map((f) => f.amount),

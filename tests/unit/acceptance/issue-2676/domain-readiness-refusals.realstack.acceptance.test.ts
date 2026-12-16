@@ -34,6 +34,7 @@ import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -275,8 +276,10 @@ describe.skipIf(!ADMIN_URL)(
         [org.tenantId],
       );
 
-      expect(evidence.rows[0]!.evidence).toHaveProperty("refusals_observed_at");
-      expect(evidence.rows[0]!.evidence).not.toHaveProperty(
+      expect(readRequiredRow(evidence.rows[0]).evidence).toHaveProperty(
+        "refusals_observed_at",
+      );
+      expect(readRequiredRow(evidence.rows[0]).evidence).not.toHaveProperty(
         "sign_in_ready_observed_at",
       );
     });
@@ -423,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
         [stampA, stampB],
       );
 
-      expect(order.rows[0]!.earlier).toBe(true);
+      expect(readRequiredRow(order.rows[0]).earlier).toBe(true);
       await w.record(s2, org, [FAIL_REFUSALS], stampB);
       await expect(
         codeOf(w.record(s1, org, [PASS_REFUSALS], stampA)),
@@ -519,11 +522,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(
-        (
-          await observer.query(
-            "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
-          )
-        ).rows[0].config,
+        readColumn(
+          (
+            await observer.query(
+              "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
+            )
+          ).rows[0],
+          "config",
+        ),
       ).toBe('search_path="",lock_timeout=5s');
     }, 30_000);
   },

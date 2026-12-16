@@ -15,6 +15,7 @@ import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -51,13 +52,14 @@ describe.skipIf(!ADMIN_URL)(
         "select current_setting('request.jwt.claims')::jsonb->>'session_id' as sid",
       );
 
-      return res.rows[0]!.sid;
+      return readRequiredRow(res.rows[0]).sid;
     }
 
     async function asOwner<T>(client: pg.Client, work: () => Promise<T>) {
-      const role = (
-        await client.query<{ role: string }>("select current_user as role")
-      ).rows[0]!.role;
+      const role = readRequiredRow(
+        (await client.query<{ role: string }>("select current_user as role"))
+          .rows[0],
+      ).role;
 
       await client.query("reset role");
 
@@ -74,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
         [touch],
       );
 
-      return res.rows[0]!.state;
+      return readRequiredRow(res.rows[0]).state;
     }
 
     async function inStaffTx<T>(
@@ -156,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
               [sid],
             );
 
-            return Number(res.rows[0]!.minutes);
+            return Number(readRequiredRow(res.rows[0]).minutes);
           });
 
         await age(59);
@@ -309,14 +311,14 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId],
           );
 
-          expect(command.rows[0]!.result.role).toBe(role);
+          expect(readRequiredRow(command.rows[0]).result.role).toBe(role);
 
           const reads = await s1.query<{ admitted: boolean }>(
             "select $1::uuid in (select authz.caller_tenant_ids()) as admitted",
             [org.tenantId],
           );
 
-          expect(reads.rows[0]!.admitted).toBe(true);
+          expect(readRequiredRow(reads.rows[0]).admitted).toBe(true);
         } finally {
           await s1.query("rollback").catch(() => {});
         }

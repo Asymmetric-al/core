@@ -115,7 +115,7 @@ describe.skipIf(!READY)(
       ]);
     }
 
-    beforeAll(async () => {
+    async function prepareDonorSession() {
       const host = new URL(API).hostname;
 
       if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
@@ -158,7 +158,9 @@ describe.skipIf(!READY)(
 
       expect(session.status, session.body.toString("utf-8")).toBe(200);
       token = String((session.json as { access_token: string }).access_token);
-    });
+    }
+
+    beforeAll(prepareDonorSession);
 
     afterAll(async () => {
       const errors: unknown[] = [];

@@ -18,7 +18,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Outcome } from "./wp8a-p2r1a-harness";
-import { readInteger, readRow } from "./postgres-result";
+import { readCommand, readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
     async function asService(s: Client, sql: string, params: unknown[]) {
       await s.query("SET LOCAL ROLE service_role");
 
-      return (await s.query(sql, params)).rows[0].r as Outcome;
+      return readCommand((await s.query(sql, params)).rows[0]);
     }
 
     async function race(
@@ -326,16 +326,18 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
 
-        const grants = (
-          await db.query(
-            `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations,
+        const grants = readRow(
+          (
+            await db.query(
+              `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations,
                     has_table_privilege('tenant_guard', 'public.donation_intake_lines', 'INSERT') AS lines,
                     has_table_privilege('tenant_guard', 'public.donation_saga_outbox', 'INSERT') AS outbox,
                     has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'max_attempts', 'INSERT') AS max_attempts,
                     has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'request_params', 'INSERT') AS request_params,
                     has_function_privilege('tenant_guard', 'public.normalize_currency_code(text)', 'EXECUTE') AS normalize`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(grants).toEqual({
           donations: false,

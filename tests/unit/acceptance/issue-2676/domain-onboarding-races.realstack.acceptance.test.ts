@@ -10,6 +10,13 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { VERIFIED_NAME_TIMEOUT_MS } from "../../../../packages/auth/verified-name";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -78,10 +85,16 @@ describe.skipIf(!ADMIN_URL)(
       await s2.connect();
       await observer.connect();
       pid1 = Number(
-        (await s1.query("select pg_backend_pid() as pid")).rows[0].pid,
+        readColumn(
+          (await s1.query("select pg_backend_pid() as pid")).rows[0],
+          "pid",
+        ),
       );
       pid2 = Number(
-        (await s2.query("select pg_backend_pid() as pid")).rows[0].pid,
+        readColumn(
+          (await s2.query("select pg_backend_pid() as pid")).rows[0],
+          "pid",
+        ),
       );
     });
 
@@ -196,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
               [table],
             );
 
-            if (exists.rows[0]?.oid) {
+            if (readOptionalColumn(exists.rows[0], "oid")) {
               await observer.query(
                 `delete from ${table} where tenant_id = any($1::uuid[])`,
                 [tenants],
@@ -320,26 +333,36 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
 
-        const attemptA = (
-          (
-            await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','op1 race') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptA = readText(
+          readColumn(
+            (
+              await s1.query(
+                `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','op1 race') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s1.query("commit");
 
         await s2.query("begin");
         await setCallerSession(s2, "authenticated", { sub: op2, aal: "aal2" });
 
-        const attemptB = (
-          (
-            await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','op2 race') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptB = readText(
+          readColumn(
+            (
+              await s2.query(
+                `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','op2 race') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s2.query("commit");
 
@@ -424,7 +447,7 @@ describe.skipIf(!ADMIN_URL)(
           [orgB.tenantId],
         );
 
-        expect(auditsB.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(auditsB.rows[0], "n"))).toBe(0);
       } finally {
         await cleanup([orgA, orgB], [op1, op2]);
       }
@@ -456,13 +479,18 @@ describe.skipIf(!ADMIN_URL)(
             },
           });
 
-          const attemptId = (
-            (
-              await s1.query(
-                `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production') as result`,
-              )
-            ).rows[0].result as { attempt: { id: string } }
-          ).attempt.id;
+          const attemptId = readText(
+            readColumn(
+              (
+                await s1.query(
+                  `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production') as result`,
+                )
+              ).rows[0],
+              "result",
+              "attempt",
+              "id",
+            ),
+          );
 
           await s1.query("commit");
 
@@ -505,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
           [demoteCase.host],
         );
 
-        expect(demoteDomains.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(demoteDomains.rows[0], "n"))).toBe(0);
 
         const demoteAttempt = await observer.query(
           "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
@@ -548,12 +576,17 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback").catch(() => {});
         expect(err2?.code).toBe("42501");
         expect(
-          (
-            await observer.query(
-              "select count(*)::int as n from public.site_domains where host = $1",
-              [suspendCase.host],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await observer.query(
+                  "select count(*)::int as n from public.site_domains where host = $1",
+                  [suspendCase.host],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
         expect(
           (
@@ -568,13 +601,18 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op, aal: "aal2" });
 
-        const opAttemptId = (
-          (
-            await s1.query(
-              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website']::text[],'production','op removal race') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const opAttemptId = readText(
+          readColumn(
+            (
+              await s1.query(
+                `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website']::text[],'production','op removal race') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s1.query("commit");
 
@@ -608,12 +646,17 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback").catch(() => {});
         expect(err3?.code).toBe("42501");
         expect(
-          (
-            await observer.query(
-              "select count(*)::int as n from public.site_domains where host = $1",
-              [opHost],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await observer.query(
+                  "select count(*)::int as n from public.site_domains where host = $1",
+                  [opHost],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
         expect(
           (
@@ -683,12 +726,17 @@ describe.skipIf(!ADMIN_URL)(
           [orgH1.tenantId],
         );
 
-        const h1Gen = (
-          await observer.query(
-            "select generation from public.site_domains where tenant_id = $1 and host = $2",
-            [orgH1.tenantId, readyHost1],
-          )
-        ).rows[0].generation as number;
+        const h1Gen = readText(
+          readColumn(
+            (
+              await observer.query(
+                "select generation from public.site_domains where tenant_id = $1 and host = $2",
+                [orgH1.tenantId, readyHost1],
+              )
+            ).rows[0],
+            "generation",
+          ),
+        );
 
         await observer.query(
           `insert into public.site_domain_proof_evidence(tenant_id,host,generation,proof_step,observed_at,observed_by,evidence)
@@ -735,12 +783,15 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback").catch(() => {});
         expect(errAct?.code).toBe("42501");
         expect(
-          (
-            await observer.query(
-              "select state from public.site_domains where host = $1",
-              [readyHost1],
-            )
-          ).rows[0].state,
+          readColumn(
+            (
+              await observer.query(
+                "select state from public.site_domains where host = $1",
+                [readyHost1],
+              )
+            ).rows[0],
+            "state",
+          ),
         ).toBe("ready");
 
         await s2.query("begin");
@@ -779,12 +830,17 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback").catch(() => {});
         expect(errStart?.code).toBe("42501");
         expect(
-          (
-            await observer.query(
-              "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
-              [orgH3.tenantId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await observer.query(
+                  "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
+                  [orgH3.tenantId],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
 
         await s2.query("begin");
@@ -817,12 +873,15 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback").catch(() => {});
         expect(errAtt?.code).toBe("42501");
         expect(
-          (
-            await observer.query(
-              "select attached_at from public.site_domains where host = $1",
-              [claimedOpHost],
-            )
-          ).rows[0].attached_at,
+          readColumn(
+            (
+              await observer.query(
+                "select attached_at from public.site_domains where host = $1",
+                [claimedOpHost],
+              )
+            ).rows[0],
+            "attached_at",
+          ),
         ).toBeNull();
       } finally {
         await cleanup([orgH1, orgH2, orgH3, orgOp1, orgOp2], [op1, op2]);
@@ -853,26 +912,36 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
 
-        const attemptA = (
-          (
-            await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','r8 op1') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptA = readText(
+          readColumn(
+            (
+              await s1.query(
+                `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','r8 op1') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s1.query("commit");
 
         await s2.query("begin");
         await setCallerSession(s2, "authenticated", { sub: op2, aal: "aal2" });
 
-        const attemptB = (
-          (
-            await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','r8 op2') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptB = readText(
+          readColumn(
+            (
+              await s2.query(
+                `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','r8 op2') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s2.query("commit");
 
@@ -945,13 +1014,18 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const revAttemptId = (
-          (
-            await s1.query(
-              `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const revAttemptId = readText(
+          readColumn(
+            (
+              await s1.query(
+                `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s1.query("commit");
 
@@ -1011,13 +1085,18 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const susAttemptId = (
-          (
-            await s1.query(
-              `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production') as result`,
-            )
-          ).rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const susAttemptId = readText(
+          readColumn(
+            (
+              await s1.query(
+                `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production') as result`,
+              )
+            ).rows[0],
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         await s1.query("commit");
 
@@ -1172,9 +1251,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("commit");
 
-        const attemptId = (
-          started.rows[0].result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
@@ -1615,11 +1694,13 @@ describe.skipIf(!ADMIN_URL)(
           });
         });
 
-      const hasLedger = (
-        await observer.query<{ present: boolean }>(
-          "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
-        )
-      ).rows[0]!.present;
+      const hasLedger = readRequiredRow(
+        (
+          await observer.query<{ present: boolean }>(
+            "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
+          )
+        ).rows[0],
+      ).present;
 
       let savedLaterRows: string[] = [];
 
@@ -1650,12 +1731,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("rollback");
 
-        const stillIntact = (
-          await observer.query<{ ok: boolean }>(
-            `select pg_catalog.to_regprocedure('public.activate_domain(uuid,text)') is not null
+        const stillIntact = readRequiredRow(
+          (
+            await observer.query<{ ok: boolean }>(
+              `select pg_catalog.to_regprocedure('public.activate_domain(uuid,text)') is not null
                 and pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as ok`,
-          )
-        ).rows[0]!.ok;
+            )
+          ).rows[0],
+        ).ok;
 
         expect(stillIntact).toBe(true);
       } finally {

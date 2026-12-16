@@ -9,6 +9,7 @@ import {
   migration,
   preflight,
 } from "./harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -192,11 +193,13 @@ describe.skipIf(!ADMIN_URL)(
         [id.UM, id.TB, id.mMB],
       );
 
-      expect(listed.rows.map((r) => r.id)).not.toContain(stray.rows[0].id);
+      expect(listed.rows.map((r) => readColumn(r, "id"))).not.toContain(
+        readRowId(stray.rows[0]),
+      );
 
       const written = await db.query(
         "select id from public.missionary_follower_request_write($1, $2, $3, 'update', $4, 'approved', 'comment')",
-        [id.UM, id.TB, id.mMB, stray.rows[0].id],
+        [id.UM, id.TB, id.mMB, readRowId(stray.rows[0])],
       );
 
       expect(written.rows).toEqual([]);
@@ -344,8 +347,12 @@ describe.skipIf(!ADMIN_URL)(
         [id.UM, id.TA, id.mM, [id.dA, id.dAB]],
       );
 
-      expect(listed.rows.every((r) => r.tenant_id === id.TA)).toBe(true);
-      expect(listed.rows.map((r) => r.id)).toContain(activity.id);
+      expect(
+        listed.rows.every((r) => readColumn(r, "tenant_id") === id.TA),
+      ).toBe(true);
+      expect(listed.rows.map((r) => readColumn(r, "id"))).toContain(
+        activity.id,
+      );
 
       const requests = await db.query(
         "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $4, $6), ($3, $5, $4, $7) returning id, tenant_id",
@@ -360,7 +367,7 @@ describe.skipIf(!ADMIN_URL)(
             "select id from public.missionary_follower_requests($1, $2, $3)",
             [id.UM, tenant, assignment],
           )
-        ).rows.map((r) => r.id);
+        ).rows.map((r) => readColumn(r, "id"));
 
       await expect(list(id.TA, id.mM)).resolves.toEqual([inA!.id]);
       await expect(list(id.TB, id.mMB)).resolves.toEqual([inB!.id]);

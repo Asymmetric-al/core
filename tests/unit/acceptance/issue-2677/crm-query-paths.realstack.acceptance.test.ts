@@ -7,6 +7,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -38,7 +39,7 @@ test.skipIf(!ADMIN_URL)(
       const scoped = await read(
         "authenticated",
         caller,
-        `select id from public.crm_donor_text_page('${ids.TA}','name',false,101) where id='${result.rows[0].id}' order by name,id`,
+        `select id from public.crm_donor_text_page('${ids.TA}','name',false,101) where id='${readRowId(result.rows[0])}' order by name,id`,
       );
 
       expect(scoped.code).toBeNull();
@@ -89,7 +90,7 @@ test.skipIf(!ADMIN_URL)(
           "select indexdef from pg_indexes where schemaname='public' and tablename='donors'",
         )
       ).rows
-        .map((r) => r.indexdef)
+        .map((r) => readColumn(r, "indexdef"))
         .join("\n");
 
       for (const col of [

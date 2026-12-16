@@ -1,3 +1,4 @@
+import { readRows, readText } from "../issue-2681/postgres-result";
 import { expect, it, describe, test } from "vitest";
 import { Client } from "pg";
 
@@ -41,10 +42,14 @@ async function singlyGuardedCommandNames(db: Client): Promise<string[]> {
         group by proname having count(*)=1 and bool_and(prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]')
         order by proname`);
 
-  return res.rows.map((row) => row.proname);
+  return readRows(res.rows).map((row) => readText(row.proname));
 }
 
-type Answer = { rows: Record<string, unknown>[]; code?: string; hint?: string };
+type Answer = {
+  rows: ReturnType<typeof readRows>;
+  code?: string;
+  hint?: string;
+};
 
 async function callAs(
   db: Client,
@@ -64,7 +69,7 @@ async function callAs(
     );
     await db.query(`set local role ${role}`);
 
-    return { rows: (await db.query(sql)).rows };
+    return { rows: readRows((await db.query(sql)).rows) };
   } catch (error) {
     const e = error as { code?: string; hint?: string };
 
@@ -131,15 +136,23 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
       try {
         await db.query(fixtureSql(id));
-        const session = await createProviderSession(db, id.UADM!, id.TA);
+
+        const session = await createProviderSession(
+          db,
+          readText(id.UADM),
+          id.TA,
+        );
 
         const ask = () =>
           callAs(
             db,
             role,
-            { sub: id.UADM!, session_id: session },
-            { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
-            sql(id.TA!),
+            { sub: readText(id.UADM), session_id: session },
+            {
+              "x-asym-tenant": readText(id.TA),
+              "x-asym-assignment": readText(id.mAdm),
+            },
+            sql(readText(id.TA)),
           );
 
         const fresh = await ask();

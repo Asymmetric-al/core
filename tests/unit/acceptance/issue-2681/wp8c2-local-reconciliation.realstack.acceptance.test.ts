@@ -2,7 +2,15 @@ import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { DatabaseError } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -106,11 +114,18 @@ describe.skipIf(!ADMIN_URL)(
           [viewer.assignment],
         );
         localIds = await intakes(db, fx.A, 52);
-        foreignId = (await intakes(db, fx.B, 1))[0]!;
-        await observedPayment(db, fx.A, localIds[0]!);
-        await observedPayment(db, fx.A, localIds[51]!);
+        const [foreign] = await intakes(db, fx.B, 1);
+        assert.isDefined(foreign);
+        foreignId = foreign;
+        const [firstLocal, secondLocal] = localIds;
+        const lastLocal = localIds[51];
+        assert.isDefined(firstLocal);
+        assert.isDefined(lastLocal);
+        assert.isDefined(secondLocal);
+        await observedPayment(db, fx.A, firstLocal);
+        await observedPayment(db, fx.A, lastLocal);
         await observedPayment(db, fx.B, foreignId);
-        await observedPayment(db, fx.A, localIds[1]!);
+        await observedPayment(db, fx.A, secondLocal);
 
         const abandoned = await db.query(
           "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=ANY($1::uuid[])",

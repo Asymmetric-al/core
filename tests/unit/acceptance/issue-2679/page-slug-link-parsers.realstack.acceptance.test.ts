@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
+import { readRowId } from "../../../fixtures/pg-results";
 
 vi.mock(
   "@payload-config",
@@ -97,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
               asA({
                 collection: "pages",
                 draft: true,
-                id: version.rows[0].id,
+                id: readRowId(version.rows[0]),
               }),
             ),
           ),

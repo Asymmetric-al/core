@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { beforeAll, afterAll, describe, it, test, expect } from "vitest";
+import {
+  assert,
+  beforeAll,
+  afterAll,
+  describe,
+  it,
+  test,
+  expect,
+} from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -33,10 +41,13 @@ import {
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
+  readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
@@ -67,7 +78,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       throw new Error(`${result.code} ${result.message}`);
     }
 
-    return result.rows[0]!.r as Record<string, unknown>;
+    return readCommand(result.rows[0]);
   }
 
   async function fixture(lines: number[], post: boolean, hasFee = false) {
@@ -99,7 +110,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     });
 
     const { pi } = await pay(db, intake);
-    const gift = (await giftOf(db, intake.donationId))!;
+    const gift = readStagedGift(await giftOf(db, intake.donationId));
 
     if (post) {
       await expect(
@@ -163,12 +174,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   }
 
   async function totals(tenant: string, donor: string) {
-    return (
-      await db.query(
-        "select given_cents::int,gift_count::int from public.donor_portal_login_lifetime($1,$2,null)",
-        [tenant, donor],
-      )
-    ).rows[0];
+    return readRow(
+      (
+        await db.query(
+          "select given_cents::int,gift_count::int from public.donor_portal_login_lifetime($1,$2,null)",
+          [tenant, donor],
+        )
+      ).rows[0],
+    );
   }
 
   it("nets one confirmed refund once, even after suspension, and reinstates only the original allocations after failure", () =>
@@ -235,7 +248,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           [f.A.tenant],
         );
 
-        expect(facts.rows.at(-1)?.cents).toBe(
+        expect(readRows(facts.rows).at(-1)?.cents).toBe(
           amount === 10_000 ? undefined : 6000,
         );
       }),
@@ -385,7 +398,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "links one correction when a receipt has a %s outcome",
     async (variant) => {
       const f = await commit(() => fixture([10_000], true));
-      await files.readyFile(f.A.tenant, String(f.stage));
+      await files.readyFile(f.A.tenant, f.stage);
 
       const release = Promise.withResolvers<void>();
       const called = Promise.withResolvers<void>();
@@ -402,7 +415,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const sending = sendStagedGiftReceipt({
         supabaseAdmin: mailClient() as never,
         tenantId: f.A.tenant,
-        stagedGiftId: f.stage as string,
+        stagedGiftId: readText(f.stage),
         mail: mailDeps(ADMIN_URL, fake.send),
       });
 
@@ -419,7 +432,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           await sending;
         }
 
-        const before = (await recordsOf(db, f.A.tenant))[0]!;
+        const before = readRow((await recordsOf(db, f.A.tenant))[0]);
         expect(before.status).toBe(variant === "sent" ? "sent" : "submitting");
 
         const correctionLinks = async () => ({
@@ -476,7 +489,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await commit(async () => {
           await drain((await event(f.A, f.pi, 4000, a.refund)).event);
         });
-        const after = (await recordsOf(db, f.A.tenant))[0]!;
+        const after = readRow((await recordsOf(db, f.A.tenant))[0]);
         expect(after).toMatchObject({
           id: before.id,
           request_digest: before.request_digest,
@@ -537,12 +550,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).rows,
       ).toEqual([{ amount: 10_000 }]);
       expect((await giftOf(db, f.donation))?.status).toBe("refunded");
+      const [firstRefund] = refunds;
+      assert.isDefined(firstRefund);
       await drain(
-        (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
+        (await event(f.A, f.pi, 4000, firstRefund.id, "failed")).event,
       );
       expect((await giftOf(db, f.donation))?.status).toBe("needs_review");
       await drain(
-        (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
+        (await event(f.A, f.pi, 4000, firstRefund.id, "failed")).event,
       );
       await expect(
         rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
@@ -559,11 +574,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const pi = `pi_${randomUUID().replaceAll("-", "")}`;
         const id = `re_${randomUUID().replaceAll("-", "")}`;
 
-        const {
-          rows: [legacy],
-        } = await db.query(
-          "insert into public.donations(tenant_id,donor_id,amount,refund_amount,status,currency,stripe_payment_intent_id,stripe_refund_ids) values($1,$2,10000,4000,'completed','usd',$3,array[$4]) returning id",
-          [A.tenant, donor, pi, id],
+        const legacy = readRow(
+          (
+            await db.query(
+              "insert into public.donations(tenant_id,donor_id,amount,refund_amount,status,currency,stripe_payment_intent_id,stripe_refund_ids) values($1,$2,10000,4000,'completed','usd',$3,array[$4]) returning id",
+              [A.tenant, donor, pi, id],
+            )
+          ).rows[0],
         );
 
         await db.query(
@@ -638,7 +655,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const f = await commit(() => fixture([10_000], true));
 
       if (variant === "pending") {
-        await files.readyFile(f.A.tenant, String(f.stage));
+        await files.readyFile(f.A.tenant, f.stage);
       }
 
       const client = mailClient();
@@ -683,7 +700,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           },
         } as never,
         tenantId: f.A.tenant,
-        stagedGiftId: f.stage as string,
+        stagedGiftId: readText(f.stage),
         mail: mailDeps(ADMIN_URL, fake.send),
       }).then(
         () => null,
@@ -849,12 +866,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
         expect.soft(await balance()).toBe(4000);
 
-        const stage = (
-          await db.query(
-            "select status,updated_at::text revision from public.staged_gifts where id=$1",
-            [f.stage],
-          )
-        ).rows[0];
+        const stage = readRow(
+          (
+            await db.query(
+              "select status,updated_at::text revision from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        );
 
         expect(stage.status).not.toBe("posted");
         expect(
@@ -954,12 +973,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       );
 
       const lines = async () =>
-        (
-          await db.query(
-            "select amount::int cents from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
-            [f.A.tenant, f.donation],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select amount::int cents from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
+              [f.A.tenant, f.donation],
+            )
+          ).rows,
+        );
 
       await db.query("savepoint before_refund");
       await drain((await event(f.A, f.pi, 10_000)).event);

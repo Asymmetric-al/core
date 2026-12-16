@@ -28,6 +28,14 @@ import {
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const ARGS = "uuid,uuid,text,text,text,text,text,text,uuid";
 const COMMAND = `tenant_guard.create_crm_note(${ARGS})`;
@@ -632,11 +640,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
     await expect(judge()).resolves.toEqual([]);
 
-    const source = (
-      await db.query("select pg_get_functiondef($1::regprocedure) as def", [
-        COMMAND,
-      ])
-    ).rows[0].def as string;
+    const source = readText(
+      readColumn(
+        (
+          await db.query("select pg_get_functiondef($1::regprocedure) as def", [
+            COMMAND,
+          ])
+        ).rows[0],
+        "def",
+      ),
+    );
 
     const suffix = randomUUID().replaceAll("-", "");
 
@@ -716,7 +729,12 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await Promise.all([admin.connect(), one.connect(), two.connect()]);
-      twoPid = (await two.query("select pg_backend_pid() as p")).rows[0].p;
+      twoPid = readInteger(
+        readColumn(
+          (await two.query("select pg_backend_pid() as p")).rows[0],
+          "p",
+        ),
+      );
       await admin.query(
         "insert into public.tenants (id, name, slug) values ($1, 'wp4a2b race', $2)",
         [tenant, `wp4a2b-race-${tenant}`],
@@ -829,7 +847,7 @@ describe.skipIf(!ADMIN_URL)(
           [twoPid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") {
+        if (readOptionalColumn(r.rows[0], "wait_event_type") === "Lock") {
           return true;
         }
 
@@ -847,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, key],
       );
 
-      return r.rows[0];
+      return readRows(r.rows)[0];
     }
 
     it.each([
@@ -908,14 +926,16 @@ describe.skipIf(!ADMIN_URL)(
         const key = randomUUID();
         await one.query("begin");
 
-        const insertedNote = (
-          await one.query(
-            `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
+        const insertedNote = readRowId(
+          (
+            await one.query(
+              `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
              values ($1, 'Pastoral', 'Sensitive detail', 'restricted', $2, $3)
              returning id`,
-            [tenant, person.user, key],
-          )
-        ).rows[0].id as string;
+              [tenant, person.user, key],
+            )
+          ).rows[0],
+        );
 
         await one.query(
           `insert into public.crm_command_logs (tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type, resource_id, idempotency_key, status)

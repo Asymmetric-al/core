@@ -1,6 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import type { Caller, Outcome } from "../issue-2674/harness";
 import type pg from "pg";
+import { readColumn } from "../../../fixtures/pg-results";
 
 export const SITE_TABLES = [
   "sites",
@@ -62,7 +63,7 @@ export async function snapshot(db: pg.Client, tenants: string[]) {
       [tenants],
     );
 
-    tables[table] = rows.map((row) => row.value);
+    tables[table] = rows.map((row) => readColumn(row, "value"));
   }
 
   return tables;

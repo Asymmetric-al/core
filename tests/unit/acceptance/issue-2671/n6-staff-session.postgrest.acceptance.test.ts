@@ -1,3 +1,4 @@
+import { readRow, readRows } from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -155,7 +156,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       "select to_regprocedure('private.require_fresh_staff_proof(uuid,uuid)') is not null as installed",
     );
 
-    expect(guard.rows[0].installed).toBe(true);
+    expect(readRow(guard.rows[0]).installed).toBe(true);
 
     for (const org of tenants) {
       await db.query(
@@ -256,7 +257,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       [staff, first.id, tenant],
     );
 
-    expect(record.rows[0].proved).toBe(true);
+    expect(readRow(record.rows[0]).proved).toBe(true);
 
     const brand = (session: typeof first, org: string, name: string) =>
       as(session, org).rpc("set_account_brand", {
@@ -403,7 +404,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         and strpos(lower(p.prosrc),'tenant_guard.'||c.proname||'(') > strpos(lower(p.prosrc),'authz.current_tenant_id()'))
       order by p.proname`);
 
-    expect(wrappers.rows.map((row) => row.proname)).toEqual(
+    expect(readRows(wrappers.rows).map((row) => row.proname)).toEqual(
       Object.keys(careCalls).sort(),
     );
 

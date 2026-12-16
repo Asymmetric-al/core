@@ -20,6 +20,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -567,12 +568,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect((await drain(e)).outcome).toBe("awaiting_staff_posting");
       expect((await fields(e)).description).toMatch(/confirm.*4000/i);
 
-      const stage = (
-        await db.query(
-          "select id,updated_at::text revision from public.staged_gifts where donation_id=$1",
-          [gift.donationId],
-        )
-      ).rows[0];
+      const stage = readRow(
+        (
+          await db.query(
+            "select id,updated_at::text revision from public.staged_gifts where donation_id=$1",
+            [gift.donationId],
+          )
+        ).rows[0],
+      );
 
       const posted = await asCaller(
         db,

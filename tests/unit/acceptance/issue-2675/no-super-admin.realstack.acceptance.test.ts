@@ -1,8 +1,17 @@
+import { readRows, readText } from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -104,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" ")) {
-      id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+      id[k] = `acc2675b-${k}-${readText(id.TA).slice(0, 8)}`;
     }
 
     const q = (k: string) => `'${id[k]}'`;
@@ -319,8 +328,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await removeTenants(
           db,
-          [id.TA!, id.TB!],
-          USERS.map((u) => id[u]!),
+          [readText(id.TA), readText(id.TB)],
+          USERS.map((u) => readText(id[u])),
         );
       } finally {
         await reader.end();
@@ -361,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        return { rows: (await reader.query(sql)).rows, code: null };
+        return { rows: readRows((await reader.query(sql)).rows), code: null };
       } catch (error) {
         return { rows: [], code: (error as { code?: string }).code ?? "?" };
       } finally {
@@ -375,7 +384,9 @@ describe.skipIf(!ADMIN_URL)(
       table: string,
       aal = "aal1",
     ): Promise<Read> {
-      const { column, keys } = READ_KEYS[table]!;
+      const key = READ_KEYS[table];
+      assert.isDefined(key, table);
+      const { column, keys } = key;
 
       const r = await as(
         who,
@@ -390,15 +401,22 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    const tenantOf = (m: string) => ROWS.find((r) => r[0] === m)![2];
-    const userOf = (m: string) => ROWS.find((r) => r[0] === m)![1];
+    function assignment(m: string) {
+      const row = ROWS.find((r) => r[0] === m);
+      assert.isDefined(row, m);
+
+      return row;
+    }
+
+    const tenantOf = (m: string) => assignment(m)[2];
+    const userOf = (m: string) => assignment(m)[1];
 
     const under = (m: string) => ({
-      "x-asym-tenant": id[tenantOf(m)]!,
-      "x-asym-assignment": id[m]!,
+      "x-asym-tenant": readText(id[tenantOf(m)]),
+      "x-asym-assignment": readText(id[m]),
     });
 
-    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": readText(id[t]) });
 
     const read = (keys: string[]): Read => ({
       keys: [...keys].sort(),
@@ -422,15 +440,17 @@ describe.skipIf(!ADMIN_URL)(
     describe("the branch is gone", () => {
       it("a profile that says super_admin, with a staff row in A only, reads no row without a tenant header, none under B's, and A's rows only under A's (base: both organizations' rows, and B's)", async () => {
         for (const table of BRANCH_TABLES) {
+          const own = OWN_A[table];
+          assert.isDefined(own, table);
           await expect(reads("UZ", {}, table)).resolves.toEqual(read([]));
           await expect(reads("UZ", only("TB"), table)).resolves.toEqual(
             read([]),
           );
           await expect(reads("UZ", only("TA"), table)).resolves.toEqual(
-            read(OWN_A[table]!),
+            read(own),
           );
           await expect(reads("UZ", under("mZ"), table)).resolves.toEqual(
-            read(OWN_A[table]!),
+            read(own),
           );
         }
       });
@@ -532,9 +552,12 @@ describe.skipIf(!ADMIN_URL)(
       )(
         "%s, %s: each membership row reads exactly its rows; no header reads none",
         async (table) => {
+          const expectedFor = expected[table];
+          assert.isDefined(expectedFor, table);
+
           for (const [m] of PEOPLE_ROWS) {
             await expect(reads(userOf(m), under(m), table)).resolves.toEqual(
-              read(expected[table]!(m)),
+              read(expectedFor(m)),
             );
           }
 

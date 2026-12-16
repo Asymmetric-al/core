@@ -11,6 +11,7 @@ import {
   downSql,
   settlesWithoutWaiting,
 } from "../issue-2678/harness";
+import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -78,7 +79,12 @@ async function waitedOn(
       return false;
     }
 
-    if ((await observer.query(BLOCKED, [waiter, holder])).rows[0].blocked) {
+    if (
+      readColumn(
+        (await observer.query(BLOCKED, [waiter, holder])).rows[0],
+        "blocked",
+      )
+    ) {
       return true;
     }
 
@@ -251,12 +257,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const stateOf = async (client: Client, post: string) =>
-      (
-        await client.query(
-          "select ministry_assignment_id, worker_withheld from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await client.query(
+            "select ministry_assignment_id, worker_withheld from public.posts where id = $1",
+            [post],
+          )
+        ).rows,
+      )[0];
 
     it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld (D-18, AL-2678 worker-keys expand: derivation ended, so a post's key moves by updating posts.ministry_assignment_id directly)", () =>
       withFixture(false, async (f, post, [mover, restrictor, observer]) => {
@@ -348,12 +356,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("pull request 2869's acceptance waiting on a restriction of the Party it links runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [restrictor, acceptor, observer]) => {
-        const keyedPost = (
-          await observer.query(
-            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.ministry, f.author],
-          )
-        ).rows[0].id as string;
+        const keyedPost = readRowId(
+          (
+            await observer.query(
+              "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+              [f.tenant, f.ministry, f.author],
+            )
+          ).rows[0],
+        );
 
         const link = await invitation(acceptor, f);
         const restrictorPid = await backendPid(restrictor);
@@ -389,12 +399,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a restriction waiting on pull request 2869's acceptance of the Party it restricts runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [acceptor, restrictor, observer]) => {
-        const keyedPost = (
-          await observer.query(
-            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.ministry, f.author],
-          )
-        ).rows[0].id as string;
+        const keyedPost = readRowId(
+          (
+            await observer.query(
+              "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+              [f.tenant, f.ministry, f.author],
+            )
+          ).rows[0],
+        );
 
         const link = await invitation(acceptor, f);
         const acceptorPid = await backendPid(acceptor);

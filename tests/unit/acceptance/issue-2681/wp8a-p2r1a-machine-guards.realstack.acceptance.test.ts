@@ -227,7 +227,7 @@ describe.skipIf(!ADMIN_URL)(
         await windowEndsIn(db, intake.operationId, 1200);
         const first = await report(db, intake.operationId, 1, unknown(600));
         expect(first).toMatchObject({ outcome: "parked", attempt: 1 });
-        await resolveCase(db, first.case_id as string, "retried");
+        await resolveCase(db, readText(first.case_id), "retried");
 
         const back = await guardUpdate(
           db,
@@ -258,8 +258,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(tasks).toHaveLength(2);
         expect(tasks).toEqual(
           expect.arrayContaining([
-            PARKED_LINK(first.case_id as string),
-            PARKED_LINK(second.case_id as string),
+            PARKED_LINK(readText(first.case_id)),
+            PARKED_LINK(readText(second.case_id)),
           ]),
         );
         await role(db, null);
@@ -284,12 +284,16 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const taskOf = async (recordId: string) =>
-          (
-            await db.query(
-              "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
-              [recordId],
-            )
-          ).rows[0].task_id as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
+                  [recordId],
+                )
+              ).rows[0],
+            ).task_id,
+          );
 
         const duplicate = async (
           recordType: string,
@@ -323,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const parkedDuplicate = await duplicate(
           "payment_repair_case",
-          second.case_id as string,
+          readText(second.case_id),
           "provider_request_parked",
         );
 
@@ -448,7 +452,7 @@ describe.skipIf(!ADMIN_URL)(
         await windowEndsIn(db, intake.operationId, -1);
         const parked = await claim(db, intake.operationId);
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
             `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${parked.case_id} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
@@ -465,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
         await claim(db, intake.operationId);
         const parked = await report(db, intake.operationId, 1, unknown());
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
             `\\(attempts_exhausted\\); repair case ${parked.case_id} needs a decision before the send deadline .+\\.$`,

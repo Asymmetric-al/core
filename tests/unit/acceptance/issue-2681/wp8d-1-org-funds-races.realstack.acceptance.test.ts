@@ -28,10 +28,12 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
 import {
+  readBoolean,
   readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -116,13 +118,15 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.entity],
         );
 
-        const fundA = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund A', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const fundA = readText(
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund A', 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).id,
+        );
 
         const pid2 = await pidOf(s2);
         await s1.query("BEGIN");
@@ -157,13 +161,15 @@ describe.skipIf(!ADMIN_URL)(
           expect(editResult.message).toBe(R1_MESSAGE);
         }
 
-        const fundB = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund B', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const fundB = readText(
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund B', 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).id,
+        );
 
         const pid1 = await pidOf(s1);
         await s2.query("BEGIN");
@@ -199,9 +205,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(giftResult.ok).toBe(true);
 
         if (giftResult.ok) {
-          const intake = giftResult.rows[0]!.r as {
-            donation_id: string;
-            operation_id: string;
+          const begun = readCommand(giftResult.rows[0]);
+
+          const intake = {
+            donation_id: readText(begun.donation_id),
+            operation_id: readText(begun.operation_id),
           };
 
           let postedFactId = "";
@@ -223,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
             });
 
             expect((await work(db, ev.id)).outcome).toBe("applied");
-            const staged = (await giftOf(db, intake.donation_id))!;
+            const staged = readStagedGift(await giftOf(db, intake.donation_id));
             await role(db, null);
 
             const upd = readText(
@@ -252,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
             );
 
-            postedFactId = posted.receipt_fact_id as string;
+            postedFactId = readText(posted.receipt_fact_id);
           });
           await role(db, null);
 
@@ -355,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
             );
 
-            postedGiftId = posted.posted_gift_id as string;
+            postedGiftId = readText(posted.posted_gift_id);
 
             const secondPost = await asCaller(
               db,
@@ -410,13 +418,15 @@ describe.skipIf(!ADMIN_URL)(
               ? "SELECT public.close_organization_fund($1, $2, 'Closing while racing') AS r"
               : "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hiding while racing') AS r";
 
-          const fundActionFirst = (
-            await commitAsCaller(
-              adminA,
-              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-              [fx.A.tenant, fx.A.entity, `Race ${action} first fund`],
-            )
-          ).id as string;
+          const fundActionFirst = readText(
+            (
+              await commitAsCaller(
+                adminA,
+                "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+                [fx.A.tenant, fx.A.entity, `Race ${action} first fund`],
+              )
+            ).id,
+          );
 
           const pid2 = await pidOf(s2);
           await s1.query("BEGIN");
@@ -448,31 +458,40 @@ describe.skipIf(!ADMIN_URL)(
             expect(racedGiftRes.message).toBe("target_not_found");
           }
 
-          const fundGiftFirst = (
-            await commitAsCaller(
-              adminA,
-              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-              [fx.A.tenant, fx.A.entity, `Race gift before ${action} fund`],
-            )
-          ).id as string;
+          const fundGiftFirst = readText(
+            (
+              await commitAsCaller(
+                adminA,
+                "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+                [fx.A.tenant, fx.A.entity, `Race gift before ${action} fund`],
+              )
+            ).id,
+          );
 
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
 
-          const begunRow = (
-            await s1.query(
-              BEGIN_SQL,
-              beginArgs({
-                host: hosts.site,
-                lines: [{ fund: fundGiftFirst, amount: 4000 }],
-                contact: {
-                  email: uniqueEmail(`r2-${action}`),
-                  first_name: "Katherine",
-                  last_name: "Johnson",
-                },
-              }),
-            )
-          ).rows[0].r as { donation_id: string; operation_id: string };
+          const begun = readCommand(
+            (
+              await s1.query(
+                BEGIN_SQL,
+                beginArgs({
+                  host: hosts.site,
+                  lines: [{ fund: fundGiftFirst, amount: 4000 }],
+                  contact: {
+                    email: uniqueEmail(`r2-${action}`),
+                    first_name: "Katherine",
+                    last_name: "Johnson",
+                  },
+                }),
+              )
+            ).rows[0],
+          );
+
+          const begunRow = {
+            donation_id: readText(begun.donation_id),
+            operation_id: readText(begun.operation_id),
+          };
 
           await s2.query("BEGIN");
           await setCallerSession(s2, adminA);
@@ -510,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity, `Pin Race Fund ${i}`],
           );
 
-          ids.push(created.id as string);
+          ids.push(readText(created.id));
         }
 
         await commitAsCaller(
@@ -608,14 +627,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(disjointPinRes.message).toBe("fund_shortcut_cap_exceeded");
         }
 
-        const pinnedAfterOrder1 = (
-          await db.query(
-            `SELECT id FROM public.funds
+        const pinnedAfterOrder1 = readRows(
+          (
+            await db.query(
+              `SELECT id FROM public.funds
               WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
               ORDER BY shortcut_rank ASC`,
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => r.id);
 
         expect(pinnedAfterOrder1).toEqual(ids.slice(0, 6));
 
@@ -648,14 +669,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(disjointSetRes.ok).toBe(true);
         await s2.query("COMMIT");
 
-        const pinnedAfterOrder2 = (
-          await db.query(
-            `SELECT id FROM public.funds
+        const pinnedAfterOrder2 = readRows(
+          (
+            await db.query(
+              `SELECT id FROM public.funds
               WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
               ORDER BY shortcut_rank ASC`,
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => r.id);
 
         expect(pinnedAfterOrder2).toEqual(ids.slice(0, 6));
       }));
@@ -691,12 +714,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("BEGIN");
 
-        const secondEntity = (
-          await s1.query(
-            "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Racing Second Entity', 'US', 'usd', 'Racing Second Entity Inc.')",
-            [fx.A.tenant],
-          )
-        ).rows[0] as { legal_entity_id: string };
+        const secondEntity = readRow(
+          (
+            await s1.query(
+              "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Racing Second Entity', 'US', 'usd', 'Racing Second Entity Inc.')",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await s1.query("COMMIT");
         expect(secondEntity.legal_entity_id).toBeTruthy();
@@ -726,47 +751,60 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await staff(db, fx.A, "admin");
         const financeA = await staff(db, fx.A, "finance");
 
-        const fundA = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'A1 Intake Fund', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const fundA = readText(
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, 'A1 Intake Fund', 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).id,
+        );
 
-        const fundB = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'A1 Closing Dest', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const fundB = readText(
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, 'A1 Closing Dest', 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).id,
+        );
 
-        const fundC = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'A1 Review First Dest', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const fundC = readText(
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, 'A1 Review First Dest', 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).id,
+        );
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
 
-        const intake = (
-          await s1.query(
-            BEGIN_SQL,
-            beginArgs({
-              host: hosts.site,
-              lines: [{ fund: fundA, amount: 4000 }],
-              contact: {
-                email: uniqueEmail("a1rev"),
-                first_name: "Ada",
-                last_name: "Lovelace",
-              },
-            }),
-          )
-        ).rows[0].r as { donation_id: string; operation_id: string };
+        const begun = readCommand(
+          (
+            await s1.query(
+              BEGIN_SQL,
+              beginArgs({
+                host: hosts.site,
+                lines: [{ fund: fundA, amount: 4000 }],
+                contact: {
+                  email: uniqueEmail("a1rev"),
+                  first_name: "Ada",
+                  last_name: "Lovelace",
+                },
+              }),
+            )
+          ).rows[0],
+        );
+
+        const intake = {
+          donation_id: readText(begun.donation_id),
+          operation_id: readText(begun.operation_id),
+        };
 
         await s1.query("COMMIT");
 
@@ -882,11 +920,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const closedC = (
-          await db.query("SELECT is_active FROM public.funds WHERE id = $1", [
-            fundC,
-          ])
-        ).rows[0].is_active as boolean;
+        const closedC = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT is_active FROM public.funds WHERE id = $1",
+                [fundC],
+              )
+            ).rows[0],
+          ).is_active,
+        );
 
         expect(closedC).toBe(false);
 
@@ -912,7 +955,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          postedFactId = posted.receipt_fact_id as string;
+          postedFactId = readText(posted.receipt_fact_id);
         });
         await role(db, null);
 
@@ -993,12 +1036,14 @@ describe.skipIf(!ADMIN_URL)(
     async function storedFund(fundId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT name, restriction_class FROM public.funds WHERE id = $1",
-          [fundId],
-        )
-      ).rows[0] as { name: string; restriction_class: string };
+      return readRow(
+        (
+          await db.query(
+            "SELECT name, restriction_class FROM public.funds WHERE id = $1",
+            [fundId],
+          )
+        ).rows[0],
+      );
     }
 
     async function adjustmentsNaming(tenant: string, fundId: string) {
@@ -1032,13 +1077,15 @@ describe.skipIf(!ADMIN_URL)(
           side: typeof fx.A,
           name: string,
         ) =>
-          (
-            await commitAsCaller(
-              who,
-              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-              [side.tenant, side.entity, name],
-            )
-          ).id as string;
+          readText(
+            (
+              await commitAsCaller(
+                who,
+                "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+                [side.tenant, side.entity, name],
+              )
+            ).id,
+          );
 
         try {
           const editFirst = await createFund(
@@ -1150,13 +1197,15 @@ describe.skipIf(!ADMIN_URL)(
         const donation = await legacyDonation(fx.A);
 
         const createPurposeFund = async (name: string) =>
-          (
-            await commitAsCaller(
-              adminA,
-              "SELECT public.create_organization_fund($1, $2, $3, 'purpose_restricted', 'listed', NULL) AS r",
-              [fx.A.tenant, fx.A.entity, name],
-            )
-          ).id as string;
+          readText(
+            (
+              await commitAsCaller(
+                adminA,
+                "SELECT public.create_organization_fund($1, $2, $3, 'purpose_restricted', 'listed', NULL) AS r",
+                [fx.A.tenant, fx.A.entity, name],
+              )
+            ).id,
+          );
 
         try {
           const renameFirst = await createPurposeFund("T10 Well repairs");
@@ -1231,29 +1280,25 @@ describe.skipIf(!ADMIN_URL)(
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
         await s1.query("BEGIN");
 
-        const e1 = (
-          await s1.query(
-            "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Concurrent Entity One', 'US', 'usd', 'Concurrent Entity One Inc.')",
-            [fx.A.tenant],
-          )
-        ).rows[0] as {
-          legal_entity_id: string;
-          fee_cover_fund_id: string;
-          starter_fund_id: string;
-        };
+        const e1 = readRow(
+          (
+            await s1.query(
+              "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Concurrent Entity One', 'US', 'usd', 'Concurrent Entity One Inc.')",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await s2.query("BEGIN");
 
-        const e2 = (
-          await s2.query(
-            "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Concurrent Entity Two', 'US', 'usd', 'Concurrent Entity Two Inc.')",
-            [fx.A.tenant],
-          )
-        ).rows[0] as {
-          legal_entity_id: string;
-          fee_cover_fund_id: string;
-          starter_fund_id: string;
-        };
+        const e2 = readRow(
+          (
+            await s2.query(
+              "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Concurrent Entity Two', 'US', 'usd', 'Concurrent Entity Two Inc.')",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await s1.query("COMMIT");
         await s2.query("COMMIT");

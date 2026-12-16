@@ -113,7 +113,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         }) as AuthContext;
 
-      beforeAll(async () => {
+      async function prepareWorkerNames() {
         process.env.NEXT_PUBLIC_SUPABASE_URL = url;
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
 
@@ -156,7 +156,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await fx.db!.query("rollback");
           throw error;
         }
-      });
+      }
+
+      beforeAll(prepareWorkerNames);
 
       afterAll(() => {
         process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnvR1.url;

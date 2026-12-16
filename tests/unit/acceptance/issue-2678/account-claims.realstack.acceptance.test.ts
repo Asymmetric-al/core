@@ -15,6 +15,13 @@ import {
   settlesWithoutWaiting,
   waitsOn,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readLinkCounts } from "./fixture-counts";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -131,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         [id[tenant], id[donor], email(user), id[user], digest(t)],
       );
 
-      return { claim: claim.rows[0].id as string, t };
+      return { claim: readRowId(claim.rows[0]), t };
     }
 
     beforeAll(async () => {
@@ -244,16 +251,18 @@ describe.skipIf(!ADMIN_URL)(
           "select coalesce(details->>'reason', details->>'outcome') why from public.audit_logs where tenant_id = $1 and action = $2 and user_id = $3 order by created_at, why",
           [id.TA, action, user],
         )
-      ).rows.map((r) => r.why);
+      ).rows.map((r) => readColumn(r, "why"));
 
     const linked = async (user: string, tenant: string = id.TA) =>
-      (
-        await db.query(
-          `select (select count(*) from public.account_links where tenant_id = $1 and user_id = $2) links,
+      readLinkCounts(
+        (
+          await db.query(
+            `select (select count(*) from public.account_links where tenant_id = $1 and user_id = $2) links,
                   (select count(*) from authz.memberships where tenant_id = $1 and user_id = $2 and is_active) memberships`,
-          [tenant, user],
-        )
-      ).rows[0];
+            [tenant, user],
+          )
+        ).rows[0],
+      );
 
     async function inSavepoint(fn: () => Promise<void>) {
       await db.query("savepoint s");
@@ -479,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
       const own = await status(claimant);
       expect(own.code, own.message).toBeNull();
       expect(own.rows).toHaveLength(1);
-      expect(own.rows[0]!.status).toBe("verified");
+      expect(readColumn(own.rows[0], "status")).toBe("verified");
       expect(Object.keys(own.rows[0]!).sort()).toEqual([
         "created_at",
         "resolved_at",
@@ -634,7 +643,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.TB, claim.id, digest(t)],
         );
 
-        expect(crossIssue.rows[0].r).toMatchObject({ issued: false });
+        expect(readColumn(crossIssue.rows[0], "r")).toMatchObject({
+          issued: false,
+        });
         await db.query("select set_config('app.current_tenant_id', '', true)");
         expect((await claimOf(id.UX))[0].token_sha256).toBeNull();
         await expect(issue(claim.id, t)).resolves.toMatchObject({
@@ -748,7 +759,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.dY, email("UY")],
         );
 
-        await expect(issue(gone.rows[0].id, token())).resolves.toMatchObject({
+        await expect(
+          issue(readRowId(gone.rows[0]), token()),
+        ).resolves.toMatchObject({
           issued: false,
         });
 
@@ -758,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(
-          issue(linkedRequester.rows[0].id, token()),
+          issue(readRowId(linkedRequester.rows[0]), token()),
         ).resolves.toMatchObject({
           issued: false,
         });
@@ -1117,12 +1130,17 @@ describe.skipIf(!ADMIN_URL)(
               ).rows,
             ).toEqual([{ reason: "login_email_changed" }]);
             expect(
-              (
-                await a.query(
-                  "select count(*)::int n from public.donor_merge_candidates where tenant_id = $1",
-                  [tenant],
-                )
-              ).rows[0].n,
+              readInteger(
+                readColumn(
+                  (
+                    await a.query(
+                      "select count(*)::int n from public.donor_merge_candidates where tenant_id = $1",
+                      [tenant],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
             ).toBe(0);
           },
         };
@@ -1159,12 +1177,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await insertProvenDonor(admin, donor, tenant, "Start race", mail);
 
-        const party = (
-          await admin.query(
-            "select party_id from public.donors where id = $1",
-            [donor],
-          )
-        ).rows[0].party_id as string;
+        const party = readText(
+          readColumn(
+            (
+              await admin.query(
+                "select party_id from public.donors where id = $1",
+                [donor],
+              )
+            ).rows[0],
+            "party_id",
+          ),
+        );
 
         expect(party).toBeTruthy();
         await fn({ admin, tenant, user, party });
@@ -1235,12 +1258,17 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.o as string);
 
     const openClaims = async (admin: Client, tenant: string) =>
-      (
-        await admin.query(
-          "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'pending'",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readColumn(
+          (
+            await admin.query(
+              "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'pending'",
+              [tenant],
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
 
     it.each(["party", "membership"])(
       "while another transaction holds the %s row, a matched start answers received at once, opens no claim and records claim_already_open",
@@ -1411,7 +1439,10 @@ describe.skipIf(!ADMIN_URL)(
             [pids],
           );
 
-          expect(waiting.rows[0].n, "no start waits on another").toBe(0);
+          expect(
+            readInteger(readColumn(waiting.rows[0], "n")),
+            "no start waits on another",
+          ).toBe(0);
           expect(Date.now(), "the burst settles").toBeLessThan(end);
           await new Promise((resolve) => {
             setTimeout(resolve, 25);
@@ -1431,12 +1462,17 @@ describe.skipIf(!ADMIN_URL)(
           ...Array.from({ length: opened }, () => "claim_opened"),
         ]);
         expect(
-          (
-            await admin.query(
-              "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'expired' and resolved_at is not null",
-              [tenant],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await admin.query(
+                  "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'expired' and resolved_at is not null",
+                  [tenant],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
           "each later opening superseded the one before it",
         ).toBe(opened - 1);
       }));

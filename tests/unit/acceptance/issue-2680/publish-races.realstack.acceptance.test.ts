@@ -5,6 +5,12 @@ import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -108,7 +114,7 @@ async function requestIntent(
 
   await client.query("commit");
 
-  return (res.rows[0].res as { intent_id: string }).intent_id;
+  return readText(readColumn(res.rows[0], "res", "intent_id"));
 }
 
 function fulfilQuery(
@@ -406,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.financeAssignment],
         );
 
-        expect(financeAlive.rows[0].is_active).toBe(true);
+        expect(readColumn(financeAlive.rows[0], "is_active")).toBe(true);
       });
     }, 60_000);
 
@@ -538,7 +544,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await withdrawer.query(
           "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Urgent takedown', $4)",
-          [f.tenant, f.site, pageDoc, confirmed.rows[0]?.release_id ?? null],
+          [
+            f.tenant,
+            f.site,
+            pageDoc,
+            readOptionalColumn(confirmed.rows[0], "release_id") ?? null,
+          ],
         );
 
         await beginAsService(fulfiller);
@@ -562,12 +573,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.ok).toBe(false);
         expect(outcome.code).toBe("40001");
 
-        const head = (
-          await admin.query(
-            "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
-            [f.tenant, pageDoc],
-          )
-        ).rows[0];
+        const head = readRows(
+          (
+            await admin.query(
+              "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+              [f.tenant, pageDoc],
+            )
+          ).rows,
+        )[0];
 
         expect(head).toEqual({ status: "withdrawn", release_id: null });
       });
@@ -727,12 +740,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(outRestrict.ok, outRestrict.message).toBe(true);
 
         const liveCount = Number(
-          (
-            await admin.query(
-              "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
-              [f.tenant],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await admin.query(
+                "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
+                [f.tenant],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(liveCount).toBe(0);
@@ -854,12 +870,15 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const liveCount = Number(
-          (
-            await admin.query(
-              "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
-              [f.tenant],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await admin.query(
+                "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
+                [f.tenant],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(liveCount).toBe(0);
