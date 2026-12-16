@@ -816,7 +816,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       expect(
         (
           await db.query(
-            `select record_type, field_key, visible from public.field_policies
+            `select record_type, field_key, visible, editable, exportable, sensitivity_category from public.field_policies
               where tenant_id is null and surface = 'donor'
                 and (record_type, field_key) in (('recurring_groups','status'),('recurring_groups','revision'),('recurring_invoices','status'))
               order by record_type, field_key`,
@@ -827,12 +827,25 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           record_type: "recurring_groups",
           field_key: "revision",
           visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "financial",
         },
-        { record_type: "recurring_groups", field_key: "status", visible: true },
+        {
+          record_type: "recurring_groups",
+          field_key: "status",
+          visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "financial",
+        },
         {
           record_type: "recurring_invoices",
           field_key: "status",
           visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "financial",
         },
       ]);
     }));
