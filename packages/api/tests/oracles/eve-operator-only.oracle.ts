@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { runWithOperationResources } from "../../src/shared/with-operation";
 import { admittedEveRouteExamples } from "../fixtures/eve-operator-route-examples";
-import { offlineFetch } from "../unit/offline-supabase";
+import { isCurrentUserRead, offlineFetch } from "../unit/offline-supabase";
 
 const ADR_0241_EVERY_ENDPOINT =
   'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "Every `/api/admin/eve/*` endpoint — including `governance`, `model-policy`, engineering monitors, approvals, and `launch-readiness` (`emergency_off` included, with zero `tenantAdministrator` exemption) — MUST enforce verified `authz.platform_operators` identity with MFA."';
@@ -394,14 +394,14 @@ const owedOperatorOnly = (history: History): Owed =>
     : "refused";
 
 function authContextOf(caller: Caller) {
-  return offlineFetch((url) => {
-    switch (url.pathname) {
-      case "/auth/v1/user": {
-        return caller.signedIn && caller.membership !== null
-          ? Response.json({ id: USER, email: "caller@example.test" })
-          : Response.json({ message: "Signed out" }, { status: 401 });
-      }
+  return offlineFetch((url, request) => {
+    if (isCurrentUserRead(request)) {
+      return caller.signedIn && caller.membership !== null
+        ? Response.json({ id: USER, email: "caller@example.test" })
+        : Response.json({ message: "Signed out" }, { status: 401 });
+    }
 
+    switch (url.pathname) {
       case "/rest/v1/profiles": {
         return Response.json({ id: "00000000-0000-4000-8000-0000000c2910" });
       }
