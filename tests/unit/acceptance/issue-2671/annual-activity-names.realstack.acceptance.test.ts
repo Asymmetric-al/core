@@ -95,6 +95,10 @@ const LoggedStatement = z.object({
   Plan: z.unknown(),
 });
 
+function isPlanIndex(key: PropertyKey): key is number {
+  return typeof key === "number";
+}
+
 function executedPlan(plan: unknown): ExecutedPlanNode {
   const parsed = PlanNode.safeParse(plan);
 
@@ -106,7 +110,7 @@ function executedPlan(plan: unknown): ExecutedPlanNode {
   assert.isDefined(first);
 
   const at = first.path
-    .map((key) => (typeof key === "number" ? `[${key}]` : `["${String(key)}"]`))
+    .map((key) => (isPlanIndex(key) ? `[${key}]` : `["${String(key)}"]`))
     .join("");
 
   throw new Error(
@@ -342,13 +346,10 @@ describe.skipIf(!ADMIN_URL)(
         const direct = await worker(db, A, "standard");
         await otherWorkers(B, 20);
 
+        const targets = [{ fund }, { worker: direct }, {}];
+
         for (let n = 0; n < 60; n++) {
-          await legacyGift(
-            A,
-            owner.donor,
-            "2024-03-01",
-            n % 3 === 0 ? { fund } : n % 3 === 1 ? { worker: direct } : {},
-          );
+          await legacyGift(A, owner.donor, "2024-03-01", targets[n % 3]);
         }
 
         await db.query("SET LOCAL track_functions = 'all'");
@@ -447,12 +448,21 @@ describe.skipIf(!ADMIN_URL)(
             expected.gifts,
           );
 
-          const plans = notices
-            .filter((m) => m.includes('"Query Text"'))
-            .map((m) =>
-              LoggedStatement.parse(JSON.parse(m.slice(m.indexOf("{")))),
-            )
-            .filter((p) => p["Query Text"].includes("WITH ws(chars)"));
+          const plans: z.infer<typeof LoggedStatement>[] = [];
+
+          for (const notice of notices) {
+            if (!notice.includes('"Query Text"')) {
+              continue;
+            }
+
+            const statement = LoggedStatement.parse(
+              JSON.parse(notice.slice(notice.indexOf("{"))),
+            );
+
+            if (statement["Query Text"].includes("WITH ws(chars)")) {
+              plans.push(statement);
+            }
+          }
 
           expect(
             plans,
@@ -954,7 +964,12 @@ describe.skipIf(!ADMIN_URL)(
           giftId: string,
           revision: number,
           action: string,
-          proposal: Record<string, unknown>,
+          proposal: {
+            lineId?: string;
+            fundId?: string;
+            designation?: string;
+            amountCents?: number;
+          },
         ) => {
           const result = await asCaller(
             db,
@@ -1087,9 +1102,9 @@ describe.skipIf(!ADMIN_URL)(
             "heavy",
           ]
             .flatMap((label) =>
-              years
-                .filter((year) => year >= 2000 && year <= nextYear)
-                .map((year) => `${label} ${year}`),
+              years.flatMap((year) =>
+                year >= 2000 && year <= nextYear ? [`${label} ${year}`] : [],
+              ),
             )
             .sort(),
         );

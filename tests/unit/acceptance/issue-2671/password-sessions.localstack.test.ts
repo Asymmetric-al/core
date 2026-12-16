@@ -15,12 +15,14 @@ const required =
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
 describe.skipIf(!ready && !required)("Supabase Auth password changes", () => {
-  beforeAll(() => {
+  function requireLoopbackStack() {
     expect(ready, "The local stack job must supply N4_SIGN_IN_IT_*").toBe(true);
     expect(["127.0.0.1", "localhost", "[::1]"]).toContain(
       new URL(api).hostname,
     );
-  });
+  }
+
+  beforeAll(requireLoopbackStack);
 
   it.for(["change", "recovery"])(
     "ends the other session after password %s",
@@ -53,7 +55,7 @@ describe.skipIf(!ready && !required)("Supabase Auth password changes", () => {
         throw new Error("Could not start the other session");
       }
 
-      if (flow === "recovery") {
+      async function recoverCurrentSession() {
         const link = await admin.generateLink({ type: "recovery", email });
 
         if (!link.data.properties) {
@@ -65,12 +67,19 @@ describe.skipIf(!ready && !required)("Supabase Auth password changes", () => {
           token_hash: link.data.properties.hashed_token,
         });
 
-        expect(verified.data.user?.id).toBe(id);
-      } else {
+        return verified.data.user?.id;
+      }
+
+      async function startCurrentSession() {
         const signedIn = await current.signInWithPassword({ email, password });
 
-        expect(signedIn.data.user?.id).toBe(id);
+        return signedIn.data.user?.id;
       }
+
+      const beginSession =
+        flow === "recovery" ? recoverCurrentSession : startCurrentSession;
+
+      await expect(beginSession()).resolves.toBe(id);
 
       expect((await other.getUser()).data.user?.id).toBe(id);
 

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readRows } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -14,7 +16,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   },
 );
 
-type Outcome = { code?: string; rows: Record<string, unknown>[] };
+type Outcome = { code?: string; rows: ReturnType<typeof readRows> };
 
 const KEYS = [
   {
@@ -247,9 +249,13 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    beforeAll(async () => {
+    async function connectLoopback() {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
       await db.connect();
+    }
+
+    beforeAll(async () => {
+      await connectLoopback();
       await db.query("begin");
       await plant(db, own, "own");
       await plant(db, other, "other");
@@ -268,6 +274,8 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint batch_keys_probe");
 
+      let result;
+
       try {
         if (role === "service_role") {
           await db.query(
@@ -276,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("set local role service_role");
         }
 
-        let result = await db.query(sql, params);
+        result = await db.query(sql, params);
 
         if (role === "service_role") {
           await db.query("reset role");
@@ -285,13 +293,15 @@ describe.skipIf(!ADMIN_URL)(
         for (const [next, nextParams] of then) {
           result = await db.query(next, nextParams);
         }
-
-        return { rows: result.rows };
       } catch (error) {
-        return { code: (error as { code?: string }).code, rows: [] };
+        const { code } = z.object({ code: z.string().optional() }).parse(error);
+
+        return { code, rows: [] };
       } finally {
         await db.query("rollback to savepoint batch_keys_probe");
       }
+
+      return { rows: readRows(result.rows) };
     }
 
     const insertItem = (org: Organization, refs: Record<string, string>) => {

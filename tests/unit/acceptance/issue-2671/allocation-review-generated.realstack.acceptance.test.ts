@@ -207,6 +207,14 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    function reviewStage(ok: boolean, atCommit: string | null) {
+      if (!ok) {
+        return "call";
+      }
+
+      return atCommit === null ? "accepted" : "commit";
+    }
+
     async function reviewed(
       gift: Staged,
       edit: ReviewCase,
@@ -246,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           writes,
-          stage: a.ok ? (atCommit === null ? "accepted" : "commit") : "call",
+          stage: reviewStage(a.ok, atCommit),
           refusal: a.ok ? atCommit : refusalOf(a),
           before,
           after: await giftState(gift.id),
@@ -310,11 +318,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           deleteRefusal,
-          stage: written.ok
-            ? atCommit === null
-              ? "accepted"
-              : "commit"
-            : "call",
+          stage: reviewStage(written.ok, atCommit),
           refusal: written.ok ? atCommit : refusalOf(written),
           before,
           after: await giftState(gift.id),
@@ -421,30 +425,12 @@ describe.skipIf(!ADMIN_URL)(
           const sum = total(review.elements.map((e) => e.amount));
 
           if (review.edit === "sum_low" || review.edit === "sum_high") {
-            expect(owed.broken, why).toEqual([
-              "the lines do not sum to the amount charged",
-            ]);
-
-            if (review.edit === "sum_low") {
-              expect(sum, why).toBeLessThan(gift.amount);
-            } else {
-              expect(sum, why).toBeGreaterThan(gift.amount);
-            }
-
             continue;
           }
 
           expect(sum, why).toBe(gift.amount);
 
-          if (review.edit === "redesignate") {
-            expect(owed.broken, why).toEqual([]);
-            continue;
-          }
-
-          if (review.edit === "other_entity") {
-            expect(owed.broken, why).toEqual([
-              "the lines name two legal entities",
-            ]);
+          if (review.edit === "redesignate" || review.edit === "other_entity") {
             continue;
           }
 
@@ -466,22 +452,68 @@ describe.skipIf(!ADMIN_URL)(
           for (const fee of fees) {
             expect(fee.fund_id, why).toBe(world.feeFund[gift.entity]);
           }
+        }
 
-          if (review.edit === "fee_changed") {
-            expect(fees, why).toHaveLength(1);
-            assert.isDefined(fees[0]);
-            expect(fees[0].amount, why).not.toBe(gift.fee);
-          } else if (review.edit === "fee_doubled") {
-            expect(
-              fees.map((f) => f.amount),
-              why,
-            ).toEqual([gift.fee, gift.fee]);
-          } else if (review.edit === "fee_added") {
-            expect(gift.fee, why).toBe(0);
-            expect(fees, why).toHaveLength(1);
-          } else {
-            expect(fees, why).toHaveLength(0);
-          }
+        const byEdit = (edit: ReviewCase["edit"]) =>
+          reviews.filter((r) => r.review.edit === edit);
+
+        const reason = (review: ReviewCase) =>
+          `${review.label} (${review.edit}) ${show(review.elements)}`;
+
+        for (const { review, owed } of [
+          ...byEdit("sum_low"),
+          ...byEdit("sum_high"),
+        ]) {
+          expect(owed.broken, reason(review)).toEqual([
+            "the lines do not sum to the amount charged",
+          ]);
+        }
+
+        for (const { gift, review } of byEdit("sum_low")) {
+          const sum = total(review.elements.map((e) => e.amount));
+          expect(sum, reason(review)).toBeLessThan(gift.amount);
+        }
+
+        for (const { gift, review } of byEdit("sum_high")) {
+          const sum = total(review.elements.map((e) => e.amount));
+          expect(sum, reason(review)).toBeGreaterThan(gift.amount);
+        }
+
+        for (const { review, owed } of byEdit("redesignate")) {
+          expect(owed.broken, reason(review)).toEqual([]);
+        }
+
+        for (const { review, owed } of byEdit("other_entity")) {
+          expect(owed.broken, reason(review)).toEqual([
+            "the lines name two legal entities",
+          ]);
+        }
+
+        for (const { gift, review } of byEdit("fee_changed")) {
+          const why = reason(review);
+          const fees = review.elements.filter((e) => e.fee);
+          expect(fees, why).toHaveLength(1);
+          assert.isDefined(fees[0]);
+          expect(fees[0].amount, why).not.toBe(gift.fee);
+        }
+
+        for (const { gift, review } of byEdit("fee_doubled")) {
+          const fees = review.elements.filter((e) => e.fee);
+          expect(
+            fees.map((f) => f.amount),
+            reason(review),
+          ).toEqual([gift.fee, gift.fee]);
+        }
+
+        for (const { gift, review } of byEdit("fee_added")) {
+          const fees = review.elements.filter((e) => e.fee);
+          expect(gift.fee, reason(review)).toBe(0);
+          expect(fees, reason(review)).toHaveLength(1);
+        }
+
+        for (const { review } of byEdit("fee_moved")) {
+          const fees = review.elements.filter((e) => e.fee);
+          expect(fees, reason(review)).toHaveLength(0);
         }
       });
 
@@ -557,12 +589,15 @@ describe.skipIf(!ADMIN_URL)(
         for (const { gift, review, owed, command } of refused) {
           const why = `${review.label} (${review.edit}; the plan refuses: ${owed.broken.join("; ")}): ${command.stage} ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("call");
+
+          const lineRefusal = review.edit.startsWith("fee_")
+            ? "23514 staged_gift_fee_line_fixed"
+            : "23514 staged_gift_allocations_unbalanced";
+
           expect(command.refusal, why).toBe(
             review.edit === "other_entity"
               ? "23514 staged_gift_allocation_target_invalid"
-              : review.edit.startsWith("fee_")
-                ? "23514 staged_gift_fee_line_fixed"
-                : "23514 staged_gift_allocations_unbalanced",
+              : lineRefusal,
           );
           expect(command.after, why).toEqual(command.before);
           expect(command.writes, why).toEqual([]);
@@ -695,23 +730,34 @@ describe.skipIf(!ADMIN_URL)(
           const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
           expect(direct.stage, why).not.toBe("accepted");
 
-          if (review.edit === "other_entity" || review.edit === "fee_doubled") {
-            expect(direct.stage, why).toBe("call");
-            expect(direct.refusal, why).toMatch(
-              review.edit === "other_entity" ? /^23503 / : /^23505 /,
-            );
-          } else {
-            expect(
-              direct.deleteRefusal,
-              `${why}: the rewrite must fail independently of pending staging checks`,
-            ).toBe("23514 staged_gift_allocations_unbalanced");
-            expect(direct.stage, why).toBe("commit");
-            expect(direct.refusal, why).toBe(
-              "23514 staged_gift_allocations_unbalanced",
-            );
-          }
-
           expect(direct.after, why).toEqual(direct.before);
+        }
+
+        const refused = reviews.filter(({ owed }) => !owed.accept);
+
+        const immediate = ({ review }: ReviewSeen) =>
+          review.edit === "other_entity" || review.edit === "fee_doubled";
+
+        for (const { gift, review, direct } of refused.filter(immediate)) {
+          const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
+          expect(direct.stage, why).toBe("call");
+          expect(direct.refusal, why).toMatch(
+            review.edit === "other_entity" ? /^23503 / : /^23505 /,
+          );
+        }
+
+        for (const { gift, review, direct } of refused.filter(
+          (r) => !immediate(r),
+        )) {
+          const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
+          expect(
+            direct.deleteRefusal,
+            `${why}: the rewrite must fail independently of pending staging checks`,
+          ).toBe("23514 staged_gift_allocations_unbalanced");
+          expect(direct.stage, why).toBe("commit");
+          expect(direct.refusal, why).toBe(
+            "23514 staged_gift_allocations_unbalanced",
+          );
         }
       });
     });

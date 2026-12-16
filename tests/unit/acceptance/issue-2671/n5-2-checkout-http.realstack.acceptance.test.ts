@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestActor } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestActor,
+  GuestIntakeRpc,
+} from "../../../../packages/api/src/donate/guest/intake-handler";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -43,7 +46,7 @@ const checkoutBody = z.looseObject({
 
 const CORE = "give.asymmetric.al";
 
-const WRAPPERS: Record<string, string> = {
+const WRAPPERS = {
   signed_in_gift_for_fund:
     "SELECT public.signed_in_gift_for_fund(p_fund_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
   signed_in_gift_for_worker:
@@ -57,13 +60,19 @@ type Wire = {
 
 type Line = { fundId?: string; missionaryId?: string; amountCents: number };
 
+function checkoutSession(actor: GuestActor | null) {
+  return { actor };
+}
+
 function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   const wire: Wire = { calls: [] };
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
 
-  const rpc = async (fn: string, args: Record<string, unknown>) => {
-    const sql = WRAPPERS[fn];
+  const rpc = async (fn: string, args: Parameters<GuestIntakeRpc>[1]) => {
+    const sql = Object.entries(WRAPPERS).find(
+      ([command]) => command === fn,
+    )?.[1];
 
     if (!sql) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
@@ -95,7 +104,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge: async () => ({ ok: true as const }),
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor: async () => who.actor,
     readPayment: async () => {
       counts.readPayment += 1;
@@ -130,7 +139,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   const config = createGivingConfigHandler({
     enabled: () => true,
     publishableKey: () => "pk_test_http0001",
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor: async () => who.actor,
   });
 
@@ -149,12 +158,16 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     wire,
     counts,
     sent,
-    give: async (body: Record<string, unknown>) => {
+    give: async (body: ReturnType<typeof giftBody>) => {
       const res = await intake(post("/api/donate/guest", body));
 
       return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
-    read: async (body: Record<string, unknown>) => {
+    read: async (body: {
+      targets: Omit<Line, "amountCents">[];
+      surface: string;
+      sourceSiteId?: string;
+    }) => {
       const res = await config(post("/api/checkout/config", body));
 
       return { status: res.status, body: checkoutBody.parse(await res.json()) };
@@ -162,7 +175,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   };
 }
 
-const giftBody = (lines: Line[], over: Record<string, unknown> = {}) => ({
+const giftBody = (lines: Line[], over: { sourceSiteId?: string } = {}) => ({
   key: randomUUID(),
   mode: "signed_in",
   surface: "donor_account",
@@ -197,7 +210,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world(db);
         const g = await giver(db, [w.A]);
         const other = await giver(db, [w.A]);
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
         const first = await http.give(body);
@@ -244,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
           readText(earlier.donation_id),
           paymentIntent(),
         );
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
         await expect(http.give(body)).resolves.toEqual({
@@ -293,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world(db);
         const both = await giver(db, [w.A, w.B]);
-        const who: { actor: GuestActor | null } = { actor: actorOf(both) };
+        const who = checkoutSession(actorOf(both));
         const http = onDatabase(db, who);
 
         const toA = await http.give(
@@ -413,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const hidden = await fund("public_visibility", "hidden");
         const inactive = await fund("is_active", false);
-        const who: { actor: GuestActor | null } = { actor: null };
+        const who = checkoutSession(null);
         const http = onDatabase(db, who);
 
         for (const g of [await giver(db, [w.A]), await giver(db, [w.B])]) {
@@ -457,11 +470,11 @@ describe.skipIf(!ADMIN_URL)(
           readText(earlier.donation_id),
           paymentIntent(),
         );
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         http.wire.after = async (name, nth) => {
           if (name === "check" && nth === 1) {
-            await revoke(db, g.assignments[w.A.tenant]!);
+            await revoke(db, g.assignments[w.A.tenant]);
           }
         };
 

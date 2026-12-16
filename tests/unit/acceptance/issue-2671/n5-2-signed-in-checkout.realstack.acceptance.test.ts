@@ -1,9 +1,5 @@
-import {
-  readRow,
-  readRowId,
-  readRows,
-  readText,
-} from "../issue-2681/postgres-result";
+import { readRowId, readRows } from "../../../fixtures/pg-results";
+import { readRow, readText } from "../issue-2681/postgres-result";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -359,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
           const staffOfA = await giver(db, [], [w.A]);
           const nobody = await giver(db, []);
           const revoked = await giver(db, [w.A]);
-          await revoke(db, revoked.assignments[w.A.tenant]!);
+          await revoke(db, revoked.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant, w.B.tenant]);
 
           for (const g of [donorOfB, staffOfA, nobody, revoked]) {
@@ -480,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
             answer(await step(db, { fund: w.A.fund }, "check", fresh)).state,
           ).toBe("clear");
           await role(db, null);
-          await revoke(db, g.assignments[w.A.tenant]!);
+          await revoke(db, g.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant]);
 
           for (const [name, req] of [
@@ -1269,12 +1265,14 @@ describe.skipIf(!ADMIN_URL)(
           const pauses = async () => {
             await role(db, null);
 
-            return (
-              await db.query(
-                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-                [w.A.tenant],
-              )
-            ).rows;
+            return readRows(
+              (
+                await db.query(
+                  "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                  [w.A.tenant],
+                )
+              ).rows,
+            );
           };
 
           const held = await pauses();
@@ -1345,18 +1343,20 @@ describe.skipIf(!ADMIN_URL)(
         host: string,
         key: string,
         lines: { fund: string; amount: number }[],
-        contact: Record<string, unknown>,
+        contact: ReturnType<typeof guestContact>,
       ) => asGuest(BEGIN_SQL, beginArgs({ host, key, lines, contact }));
 
       async function keyRow(donationId: string) {
         await role(db, null);
 
-        return (
-          await db.query(
-            "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
-            [donationId],
-          )
-        ).rows;
+        return readRows(
+          (
+            await db.query(
+              "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows,
+        );
       }
 
       it("a guest who sends the exact text a signed-in giver's begun key becomes is answered as for an unused key: counted by the guest limit, begun as a new guest gift that replays on its own retry, and nothing of the giver's is touched", () =>
@@ -1588,7 +1588,7 @@ describe.skipIf(!ADMIN_URL)(
           const other = await giver(db, [w.A]);
           await role(db, null);
 
-          const [fund, otherFund] = readRows(
+          const [firstFund, secondFund] = readRows(
             (
               await db.query(
                 `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
@@ -1597,15 +1597,17 @@ describe.skipIf(!ADMIN_URL)(
                 [w.A.tenant, w.A.entity],
               )
             ).rows,
-          ).map((row) => readText(row.id));
+          );
 
-          const anchor: Anchor = { fund: fund! };
+          const fund = readRowId(firstFund);
+          const otherFund = readRowId(secondFund);
+          const anchor: Anchor = { fund };
           const key = randomUUID();
           answer(
             await step(db, anchor, "begin", {
               giver: g,
               key,
-              lines: [{ fund: fund!, amount: 2500 }],
+              lines: [{ fund, amount: 2500 }],
             }),
           );
 
@@ -1617,8 +1619,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
+          const connectedAccountId: unknown = expect.any(String);
           expect(live).toMatchObject({
-            connected_account_id: expect.any(String),
+            connected_account_id: connectedAccountId,
             recipient_name: "Closing fund",
           });
 
@@ -1642,7 +1645,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const [who, k, at, label] of [
               [g, randomUUID(), anchor, "a new key"],
               [other, key, anchor, "another login's"],
-              [g, key, { fund: otherFund! }, "at another fund"],
+              [g, key, { fund: otherFund }, "at another fund"],
             ] as const) {
               expect(
                 said(
@@ -1660,7 +1663,7 @@ describe.skipIf(!ADMIN_URL)(
               step(db, anchor, "config", {
                 giver: g,
                 key,
-                targets: [anchor, { fund: otherFund! }],
+                targets: [anchor, { fund: otherFund }],
               }),
               `${change} with another closed fund`,
             ).resolves.toMatchObject({ ok: true, rows: [{ r: null }] });

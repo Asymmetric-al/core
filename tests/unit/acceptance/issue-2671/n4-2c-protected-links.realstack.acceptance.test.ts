@@ -1,8 +1,10 @@
+import { z } from "zod";
+import { readOptionalColumn, readRows } from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   readCommand,
   readInteger,
   readRow,
-  readRows,
   readText,
 } from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -95,20 +97,17 @@ describe.skipIf(!ADMIN_URL)(
 
     const pidOf = async (c: Client) =>
       readInteger(
-        readRow(
-          (await c.query<{ pid: number }>("select pg_backend_pid() as pid"))
-            .rows[0],
-        ).pid,
+        readRow((await c.query("select pg_backend_pid() as pid")).rows[0]).pid,
       );
 
     async function waitsFor(waiter: number, holder: number): Promise<boolean> {
       for (let tries = 0; tries < 50; tries += 1) {
-        const { rows } = await admin.query<{ blocked: boolean }>(
+        const { rows } = await admin.query(
           "select $2::int = any(pg_blocking_pids($1::int)) as blocked",
           [waiter, holder],
         );
 
-        if (rows[0]?.blocked) {
+        if (readOptionalColumn(rows[0], "blocked") === true) {
           return true;
         }
 
@@ -118,11 +117,23 @@ describe.skipIf(!ADMIN_URL)(
       return false;
     }
 
-    const settled = (query: Promise<QueryResult>) =>
-      query.then(
-        (result) => ({ answer: readCommand(result.rows[0]) }),
-        (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
-      );
+    const settled = async (query: Promise<QueryResult>) => {
+      let result: QueryResult;
+
+      try {
+        result = await query;
+      } catch (error) {
+        if (error === null || error === undefined) {
+          throw new TypeError("Missing query error", { cause: error });
+        }
+
+        return {
+          failed: isRecord(error) ? (error.code ?? "unknown") : "unknown",
+        };
+      }
+
+      return { answer: readCommand(result.rows[0]) };
+    };
 
     const issueIn = async (c: Client, who: Login, to: string, epoch: number) =>
       await c.query(
@@ -147,25 +158,26 @@ describe.skipIf(!ADMIN_URL)(
         Number(
           readRow(
             (
-              await c.query<{ r: string }>(
-                "select public.login_link_epoch($1) as r",
-                [who.user],
-              )
+              await c.query("select public.login_link_epoch($1) as r", [
+                who.user,
+              ])
             ).rows[0],
           ).r,
         ),
       );
 
     const changeRowsOf = async (who: Login) =>
-      (
-        await admin.query<{ links: number; requests: number }>(
-          `select (select count(*)::int from public.protected_action_links
+      readRows(
+        (
+          await admin.query(
+            `select (select count(*)::int from public.protected_action_links
                     where recipient_user_id = $1
                       and kind in ('address_change_current', 'address_change_new')) as links,
                   (select count(*)::int from private.login_address_changes where user_id = $1) as requests`,
-          [who.user],
-        )
-      ).rows[0];
+            [who.user],
+          )
+        ).rows,
+      )[0];
 
     const recordIn = (
       c: Client,
@@ -180,36 +192,39 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const emailOf = async (who: Login) =>
-      (
-        await admin.query<{ email: string }>(
-          "select email from auth.users where id = $1",
-          [who.user],
-        )
-      ).rows[0]?.email;
+      readOptionalColumn(
+        (
+          await admin.query("select email from auth.users where id = $1", [
+            who.user,
+          ])
+        ).rows[0],
+        "email",
+      );
 
     const requestOf = async (link: Link) =>
-      (
-        await admin.query<{
-          id: string;
-          status: string;
-          new_email_normalized: string;
-        }>(
-          `select c.id::text, c.status, c.new_email_normalized
+      readRows(
+        (
+          await admin.query(
+            `select c.id::text, c.status, c.new_email_normalized
              from private.login_address_changes c
              join public.protected_action_links l on l.id in (c.current_link_id, c.new_link_id)
             where l.selector = $1`,
-          [link.selector],
-        )
-      ).rows[0];
+            [link.selector],
+          )
+        ).rows,
+      )[0];
 
     const epochOf = async (who: Login) =>
       Number(
-        (
-          await admin.query<{ epoch: string }>(
-            "select coalesce((select epoch from private.login_link_epochs where user_id = $1), 0)::text as epoch",
-            [who.user],
-          )
-        ).rows[0]?.epoch,
+        readOptionalColumn(
+          (
+            await admin.query(
+              "select coalesce((select epoch from private.login_link_epochs where user_id = $1), 0)::text as epoch",
+              [who.user],
+            )
+          ).rows[0],
+          "epoch",
+        ),
       );
 
     const revoke = (selector: string) =>
@@ -516,12 +531,20 @@ describe.skipIf(!ADMIN_URL)(
             [account],
           );
 
-          const before = (
-            await holder.query<{ expires_at: Date }>(
-              `select expires_at from private.link_issuance_leases where ${where}`,
-              [account],
-            )
-          ).rows[0]?.expires_at;
+          const before = z
+            .date()
+            .nullish()
+            .parse(
+              readOptionalColumn(
+                (
+                  await holder.query(
+                    `select expires_at from private.link_issuance_leases where ${where}`,
+                    [account],
+                  )
+                ).rows[0],
+                "expires_at",
+              ),
+            );
 
           const extended = waiter.query(
             "select public.extend_link_issuance_lease($1, $2, 300) as r",
@@ -530,24 +553,34 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(waitsFor(waiterPid, holderPid)).resolves.toBe(true);
           expect(
-            (
-              await admin.query<{ held: boolean }>(
-                `select clock_timestamp() < expires_at as held from private.link_issuance_leases where ${where}`,
-                [account],
-              )
-            ).rows,
+            readRows(
+              (
+                await admin.query(
+                  `select clock_timestamp() < expires_at as held from private.link_issuance_leases where ${where}`,
+                  [account],
+                )
+              ).rows,
+            ),
             "the waiter blocked while the lease was still held",
           ).toEqual([{ held: true }]);
           await sleep(2000);
           await holder.query("commit");
           expect(readRow((await extended).rows[0]).r).toBe(false);
 
-          const after = (
-            await admin.query<{ expires_at: Date }>(
-              `select expires_at from private.link_issuance_leases where ${where}`,
-              [account],
-            )
-          ).rows[0]?.expires_at;
+          const after = z
+            .date()
+            .nullish()
+            .parse(
+              readOptionalColumn(
+                (
+                  await admin.query(
+                    `select expires_at from private.link_issuance_leases where ${where}`,
+                    [account],
+                  )
+                ).rows[0],
+                "expires_at",
+              ),
+            );
 
           expect(after?.getTime()).toBe(before?.getTime());
         } finally {
@@ -606,17 +639,19 @@ describe.skipIf(!ADMIN_URL)(
           await expect(waitsFor(pressingPid, holderPid)).resolves.toBe(true);
           await expect(waitsFor(confirmingPid, holderPid)).resolves.toBe(true);
           expect(
-            (
-              await admin.query<{ selector: string; live: boolean }>(
-                `select selector,
+            readRows(
+              (
+                await admin.query(
+                  `select selector,
                         clock_timestamp() + interval '1 second'
                           <= case when selector = $1 then expires_at else landing_expires_at end as live
                    from public.protected_action_links
                   where selector = any(array[$1, $2])
                   order by selector = $1 desc`,
-                [link.selector, landed.selector],
-              )
-            ).rows,
+                  [link.selector, landed.selector],
+                )
+              ).rows,
+            ),
             "each waiter blocked while its link was still eligible",
           ).toEqual([
             { selector: link.selector, live: true },
@@ -987,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
 
       async function issuedOnceEnded(
         who: Login,
-        complete: (c: Client) => Promise<unknown>,
+        complete: (c: Client) => Promise<QueryResult> | Promise<void>,
       ) {
         const epoch = await epochRead(who);
         const completing = await session();

@@ -1,5 +1,8 @@
+import type { FunctionComponent, ReactElement } from "react";
+import { isAsyncFunction } from "node:util/types";
+import { z } from "zod";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isValidElement, Suspense } from "react";
-import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -20,13 +23,13 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("next/server", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => undefined,
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    rpc: async (fn: string, args: { p_host?: string; p_site_id?: string }) => {
       state.calls.push(fn);
 
       if (fn === "resolve_verified_host") {
@@ -80,7 +83,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 
 vi.mock("@asym/auth/tenant-server", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
+  ...(await original<typeof import("@asym/auth/tenant-server")>()),
   readServerSessionSignal: async () => "session-signal",
 }));
 
@@ -101,14 +104,19 @@ const { safeNextParam } = await import("../../../../packages/auth/demo-login");
 const { SessionDocument } =
   await import("../../../../packages/database/document-scope");
 
-type Props = Record<string, unknown> & {
-  link: Record<string, unknown>;
-  children?: unknown;
-};
+const websiteDetails = z.object({
+  accountOrigin: z.string(),
+  siteId: z.string(),
+  link: z.object({
+    amountCents: z.number(),
+    monthly: z.boolean(),
+    coverFees: z.boolean(),
+  }),
+});
 
 function findSuspense(
   node: unknown,
-): ReactElement<{ children: unknown }> | undefined {
+): ReturnType<typeof readElement> | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findSuspense(child);
@@ -125,16 +133,26 @@ function findSuspense(
     return undefined;
   }
 
-  const element = node as ReactElement<{ children: unknown }>;
-
-  if (element.type === Suspense) {
-    return element;
+  if (!isRecord(node.props)) {
+    return undefined;
   }
 
-  return findSuspense(element.props.children);
+  if (node.type === Suspense) {
+    return { type: node.type, props: node.props };
+  }
+
+  return findSuspense(node.props.children);
 }
 
-function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
+function readElement(node: unknown) {
+  if (!isValidElement(node) || !isRecord(node.props)) {
+    throw new TypeError("Expected a checkout element with props");
+  }
+
+  return { type: node.type, props: node.props };
+}
+
+function suspenseIn(node: unknown) {
   const found = findSuspense(node);
 
   if (!found) {
@@ -144,16 +162,28 @@ function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
   return found;
 }
 
+function isComponent(
+  value: ReactElement["type"],
+): value is Extract<ReactElement["type"], FunctionComponent<never>> {
+  return isAsyncFunction(value);
+}
+
 async function page(host: string, params: Record<string, string>) {
   state.host = host;
 
-  const body = suspenseIn(
-    CheckoutPage({ searchParams: Promise.resolve(params) }),
-  ).props.children as ReactElement<object>;
+  const body = readElement(
+    suspenseIn(CheckoutPage({ searchParams: Promise.resolve(params) })).props
+      .children,
+  );
 
-  const request = body.type as (props: object) => Promise<unknown>;
+  if (!isComponent(body.type)) {
+    throw new TypeError("Expected the checkout request component");
+  }
 
-  return (await request(body.props)) as ReactElement<Props>;
+  const request = body.type;
+  const rendered = await request(body.props);
+
+  return readElement(rendered);
 }
 
 const paramsOf = (location: string) =>
@@ -208,13 +238,15 @@ describe.each([
           sourceSiteId: null,
         })}`;
 
+        const details = websiteDetails.parse(website.props);
+
         const giveSignedIn = giftHandOffHref({
-          accountOrigin: website.props.accountOrigin as string,
-          siteId: website.props.siteId as string,
+          accountOrigin: details.accountOrigin,
+          siteId: details.siteId,
           target,
-          amountCents: website.props.link.amountCents as number,
-          monthly: website.props.link.monthly as boolean,
-          coverFees: website.props.link.coverFees as boolean,
+          amountCents: details.link.amountCents,
+          monthly: details.link.monthly,
+          coverFees: details.link.coverFees,
           returnUrl: publicReturn,
         });
 
@@ -224,13 +256,18 @@ describe.each([
           new Request(giveSignedIn, { headers: { host: CORE } }),
         );
 
-        const location = handed.headers.get("location")!;
+        const location = handed.headers.get("location");
         expect(location).toBe(
           `/checkout?${key}=${target.id}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}&return=${encodeURIComponent(publicReturn)}`,
         );
 
         state.calls = [];
-        const signedOut = await page(CORE, paramsOf(location));
+
+        const signedOut = await page(
+          CORE,
+          paramsOf(z.string().parse(location)),
+        );
+
         expect(signedOut.type).toBe(CheckoutPageClient);
 
         const carried = {
@@ -257,7 +294,7 @@ describe.each([
         state.user = { id: "user-dana", email: "dana@example.test" };
         const signedIn = await page(CORE, paramsOf(next));
         expect(signedIn.type).toBe(SessionDocument);
-        const checkout = signedIn.props.children as ReactElement<Props>;
+        const checkout = readElement(signedIn.props.children);
         expect(checkout.type).toBe(CheckoutPageClient);
         expect(checkout.props).toMatchObject({
           surface: "donor_account",

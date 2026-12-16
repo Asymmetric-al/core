@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   CORE,
+  compareStatus,
   digest,
   newSelector,
   protectedLinkFixtures,
@@ -394,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
         consume(inB.link, inB.mine, CORE, ["recovery", who.user]),
       ]);
 
-      expect(answers.map((a) => a.status).sort()).toEqual([
+      expect(answers.map((a) => a.status).sort(compareStatus)).toEqual([
         "landed",
         "refused",
       ]);
@@ -690,9 +691,10 @@ describe.skipIf(!ADMIN_URL)(
           })
         ).answer,
       ).toMatchObject({ issued: true });
-      const member = await staff();
+      const recoveryMember = await staff();
       expect(
-        (await issue(member, { kind: "recovery", lifetime: 3601 })).answer,
+        (await issue(recoveryMember, { kind: "recovery", lifetime: 3601 }))
+          .answer,
         "every other link keeps the one-hour bound",
       ).toEqual({ issued: false });
       expect(

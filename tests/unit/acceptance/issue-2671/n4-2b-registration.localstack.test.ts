@@ -61,7 +61,7 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.tasks.push(task);
   },
@@ -70,7 +70,9 @@ vi.mock("next/server", async (importActual) => ({
 vi.mock(
   "../../../../packages/api/src/auth/auth-mail",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/auth/auth-mail")
+    >()),
     readAuthSender: async () => ({
       apiKey: "re_never_used",
       fromEmail: "accounts@d4.example.test",
@@ -83,7 +85,9 @@ vi.mock(
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/identity/auth-mail-store")
+    >()),
     deliverAuthMail: async (
       request: { recipient: { email: string } },
       mail: { subject: string; text: string },
@@ -207,7 +211,13 @@ describe.skipIf(!READY)(
       });
 
       f.trackWindowKey(accountKey(email));
-      f.trackWindowKey(clientKey(request)!);
+      const address = clientKey(request);
+
+      if (address === null) {
+        throw new TypeError("Registration requires a client address");
+      }
+
+      f.trackWindowKey(address);
       f.trackLeaseAccount(email);
       const answer = await register(request);
       expect(answer.status).toBe(200);
@@ -297,7 +307,7 @@ describe.skipIf(!READY)(
               .join("; "),
           },
           body: new URLSearchParams({
-            csrf: who.cookies.get(csrfCookie)!,
+            csrf: String(who.cookies.get(csrfCookie)),
             ...fields,
           }).toString(),
         }),
@@ -325,7 +335,7 @@ describe.skipIf(!READY)(
         password,
       });
 
-      return !error && !!data.session;
+      return !error && Boolean(data.session);
     }
 
     const linkStatus = async (link: Link) =>

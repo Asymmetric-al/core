@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { readInteger, readRow, readRows } from "../issue-2681/postgres-result";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -38,6 +39,16 @@ function readCounts(value: unknown) {
     refused: readInteger(row.refused),
     in_flight: readInteger(row.in_flight),
   };
+}
+
+function refusalCode(error: unknown) {
+  if (error === null || error === undefined) {
+    throw new TypeError("Missing sign-in query error");
+  }
+
+  const code = isRecord(error) ? error.code : undefined;
+
+  return code ?? "error";
 }
 
 const digest = (value: string) =>
@@ -462,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
             [digest(address)],
           )
           .then(() => null)
-          .catch((error: { code?: string }) => error.code ?? "error");
+          .catch(refusalCode);
 
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");
@@ -626,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((error: { code?: string }) => error.code ?? "error");
+            .catch(refusalCode);
 
           await db.query("ROLLBACK TO SAVEPOINT n4_limits");
           await db.query("RESET ROLE");
@@ -1098,7 +1109,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((error: { code?: string }) => error.code ?? "error");
+            .catch(refusalCode);
 
           await db.query("ROLLBACK TO SAVEPOINT n4_settle");
           await db.query("RESET ROLE");

@@ -46,7 +46,7 @@ test("reads a bigint amount in cents and rejects a missing or null line amount",
   ]);
 
   for (const invalid of [line, { ...line, amount: null }]) {
-    expect(() => storedLines([invalid])).toThrow();
+    expect(() => storedLines([invalid])).toThrow(/amount/);
   }
 });
 
@@ -105,13 +105,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const after = await footprint();
 
+        const commitRefusal =
+          atCommit === null ? null : `at commit: ${atCommit}`;
+
         return {
           accepted: created !== null && atCommit === null,
-          refusal: a.ok
-            ? atCommit === null
-              ? null
-              : `at commit: ${atCommit}`
-            : refusalOf(a),
+          refusal: a.ok ? commitRefusal : refusalOf(a),
           charged: created?.amount ?? null,
           donation,
           lines,
@@ -354,10 +353,10 @@ describe.skipIf(!ADMIN_URL)(
             seen.accepted,
             `${c.label}: charged ${total(c.lines.map((l) => l.amount)) + c.fee}; the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}`,
           ).toBe(owed.accept);
+        }
 
-          if (!owed.accept) {
-            expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
-          }
+        for (const { c, seen } of judged.filter((gift) => !gift.owed.accept)) {
+          expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
         }
 
         for (const caller of ["guest", "signed_in"] as const) {

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readOptionalColumn } from "../../../fixtures/pg-results";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 
@@ -44,8 +46,11 @@ const h = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    get: (name: string) =>
-      h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
+    get: (name: string) => {
+      const value = h.jar.get(name);
+
+      return value === undefined ? undefined : { name, value };
+    },
     set: (name: string, value: string, options?: { maxAge?: number }) => {
       if (!value || options?.maxAge === 0) {
         h.jar.delete(name);
@@ -58,7 +63,7 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.tasks.push(task);
   },
@@ -67,7 +72,9 @@ vi.mock("next/server", async (importActual) => ({
 vi.mock(
   "../../../../packages/api/src/auth/auth-mail",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/auth/auth-mail")
+    >()),
     readAuthSender: async () => ({
       apiKey: "re_never_used",
       fromEmail: "accounts@d3.example.test",
@@ -80,7 +87,9 @@ vi.mock(
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/identity/auth-mail-store")
+    >()),
     deliverAuthMail: async (
       request: { recipient: { email: string } },
       mail: { subject: string; text: string },
@@ -181,17 +190,20 @@ describe.skipIf(!READY)(
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
-      const { rows } = await f.admin.query<{
-        id: string;
-        email: string;
-        confirmed: boolean;
-        hash: string;
-      }>(
+      const { rows } = await f.admin.query(
         "select id, email, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
         [email],
       );
 
-      const row = rows[0];
+      const row = z
+        .looseObject({
+          id: z.string(),
+          email: z.string(),
+          confirmed: z.boolean(),
+          hash: z.string().nullable(),
+        })
+        .optional()
+        .parse(rows[0]);
 
       if (row && !f.users.includes(row.id)) {
         f.users.push(row.id);
@@ -201,12 +213,12 @@ describe.skipIf(!READY)(
     }
 
     async function emailOf(user: string) {
-      const { rows } = await f.admin.query<{ email: string }>(
+      const { rows } = await f.admin.query(
         "select email from auth.users where id = $1",
         [user],
       );
 
-      return rows[0]?.email;
+      return readOptionalColumn(rows[0], "email");
     }
 
     async function staffWithPassword() {
@@ -269,14 +281,14 @@ describe.skipIf(!READY)(
         password,
       });
 
-      return !error && !!data.session;
+      return !error && Boolean(data.session);
     }
 
     const sessions = async (user: string) =>
       readInteger(
         readRow(
           (
-            await f.admin.query<{ n: number }>(
+            await f.admin.query(
               "select count(*)::int as n from auth.sessions where user_id = $1",
               [user],
             )
@@ -367,7 +379,7 @@ describe.skipIf(!READY)(
               .join("; "),
           },
           body: new URLSearchParams({
-            csrf: who.cookies.get(csrfCookie)!,
+            csrf: String(who.cookies.get(csrfCookie)),
             ...fields,
           }).toString(),
         }),
@@ -380,22 +392,28 @@ describe.skipIf(!READY)(
     }
 
     const linkStatus = async (link: Link) =>
-      (
-        await f.admin.query<{ status: string }>(
-          "select status from public.protected_action_links where selector = $1",
-          [link.selector],
-        )
-      ).rows[0]?.status;
+      readOptionalColumn(
+        (
+          await f.admin.query(
+            "select status from public.protected_action_links where selector = $1",
+            [link.selector],
+          )
+        ).rows[0],
+        "status",
+      );
 
     const requestStatus = async (link: Link) =>
-      (
-        await f.admin.query<{ status: string }>(
-          `select c.status from private.login_address_changes c
+      readOptionalColumn(
+        (
+          await f.admin.query(
+            `select c.status from private.login_address_changes c
              join public.protected_action_links l on l.id in (c.current_link_id, c.new_link_id)
             where l.selector = $1`,
-          [link.selector],
-        )
-      ).rows[0]?.status;
+            [link.selector],
+          )
+        ).rows[0],
+        "status",
+      );
 
     async function requestChange(
       who: Browser,
@@ -452,16 +470,17 @@ describe.skipIf(!READY)(
       const direct = address("token");
       const token = await links.generateProviderToken("signup", direct, null);
       expect(token).toMatchObject({ email: direct });
+
+      if (token === null || token === "unavailable") {
+        throw new Error("No sign-up token was issued");
+      }
+
       const made = await login(direct);
       expect(made).toMatchObject({ confirmed: false });
       assert.isNotNull(made);
       await confirmElsewhere(made.id);
       await expect(
-        links.redeemProviderToken(
-          "signup",
-          (token as { tokenHash: string }).tokenHash,
-          null,
-        ),
+        links.redeemProviderToken("signup", token.tokenHash, null),
       ).resolves.toBe("refused");
 
       const email = address("reg");

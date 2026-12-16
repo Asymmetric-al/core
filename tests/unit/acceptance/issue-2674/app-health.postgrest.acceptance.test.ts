@@ -34,10 +34,11 @@ test.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
 
       const response = await createAppHealthHandler("admin")();
       expect(response.status).toBe(200);
+      const supabaseLatencyMs: unknown = expect.any(Number);
       await expect(response.json()).resolves.toMatchObject({
         status: "ok",
         checks: { supabase: "ok" },
-        observability: { supabaseLatencyMs: expect.any(Number) },
+        observability: { supabaseLatencyMs },
       });
     } finally {
       vi.unstubAllEnvs();

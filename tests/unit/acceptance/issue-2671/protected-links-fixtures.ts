@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   readBoolean,
   readCommand,
@@ -21,13 +22,6 @@ export type StoredLink = {
   landing_digest: Buffer | null;
   sealed_credential: Buffer | null;
   seal_version: number | null;
-};
-
-type StoredRow = {
-  status: unknown;
-  landing_digest: unknown;
-  sealed_credential: unknown;
-  seal_version: unknown;
 };
 
 export const CORE = 0;
@@ -72,10 +66,12 @@ function isNumber(value: unknown): value is number {
   return typeof value === "number";
 }
 
-function storedLinkOf(row: StoredRow | undefined): StoredLink {
-  if (!row) {
+function storedLinkOf(value: unknown): StoredLink {
+  if (value === undefined) {
     throw new TypeError("no stored link");
   }
+
+  const row = readRow(value);
 
   if (!isString(row.status)) {
     throw new TypeError("status is not text");
@@ -91,6 +87,17 @@ function storedLinkOf(row: StoredRow | undefined): StoredLink {
     sealed_credential: bytesOf(row.sealed_credential, "sealed_credential"),
     seal_version: row.seal_version,
   };
+}
+
+export function compareStatus(left: unknown, right: unknown) {
+  const a = String(left);
+  const b = String(right);
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
 }
 
 export function protectedLinkFixtures(adminUrl: string, label: string) {
@@ -110,7 +117,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const g = { A: 0, A2: 0, B: 0, C: 0, claimed: 0 };
   const core: Record<Surface, string> = { ...DEFAULT_CORE_HOSTS };
 
-  const sites: Partial<Record<string, string>> = {
+  const sites = {
     [tenantA]: randomUUID(),
     [tenantB]: randomUUID(),
     [tenantC]: randomUUID(),
@@ -182,7 +189,10 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
   const staff = async (tenant = tenantA) => await member(await login(), tenant);
 
-  async function assignmentOf(who: Login, tenant = tenantA): Promise<string> {
+  async function assignmentOf(
+    who: Login,
+    tenant: string = tenantA,
+  ): Promise<string> {
     const { rows } = await admin.query(
       `select id from authz.memberships where user_id = $1 and tenant_id = $2
         order by is_active desc, created_at desc limit 1`,
@@ -222,7 +232,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
         return null;
       } catch (error) {
-        return (error as { code?: string }).code ?? "unknown";
+        if (error === null || error === undefined) {
+          throw new TypeError("Missing link query error", { cause: error });
+        }
+
+        const code = isRecord(error) ? error.code : undefined;
+
+        return code ?? "unknown";
       }
     });
 
@@ -314,7 +330,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const stored = async (link: Link): Promise<StoredLink> =>
     storedLinkOf(
       (
-        await admin.query<StoredRow>(
+        await admin.query(
           "select status, landing_digest, sealed_credential, seal_version from public.protected_action_links where selector = $1",
           [link.selector],
         )

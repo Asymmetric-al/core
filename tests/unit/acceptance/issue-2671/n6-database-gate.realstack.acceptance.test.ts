@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readRows, readText } from "../issue-2681/postgres-result";
 import { expect, it, describe, test } from "vitest";
 import { Client } from "pg";
@@ -71,7 +72,9 @@ async function callAs(
 
     return { rows: readRows((await db.query(sql)).rows) };
   } catch (error) {
-    const e = error as { code?: string; hint?: string };
+    const e = z
+      .object({ code: z.string().optional(), hint: z.string().optional() })
+      .parse(error);
 
     return { rows: [], code: e.code, hint: e.hint };
   } finally {
@@ -115,19 +118,21 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
   it.each([
     {
       entry: "tenant_guard.begin_human_command(uuid,text)",
+      expired: { rows: [], code: "42501", hint: "SESSION_EXPIRED" },
       role: "tenant_guard" as const,
       sql: (tenant: string) =>
         `select (tenant_guard.begin_human_command('${tenant}', 'people.manage_members')).assignment_id as assignment`,
     },
     {
       entry: "authz.request_assignment()",
+      expired: { rows: [{ assignment: null }] },
       role: "authenticated" as const,
       sql: () =>
         "select membership_id as assignment from authz.request_assignment()",
     },
   ])(
     "$entry returns staff authority on a fresh provider session and none once the session is 12 hours 1 minute old",
-    async ({ entry, role, sql }) => {
+    async ({ entry, role, sql, expired }) => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
       const db = new Client({ connectionString: ADMIN_URL });
       const id = fixtureIds();
@@ -165,15 +170,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         );
         const aged = await ask();
 
-        if (role === "tenant_guard") {
-          expect(aged, entry).toMatchObject({
-            code: "42501",
-            hint: "SESSION_EXPIRED",
-          });
-        } else {
-          expect(aged.code, entry).toBeUndefined();
-          expect(aged.rows, entry).toEqual([{ assignment: null }]);
-        }
+        expect(aged, entry).toEqual(expired);
       } finally {
         await db.query("rollback");
         await db.end();
@@ -219,6 +216,8 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
     const result = spawnPsql({
       databaseUrl: ADMIN_URL,
+      cwd: process.cwd(),
+      input: undefined,
       args: [
         "-Xq",
         "-v",
@@ -236,6 +235,8 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
     const result = spawnPsql({
       databaseUrl: ADMIN_URL,
+      cwd: process.cwd(),
+      input: undefined,
       args: [
         "-Xq",
         "-v",

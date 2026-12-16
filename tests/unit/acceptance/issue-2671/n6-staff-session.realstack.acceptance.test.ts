@@ -42,9 +42,7 @@ async function signOutDuringCheck(
   session: string,
   check: () => ReturnType<typeof changeRole>,
 ) {
-  const { rows } = await actor.query<{ pid: number }>(
-    "select pg_backend_pid() as pid",
-  );
+  const { rows } = await actor.query("select pg_backend_pid() as pid");
 
   await other.query("begin");
   await other.query("delete from auth.sessions where id=$1", [session]);
@@ -53,7 +51,7 @@ async function signOutDuringCheck(
   try {
     await expect
       .poll(async () => {
-        const locks = await other.query<{ waiting: boolean }>(
+        const locks = await other.query(
           "select pg_backend_pid() = any(pg_blocking_pids($1)) as waiting",
           [readInteger(readRow(rows[0]).pid)],
         );
@@ -159,27 +157,39 @@ describe.skipIf(!ADMIN_URL)(
             memberships: membershipsForRole("admin", tenant),
           });
           transport.client.mockResolvedValue({
-            async rpc(name: string, args: Record<string, unknown>) {
-              const query =
-                name === "check_staff_session"
-                  ? await actor.query(
-                      "select public.check_staff_session($1) as data",
-                      [args.p_tenant_id],
-                    )
-                  : name === "change_membership_role"
-                    ? await actor.query(
-                        "select public.change_membership_role($1,$2,$3,$4,$5,$6,$7) as data",
-                        [
-                          args.p_tenant_id,
-                          args.p_membership_id,
-                          args.p_role,
-                          args.p_staff_role,
-                          args.p_is_tenant_admin,
-                          args.p_reason,
-                          args.p_expected_updated_at,
-                        ],
-                      )
-                    : null;
+            async rpc(
+              name: string,
+              args: {
+                p_tenant_id: string;
+                p_membership_id?: string;
+                p_role?: string;
+                p_staff_role?: string | null;
+                p_is_tenant_admin?: boolean;
+                p_reason?: string;
+                p_expected_updated_at?: string;
+              },
+            ) {
+              let query;
+
+              if (name === "check_staff_session") {
+                query = await actor.query(
+                  "select public.check_staff_session($1) as data",
+                  [args.p_tenant_id],
+                );
+              } else if (name === "change_membership_role") {
+                query = await actor.query(
+                  "select public.change_membership_role($1,$2,$3,$4,$5,$6,$7) as data",
+                  [
+                    args.p_tenant_id,
+                    args.p_membership_id,
+                    args.p_role,
+                    args.p_staff_role,
+                    args.p_is_tenant_admin,
+                    args.p_reason,
+                    args.p_expected_updated_at,
+                  ],
+                );
+              }
 
               if (!query) {
                 throw new Error("Unexpected role command");

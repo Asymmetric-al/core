@@ -18,7 +18,11 @@ import {
   test,
 } from "vitest";
 
-import { CORE, protectedLinkFixtures } from "./protected-links-fixtures";
+import {
+  CORE,
+  compareStatus,
+  protectedLinkFixtures,
+} from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 function readDigest(value: unknown) {
@@ -450,11 +454,12 @@ describe.skipIf(!ADMIN_URL)(
         existing: mine,
       });
 
+      const landingSeconds: unknown = expect.any(Number);
       expect(again).toEqual({
         status: "resumed",
         kind: "recovery",
         surface: "staff",
-        landing_seconds: expect.any(Number),
+        landing_seconds: landingSeconds,
       });
       expect(again.landing_seconds).toBeLessThanOrEqual(
         readInteger(first.landing_seconds),
@@ -530,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(
         redeem(link, CORE, landing()),
       ]);
 
-      expect(answers.map((a) => a.status).sort()).toEqual([
+      expect(answers.map((a) => a.status).sort(compareStatus)).toEqual([
         "redeemed",
         "replayed",
       ]);
@@ -954,12 +959,12 @@ describe.skipIf(!ADMIN_URL)(
       assert.isNotNull(after);
       await release(after);
 
-      const stored = await admin.query(
+      const remainingLeases = await admin.query(
         "select count(*)::int as n from private.link_issuance_leases where account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')",
         [account],
       );
 
-      expect(readRow(stored.rows[0]).n).toBe(0);
+      expect(readRow(remainingLeases.rows[0]).n).toBe(0);
       await expect(
         callCode("select public.take_link_issuance_lease('')", []),
       ).resolves.toBe("22023");

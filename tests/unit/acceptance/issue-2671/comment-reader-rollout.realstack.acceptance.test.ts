@@ -96,14 +96,17 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
   async function expectReaderThread() {
     const result = await member(reader);
     expect(result.code, result.message).toBeNull();
+    const createdAt: unknown = expect.any(Date);
+    const rootUpdatedAt: unknown = expect.anything();
+    const replyUpdatedAt: unknown = expect.anything();
     expect(result.rows).toEqual([
       {
         id: root,
         post_id: post,
         parent_id: null,
         content: "Root",
-        created_at: expect.any(Date),
-        updated_at: expect.anything(),
+        created_at: createdAt,
+        updated_at: rootUpdatedAt,
         author_name: "Blair Admin",
         author_avatar_url: "https://example.test/avatar.png",
       },
@@ -113,7 +116,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
         parent_id: root,
         content: "Reply",
         created_at: null,
-        updated_at: expect.anything(),
+        updated_at: replyUpdatedAt,
         author_name: "Avery Finance-Care",
         author_avatar_url: null,
       },
@@ -138,6 +141,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
   }
 
   it("keeps populated Release 10 reads working before promotion and on app rollback over expansion", async () => {
+    expect.assertions(9);
     await expectLegacyThread();
     await expectReaderThread();
     await expectLegacyThread();

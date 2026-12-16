@@ -193,7 +193,7 @@ export const actorOf = (g: Pick<Giver, "user" | "email" | "confirmed">) => ({
 export async function settledDonor(
   db: Client,
   side: Side,
-  gift: Record<string, unknown>,
+  gift: ReturnType<typeof readCommand>,
 ) {
   const operation = readText(gift.operation_id);
   const pi = paymentIntent();
@@ -231,39 +231,46 @@ export async function settledDonor(
   };
 }
 
+function targetJson(target: Pick<Line, "fund" | "missionary">) {
+  const fund = target.fund === undefined ? {} : { fund_id: target.fund };
+
+  return target.missionary === undefined
+    ? fund
+    : { ...fund, missionary_id: target.missionary };
+}
+
 const lineJson = (l: Line) => ({
-  ...(l.fund === undefined ? {} : { fund_id: l.fund }),
-  ...(l.missionary === undefined ? {} : { missionary_id: l.missionary }),
+  ...targetJson(l),
   amount: l.amount,
 });
 
 export type StepRequest = {
   giver?: Giver | null;
-  actor?: Record<string, unknown> | null;
+  actor?: ReturnType<typeof actorOf> | null;
   key?: string;
   lines?: Line[];
   targets?: { fund?: string; missionary?: string }[];
   fee?: number;
   sourceSite?: string | null;
   repeatCheck?: string;
-  provider?: Record<string, unknown>;
+  provider?: Record<string, { fault: boolean }>;
   address?: string;
   contactEmail?: string;
   returnHost?: string | null;
 };
 
 export function stepRequest(r: StepRequest) {
-  const actor =
-    r.actor === undefined ? (r.giver ? actorOf(r.giver) : null) : r.actor;
+  let { actor } = r;
 
-  return {
+  if (actor === undefined) {
+    actor = r.giver ? actorOf(r.giver) : null;
+  }
+
+  const request = {
     host: CORE_DONOR_NAME,
     key: r.key ?? randomUUID(),
     lines: (r.lines ?? []).map(lineJson),
-    targets: (r.targets ?? []).map((t) => ({
-      ...(t.fund === undefined ? {} : { fund_id: t.fund }),
-      ...(t.missionary === undefined ? {} : { missionary_id: t.missionary }),
-    })),
+    targets: (r.targets ?? []).map(targetJson),
     fee_cover: r.fee ?? 0,
     payment_method: "card",
     is_anonymous: false,
@@ -278,8 +285,11 @@ export function stepRequest(r: StepRequest) {
     provider: r.provider ?? {},
     repeat_check: r.repeatCheck ?? "clear",
     address: r.address ?? "203.0.113.7",
-    ...(r.returnHost === undefined ? {} : { return_host: r.returnHost }),
   };
+
+  return r.returnHost === undefined
+    ? request
+    : { ...request, return_host: r.returnHost };
 }
 
 export const STEP_SQL = {
@@ -288,15 +298,15 @@ export const STEP_SQL = {
     "SELECT public.signed_in_gift_for_worker($1::uuid, $2, $3::jsonb) AS r",
 } as const;
 
-export function stepArgs(anchor: Anchor, step: string, r: StepRequest) {
+export function stepArgs(anchor: Anchor, name: string, r: StepRequest) {
   return "fund" in anchor
     ? {
         sql: STEP_SQL.fund,
-        params: [anchor.fund, step, JSON.stringify(stepRequest(r))],
+        params: [anchor.fund, name, JSON.stringify(stepRequest(r))],
       }
     : {
         sql: STEP_SQL.missionary,
-        params: [anchor.missionary, step, JSON.stringify(stepRequest(r))],
+        params: [anchor.missionary, name, JSON.stringify(stepRequest(r))],
       };
 }
 
@@ -386,10 +396,10 @@ export async function giftRow(db: Client, donationId: string) {
   );
 }
 
-export async function revoke(db: Client, assignment: string) {
+export async function revoke(db: Client, assignment: string | undefined) {
   await db.query(
     "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
-    [assignment],
+    [readText(assignment)],
   );
 }
 
@@ -484,17 +494,22 @@ export async function stepIn(
   await client.query("SET ROLE service_role");
 
   try {
-    return await client.query(sql, params).then(
-      (res) => ({
-        ok: true as const,
-        r: readCommand(res.rows[0]),
-      }),
-      (error: { code?: string; message?: string }) => ({
-        ok: false as const,
-        code: error.code,
-        message: error.message,
-      }),
-    );
+    let result;
+
+    try {
+      result = await client.query(sql, params);
+    } catch (error) {
+      const { code, message } = z
+        .object({
+          code: z.string().optional(),
+          message: z.string().optional(),
+        })
+        .parse(error);
+
+      return { ok: false as const, code, message };
+    }
+
+    return { ok: true as const, r: readCommand(result.rows[0]) };
   } finally {
     await client.query("RESET ROLE");
   }

@@ -1,4 +1,5 @@
-import { readRow, readRows } from "../issue-2681/postgres-result";
+import { z } from "zod";
+import { readRow, readRows } from "../../../fixtures/pg-results";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -48,7 +49,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     set_manual_attention_flag: { p_manual_attention: true },
   };
 
-  let email: string;
+  let staffEmail: string;
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
   let staff: string;
   let first: Awaited<ReturnType<typeof signIn>>;
@@ -63,15 +64,23 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       password,
     });
 
-    if (error || !data.session) {
+    const signedIn = !error && Boolean(data.session);
+
+    if (!signedIn) {
       throw new Error("Fixture sign-in failed");
     }
 
     const token = data.session.access_token;
 
-    const { session_id: id } = JSON.parse(
-      Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-    ) as { session_id: string };
+    const payload = token.split(".")[1];
+
+    if (payload === undefined) {
+      throw new TypeError("Fixture token has no payload");
+    }
+
+    const { session_id: id } = z
+      .object({ session_id: z.string() })
+      .parse(JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")));
 
     return { id, token };
   }
@@ -86,7 +95,9 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       email_confirm: true,
     });
 
-    if (error || !data.user) {
+    const created = !error && Boolean(data.user);
+
+    if (!created) {
       throw new Error("Fixture account creation failed");
     }
 
@@ -108,7 +119,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     return { user: data.user.id, email };
   }
 
-  function as(session: typeof first, org = tenant) {
+  function as(session: typeof first, org: string = tenant) {
     return createClient(api, anon, {
       ...options,
       accessToken: async () => session.token,
@@ -133,15 +144,17 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   }
 
   async function writes() {
-    return (
-      await db.query(
-        "select (select count(*) from public.sites where tenant_id=any($1)) sites, (select count(*) from public.audit_logs where tenant_id=any($1)) audits, (select array_agg(display_name order by tenant_id) from public.donor_account_brands where tenant_id=any($1)) brands",
-        [tenants],
-      )
-    ).rows;
+    return readRows(
+      (
+        await db.query(
+          "select (select count(*) from public.sites where tenant_id=any($1)) sites, (select count(*) from public.audit_logs where tenant_id=any($1)) audits, (select array_agg(display_name order by tenant_id) from public.donor_account_brands where tenant_id=any($1)) brands",
+          [tenants],
+        )
+      ).rows,
+    );
   }
 
-  beforeAll(async () => {
+  async function connectToStack() {
     if (
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(api).hostname) ||
       !isLoopbackDatabaseUrl(database)
@@ -157,6 +170,10 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     );
 
     expect(readRow(guard.rows[0]).installed).toBe(true);
+  }
+
+  beforeAll(async () => {
+    await connectToStack();
 
     for (const org of tenants) {
       await db.query(
@@ -171,7 +188,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
 
     const account = await identity("staff");
     staff = account.user;
-    email = account.email;
+    staffEmail = account.email;
     second = await signIn(account.email);
 
     const party = randomUUID();
@@ -205,10 +222,12 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     );
   });
 
-  beforeEach(async () => {
-    first = await signIn(email);
+  async function startDistinctSession() {
+    first = await signIn(staffEmail);
     expect(first.id).not.toBe(second.id);
-  });
+  }
+
+  beforeEach(startDistinctSession);
 
   afterAll(async () => {
     if (!connected) {
@@ -334,19 +353,19 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         );
       }
 
-      if (ending === "signed out") {
-        const { error } = await createClient(
-          api,
-          service,
-          options,
-        ).auth.admin.signOut(first.token, "local");
+      const signOut =
+        ending === "signed out"
+          ? await createClient(api, service, options).auth.admin.signOut(
+              first.token,
+              "local",
+            )
+          : undefined;
 
-        expect(error?.status).toBeUndefined();
-      }
+      expect(signOut?.error).toBe(ending === "signed out" ? null : undefined);
 
       const before = await writes();
 
-      const commands: Record<string, Record<string, unknown>> = {
+      const commands = {
         create_crm_note: {
           p_idempotency_key: null,
           p_title: null,
@@ -409,17 +428,19 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     );
 
     const state = async () =>
-      (
-        await db.query(
-          `select
+      readRow(
+        (
+          await db.query(
+            `select
       (select count(*) from public.member_care_activities where missionary_id=$1) as activities,
       (select count(*) from public.member_care_private_notes where missionary_id=$1) as notes,
       (select count(*) from public.member_care_goals where missionary_id=$1) as goals,
       (select count(*) from public.member_care_requirements where missionary_id=$1) as requirements,
       (select manual_attention from public.missionaries where id=$1) as flagged`,
-          [worker],
-        )
-      ).rows[0];
+            [worker],
+          )
+        ).rows[0],
+      );
 
     const before = await state();
     await db.query(
@@ -453,11 +474,12 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       );
       const client = as(session);
 
-      const { data, error } = await client.rpc("resolve_command_assignment", {
+      const assignment = await client.rpc("resolve_command_assignment", {
         p_tenant_id: tenant,
       });
 
-      expect(error?.code).toBeUndefined();
+      expect(assignment.error?.code).toBeUndefined();
+      const data = z.object({ role: z.string() }).parse(assignment.data);
       expect(data.role).toBe(role);
 
       const read = await client
