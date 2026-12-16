@@ -138,7 +138,7 @@ const ENTITY_ID = "22222222-2222-2222-2222-222222222222";
 
 const ENTITY = {
   id: ENTITY_ID,
-  tenant_id: "00000000-0000-0000-0000-000000000001",
+  tenant_id: tenantId,
   name: "GiveHope Organization",
   legal_name: "GiveHope Organization Inc.",
   country_code: "US",
