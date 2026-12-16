@@ -19,6 +19,7 @@ import {
   sha256Hex,
 } from "./wp13-0-harness";
 import type { ImportTenantFixture, ImportWorld } from "./wp13-0-harness";
+import { seedGiftTargets } from "./wp13-3-harness";
 
 const MIGRATION = join(
   process.cwd(),
@@ -569,6 +570,68 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await one("SELECT 1 FROM public.donors WHERE id = $1", [taken.id]),
       ).toBeUndefined();
+    });
+
+    it("pauses a row that names another organization's donor, worker, fund or legal entity, and leaves that organization's records unchanged", async () => {
+      const w = await world();
+      const theirs = await seedGiftTargets(db, w.B);
+
+      async function snapshot() {
+        return one<{ rows: unknown }>(
+          `SELECT jsonb_build_object(
+                    'donors', (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM public.donors AS d WHERE d.tenant_id = $1),
+                    'missionaries', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.missionaries AS m WHERE m.tenant_id = $1),
+                    'funds', (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM public.funds AS f WHERE f.tenant_id = $1),
+                    'parties', (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM public.parties AS p WHERE p.tenant_id = $1),
+                    'entities', (SELECT jsonb_agg(to_jsonb(le) ORDER BY le.id) FROM public.legal_entities AS le WHERE le.tenant_id = $1)
+                  ) AS rows`,
+          [w.B.tenant],
+        );
+      }
+
+      const before = await snapshot();
+
+      const cases: [StagedRow, string][] = [
+        [{ ...donor("d-theirs", null), id: theirs.donor }, "target_conflict"],
+        [{ ...worker("w-theirs"), id: theirs.worker }, "target_conflict"],
+        [{ ...fund("f-theirs"), id: theirs.fund }, "target_conflict"],
+        [
+          worker("w-entity", { legal_entity_id: w.B.entity } as Partial<
+            FileRow & { kind: "worker" }
+          >),
+          "legal_entity_not_found",
+        ],
+        [
+          {
+            ...fund("f-entity"),
+            row: { ...fund("f-entity").row, legal_entity_id: w.B.entity },
+          } as StagedRow,
+          "legal_entity_not_found",
+        ],
+      ];
+
+      for (const [staged, problem] of cases) {
+        const batchId = await seedCommittingBatch(w.A, "legacy-crm", [staged]);
+
+        expect(await applyAll(batchId)).toEqual({
+          state: "paused",
+          cursor: 0,
+          problem,
+        });
+        expect(
+          await one(
+            "SELECT count(*)::int AS n FROM private.import_bindings WHERE batch_id = $1",
+            [batchId],
+          ),
+        ).toEqual({ n: 0 });
+        await resetRole(db);
+        await db.query(
+          "UPDATE private.import_batches SET state = 'rejected', phase = NULL WHERE id = $1",
+          [batchId],
+        );
+      }
+
+      expect(await snapshot()).toEqual(before);
     });
 
     it("proves 'Reversing a batch': only people nothing else touched are archived, never erased, and archived people are refused as claim, assignment or gift targets", async () => {
