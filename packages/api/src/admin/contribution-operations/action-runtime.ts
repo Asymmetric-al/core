@@ -86,7 +86,9 @@ export function requireStringPayload(
   payload: ContributionCommandExtras | undefined,
   key: string,
 ): string {
-  return requireNonEmptyString(asString(payload?.[key]), key);
+  const value = payload?.[key];
+
+  return requireNonEmptyString(isText(value) ? value : null, key);
 }
 
 function normalizeOptionalStringValue(
@@ -326,7 +328,7 @@ export async function loadCanonicalContribution<TContribution>(
 
 interface ContributionWithStagedGift {
   revision?: unknown;
-  stagedGift: { id: unknown };
+  stagedGift: { id: string };
 }
 
 function hasCanonicalStagedGift(
@@ -338,7 +340,9 @@ function hasCanonicalStagedGift(
 
   const { stagedGift } = contribution;
 
-  return isObjectValue(stagedGift) && "id" in stagedGift;
+  return (
+    isObjectValue(stagedGift) && "id" in stagedGift && isText(stagedGift.id)
+  );
 }
 
 export async function assertStagedGiftBelongsToContribution<TContribution>(
@@ -382,7 +386,8 @@ export function assertExpectedRevisionMatches(
     return;
   }
 
-  const currentRevision = asString(contribution.revision);
+  const revision = contribution.revision;
+  const currentRevision = isText(revision) ? asString(revision) : null;
 
   if (currentRevision !== null && input.expectedRevision !== currentRevision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);

@@ -8,21 +8,26 @@ import type { Json, JsonObject } from "@asym/database/types";
 /** Fallback timestamp used by `timestampOrDefault` for missing/invalid input. */
 export const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
 
-export function isObjectValue(value: unknown): value is object {
+export function isObjectValue<T>(value: T): value is T & object {
   return typeof value === "object" && value !== null;
 }
 
-export function isText(value: unknown): value is string {
+export function isText<T>(value: T): value is T & string {
   return typeof value === "string";
 }
 
-function isScalar(value: unknown): value is number | boolean {
+type CoercionInput = Json | bigint | symbol | undefined;
+
+function isScalar(value: CoercionInput): value is number | boolean {
   return typeof value === "number" || typeof value === "boolean";
 }
 
+// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- PostgreSQL rows and charter inputs can have arbitrary keys. The object guard permits inspection, and callers must validate each unknown value before using it. AL-2728
+export type UnvalidatedFields = Record<string, unknown>;
+
 /** Plain-object guard: rejects null, arrays, and primitives. */
 export function isRecord(value: Json | undefined): value is JsonObject;
-export function isRecord(value: unknown): value is Record<string, unknown>;
+export function isRecord(value: unknown): value is UnvalidatedFields;
 export function isRecord(value: unknown): value is object {
   return isObjectValue(value) && !Array.isArray(value);
 }
@@ -32,7 +37,7 @@ export function isRecord(value: unknown): value is object {
  * whitespace-only strings and non-strings become null. Does NOT trim the
  * returned value — use `coerceString` for trimming.
  */
-export function asString(value: unknown): string | null {
+export function asString(value: Json | undefined): string | null {
   return isText(value) && value.trim().length > 0 ? value : null;
 }
 
@@ -40,7 +45,7 @@ export function asString(value: unknown): string | null {
  * Lenient coercion: trims strings (empty -> null), stringifies
  * numbers and booleans, and unwraps `{ value: string }` field wrappers.
  */
-export function coerceString(value: unknown): string | null {
+export function coerceString(value: CoercionInput): string | null {
   if (isText(value)) {
     const trimmed = value.trim();
 
