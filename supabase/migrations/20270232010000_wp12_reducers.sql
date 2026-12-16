@@ -550,9 +550,26 @@ DECLARE
   v_task uuid;
   i record;
 BEGIN
+  IF p_kind = 'retry_fired_anyway' THEN
+    SELECT c.id
+      INTO v_case
+      FROM public.recurring_invoice_cases AS c
+     WHERE c.tenant_id = p_tenant
+       AND c.inv_row_id = p_invoice
+       AND c.kind = p_kind;
+    IF FOUND THEN
+      RETURN v_case;
+    END IF;
+  END IF;
+
   INSERT INTO public.recurring_invoice_cases
-    (tenant_id, inv_row_id, event_id, kind, expected_cents, paid_cents, currency)
-  VALUES (p_tenant, p_invoice, p_event, p_kind, p_expected, p_paid, p_currency)
+    (tenant_id, inv_row_id, event_id, kind, expected_cents, paid_cents, currency,
+     resolved_at, res_outcome, res_reason)
+  VALUES (p_tenant, p_invoice, p_event, p_kind, p_expected, p_paid, p_currency,
+    CASE WHEN p_kind = 'retry_fired_anyway' THEN pg_catalog.clock_timestamp() END,
+    CASE WHEN p_kind = 'retry_fired_anyway' THEN 'dismissed' END,
+    CASE WHEN p_kind = 'retry_fired_anyway'
+      THEN 'The gift was recorded automatically when the provider collected the invoice; the task follows up on the retry setting.' END)
   ON CONFLICT (tenant_id, inv_row_id, kind) WHERE resolved_at IS NULL DO NOTHING
   RETURNING id INTO v_case;
 
@@ -733,7 +750,7 @@ BEGIN
       pg_catalog.jsonb_build_object('outcome', 'not_recurring', 'invoice_id', v_invoice));
   END IF;
 
-  SELECT x.id, x.status, x.donor_id, x.currency
+  SELECT x.id, x.status, x.donor_id, x.currency, x.needs_proof
     INTO STRICT g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant_id
@@ -1013,6 +1030,18 @@ BEGIN
 
     IF g.donor_id IS NULL THEN
       v_giver := private.recurring_giver(p_tenant_id, g.id, v_obj ->> 'customer');
+    ELSIF g.needs_proof THEN
+      SELECT pg_catalog.jsonb_build_object('holds', CASE
+               WHEN private.money_entered_name(k.first_name, k.last_name) IS DISTINCT FROM private.money_norm(d.name)
+               THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+                 'reason', 'name_mismatch',
+                 'details', pg_catalog.jsonb_build_object('donor_id', d.id)))
+               ELSE '[]'::jsonb END)
+        INTO v_giver
+        FROM public.recurring_intake_contacts AS k
+        JOIN public.donors AS d ON d.tenant_id = k.tenant_id AND d.id = g.donor_id
+       WHERE k.tenant_id = p_tenant_id
+         AND k.group_id = g.id;
     END IF;
 
     SELECT x.donor_id
@@ -1127,7 +1156,8 @@ BEGIN
     'donation_id', v_gift -> 'donation_id',
     'staged_gift_id', v_gift -> 'staged_gift_id',
     'case_id', v_case,
-    'disable_op_id', v_op
+    'disable_op_id', v_op,
+    'giver_holds', v_giver -> 'holds'
   ));
 END;
 $$;
@@ -1297,8 +1327,10 @@ DECLARE
   v_total bigint;
   v_fund uuid;
   v_worker uuid;
+  v_fee boolean;
   v_cents bigint;
   v_event_name text;
+  v_giver_holds jsonb;
   v_gift jsonb;
 BEGIN
   ctx := tenant_guard.begin_human_command(p_tenant, 'contributions.use_provider_actions');
@@ -1366,69 +1398,47 @@ BEGIN
     RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE = '22023';
   END IF;
 
-  PERFORM f.id
-     FROM public.funds AS f
-    WHERE f.tenant_id = p_tenant
-      AND f.id IN (SELECT (x.value ->> 'fund_id')::uuid FROM pg_catalog.jsonb_array_elements(p_lines) AS x)
-    ORDER BY f.id
-      FOR SHARE;
-  PERFORM m.id
-     FROM public.missionaries AS m
-    WHERE m.tenant_id = p_tenant
-      AND m.id IN (
-        SELECT private.line_worker_id(p_tenant, (x.value ->> 'missionary_id')::uuid, (x.value ->> 'fund_id')::uuid)
-          FROM pg_catalog.jsonb_array_elements(p_lines) AS x)
-    ORDER BY m.id
-      FOR SHARE;
-
   FOR v_line IN SELECT x.value FROM pg_catalog.jsonb_array_elements(p_lines) AS x LOOP
     IF (pg_catalog.jsonb_typeof(v_line) = 'object'
-        AND v_line - ARRAY['fund_id', 'missionary_id', 'amount'] = '{}'::jsonb
-        AND pg_catalog.jsonb_typeof(v_line -> 'amount') = 'number'
-        AND (v_line ->> 'amount') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
+        AND v_line - ARRAY['line_id', 'amount_cents'] = '{}'::jsonb
+        AND pg_catalog.jsonb_typeof(v_line -> 'line_id') = 'string'
+        AND (v_line ->> 'line_id') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        AND pg_catalog.jsonb_typeof(v_line -> 'amount_cents') = 'number'
+        AND (v_line ->> 'amount_cents') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
       RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE = '22023';
     END IF;
-    v_fund := (v_line ->> 'fund_id')::uuid;
-    v_worker := (v_line ->> 'missionary_id')::uuid;
-    v_cents := (v_line ->> 'amount')::bigint;
-    IF pg_catalog.num_nonnulls(v_fund, v_worker) <> 1
-       OR (v_fund IS NOT NULL AND NOT EXISTS (
-             SELECT 1
-               FROM public.funds AS f
-               JOIN public.recurring_groups AS x ON x.tenant_id = f.tenant_id AND x.legal_entity_id = f.legal_entity_id
-              WHERE f.tenant_id = p_tenant
-                AND f.id = v_fund
-                AND x.id = g.id
-                AND f.is_active
-                AND f.public_visibility <> 'hidden'
-                AND NOT f.is_reserved_fee_cover
-                AND f.currency = k.currency))
-       OR (v_worker IS NOT NULL AND NOT EXISTS (
-             SELECT 1
-               FROM public.missionaries AS m
-               JOIN public.recurring_groups AS x ON x.tenant_id = m.tenant_id AND x.legal_entity_id = m.legal_entity_id
-              WHERE m.tenant_id = p_tenant
-                AND m.id = v_worker
-                AND x.id = g.id)) THEN
+    v_cents := (v_line ->> 'amount_cents')::bigint;
+    SELECT l.fund_id, l.missionary_id, l.is_fee_cover
+      INTO v_fund, v_worker, v_fee
+      FROM public.recurring_lines AS l
+     WHERE l.tenant_id = p_tenant
+       AND l.group_id = g.id
+       AND l.id = (v_line ->> 'line_id')::uuid;
+    IF NOT FOUND
+       OR pg_catalog.jsonb_path_exists(v_lines, '$[*] ? (@.line_id == $id)',
+            pg_catalog.jsonb_build_object('id', v_line ->> 'line_id')) THEN
       RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE = '22023';
     END IF;
     v_total := v_total + v_cents;
     v_lines := v_lines || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-      'fund_id', v_fund, 'missionary_id', v_worker, 'is_fee_cover', false, 'amount', v_cents));
+      'line_id', v_line ->> 'line_id', 'fund_id', v_fund, 'missionary_id', v_worker,
+      'is_fee_cover', v_fee, 'amount', v_cents));
   END LOOP;
 
   IF v_total <> k.paid_cents THEN
     RAISE EXCEPTION 'Allocations must equal the collected amount' USING ERRCODE = '22023';
   END IF;
 
-  SELECT e.stripe_event_id
-    INTO v_event_name
+  SELECT e.stripe_event_id,
+         CASE WHEN pg_catalog.jsonb_typeof(e.processing_outcome -> 'giver_holds') = 'array'
+              THEN e.processing_outcome -> 'giver_holds' ELSE '[]'::jsonb END
+    INTO v_event_name, v_giver_holds
     FROM public.stripe_connect_events AS e
    WHERE e.tenant_id = p_tenant
      AND e.id = k.event_id;
 
   v_gift := private.recurring_gift(p_tenant, g.id, v_lines, k.paid_cents, k.currency, inv.pi_id, g.donor_id,
-    v_event_name, pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    v_event_name, COALESCE(v_giver_holds, '[]'::jsonb) || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
       'reason', 'provider_adoption_review',
       'details', pg_catalog.jsonb_build_object('case_id', k.id, 'event_id', k.event_id))));
 
