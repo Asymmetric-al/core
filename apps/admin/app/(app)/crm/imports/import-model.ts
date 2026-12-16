@@ -1,5 +1,6 @@
 import type {
   ImportActivePhase,
+  ImportApi,
   ImportBatchState,
   ImportSummaryCounts,
   Status,
@@ -103,6 +104,46 @@ export function canReverse(status: Status, now: number): boolean {
   const until = Date.parse(status.reverse_until);
 
   return Number.isFinite(until) && now < until;
+}
+
+export function importNotFound(status: number | undefined): boolean {
+  return status === 404;
+}
+
+export interface PendingImportStart {
+  key: string;
+  requestId: string;
+  batchId: string | null;
+}
+
+export function pendingImportStart(
+  current: PendingImportStart | null,
+  source: string,
+  file: File,
+  newId: () => string,
+): PendingImportStart {
+  const key = `${source}:${file.name}:${file.size}:${file.lastModified}`;
+
+  return current?.key === key
+    ? current
+    : { key, requestId: newId(), batchId: null };
+}
+
+export async function startImportCheck(
+  api: Pick<ImportApi, "issue_import_upload" | "start_import_dry_run">,
+  put: (signedUrl: string, file: Blob) => Promise<void>,
+  pending: PendingImportStart,
+  source: string,
+  file: Blob,
+): Promise<Status> {
+  const upload = await api.issue_import_upload({
+    p_source: source,
+    p_request_id: pending.requestId,
+  });
+
+  await put(upload.signedUrl, file);
+
+  return api.start_import_dry_run({ p_batch_id: upload.batch_id });
 }
 
 export function resumablePhase(status: Status): ImportActivePhase | null {

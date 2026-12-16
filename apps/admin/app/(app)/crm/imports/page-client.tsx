@@ -41,7 +41,14 @@ import { useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { ImportBatchPanel } from "./import-batch-panel";
-import { IMPORT_CAPABILITY, IMPORT_SOURCE_PATTERN } from "./import-model";
+import {
+  IMPORT_CAPABILITY,
+  IMPORT_SOURCE_PATTERN,
+  importNotFound,
+  pendingImportStart,
+  startImportCheck,
+} from "./import-model";
+import type { PendingImportStart } from "./import-model";
 
 const TITLE = "Import";
 
@@ -73,21 +80,13 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
   const sourceId = useId();
   const fileId = useId();
   const queryClient = useQueryClient();
-  const request = useRef<{ key: string; id: string } | null>(null);
+  const pending = useRef<PendingImportStart | null>(null);
   const [source, setSource] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  function requestId(key: string): string {
-    if (request.current?.key !== key) {
-      request.current = { key, id: crypto.randomUUID() };
-    }
-
-    return request.current.id;
-  }
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,21 +110,20 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
     setBusy(true);
 
     try {
-      const upload = await importApi.issue_import_upload({
-        p_source: slug,
-        p_request_id: requestId(
-          `${slug}:${file.name}:${file.size}:${file.lastModified}`,
-        ),
-      });
+      pending.current = pendingImportStart(pending.current, slug, file, () =>
+        crypto.randomUUID(),
+      );
 
-      await putImportFile(upload.signedUrl, file);
-
-      const started = await importApi.start_import_dry_run({
-        p_batch_id: upload.batch_id,
-      });
+      const started = await startImportCheck(
+        importApi,
+        putImportFile,
+        pending.current,
+        slug,
+        file,
+      );
 
       queryClient.setQueryData(importBatchQueryKey(started.batch_id), started);
-      request.current = null;
+      pending.current = null;
       onStarted(started.batch_id);
     } catch (error) {
       setFailure(
@@ -207,7 +205,7 @@ function BatchView({
 
   if (batch.data) {
     body = <ImportBatchPanel status={batch.data} />;
-  } else if (batch.error?.status === 404) {
+  } else if (importNotFound(batch.error?.status)) {
     body = (
       <Alert role="note">
         <AlertTitle>This import was not found</AlertTitle>
