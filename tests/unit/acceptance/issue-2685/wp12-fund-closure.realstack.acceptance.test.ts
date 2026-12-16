@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { rpcErrorResponse } from "../../../../packages/api/src/admin/funds/contract";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
@@ -102,36 +103,41 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, id],
         );
 
-      function checkout(client: pg.Client, plan: GiftPlan = "single") {
-        const lines = [{ fundId: fund, amountCents }];
+      async function checkout(client: pg.Client, plan: GiftPlan = "single") {
+        const key = randomUUID();
+        const email = uniqueEmail();
+        const target = { fundId: fund, amountCents };
 
-        if (plan === "split") {
-          lines.unshift({ fundId: A.fund, amountCents: 1273 });
-        }
-
-        const { fn, args } = recurringCommand(
-          site,
-          {
-            key: randomUUID(),
-            surface: "website",
-            mode: "guest",
-            cadence: "monthly",
-            anchorDate: new Date().toISOString().slice(0, 10),
-            paymentMethod: "card",
-            isAnonymous: false,
-            coverFees: plan === "covered",
-            lines,
-            contact: {
-              email: uniqueEmail(),
-              firstName: "Alex",
-              lastName: "River",
+        const { result } = await firstMonthlyCheckout(client, (anchorDate) => {
+          const { fn, args } = recurringCommand(
+            site,
+            {
+              key,
+              surface: "website",
+              mode: "guest",
+              cadence: "monthly",
+              anchorDate,
+              paymentMethod: "card",
+              isAnonymous: false,
+              coverFees: plan === "covered",
+              lines:
+                plan === "split"
+                  ? [{ fundId: A.fund, amountCents: 1273 }, target]
+                  : [target],
+              contact: {
+                email,
+                firstName: "Alex",
+                lastName: "River",
+              },
+              challengeToken: "test",
             },
-            challengeToken: "test",
-          },
-          null,
-        );
+            null,
+          );
 
-        return service(client, fn, args);
+          return service(client, fn, args);
+        });
+
+        return result;
       }
 
       return { A, B, admin, fund, close, checkout };

@@ -48,6 +48,13 @@ const name = z
   .refine((value) => !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(value))
   .nullish();
 
+const amountCents = z.int().positive().max(USD_GIFT_BOUNDS_CENTS.max);
+
+const destination = z.union([
+  z.object({ fundId: uuid, missionaryId: z.never().optional(), amountCents }),
+  z.object({ missionaryId: uuid, fundId: z.never().optional(), amountCents }),
+]);
+
 const schema = z
   .object({
     key: z.string().min(1).max(200),
@@ -55,20 +62,7 @@ const schema = z
     surface: z.enum(["website", "donor_account"]),
     cadence: z.literal("monthly"),
     anchorDate: z.iso.date(),
-    lines: z
-      .array(
-        z
-          .object({
-            fundId: uuid.optional(),
-            missionaryId: uuid.optional(),
-            amountCents: z.int().positive().max(USD_GIFT_BOUNDS_CENTS.max),
-          })
-          .refine(
-            (line) => Boolean(line.fundId) !== Boolean(line.missionaryId),
-          ),
-      )
-      .min(1)
-      .max(20),
+    lines: z.tuple([destination], destination),
     paymentMethod: z.literal("card"),
     coverFees: z.boolean(),
     isAnonymous: z.boolean(),
@@ -122,19 +116,25 @@ const limit = z.union([
   }),
 ]);
 
+function intakeLine(line: z.infer<typeof destination>) {
+  if (line.fundId !== undefined) {
+    return { fund_id: line.fundId.toLowerCase(), amount: line.amountCents };
+  }
+
+  return {
+    missionary_id: line.missionaryId.toLowerCase(),
+    amount: line.amountCents,
+  };
+}
+
 export function recurringCommand(
   host: string,
   body: z.infer<typeof schema>,
   actor: GuestActor | null,
 ) {
-  const lines = body.lines.map((line) =>
-    line.fundId
-      ? { fund_id: line.fundId.toLowerCase(), amount: line.amountCents }
-      : {
-          missionary_id: line.missionaryId!.toLowerCase(),
-          amount: line.amountCents,
-        },
-  );
+  const [head, ...rest] = body.lines;
+  const first = intakeLine(head);
+  const lines = [first, ...rest.map(intakeLine)];
 
   const quote = quoteGiftProcessingFee({
     giftAmountCents: lines.reduce((sum, line) => sum + line.amount, 0),
@@ -174,8 +174,6 @@ export function recurringCommand(
       },
     } as const;
   }
-
-  const first = lines[0]!;
 
   const anchor = first.fund_id
     ? { p_fund_id: first.fund_id }

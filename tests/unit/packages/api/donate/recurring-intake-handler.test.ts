@@ -439,6 +439,27 @@ it("stops before intake on a refused attempt", async () => {
 
 it.each([
   { cadence: "weekly" },
+  { lines: [] },
+  { lines: [{ amountCents: 2500 }] },
+  {
+    lines: [
+      { fundId: randomUUID(), missionaryId: randomUUID(), amountCents: 2500 },
+    ],
+  },
+  {
+    lines: Array.from({ length: 21 }, () => ({
+      fundId: randomUUID(),
+      amountCents: 2500,
+    })),
+    coverFees: false,
+  },
+  {
+    lines: Array.from({ length: 20 }, () => ({
+      fundId: randomUUID(),
+      amountCents: 2500,
+    })),
+    coverFees: true,
+  },
   { anchorDate: undefined },
   { anchorDate: "2027-02-29" },
   { anchorDate: "2027-01-31T00:00:00Z" },
