@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
-import type {
-  ProjectionCeiling,
-  ProjectionOperation,
-} from "../../../../../packages/api/src/projection/index";
+import type { ProjectionOperation } from "../../../../../packages/api/src/projection/index";
 
 /** Qualified-shaped synthetic evidence only; no live producer/capability proof. */
 function request(
@@ -32,32 +29,6 @@ function request(
     },
     scope: { ...x.scope, binding },
   };
-}
-
-function poisonedCeiling(
-  patch: {
-    purpose?: unknown;
-    operation?: unknown;
-    readableFields?: string[];
-    exportableFields?: string[];
-  },
-  omit?: string,
-) {
-  const x = request();
-
-  const ceiling: typeof patch &
-    Pick<ProjectionCeiling, "contextRef" | "contextRevision"> = {
-    ...x.auth.ceiling,
-    ...patch,
-  };
-
-  if (omit === "purpose") {
-    delete ceiling.purpose;
-  } else if (omit === "operation") {
-    delete ceiling.operation;
-  }
-
-  return { ...x, auth: { ...x.auth, ceiling: ceiling as ProjectionCeiling } };
 }
 
 describe("general ceiling belongs to this exact purpose and operation", () => {
@@ -126,21 +97,36 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
     },
   );
 
-  it.each(["purpose", "operation"])(
+  it.each(["purpose", "operation"] as const)(
     "refuses missing ceiling %s rather than inferring it from auth/scope",
     (key) => {
-      expect(resolveProjection(poisonedCeiling({}, key))).toEqual({
-        kind: "refused",
-      });
+      const x = request();
+      const { [key]: omitted, ...ceiling } = x.auth.ceiling;
+      expect(omitted).toBe(x.auth.binding[key]);
+      expect(
+        resolveProjection({
+          ...x,
+          // @ts-expect-error A ceiling must bind both its purpose and operation.
+          auth: { ...x.auth, ceiling },
+        }),
+      ).toEqual({ kind: "refused" });
     },
   );
 
   it.each([undefined, null, "", " ", false, 1, {}, ["support_history"]])(
     "refuses malformed ceiling purpose %j",
     (purpose) => {
-      expect(resolveProjection(poisonedCeiling({ purpose }))).toEqual({
-        kind: "refused",
-      });
+      const x = request();
+      expect(
+        resolveProjection({
+          ...x,
+          auth: {
+            ...x.auth,
+            // @ts-expect-error A ceiling purpose must be a string even when supplied by a malformed producer.
+            ceiling: { ...x.auth.ceiling, purpose },
+          },
+        }),
+      ).toEqual({ kind: "refused" });
     },
   );
 
@@ -156,20 +142,34 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
     "write",
     "export",
   ])("refuses malformed or unsupported ceiling operation %j", (operation) => {
-    expect(resolveProjection(poisonedCeiling({ operation }))).toEqual({
-      kind: "refused",
-    });
+    const x = request();
+    expect(
+      resolveProjection({
+        ...x,
+        auth: {
+          ...x.auth,
+          // @ts-expect-error Only read and bulk_export are valid ceiling operations.
+          ceiling: { ...x.auth.ceiling, operation },
+        },
+      }),
+    ).toEqual({ kind: "refused" });
   });
 
   it("refuses a foreign binding even when its field lists are empty", () => {
+    const x = request();
     expect(
-      resolveProjection(
-        poisonedCeiling({
-          purpose: "finance_dashboard",
-          readableFields: [],
-          exportableFields: [],
-        }),
-      ),
+      resolveProjection({
+        ...x,
+        auth: {
+          ...x.auth,
+          ceiling: {
+            ...x.auth.ceiling,
+            purpose: "finance_dashboard",
+            readableFields: [],
+            exportableFields: [],
+          },
+        },
+      }),
     ).toEqual({ kind: "refused" });
   });
 });

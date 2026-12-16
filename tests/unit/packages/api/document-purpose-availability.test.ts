@@ -699,22 +699,18 @@ describe("qualification evidence freshness and unknown outcomes", () => {
   });
 
   it("fails closed on an unrecognized qualification outcome instead of crashing", async () => {
-    const confusedPort: DocumentQualificationAvailabilityPort = {
-      async checkPurposeQualification({ purpose_id }) {
-        return {
-          outcome: "pending" as never,
-          purpose_id,
-          checked_at: NOW.toISOString(),
-        };
+    const purposeId = "us.contribution_acknowledgment.single@1";
+
+    const confusedPort = createStaticQualificationPort(
+      {
+        // @ts-expect-error A future adapter can return pending before the outcome contract recognizes it.
+        [purposeId]: "pending",
       },
-    };
+      () => NOW,
+    );
 
     const result = await resolvePurposeAvailability(
-      {
-        purpose_id: "us.contribution_acknowledgment.single@1",
-        context: domainReadyContext(),
-        now: () => NOW,
-      },
+      { purpose_id: purposeId, context: domainReadyContext(), now: () => NOW },
       confusedPort,
     );
 

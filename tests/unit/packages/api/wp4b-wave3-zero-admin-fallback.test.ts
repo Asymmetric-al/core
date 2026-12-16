@@ -1,6 +1,15 @@
+import { AuthClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { Caller } from "./admin/organization-funds-fixture";
 import { callerFetch } from "./admin/organization-funds-fixture";
@@ -20,13 +29,7 @@ const JSON_AUTH_HEADERS = {
   "content-type": "application/json",
 };
 
-const mocks = vi.hoisted(() => ({
-  getAdminClient: vi.fn(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  }),
-  createAdminClient: vi.fn(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  }),
+const mocks = {
   sessionFrom: vi.fn<(table: string, columns: string) => void>(),
   sessionRpc:
     vi.fn<
@@ -35,13 +38,7 @@ const mocks = vi.hoisted(() => ({
         args: unknown,
       ) => Promise<{ data: unknown; error: unknown }>
     >(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-  createAdminClient: mocks.createAdminClient,
-  publicAdminClientFailure: () => "Admin unavailable",
-}));
+};
 
 type Role = "admin" | "staff" | "donor";
 
@@ -50,10 +47,6 @@ const authTransport = vi.fn<typeof fetch>();
 
 async function sessionRequest(url: URL, incoming: Request) {
   const { pathname, searchParams } = url;
-
-  if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    throw new Error("Unexpected settings destination");
-  }
 
   if (incoming.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
     const name = pathname.slice("/rest/v1/rpc/".length);
@@ -109,9 +102,17 @@ function actAs(role: Role) {
     revision: "rev-1",
   };
 
-  authTransport.mockImplementation(
-    callerFetch(caller, sessionRequest, "test-token"),
-  );
+  const respond = callerFetch(caller, sessionRequest, "test-token");
+
+  authTransport.mockImplementation(async (input, init) => {
+    const requestUrl = input instanceof Request ? input.url : input;
+
+    if (new URL(requestUrl).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      throw new Error("Unexpected Wave 3 destination");
+    }
+
+    return await respond(input, init);
+  });
   vi.stubGlobal("fetch", authTransport);
 }
 
@@ -201,13 +202,9 @@ function rpcCalls(fn: string) {
 }
 
 beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "wave3-offline-fixture");
   vi.clearAllMocks();
-  mocks.getAdminClient.mockImplementation(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  });
-  mocks.createAdminClient.mockImplementation(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  });
   mocks.sessionFrom.mockReset();
   mocks.sessionRpc.mockImplementation((fn: string) =>
     Promise.resolve(rpcAnswer(fn)),
@@ -216,6 +213,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.resetModules();
 
   for (const result of authTransport.mock.settledResults) {
     if (result.type !== "fulfilled") {
@@ -226,9 +226,20 @@ afterEach(() => {
   }
 });
 
-function expectNoAdminClient() {
-  expect(mocks.getAdminClient).not.toHaveBeenCalled();
-  expect(mocks.createAdminClient).not.toHaveBeenCalled();
+async function expectNoAdminClient() {
+  const { getAdminClient, createAdminClient } =
+    await import("@asym/database/supabase/admin");
+
+  const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+  const { client, error } = getAdminClient();
+  expect(error).toBeNull();
+  assert.isNotNull(client);
+
+  expect(
+    registrations.mock.contexts,
+    "Either admin factory used by a handler would already have cached this client",
+  ).toContain(client.auth);
+  expect(createAdminClient()).toBe(client);
 }
 
 describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session client", () => {
@@ -293,7 +304,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       p_tenant_id: TENANT_ID,
       p_comment_id: COMMENT_ID,
     });
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("answers 404 when the comment command reports no row in the caller's tenant", async () => {
@@ -329,7 +340,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     );
 
     expect(removed.status).toBe(404);
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("refuses a donor before any comment data is read", async () => {
@@ -340,7 +351,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
     expect((await index.GET(request("/api/admin/comments"))).status).toBe(403);
     expect(mocks.sessionFrom).not.toHaveBeenCalled();
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("reads and writes locations through tenant-bound commands", async () => {
@@ -385,7 +396,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       p_tenant_id: TENANT_ID,
       p_location_id: LOCATION_ID,
     });
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("serves workflow summaries to staff and the notification policy to the administrator", async () => {
@@ -425,7 +436,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       p_tenant_id: TENANT_ID,
       p_overrides: { urgentOnRetry: ["giving"] },
     });
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("keeps automations, PDF templates, email templates and the Resend connection with the tenant administrator", async () => {
@@ -471,7 +482,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     expect(rpcCalls("disconnect_tenant_email_settings")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
     });
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 
   it("never selects the stored Resend key through the session client", async () => {
@@ -489,6 +500,6 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       expect(columns).not.toBe("*");
     }
 
-    expectNoAdminClient();
+    await expectNoAdminClient();
   });
 });

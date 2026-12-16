@@ -690,7 +690,8 @@ describe("submission metering and integrity hardening", () => {
           actor: "operator-prince",
           source_digest: syntheticDigest(`bad-ordinal-${ordinal}-source`),
           output_digest: syntheticDigest(`bad-ordinal-${ordinal}-output`),
-          remediation_cycle_ordinal: ordinal as never,
+          // @ts-expect-error Submission ordinals outside 0, 1 and 2 must be rejected at runtime.
+          remediation_cycle_ordinal: ordinal,
           store,
         }),
       ).rejects.toMatchObject({ code: "submission_invalid" });
@@ -790,7 +791,8 @@ describe("remediation accounting hardening", () => {
         actor: "operator-prince",
         hours_spent: 1,
         changes: ["phantom fix"],
-        affected_case_ids: ["O99" as never],
+        // @ts-expect-error O99 is outside the frozen qualification corpus.
+        affected_case_ids: ["O99"],
         store,
       }),
     ).rejects.toMatchObject({ code: "case_unknown" });

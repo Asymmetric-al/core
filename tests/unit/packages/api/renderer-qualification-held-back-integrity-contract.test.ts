@@ -81,15 +81,21 @@ describe("renderer qualification held-back integrity contract", () => {
     ],
   ])("rejects a %s held-back access actor", (_label, actor, expectedCode) => {
     const input = structuredClone(buildFixtureContestInput());
-    input.held_back_seal = {
-      ...input.held_back_seal,
-      access_log: input.held_back_seal.access_log.map((entry, index) =>
-        index === 0 ? { ...entry, actor } : entry,
-      ) as RendererQualificationCharterInput["held_back_seal"]["access_log"],
+
+    const contest = {
+      ...input,
+      held_back_seal: {
+        ...input.held_back_seal,
+        access_log: input.held_back_seal.access_log.map((entry, index) =>
+          index === 0 ? { ...entry, actor } : entry,
+        ),
+      },
     };
 
-    expect(issueCodes(input)).toContain(expectedCode);
-    expect(() => freezeRendererQualificationCharter(input)).toThrow(
+    // @ts-expect-error An access entry without an actor must produce a validation issue.
+    expect(issueCodes(contest)).toContain(expectedCode);
+    // @ts-expect-error Freezing must reject a missing actor as well as malformed actor strings.
+    expect(() => freezeRendererQualificationCharter(contest)).toThrow(
       RendererCharterValidationError,
     );
   });
