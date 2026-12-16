@@ -2059,6 +2059,58 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "checks Admin input narrowing, keyboard controls and effect dependencies (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "apps/admin/grant-identity.ts",
+          typed: true,
+          fail: "export function readAction(value: string | null) { return value as string; }\n",
+          clean:
+            "export function readAction(value: string | null) { return value?.trim(); }\n",
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-element-interactions",
+          file: "apps/admin/list-actions.tsx",
+          fail: "export function Actions({ move }: { move: () => void }) { return <ul onKeyDown={move}><li>Next</li></ul>; }\n",
+          clean:
+            'export function Actions({ move }: { move: () => void }) { return <ul><li><button type="button" onClick={move}>Next</button></li></ul>; }\n',
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "apps/admin/preview.tsx",
+          fail: "export function Preview() { return <span tabIndex={0}>Preview</span>; }\n",
+          clean: "export function Preview() { return <span>Preview</span>; }\n",
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-element-interactions",
+          file: "tests/unit/list-actions.test.tsx",
+          fail: "export function Actions({ move }: { move: () => void }) { return <ul onKeyDown={move}><li>Next</li></ul>; }\n",
+          clean:
+            'export function Actions({ move }: { move: () => void }) { return <ul><li><button type="button" onClick={move}>Next</button></li></ul>; }\n',
+        },
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "tests/unit/preview.test.tsx",
+          fail: "export function Preview() { return <span tabIndex={0}>Preview</span>; }\n",
+          clean: "export function Preview() { return <span>Preview</span>; }\n",
+        },
+        {
+          rule: "react/exhaustive-effect-dependencies",
+          file: "packages/ui/measure.tsx",
+          fail: 'import { useEffect } from "react";\n\nexport function useMeasure(key: string, measure: () => void) {\n  useEffect(() => { measure(); }, [key, measure]);\n}\n',
+          clean:
+            'import { useEffect } from "react";\n\nexport function useMeasure(key: string, measure: (key: string) => void) {\n  useEffect(() => { measure(key); }, [key, measure]);\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "checks sign-out, capability inputs and the backfill yield (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
