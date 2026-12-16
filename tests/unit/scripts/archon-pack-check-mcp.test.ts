@@ -15,6 +15,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { isString } from "../helpers/workflow-values";
 import { z } from "zod";
 
 import {
@@ -170,7 +171,7 @@ function factory({
   mkdirSync(runDir, { recursive: true });
   writeFileSync(
     path.join(runDir, "context.json"),
-    typeof context === "string"
+    isString(context)
       ? context
       : JSON.stringify(
           context ?? {
@@ -212,7 +213,7 @@ function holdSlot(dir: string, owner?: string | SlotOwner) {
   if (owner !== undefined) {
     writeFileSync(
       path.join(dir, "owner"),
-      typeof owner === "string" ? owner : JSON.stringify(owner),
+      isString(owner) ? owner : JSON.stringify(owner),
     );
   }
 }
@@ -459,6 +460,8 @@ describe("runCheck executes in the calling node's own workspace", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute });
 
+    const { attempt } = firstInput(execute);
+    expect(attempt).toEqual(expect.stringMatching(/^[a-f0-9-]{36}$/));
     expect(execute.mock.calls).toEqual([
       [
         {
@@ -485,7 +488,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
             timeoutMs: 600_000,
             outputBytes: 4_194_304,
           },
-          attempt: expect.stringMatching(/^[a-f0-9-]{36}$/),
+          attempt,
           runId: RUN_ID,
           issue: 12,
         },
@@ -630,7 +633,10 @@ describe("runCheck records a receipt", () => {
 
     await runCheck({ args: ARGS, env: session(), config, execute: timed() });
 
-    expect(receipts(checksDir)).toEqual([
+    const records = receipts(checksDir);
+    const attempt = records[0]?.attempt;
+    expect(attempt).toEqual(expect.stringMatching(/^[a-f0-9-]{36}$/));
+    expect(records).toEqual([
       {
         at: "2026-11-11T10:00:00.000Z",
         durationMs: 2500,
@@ -641,7 +647,7 @@ describe("runCheck records a receipt", () => {
         status: "passed",
         exitCode: 0,
         containerId: CONTAINER,
-        attempt: expect.stringMatching(/^[a-f0-9-]{36}$/),
+        attempt,
         cleanupConfirmed: true,
         workspace: "/srv/core-factory/issues/12/repo",
         stdout: "ok\n",
@@ -760,17 +766,17 @@ describe("runCheck check slots", () => {
     await runCheck({ args: ARGS, env: session(), config, execute });
 
     const attempt = firstInput(execute).attempt;
-    expect({ owner, attempt }).toEqual({
-      owner: {
-        pid: process.pid,
-        attempt,
-        container: `core-check-${attempt}`,
-        runId: RUN_ID,
-        node: "build",
-        at: expect.any(String),
-        state: "running",
-      },
-      attempt: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    const at = owner?.at;
+    expect(at).toEqual(expect.any(String));
+    expect(attempt).toEqual(expect.stringMatching(/^[a-f0-9-]{36}$/));
+    expect(owner).toEqual({
+      pid: process.pid,
+      attempt,
+      container: `core-check-${attempt}`,
+      runId: RUN_ID,
+      node: "build",
+      at,
+      state: "running",
     });
   });
 
@@ -1402,9 +1408,7 @@ describe("serve", () => {
             },
       ) => {
         input.write(
-          `${
-            typeof message === "string" ? message : JSON.stringify(message)
-          }\n`,
+          `${isString(message) ? message : JSON.stringify(message)}\n`,
         );
       },
       received: (count: number) =>

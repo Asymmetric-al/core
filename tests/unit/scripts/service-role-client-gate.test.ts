@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
@@ -631,12 +632,23 @@ describe("frozen ceiling", () => {
     expect(CEILING.size).toBe(parseCeilingRows(CEILING_ROWS).rows.length);
   });
 
+  function readAllowlist() {
+    return z
+      .object({ entries: z.array(z.object({ file: z.string() })) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/service-role-client-allowlist.json",
+            "utf-8",
+          ),
+        ),
+      );
+  }
+
   it("holds no CRM handler in the allowlist or the ceiling once note creation moves", () => {
     const crm = "packages/api/src/admin/crm/";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => entry.file.startsWith(crm))).toEqual([]);
     expect([...CEILING.keys()].filter((key) => key.startsWith(crm))).toEqual(
@@ -649,22 +661,18 @@ describe("frozen ceiling", () => {
       file.startsWith("packages/api/src/admin/member-care/") ||
       file === "packages/api/src/reads/member-care.ts";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => isCare(entry.file))).toEqual([]);
     expect(
-      [...CEILING.keys()].filter((key) => isCare(key.split(" ")[0]!)),
+      [...CEILING.keys()].filter((key) => isCare(key.replace(/ .*$/s, ""))),
     ).toEqual([]);
   });
 
   it("holds no legacy staged-gifts route module in the allowlist or the ceiling once WP8b 2b retires it", () => {
     const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
     expect(
@@ -683,13 +691,13 @@ describe("frozen ceiling", () => {
       "packages/lib/monitoring/audit-scanner.ts",
     ]);
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
     expect(
-      [...CEILING.keys()].filter((key) => retired.has(key.split(" ")[0]!)),
+      [...CEILING.keys()].filter((key) =>
+        retired.has(key.replace(/ .*$/s, "")),
+      ),
     ).toEqual([]);
   });
 });
@@ -788,8 +796,14 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
   });
 });
 
-const entry = (over: Record<string, unknown> = {}) => ({
-  ...{ file: FILE, kind: KIND, count: 2, reason: "fx", ...over },
+const entry = (
+  over: { file?: string; kind?: string; count?: number; reason?: string } = {},
+) => ({
+  file: FILE,
+  kind: KIND,
+  count: 2,
+  reason: "fx",
+  ...over,
 });
 
 const sites = (n: number, file = FILE, kind = KIND) =>
@@ -985,7 +999,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
 
   it("fixture 3: rows with the wrong shape fail CEILING_MALFORMED", () => {
     for (const row of [
-      `${A}`,
+      A,
       `${A}  1`,
       `${A} 0`,
       `${A} 01`,
@@ -1554,17 +1568,16 @@ describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privi
 
   it("pins the reviewed forwarding edges to the one the base already holds: auth-mail's read of the system tenant sender", async () => {
     const gate =
-      (await import("../../../scripts/verify/service-role-client-gate.mjs")) as Record<
-        string,
-        unknown
-      >;
+      await import("../../../scripts/verify/service-role-client-gate.mjs");
 
+    const reason = gate.CALLER_REVIEWED_FORWARDING_EDGES[0]?.reason;
+    expect(reason).toEqual(expect.any(String));
     expect(gate.CALLER_REVIEWED_FORWARDING_EDGES).toEqual([
       {
         from: "packages/api/src/auth/auth-mail",
         to: "packages/api/src/email/sender-secrets",
         names: ["readSystemTenantSender"],
-        reason: expect.any(String),
+        reason,
       },
     ]);
     expect(Object.isFrozen(gate.CALLER_REVIEWED_FORWARDING_EDGES)).toBe(true);

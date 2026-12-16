@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
 import { findLockHazards } from "../../../../scripts/lib/migration-locks.mjs";
 import { verifyMigrationExpandOnly } from "../../../../scripts/verify/migration-expand-only.mjs";
@@ -35,9 +36,9 @@ export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
   const errors: string[] = [];
 
   const result = verifyMigrationExpandOnly({
-    files: [paths[name]!],
+    files: [z.string().parse(paths[name])],
     repoRoot: dir,
-    log: () => {},
+    log: () => undefined,
     error: (line: string) => {
       errors.push(line);
     },
@@ -46,8 +47,17 @@ export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
   return { result, output: errors.join("\n") };
 }
 
+const lockFindings = z.array(
+  z.object({
+    kind: z.string(),
+    table: z.string().nullish(),
+  }),
+);
+
 export const kinds = (sql: string) =>
-  findLockHazards(sql).map((finding) => [finding.kind, finding.table]);
+  lockFindings
+    .parse(findLockHazards(sql))
+    .map((finding) => [finding.kind, finding.table]);
 
 export const DONORS = "public.donors";
 

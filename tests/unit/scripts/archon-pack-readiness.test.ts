@@ -75,7 +75,25 @@ type IssueComment = {
   updated_at?: string;
 };
 
-type Rule = { type: string; parameters?: Record<string, unknown> };
+type Rule = {
+  type: string;
+  parameters?: {
+    required_status_checks?: {
+      context: string;
+      integration_id?: number | null;
+    }[];
+    strict_required_status_checks_policy?: boolean;
+    required_approving_review_count?: number;
+    require_code_owner_review?: boolean;
+    check_response_timeout_minutes?: number;
+    grouping_strategy?: string;
+    max_entries_to_build?: number;
+    max_entries_to_merge?: number;
+    merge_method?: string;
+    min_entries_to_merge?: number;
+    min_entries_to_merge_wait_minutes?: number;
+  };
+};
 
 type Protection = {
   required_status_checks?: {
@@ -123,7 +141,18 @@ type ReadinessInput = {
   statuses: { sha: string; statuses: { context: string; state: string }[] };
   reviews: Review[];
   threads: Thread[];
-  dispositions: Record<string, unknown>;
+  dispositions: Record<
+    string,
+    {
+      action: string;
+      reason?: string;
+      head?: string;
+      lastComment?: string;
+      acceptanceRevision?: string;
+      status?: string;
+      updatedAt?: string;
+    }
+  >;
   topLevelFeedback: { id: string; url?: string; updatedAt?: string | null }[];
   factory: { mode: string; mergeHold: boolean } | undefined;
   scope?: {

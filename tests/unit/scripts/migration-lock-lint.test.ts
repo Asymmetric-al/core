@@ -139,29 +139,34 @@ describe("the LOCK-REVIEWED header", () => {
     "excuses the reviewed lock independently of any destructive change for %s",
     (_case, sql) => {
       expect(hasLockReviewedAnnotation(VALID + sql)).toBe(true);
-      const { result } = verifyNew(VALID + sql);
-      expect(result.lockViolations).toEqual([]);
+      const dropsIndex = sql.startsWith("DROP INDEX CONCURRENTLY");
 
-      if (sql.startsWith("DROP INDEX CONCURRENTLY")) {
-        expect(result.ok).toBe(false);
-        expect(result.violations).toMatchObject([
-          {
-            kind: "DROP_INDEX",
-            line: 2,
-            detail: expect.stringContaining("public.donors_state_idx"),
-          },
-        ]);
+      const expand =
+        "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
 
-        const expand =
-          "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
+      const statements = dropsIndex
+        ? [VALID + sql, expand + sql, expand + VALID + sql]
+        : [VALID + sql];
 
-        expect(verifyNew(expand + sql).result.ok).toBe(false);
-        expect(verifyNew(expand + VALID + sql).result.ok).toBe(true);
+      const results = statements.map(
+        (statement) => verifyNew(statement).result,
+      );
 
-        return;
-      }
-
-      expect(result.ok).toBe(true);
+      const [reviewed] = results;
+      assert.isDefined(reviewed);
+      expect(reviewed.lockViolations).toEqual([]);
+      expect(results.map((entry) => entry.ok)).toEqual(
+        dropsIndex ? [false, false, true] : [true],
+      );
+      expect(reviewed.violations).toHaveLength(dropsIndex ? 1 : 0);
+      expect(reviewed.violations).toMatchObject(
+        dropsIndex ? [{ kind: "DROP_INDEX", line: 2 }] : [],
+      );
+      expect(
+        reviewed.violations.map((entry) =>
+          z.string().parse(entry.detail).includes("public.donors_state_idx"),
+        ),
+      ).toEqual(dropsIndex ? [true] : []);
     },
   );
 

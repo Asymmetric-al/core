@@ -320,8 +320,8 @@ test("runs only a bounded pinned candidate with argument arrays and no inherited
   expect(create.args).not.toContain("--env-file");
   expect(result.labels).toMatchObject({
     "core.archon.executor": "candidate-check",
-    "core.archon.attempt": expect.any(String),
   });
+  expect(result.labels["core.archon.attempt"]).toEqual(expect.any(String));
   expect(
     fake.calls
       .filter((call) => ["start", "kill", "rm"].includes(call.args[4]))

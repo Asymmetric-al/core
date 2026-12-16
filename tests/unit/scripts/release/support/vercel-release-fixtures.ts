@@ -134,7 +134,11 @@ export function fakeVercel({
   const deployments = new Map<string, FakeDeployment>();
 
   const call = vi.fn(
-    async (pathname: string, method = "GET", body?: unknown) => {
+    async (
+      pathname: string,
+      method: RecordedVercelCall["method"] = "GET",
+      body?: unknown,
+    ) => {
       calls.push({ path: pathname, method, body });
       const project = /\/v9\/projects\/(prj_[A-Za-z0-9]+)/.exec(pathname)?.[1];
 

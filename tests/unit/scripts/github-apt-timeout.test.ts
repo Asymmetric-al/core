@@ -111,6 +111,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
   });
 
   it("rejects non-positive update timeouts before retrying apt-get update", () => {
+    expect.assertions(4);
     expectPositiveUpdateTimeoutValidatedBeforeRetry(
       readScript("scripts/github/prepare-apt.sh"),
     );
@@ -120,6 +121,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     const canvas = readScript("scripts/github/install-canvas-deps.sh");
     const postgres = readScript("scripts/github/install-postgresql-client.sh");
 
+    expect.assertions(8);
     expectPositiveInstallTimeoutValidatedBeforeRetry(canvas);
     expectPositiveInstallTimeoutValidatedBeforeRetry(postgres);
   });

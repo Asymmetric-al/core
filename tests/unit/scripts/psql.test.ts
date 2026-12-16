@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { SpawnSyncOptions } from "node:child_process";
 import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -436,13 +437,9 @@ describe("runPsqlQuery", () => {
   );
 
   it("bounds the psql --version spawn with SIGTERM and 10,000 ms or a smaller positive timeoutMs", () => {
-    const seen: Record<string, unknown>[] = [];
+    const seen: SpawnSyncOptions[] = [];
 
-    const run = (
-      _bin: string,
-      _args: string[],
-      options: Record<string, unknown>,
-    ) => {
+    const run = (_bin: string, _args: string[], options: SpawnSyncOptions) => {
       seen.push(options);
 
       return { status: 0, stdout: "psql (PostgreSQL) 17.11\n", error: null };
@@ -694,6 +691,78 @@ const BAD_QUERIES: [string, string][] = [
   ["a key without a value", "?sslmode"],
 ];
 
+/**
+ * A libpq keyword string read back as libpq reads it (fe-connect.c,
+ * conninfo_parse): blanks between pairs, a value in single quotes with
+ * backslash escapes. So a test sees exactly which keywords psql would get.
+ */
+function parseConninfo(text: string): [string, string][] {
+  const pairs: [string, string][] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    if (i >= text.length) {
+      break;
+    }
+
+    let key = "";
+
+    while (i < text.length && !/[\s=]/.test(text.charAt(i))) {
+      key += text[i++];
+    }
+
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    if (text[i] !== "=") {
+      throw new Error(`no = after ${key}`);
+    }
+
+    i++;
+
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    let value = "";
+
+    if (text[i] === "'") {
+      i++;
+
+      while (i < text.length && text[i] !== "'") {
+        if (text[i] === "\\") {
+          i++;
+        }
+
+        value += text[i++];
+      }
+
+      if (text[i] !== "'") {
+        throw new Error("unterminated quote");
+      }
+
+      i++;
+    } else {
+      while (i < text.length && !/\s/.test(text.charAt(i))) {
+        if (text[i] === "\\") {
+          i++;
+        }
+
+        value += text[i++];
+      }
+    }
+
+    pairs.push([key, value]);
+  }
+
+  return pairs;
+}
+
 describe("the query a URL may carry (review K1)", () => {
   it.each(BAD_QUERIES)(
     "is not loopback, and psql refuses it, with %s",
@@ -789,78 +858,6 @@ describe("the query a URL may carry (review K1)", () => {
     },
   );
 });
-
-/**
- * A libpq keyword string read back as libpq reads it (fe-connect.c,
- * conninfo_parse): blanks between pairs, a value in single quotes with
- * backslash escapes. So a test sees exactly which keywords psql would get.
- */
-function parseConninfo(text: string): [string, string][] {
-  const pairs: [string, string][] = [];
-  let i = 0;
-
-  while (i < text.length) {
-    while (/\s/.test(text[i] ?? "")) {
-      i++;
-    }
-
-    if (i >= text.length) {
-      break;
-    }
-
-    let key = "";
-
-    while (i < text.length && !/[\s=]/.test(text[i]!)) {
-      key += text[i++];
-    }
-
-    while (/\s/.test(text[i] ?? "")) {
-      i++;
-    }
-
-    if (text[i] !== "=") {
-      throw new Error(`no = after ${key}`);
-    }
-
-    i++;
-
-    while (/\s/.test(text[i] ?? "")) {
-      i++;
-    }
-
-    let value = "";
-
-    if (text[i] === "'") {
-      i++;
-
-      while (i < text.length && text[i] !== "'") {
-        if (text[i] === "\\") {
-          i++;
-        }
-
-        value += text[i++];
-      }
-
-      if (text[i] !== "'") {
-        throw new Error("unterminated quote");
-      }
-
-      i++;
-    } else {
-      while (i < text.length && !/\s/.test(text[i]!)) {
-        if (text[i] === "\\") {
-          i++;
-        }
-
-        value += text[i++];
-      }
-    }
-
-    pairs.push([key, value]);
-  }
-
-  return pairs;
-}
 
 // Review L1 (blocking): WHATWG URL keeps a comma, a percent-escape and upper
 // case in a postgres:// host, and libpq reads a comma as a list of hosts and

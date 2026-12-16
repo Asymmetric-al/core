@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
@@ -245,9 +246,16 @@ function fakeDatabase(state: {
   const events: string[] = [];
 
   const query = vi.fn(
-    ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
+    ({
+      sql,
+      databaseUrl: connectionUrl,
+    }: {
+      sql: string;
+      databaseUrl: string;
+      variables?: Record<string, string>;
+    }) => {
       if (sql.startsWith("SELECT count(*) FROM")) {
-        return SEED_COUNTS[sql.slice("SELECT count(*) FROM ".length, -1)]!;
+        return SEED_COUNTS[sql.slice("SELECT count(*) FROM ".length, -1)];
       }
 
       if (sql.includes("to_regprocedure")) {
@@ -311,10 +319,9 @@ function fakeDatabase(state: {
       }
 
       if (sql.includes("current_user")) {
-        const user = decodeURIComponent(new URL(databaseUrl).username).replace(
-          /\..*$/su,
-          "",
-        );
+        const user = decodeURIComponent(
+          new URL(connectionUrl).username,
+        ).replace(/\..*$/su, "");
 
         if (
           user.startsWith("cms_") &&
@@ -406,7 +413,7 @@ function fakeDatabase(state: {
         db.environment = variables.RELEASE_MARKER;
       }
 
-      const hostVariables = Object.keys(variables).filter((key) =>
+      const hostVariables = Object.entries(variables).filter(([key]) =>
         key.startsWith("RELEASE_CORE_HOST_"),
       );
 
@@ -420,14 +427,14 @@ function fakeDatabase(state: {
         }
 
         if (!db.hostWriteLost) {
-          for (const key of hostVariables) {
+          for (const [key, host] of hostVariables) {
             const surface = key
               .slice("RELEASE_CORE_HOST_".length)
               .toLowerCase();
 
             db.coreSurfaceHosts = [
               ...db.coreSurfaceHosts.filter((row) => row.surface !== surface),
-              { surface, host: variables[key]! },
+              { surface, host },
             ];
           }
         }
@@ -990,7 +997,7 @@ describe("release database steps", () => {
       const applied1 = applied[0];
       assert.isDefined(applied1);
       expect(applied1[0]).toMatchObject({ databaseUrl });
-      const sql = applied[0]![0].sql ?? "";
+      const sql = applied1[0].sql ?? "";
       expect(sql.match(/\bCOMMIT\s*;/gi)).toHaveLength(1);
       expect(sql.match(/^(?:BEGIN|ROLLBACK|COMMIT);$/gm)).toEqual([
         "BEGIN;",
@@ -1089,18 +1096,22 @@ describe("release database steps", () => {
       },
     });
 
-    const call = fake.query.mock.calls.find(([options]) =>
+    const update = fake.query.mock.calls.find(([options]) =>
       options.sql.includes("UPDATE auth.users"),
-    )![0] as { sql: string; variables: Record<string, string> };
+    );
+
+    assert.isDefined(update);
+    const [call] = update;
+    assert.isDefined(call.variables);
+    const publishedPasswords = call.variables.RELEASE_PUBLISHED_PASSWORDS;
+    assert.isDefined(publishedPasswords);
 
     expect(call.variables.RELEASE_LOGIN_VERIFIER).toMatch(
       /^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/,
     );
     // The seed's published password is matched on the server; the new one
     // appears nowhere but inside its verifier.
-    expect(JSON.parse(call.variables.RELEASE_PUBLISHED_PASSWORDS!)).toEqual([
-      "demo-password",
-    ]);
+    expect(JSON.parse(publishedPasswords)).toEqual(["demo-password"]);
     const secret = passwords.RELEASE_SEED_LOGIN_PASSWORD;
     expect(call.sql).not.toContain(secret);
     expect(JSON.stringify(call.variables)).not.toContain(secret);
@@ -1744,6 +1755,8 @@ describe("release database steps", () => {
       });
 
       const profiles = '"public"."profiles"';
+      const profileCount = SEED_COUNTS[profiles];
+      assert.isDefined(profileCount);
       await expect(
         rebuild({
           settings: settings("preview"),
@@ -1754,7 +1767,7 @@ describe("release database steps", () => {
           run: fake.run,
           query: (input: Parameters<typeof fake.query>[0]) =>
             input.sql === `SELECT count(*) FROM ${profiles};`
-              ? SEED_COUNTS[profiles]! + 1
+              ? profileCount + 1
               : fake.query(input),
           runCommand,
           requireDisposable: () => ({ ok: true }),
@@ -1812,6 +1825,8 @@ describe("release database steps", () => {
     const withRealCa = { ...settings(), databaseCa: REAL_CA };
     const calls: string[][] = [];
 
+    const migrations: { env: Record<string, string>; source: string }[] = [];
+
     const runCommand = vi.fn(
       (
         command: string,
@@ -1825,20 +1840,9 @@ describe("release database steps", () => {
         events.push(command === "bun" ? "payload" : "supabase");
 
         if (command === "bun") {
-          expect(options.env.CMS_HOSTED_MIGRATION_ROLE).toBe("cms_owner");
-          // WP1.2's runner migrates a hosted CMS schema only through
-          // PAYLOAD_MIGRATION_DATABASE_URI, and never through the run-time
-          // variable, which holds no cms_owner login here.
-          const migrationUri = options.env.PAYLOAD_MIGRATION_DATABASE_URI;
-          assert.isDefined(migrationUri, "PAYLOAD_MIGRATION_DATABASE_URI");
-          expect(new URL(migrationUri).username).toBe(`cms_owner.${ref}`);
-          expect(options.env.PAYLOAD_DATABASE_URI ?? "").not.toContain(
-            "cms_owner",
-          );
-          expect(options.env.SUPABASE_DB_URL).toBe("");
           // The runner's own preflight accepts what the release job passes.
           const chosen = resolveCmsMigrationDatabaseUrl(options.env);
-          expect(chosen.source).toBe("PAYLOAD_MIGRATION_DATABASE_URI");
+          migrations.push({ env: options.env, source: chosen.source });
           expect(() =>
             assertCmsMigrationTarget({
               databaseUrl: chosen.databaseUrl,
@@ -1878,6 +1882,20 @@ describe("release database steps", () => {
       "--yes",
     ]);
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
+
+    expect(migrations).toHaveLength(1);
+    const [payload] = migrations;
+    assert.isDefined(payload);
+    expect(payload.env.CMS_HOSTED_MIGRATION_ROLE).toBe("cms_owner");
+    // WP1.2's runner migrates a hosted CMS schema only through
+    // PAYLOAD_MIGRATION_DATABASE_URI, and never through the run-time
+    // variable, which holds no cms_owner login here.
+    const migrationUri = payload.env.PAYLOAD_MIGRATION_DATABASE_URI;
+    assert.isDefined(migrationUri, "PAYLOAD_MIGRATION_DATABASE_URI");
+    expect(new URL(migrationUri).username).toBe(`cms_owner.${ref}`);
+    expect(payload.env.PAYLOAD_DATABASE_URI ?? "").not.toContain("cms_owner");
+    expect(payload.env.SUPABASE_DB_URL).toBe("");
+    expect(payload.source).toBe("PAYLOAD_MIGRATION_DATABASE_URI");
   });
 
   function committedCheckSteps(version: string) {
@@ -2484,7 +2502,13 @@ describe("CMS role passwords through a hosted pooler", () => {
     const sleeps: number[] = [];
 
     const query = vi.fn(
-      ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
+      ({
+        sql,
+        databaseUrl: connectionUrl,
+      }: {
+        sql: string;
+        databaseUrl: string;
+      }) => {
         if (sql.includes("FROM pg_roles")) {
           return ["cms_owner", "cms_runtime"];
         }
@@ -2493,7 +2517,7 @@ describe("CMS role passwords through a hosted pooler", () => {
           throw new Error(`unexpected query: ${sql.slice(0, 60)}`);
         }
 
-        const role = decodeURIComponent(new URL(databaseUrl).username).split(
+        const role = decodeURIComponent(new URL(connectionUrl).username).split(
           ".",
         )[0]!;
 
@@ -2572,11 +2596,13 @@ describe("CMS role passwords through a hosted pooler", () => {
       const firstCall = h.run.mock.calls[0];
       assert.isDefined(firstCall);
 
-      const set = firstCall[0] as {
-        label: string;
-        sql: string;
-        variables: Record<string, string>;
-      };
+      const set = z
+        .object({
+          label: z.string(),
+          sql: z.string(),
+          variables: z.looseObject({ RELEASE_ROLE_VERIFIER: z.string() }),
+        })
+        .parse(firstCall[0]);
 
       expect(set.label).toBe("set cms_owner password");
       expect(set.variables.RELEASE_ROLE_VERIFIER).toMatch(/^SCRAM-SHA-256\$/);
@@ -2720,7 +2746,16 @@ describe("the CA file of a hosted release", () => {
       });
 
       const ca = withDatabaseCaFile(base, { tempRoot: root });
-      const [before, added] = ca.settings.databaseUrl.split("&sslrootcert=");
+
+      const { databaseUrl: securedUrl, cmsOwnerDatabaseUrl } = z
+        .looseObject({
+          databaseUrl: z.string(),
+          cmsOwnerDatabaseUrl: z.string().optional(),
+        })
+        .parse(ca.settings);
+
+      const [before, added] = securedUrl.split("&sslrootcert=");
+      assert.isDefined(added);
       expect(before).toBe(withQuery);
       const file = decodeURIComponent(added);
       expect(path.dirname(path.dirname(file))).toBe(root);
@@ -2730,7 +2765,7 @@ describe("the CA file of a hosted release", () => {
         expect(statSync(file).mode & 0o777).toBe(0o600);
       }
 
-      expect(ca.settings.cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
+      expect(cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
       ca.remove();
       expect(readdirSync(root)).toEqual([]);
     } finally {
@@ -2920,6 +2955,7 @@ describe("the project's CA, as the job reads it", () => {
       );
 
       ca.remove();
+      expect(readdirSync(root)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -3732,7 +3768,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     },
   };
 
-  const PAIRS = [
+  type HostPair = { surface: string; host: string };
+
+  const PAIRS: [HostPair, HostPair, HostPair] = [
     { surface: "donor_account", host: "donor.asymmetric.al" },
     { surface: "missionary", host: "missionary.asymmetric.al" },
     { surface: "staff", host: "admin.asymmetric.al" },
@@ -3827,6 +3865,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   }
 
   it("refuses before the push a missing environment entry or an invalid production entry", () => {
+    expect.assertions(24);
     expectRefusedBeforePush(
       migrateHosts({ surfaceHosts: {} }),
       /no Core surface hosts for the production release/,
@@ -3911,6 +3950,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       /operations/,
     ],
   ])("refuses before the push %s", (_label, entry, pattern) => {
+    expect.assertions(6);
     expectRefusedBeforePush(
       migrateHosts({ surfaceHosts: { production: entry } }),
       pattern,
@@ -3939,6 +3979,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   ])(
     "refuses before the push a wrong staff host (%j), naming the surface",
     (host) => {
+      expect.assertions(6);
       expectRefusedBeforePush(
         migrateHosts({
           surfaceHosts: { production: { ...HOSTS.production, staff: host } },
@@ -3984,13 +4025,19 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     const writtenAt =
       result.fake.run.mock.invocationCallOrder[
         result.fake.run.mock.calls.findIndex(([call]) => isHostWrite(call))
-      ]!;
+      ];
 
-    const readsAfter = result.fake.query.mock.calls.filter(
-      ([call], index) =>
+    assert.isDefined(writtenAt);
+
+    const readsAfter = result.fake.query.mock.calls.filter(([call], index) => {
+      const readAt = result.fake.query.mock.invocationCallOrder[index];
+
+      return (
         call.sql.includes("FROM private.core_surface_hosts") &&
-        result.fake.query.mock.invocationCallOrder[index]! > writtenAt,
-    );
+        readAt !== undefined &&
+        readAt > writtenAt
+      );
+    });
 
     expect(readsAfter.length).toBeGreaterThan(0);
     expect(
@@ -4180,7 +4227,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
         /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,
       ),
     ]);
-    expect(after.indexOf(notes[0]!)).toBeGreaterThan(verifiedAt);
+    const [move] = notes;
+    assert.isDefined(move);
+    expect(after.indexOf(move)).toBeGreaterThan(verifiedAt);
     expect(verifiedAt).toBeGreaterThan(-1);
 
     const unchanged = migrateHosts({
@@ -4250,12 +4299,12 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
   it.each([
     ["a missing surface", PAIRS.slice(0, 2)],
-    ["a repeated surface", [PAIRS[0]!, PAIRS[1]!, PAIRS[1]!]],
+    ["a repeated surface", [PAIRS[0], PAIRS[1], PAIRS[1]]],
     [
       "a surface the table does not hold",
       [
-        PAIRS[0]!,
-        PAIRS[1]!,
+        PAIRS[0],
+        PAIRS[1],
         { surface: "staff', 'x'); --", host: "admin.asymmetric.al" },
       ],
     ],
@@ -4319,6 +4368,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   ] as const)(
     "refuses a %s host file at the release root",
     (_label, content, pattern) => {
+      expect.assertions(6);
       const root = temporaryRoot();
 
       if (content !== null) {

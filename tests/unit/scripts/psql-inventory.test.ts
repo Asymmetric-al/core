@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 const roots: string[] = [];
 
@@ -684,8 +684,10 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     );
 
     const lines = psqlLines(source);
-    expect(new Set(lines)).toEqual(new Set(PSQL_NAMERS[file]!.lines));
-    expect(lines).toHaveLength(PSQL_NAMERS[file]!.lines.length);
+    const pinned = PSQL_NAMERS[file];
+    assert.isDefined(pinned, file);
+    expect(new Set(lines)).toEqual(new Set(pinned.lines));
+    expect(lines).toHaveLength(pinned.lines.length);
     expect(psqlProblem(file, source)).not.toBeNull();
   });
 
@@ -811,7 +813,7 @@ function databaseArgumentOf(
 
     if (options && value !== null && value.startsWith("-") && value !== "-") {
       for (let at = 1; at < value.length; at++) {
-        const letter = value[at]!;
+        const letter = value.charAt(at);
 
         if (!PSQL_SHORT_OPTIONS_WITH_VALUE.has(letter)) {
           continue;
@@ -1104,11 +1106,13 @@ function psqlAddressArguments(file: string, source: string): string[] {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
 
-      const name = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee)
-          ? callee.name.text
-          : "";
+      let name = "";
+
+      if (ts.isIdentifier(callee)) {
+        name = callee.text;
+      } else if (ts.isPropertyAccessExpression(callee)) {
+        name = callee.name.text;
+      }
 
       const [program, list] = node.arguments;
 

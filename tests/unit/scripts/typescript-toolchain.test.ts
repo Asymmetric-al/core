@@ -323,7 +323,9 @@ describe("product compiler and JavaScript API boundary", () => {
     );
 
     try {
-      const manifest = require("@typescript/native/package.json");
+      const manifest = z
+        .object({ bin: z.object({ tsc: z.string() }) })
+        .parse(require("@typescript/native/package.json"));
 
       const compiler = path.join(
         path.dirname(require.resolve("@typescript/native/package.json")),

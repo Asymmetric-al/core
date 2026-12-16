@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { isObject, isNumber, isBoolean } from "../helpers/workflow-values";
 
 import {
   hostingLayout,
@@ -17,7 +19,7 @@ import {
   serverEntries,
 } from "../../../scripts/verify/server-entries-load.mjs";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 const GATE = path.join(ROOT, "scripts/verify/server-entries-load.mjs");
 
 type Failure = { name: string; code: string | number | null; message: string };
@@ -33,8 +35,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 
 function isFailure(value: unknown): value is Failure {
   return (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "name" in value &&
     "code" in value &&
     "message" in value &&
@@ -48,12 +49,11 @@ function isFailure(value: unknown): value is Failure {
 
 function outcomeOf(value: unknown): Outcome {
   if (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "built" in value &&
     "loaded" in value &&
     "failures" in value &&
-    typeof value.built === "boolean" &&
+    isBoolean(value.built) &&
     Array.isArray(value.loaded) &&
     value.loaded.every(isText) &&
     Array.isArray(value.failures) &&
@@ -75,11 +75,11 @@ function outcomeOf(value: unknown): Outcome {
   );
 }
 
-function lastJsonLine(stdout: string, stderr: string): unknown {
+function lastJsonLine(stdout: string, stderr: string): z.core.util.JSONType {
   const line = stdout.trim().split("\n").at(-1) ?? "";
   expect(line, stderr).toMatch(/^[[{]/);
 
-  return JSON.parse(line);
+  return z.json().parse(JSON.parse(line));
 }
 
 function loadUnderTheFlag(): Outcome {
@@ -93,7 +93,10 @@ function loadUnderTheFlag(): Outcome {
   return outcomeOf(lastJsonLine(run.stdout, run.stderr));
 }
 
-function inBun(script: string, env: Record<string, string> = {}): unknown {
+function inBun(
+  script: string,
+  env: Record<string, string> = {},
+): z.core.util.JSONType {
   const run = spawnSync("bun", ["-e", script], {
     cwd: ROOT,
     encoding: "utf-8",
@@ -549,16 +552,17 @@ describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is 
         'const extra = ["hidden-external"];\nconst nextConfig = {\n  serverExternalPackages: [...extra],\n};\n\nexport default nextConfig;\n',
     });
 
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["spread"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["spread"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/spread\/next\.config\.ts.*serverExternalPackages.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("ignores the word in a comment and reads the list", () => {
@@ -646,16 +650,17 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
         'const nextConfig = {\n  serverExternalPackages: ["one"].concat(["two"]),\n};\n\nexport default nextConfig;\n',
     });
 
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["concat"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["concat"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/concat\/next\.config\.ts.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("is not thrown by a quote in a regular expression before a comment", () => {
@@ -719,7 +724,16 @@ describe("AL-2671 issue 2874 item 32 final list F4: a wildcard export reaches ne
           entry.name,
           entry.problem,
         ])
-        .sort(),
+        .sort((left, right) => {
+          const a = String(left);
+          const b = String(right);
+
+          if (a === b) {
+            return 0;
+          }
+
+          return a < b ? -1 : 1;
+        }),
     ).toEqual([
       ["@asym/api/reads/region/list", null],
       ["@asym/api/reads/top", null],
@@ -897,17 +911,15 @@ describe("AL-2671 issue 2874 item 32 addendum A6: the loader has a time limit", 
     const outcome = outcomeOf(answer);
     expect(outcome.loaded).toEqual(["quick"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "slow",
-        code: "LOAD_TIMEOUT",
-        message: expect.stringContaining("slow"),
-      }),
+      expect.objectContaining({ name: "slow", code: "LOAD_TIMEOUT" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("slow"),
+    );
     expect(
-      typeof answer === "object" &&
-        answer !== null &&
+      isObject(answer) &&
         "seconds" in answer &&
-        typeof answer.seconds === "number" &&
+        isNumber(answer.seconds) &&
         answer.seconds < 25,
     ).toBe(true);
   }, 120_000);
@@ -933,11 +945,11 @@ describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production
 
     expect(outcome.loaded).toEqual(["secret"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "production",
-        message: expect.stringContaining("only in production"),
-      }),
+      expect.objectContaining({ name: "production" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("only in production"),
+    );
   }, 120_000);
 });
 
@@ -1060,11 +1072,11 @@ function layoutOf(externals: Set<string>) {
   let resolve: ((args: ResolveArgs) => Resolved) | undefined;
   const loaders = new Map<string, Load>();
   hostingLayout(externals).setup({
-    onResolve: (_options: unknown, callback: typeof resolve) => {
-      resolve = callback;
+    onResolve: (_options: unknown, resolver: typeof resolve) => {
+      resolve = resolver;
     },
-    onLoad: (options: { namespace: string }, callback: Load) => {
-      loaders.set(options.namespace, callback);
+    onLoad: (options: { namespace: string }, loader: Load) => {
+      loaders.set(options.namespace, loader);
     },
   });
 
@@ -1077,7 +1089,7 @@ function layoutOf(externals: Set<string>) {
   const load = (resolved: Resolved, resolveDir: string): string => {
     const loader = resolved?.namespace && loaders.get(resolved.namespace);
 
-    if (!resolved || !loader) {
+    if (!resolved || loader === undefined || loader === "") {
       throw new Error(`no shim for ${JSON.stringify(resolved)}`);
     }
 
@@ -1086,7 +1098,10 @@ function layoutOf(externals: Set<string>) {
 
     return next === undefined
       ? contents
-      : load(resolveWith({ path: JSON.parse(next), resolveDir }), resolveDir);
+      : load(
+          resolveWith({ path: z.string().parse(JSON.parse(next)), resolveDir }),
+          resolveDir,
+        );
   };
 
   return { resolve: resolveWith, load };
@@ -1115,6 +1130,8 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     }
   });
 
+  const loaderVariables = z.record(z.string(), z.string());
+
   it("starts the loader on Windows with the system variables a process needs there, and hands it no secret of its environment", () => {
     const secrets = {
       SUPABASE_SECRET_KEY: "sb_secret_fixture",
@@ -1135,10 +1152,8 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
       ComSpec: String.raw`C:\Windows\system32\cmd.exe`,
     };
 
-    const env = loaderEnvironment(
-      "entries.json",
-      { ...system, ...secrets },
-      "win32",
+    const env = loaderVariables.parse(
+      loaderEnvironment("entries.json", { ...system, ...secrets }, "win32"),
     );
 
     const upper = new Map(
@@ -1165,19 +1180,22 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     ).toEqual(["PAYLOAD_SECRET"]);
     expect(upper.get("PAYLOAD_SECRET")).toMatch(/^[0-9a-f]{64}$/);
     expect(
-      loaderEnvironment("entries.json", system, "win32").PAYLOAD_SECRET,
+      loaderVariables.parse(loaderEnvironment("entries.json", system, "win32"))
+        .PAYLOAD_SECRET,
     ).not.toBe(upper.get("PAYLOAD_SECRET"));
   });
 
   it("starts the loader on Linux with its path and home, as production, and hands it no secret of its environment", () => {
-    const env = loaderEnvironment(
-      "entries.json",
-      {
-        PATH: "/usr/bin",
-        HOME: "/home/x",
-        SUPABASE_SECRET_KEY: "sb_secret_fixture",
-      },
-      "linux",
+    const env = loaderVariables.parse(
+      loaderEnvironment(
+        "entries.json",
+        {
+          PATH: "/usr/bin",
+          HOME: "/home/x",
+          SUPABASE_SECRET_KEY: "sb_secret_fixture",
+        },
+        "linux",
+      ),
     );
 
     expect(env).toMatchObject({

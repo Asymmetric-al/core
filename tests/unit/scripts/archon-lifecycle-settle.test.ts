@@ -2107,29 +2107,39 @@ describe("oversized repair settlement", () => {
 
         expect(fire).not.toHaveBeenCalled();
 
-        if (fault === "large-checkpoint") {
-          const retained = snapshot.parse(
-            JSON.parse(
-              readFileSync(
-                path.join(artifactsDir, "round", "repair-state.json"),
-                "utf-8",
-              ),
-            ),
-          );
+        const retained =
+          fault === "large-checkpoint"
+            ? snapshot.parse(
+                JSON.parse(
+                  readFileSync(
+                    path.join(artifactsDir, "round", "repair-state.json"),
+                    "utf-8",
+                  ),
+                ),
+              )
+            : null;
 
-          expect(retained.workItem.reviews).toEqual(active.value.reviews);
-          expect(
-            storedObject.parse(retained.ledger["after-assess"]).repair,
-          ).toEqual(repair);
+        const evidence =
+          retained === null
+            ? {
+                path: present(present(settled.value.brief).repairArtifact).path,
+                snapshotFailed: present(
+                  settled.value.blocker,
+                ).recovery?.includes("Snapshot write failed"),
+              }
+            : {
+                reviews: retained.workItem.reviews,
+                repair: storedObject.parse(retained.ledger["after-assess"])
+                  .repair,
+              };
 
-          return;
-        }
-
-        expect(present(present(settled.value.brief).repairArtifact).path).toBe(
-          "round/after-assess.json",
-        );
-        expect(present(settled.value.blocker).recovery).toContain(
-          "Snapshot write failed",
+        expect(evidence).toEqual(
+          fault === "large-checkpoint"
+            ? { reviews: active.value.reviews, repair }
+            : {
+                path: "round/after-assess.json",
+                snapshotFailed: true,
+              },
         );
       } finally {
         rmSync(artifactsDir, { recursive: true, force: true });

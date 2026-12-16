@@ -351,7 +351,7 @@ describe("release job: live deployment verification and forced release", () => {
     const stagedIdByHost = new Map<string, string>();
 
     const call = vi.fn(
-      async (pathname: string, method = "GET", body?: unknown) => {
+      async (pathname: string, method?: string, body?: unknown) => {
         const res = await baseCall(pathname, method, body);
 
         if (pathname.startsWith("/v13/deployments?") && method === "POST") {

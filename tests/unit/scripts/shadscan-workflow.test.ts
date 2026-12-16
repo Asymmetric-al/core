@@ -329,14 +329,13 @@ describe("Shadscan reporting workflow", () => {
 
       const scan = simulate(scanJob, [failedStep]);
       expect(scan.failed).toBe(true);
-      expect(scan.outcomes.unavailable).toBe("success");
 
-      if (failing === "oven-sh/setup-bun") {
-        expect(scan.outcomes).toMatchObject({
-          install: "skipped",
-          audit: "skipped",
-        });
-      }
+      const expected =
+        failing === "oven-sh/setup-bun"
+          ? { unavailable: "success", install: "skipped", audit: "skipped" }
+          : { unavailable: "success" };
+
+      expect(scan.outcomes).toMatchObject(expected);
 
       const condition = unwrapExpression(String(publishJob.if));
       expect(usesStatusFunction(parseExpression(condition))).toBe(true);

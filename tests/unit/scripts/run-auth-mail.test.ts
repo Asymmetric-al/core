@@ -184,7 +184,8 @@ test("keeps migrations and browser requests on the stack selected for the CMS jo
 
 test("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
   const seeded = authMailCmsEnv({});
-  expect(Boolean(seeded.DEMO_ADMIN_EMAIL && seeded.DEMO_PASSWORD)).toBe(true);
+  expect(seeded.DEMO_ADMIN_EMAIL).toBeTruthy();
+  expect(seeded.DEMO_PASSWORD).toBeTruthy();
 
   const explicit = {
     DEMO_ADMIN_EMAIL: "staff@example.test",

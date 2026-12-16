@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   changedScriptNames,
@@ -54,6 +55,17 @@ const TRACKED = [
   "tests/e2e/helpers/demo-auth.ts",
 ];
 
+const searchPatterns = z.array(
+  z.union([
+    z.instanceof(RegExp),
+    z.object({
+      source: z.string(),
+      test: z.function({ input: [z.string()], output: z.boolean() }),
+      toString: z.function({ input: [], output: z.string() }),
+    }),
+  ]),
+);
+
 type Local = { dir: string; pattern: RegExp };
 
 const localsOf = (search: { locals?: Local[]; local?: Local | null }) =>
@@ -84,7 +96,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       const search = searchFor(file, TRACKED);
 
       const all = [
-        ...search.patterns,
+        ...searchPatterns.parse(search.patterns),
         ...localsOf(search).map((local: Local) => local.pattern),
       ];
 
@@ -314,11 +326,13 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       "tests/unit/e.test.ts": "check the result; bun run check:types",
     };
 
+    const contents = new Map(Object.entries(tests));
+
     const found = findTests({
       changed: ["package.json"],
       tracked: [...TRACKED, ...Object.keys(tests)],
       testFiles: Object.keys(tests),
-      read: (file: string) => tests[file as keyof typeof tests],
+      read: (file: string) => contents.get(file),
       changedScripts: ["check", "verify:new"],
     });
 
@@ -348,11 +362,13 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
         'subscripts.check; subscripts["check"]; results.check',
     };
 
+    const contents = new Map(Object.entries(tests));
+
     const found = findTests({
       changed: ["package.json"],
       tracked: [...TRACKED, ...Object.keys(tests)],
       testFiles: Object.keys(tests),
-      read: (file: string) => tests[file as keyof typeof tests],
+      read: (file: string) => contents.get(file),
       changedScripts: ["check"],
     });
 
@@ -380,6 +396,8 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       "tests/unit/changed.test.ts": "it.todo('x')",
     };
 
+    const contents = new Map(Object.entries(tests));
+
     const found = findTests({
       changed: [
         "scripts/release/release-blockers.mjs",
@@ -390,7 +408,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       ],
       tracked: [...TRACKED, ...Object.keys(tests)],
       testFiles: Object.keys(tests),
-      read: (file: string) => tests[file as keyof typeof tests],
+      read: (file: string) => contents.get(file),
       changedScripts: [],
     });
 
@@ -523,20 +541,24 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       feeOracle,
     ];
 
-    const bodies: Record<string, string> = {
-      [oracle]:
-        'import { parseMoneyToMinorUnits } from "../../src/money";\nconst owns = ["src/money/index.ts#parseMoneyToMinorUnits"];\n',
-      [feeOracle]:
-        'import { quoteGiftProcessingFee } from "../../src/donate/fee-policy";\nconst owns = ["src/donate/fee-policy.ts#quoteGiftProcessingFee"];\n',
-    };
+    const bodies = new Map(
+      Object.entries({
+        [oracle]:
+          'import { parseMoneyToMinorUnits } from "../../src/money";\nconst owns = ["src/money/index.ts#parseMoneyToMinorUnits"];\n',
+        [feeOracle]:
+          'import { quoteGiftProcessingFee } from "../../src/donate/fee-policy";\nconst owns = ["src/donate/fee-policy.ts#quoteGiftProcessingFee"];\n',
+      }),
+    );
 
     const found = (changed: string) =>
-      findTests({
-        changed: [changed],
-        tracked,
-        testFiles: [oracle, feeOracle],
-        read: (file: string) => bodies[file],
-      }).files;
+      z.array(z.string()).parse(
+        findTests({
+          changed: [changed],
+          tracked,
+          testFiles: [oracle, feeOracle],
+          read: (file: string) => bodies.get(file),
+        }).files,
+      );
 
     expect(found("packages/api/src/money/index.ts")).toEqual([oracle]);
     expect(found("packages/api/src/donate/fee-policy.ts")).toEqual([feeOracle]);
@@ -674,11 +696,13 @@ describe("the search finds a barrel file by its folder (AL-2671, fix round 2, S1
         'import { x } from "../../packages/api/src/admin/crm/relationships";\n',
     };
 
+    const contents = new Map(Object.entries(tests));
+
     const found = findTests({
       changed: ["packages/api/src/admin/crm/notes/index.ts"],
       tracked: [...BARRELS, ...Object.keys(tests)],
       testFiles: Object.keys(tests),
-      read: (file: string) => tests[file as keyof typeof tests],
+      read: (file: string) => contents.get(file),
       workspaces: WORKSPACES,
     });
 
@@ -751,19 +775,21 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
   });
 
   it("reads the workspaces from the manifests and tsconfig files it is given, and skips what it cannot parse", () => {
-    const files: Record<string, string> = {
-      "package.json": '{"name":"core"}',
-      "packages/lib/package.json":
-        '{"name":"@asym/lib","exports":{"./utils":"./utils.ts"}}',
-      "apps/factory-console/package.json": '{"name":"@asym/factory-console"}',
-      "apps/factory-console/tsconfig.json":
-        '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
-      "packages/broken/package.json": "{ not json",
-      "packages/nameless/package.json": "{}",
-    };
+    const files = new Map(
+      Object.entries({
+        "package.json": '{"name":"core"}',
+        "packages/lib/package.json":
+          '{"name":"@asym/lib","exports":{"./utils":"./utils.ts"}}',
+        "apps/factory-console/package.json": '{"name":"@asym/factory-console"}',
+        "apps/factory-console/tsconfig.json":
+          '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+        "packages/broken/package.json": "{ not json",
+        "packages/nameless/package.json": "{}",
+      }),
+    );
 
     expect(
-      readWorkspaces(Object.keys(files), (file: string) => files[file]),
+      readWorkspaces([...files.keys()], (file: string) => files.get(file)),
     ).toEqual([
       {
         dir: "apps/factory-console",
@@ -789,11 +815,13 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
       "tests/unit/ui.test.ts": 'import { cn } from "@asym/ui/lib/utils";\n',
     };
 
+    const contents = new Map(Object.entries(tests));
+
     const found = findTests({
       changed: ["packages/lib/utils.ts"],
       tracked: [...BARRELS, ...Object.keys(tests)],
       testFiles: Object.keys(tests),
-      read: (file: string) => tests[file as keyof typeof tests],
+      read: (file: string) => contents.get(file),
       workspaces: WORKSPACES,
     });
 

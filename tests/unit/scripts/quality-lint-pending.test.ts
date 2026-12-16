@@ -8,9 +8,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { isObject, isString } from "../helpers/workflow-values";
 import { z } from "zod";
 
 import config, {
@@ -119,8 +120,7 @@ describe("pending lint policy", () => {
 
     const typed = catalogue.flatMap((item: unknown) => {
       if (
-        !item ||
-        typeof item !== "object" ||
+        !isObject(item) ||
         !("type_aware" in item) ||
         item.type_aware !== true
       ) {
@@ -129,9 +129,9 @@ describe("pending lint policy", () => {
 
       if (
         !("scope" in item) ||
-        typeof item.scope !== "string" ||
+        !isString(item.scope) ||
         !("value" in item) ||
-        typeof item.value !== "string"
+        !isString(item.value)
       ) {
         throw new Error("Invalid native rule");
       }
@@ -586,17 +586,21 @@ describe("pending lint policy", () => {
       [entry, { rule, task: "RS-promises", count: 2 }],
     ].map((value) => ({ value })),
   )("rejects malformed or overlapping entries: $value", ({ value }) => {
-    expect(() => parsePending(value)).toThrow();
+    expect(() => parsePending(value)).toThrow(
+      /Expected an array of pending rules|Invalid pending entry|Malformed pending entry|Overlapping entry/,
+    );
   });
 
   it("does not interpret a failed or unrecognizable audit as a clean workspace", () => {
-    expect(() => countFindings({})).toThrow();
+    expect(() => countFindings({})).toThrow(
+      "Expected a nonempty Oxlint JSON audit",
+    );
     expect(() =>
       countFindings({ ...report, number_of_files: 0, diagnostics: [] }),
-    ).toThrow();
+    ).toThrow("Expected a nonempty Oxlint JSON audit");
     expect(() =>
       countFindings({ ...report, diagnostics: [{ filename: "broken.ts" }] }),
-    ).toThrow();
+    ).toThrow("Unclassified Oxlint diagnostic");
   });
 });
 
@@ -604,38 +608,40 @@ test(
   "enforces a parity-only rule on ESLint's paths alone, a preset rule everywhere, and a pending rule off only in its workspace",
   { timeout },
   () => {
-    const directory = mkdtempSync(join(tmpdir(), "quality-pending-"));
+    const directory = mkdtempSync(path.join(tmpdir(), "quality-pending-"));
 
     try {
       for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
-        mkdirSync(dirname(join(directory, file)), { recursive: true });
-        copyFileSync(join(root, file), join(directory, file));
+        mkdirSync(path.dirname(path.join(directory, file)), {
+          recursive: true,
+        });
+        copyFileSync(path.join(root, file), path.join(directory, file));
       }
 
       symlinkSync(
-        join(root, "node_modules"),
-        join(directory, "node_modules"),
+        path.join(root, "node_modules"),
+        path.join(directory, "node_modules"),
         "junction",
       );
 
       for (const app of ["admin", "donor"]) {
-        mkdirSync(join(directory, "apps", app), { recursive: true });
+        mkdirSync(path.join(directory, "apps", app), { recursive: true });
 
         for (const ext of ["ts", "js"]) {
           writeFileSync(
-            join(directory, "apps", app, `sample.${ext}`),
+            path.join(directory, "apps", app, `sample.${ext}`),
             'var unused = 1;\ndebugger;\nexport const path = require("node:path");\n',
           );
         }
       }
 
-      writeFileSync(join(directory, "root.js"), "debugger;\n");
+      writeFileSync(path.join(directory, "root.js"), "debugger;\n");
       writeFileSync(
-        join(directory, "root.ts"),
+        path.join(directory, "root.ts"),
         'export const path = require("node:path");\n',
       );
       writeFileSync(
-        join(directory, "tooling/quality/pending.json"),
+        path.join(directory, "tooling/quality/pending.json"),
         JSON.stringify([
           { ...entry, rule: "eslint/no-debugger", workspace: "(root)" },
           { ...entry, rule: "eslint/no-debugger" },
@@ -714,9 +720,14 @@ test(
         "apps/donor/sample.ts",
       ]);
       expect(probe(true)("no-debugger")).toHaveLength(5);
-      const fixtures = join(directory, "tests/fixtures/base-ui-compliance");
+
+      const fixtures = path.join(
+        directory,
+        "tests/fixtures/base-ui-compliance",
+      );
+
       writeFileSync(
-        join(fixtures, "tsconfig.json"),
+        path.join(fixtures, "tsconfig.json"),
         JSON.stringify({
           compilerOptions: { strict: true, target: "ES2022", types: [] },
           files: ["admin-shell-main.tsx", "workspace-main.tsx"],
@@ -726,7 +737,7 @@ test(
 
       for (const file of ["admin-shell-main.tsx", "workspace-main.tsx"]) {
         writeFileSync(
-          join(fixtures, file),
+          path.join(fixtures, file),
           "Promise.resolve(42);\ndebugger;\n",
         );
       }
@@ -756,7 +767,7 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
 
   const load = (entries: unknown[]) => {
     writeFileSync(
-      join(directory, "tooling/quality/pending.json"),
+      path.join(directory, "tooling/quality/pending.json"),
       JSON.stringify(entries),
     );
 
@@ -777,16 +788,16 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
     "Refusing to disable non-policy rule or parity rule on its parity paths:";
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "quality-refusal-"));
+    directory = mkdtempSync(path.join(tmpdir(), "quality-refusal-"));
 
     for (const file of policyFiles) {
-      mkdirSync(dirname(join(directory, file)), { recursive: true });
-      copyFileSync(join(root, file), join(directory, file));
+      mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+      copyFileSync(path.join(root, file), path.join(directory, file));
     }
 
     symlinkSync(
-      join(root, "node_modules"),
-      join(directory, "node_modules"),
+      path.join(root, "node_modules"),
+      path.join(directory, "node_modules"),
       "junction",
     );
   });
@@ -846,7 +857,7 @@ describe("lint count records", () => {
 
   const successfulAudit = () => {
     writeFileSync(
-      join(directory, "tooling/quality/lint.mts"),
+      path.join(directory, "tooling/quality/lint.mts"),
       "console.log(JSON.stringify({number_of_files:1,diagnostics:[]}));",
     );
     commitInputs();
@@ -863,21 +874,21 @@ describe("lint count records", () => {
     );
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "quality-counts-"));
+    directory = mkdtempSync(path.join(tmpdir(), "quality-counts-"));
 
     for (const file of policyFiles) {
-      mkdirSync(dirname(join(directory, file)), { recursive: true });
-      copyFileSync(join(root, file), join(directory, file));
+      mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+      copyFileSync(path.join(root, file), path.join(directory, file));
     }
 
     symlinkSync(
-      join(root, "node_modules"),
-      join(directory, "node_modules"),
+      path.join(root, "node_modules"),
+      path.join(directory, "node_modules"),
       "junction",
     );
     git("init", "--quiet");
-    mkdirSync(join(directory, ".git/empty-hooks"));
-    writeFileSync(join(directory, ".gitignore"), "node_modules\n");
+    mkdirSync(path.join(directory, ".git/empty-hooks"));
+    writeFileSync(path.join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
 
@@ -887,7 +898,7 @@ describe("lint count records", () => {
     (format) => {
       const parityFile = `tooling/quality/${format}.json`;
       const pendingFile = "tooling/quality/pending.json";
-      const script = join(directory, "scripts/verify/lint-pending.mts");
+      const script = path.join(directory, "scripts/verify/lint-pending.mts");
 
       const emptyList =
         "export const oneTimeAdditions: readonly Pending[] = [];";
@@ -925,8 +936,11 @@ describe("lint count records", () => {
         parityRecord: string,
         pending: readonly unknown[],
       ) => {
-        writeFileSync(join(directory, parityFile), parityRecord);
-        writeFileSync(join(directory, pendingFile), JSON.stringify(pending));
+        writeFileSync(path.join(directory, parityFile), parityRecord);
+        writeFileSync(
+          path.join(directory, pendingFile),
+          JSON.stringify(pending),
+        );
         git("add", "--", parityFile, pendingFile);
         git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
@@ -943,7 +957,7 @@ describe("lint count records", () => {
       const full =
         format === "eslint-parity"
           ? JSON.stringify(legacyRecord)
-          : readFileSync(join(root, parityFile), "utf-8");
+          : readFileSync(path.join(root, parityFile), "utf-8");
 
       const reduced = groups.map((group) => ({
         ...group,
@@ -988,7 +1002,7 @@ describe("lint count records", () => {
       });
 
       writeFileSync(
-        join(directory, "tooling/quality/lint.mts"),
+        path.join(directory, "tooling/quality/lint.mts"),
         `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: diagnostics.length, diagnostics }))});process.exitCode=1;`,
       );
 
@@ -1031,7 +1045,7 @@ describe("lint count records", () => {
     "refuses %s with staged and unstaged tracked inputs",
     (flag) => {
       successfulAudit();
-      const file = join(directory, "oxlint.config.mts");
+      const file = path.join(directory, "oxlint.config.mts");
       writeFileSync(file, `${readFileSync(file, "utf-8")}\n`);
       git("add", "--", "oxlint.config.mts");
       const staged = command(flag);
@@ -1052,12 +1066,12 @@ describe("lint count records", () => {
 
       const probe = "apps/admin/review-probe.ts";
 
-      mkdirSync(dirname(join(directory, probe)), { recursive: true });
-      writeFileSync(join(directory, probe), "debugger;\n");
+      mkdirSync(path.dirname(path.join(directory, probe)), { recursive: true });
+      writeFileSync(path.join(directory, probe), "debugger;\n");
 
-      const target = join(directory, recordPath);
+      const target = path.join(directory, recordPath);
 
-      mkdirSync(dirname(target), { recursive: true });
+      mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, "previous record");
 
       const result = command(flag);
@@ -1070,8 +1084,8 @@ describe("lint count records", () => {
 
   it("allows the count record itself to differ from HEAD", () => {
     successfulAudit();
-    const target = join(directory, recordPath);
-    mkdirSync(dirname(target), { recursive: true });
+    const target = path.join(directory, recordPath);
+    mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, "old record");
     execFileSync("git", ["add", "--", recordPath], { cwd: directory });
     expect(command("--write").status).toBe(0);
@@ -1081,10 +1095,10 @@ describe("lint count records", () => {
 
   it("preserves the previous record when writing fails after a partial write", () => {
     successfulAudit();
-    const target = join(directory, recordPath);
-    mkdirSync(dirname(target), { recursive: true });
+    const target = path.join(directory, recordPath);
+    mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, "previous record");
-    const fault = join(directory, "tooling/fail-record-write.cjs");
+    const fault = path.join(directory, "tooling/fail-record-write.cjs");
     writeFileSync(
       fault,
       [
@@ -1107,7 +1121,7 @@ describe("lint count records", () => {
 
   it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
     writeFileSync(
-      join(directory, "tooling/quality/lint.mts"),
+      path.join(directory, "tooling/quality/lint.mts"),
       [
         'const diagnostic = { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) };',
         "const diagnostics = Array.from({ length: 250_000 }, () => diagnostic);",
@@ -1133,12 +1147,12 @@ describe("lint count records", () => {
     "checks normalized rows, reports drift and preserves the record if the audit fails",
     { timeout },
     () => {
-      const target = join(
+      const target = path.join(
         directory,
         "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
       );
 
-      const audit = join(directory, "tooling/quality/lint.mts");
+      const audit = path.join(directory, "tooling/quality/lint.mts");
 
       const diagnostics = [
         { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts" },

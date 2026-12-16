@@ -875,7 +875,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
   }) {
     return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
       const url = new URL(urlOf(input));
-      const app = url.host.split(/[-.]/)[0]!;
+      const app = url.host.replace(/[-.].*$/s, "");
 
       if (url.pathname.endsWith("/api/health/migrations")) {
         if (!reached) {

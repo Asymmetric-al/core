@@ -442,26 +442,28 @@ describe("recover-native", () => {
       route: plan.value.route,
       run: plan.value.run,
       blocker: plan.value.blocker,
-      history: plan.value.history.at(-1),
-      request: plan.value.requests.at(-1),
     }).toEqual({
       held: false,
       status: "waiting",
       route: "repair",
       run: null,
       blocker: null,
-      history: expect.objectContaining({
+    });
+    expect(plan.value.history.at(-1)).toEqual(
+      expect.objectContaining({
         run: RUN,
         outcome: "reconciled",
         next: "repair",
         summary:
           "Native fault hold (native-recovery: native-transient) cleared by fixture-operator: run run-native-original ended (cancelled) and its remote effects were read back",
       }),
-      request: expect.objectContaining({
+    );
+    expect(plan.value.requests.at(-1)).toEqual(
+      expect.objectContaining({
         id: "request-native-recover",
         action: "recover-native",
       }),
-    });
+    );
   });
 
   it.each([
@@ -511,16 +513,17 @@ describe("recover-native", () => {
       status: plan.value.status,
       route: plan.value.route,
       next: plan.value.history.at(-1)?.next,
-      summary: plan.value.history.at(-1)?.summary,
     }).toEqual({
       held: false,
       status: "waiting",
       route: "feedback",
       next: "feedback",
-      summary: expect.stringMatching(
+    });
+    expect(plan.value.history.at(-1)?.summary).toEqual(
+      expect.stringMatching(
         /bbbbbbbbbbbb, which the factory did not publish.*pull request is read first/s,
       ),
-    });
+    );
   });
 
   it("still refuses an unrecorded remote commit when there is no pull request to read", () => {
