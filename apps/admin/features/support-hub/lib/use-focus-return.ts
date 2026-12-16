@@ -57,6 +57,7 @@ export function useFocusReturn(
   { key, container }: FocusReturnOptions = {},
 ): void {
   const previouslyFocused = React.useRef<FocusTarget | null>(null);
+  const record = React.useRef({ key, container });
 
   React.useEffect(() => {
     const restores = active && typeof document !== "undefined";
@@ -75,7 +76,13 @@ export function useFocusReturn(
   // j/k on a list moves focus to the next row before the open pane shows it,
   // so closing returns to the record being closed, not the first one opened.
   React.useEffect(() => {
-    if (!active) {
+    const previous = record.current;
+    record.current = { key, container };
+
+    if (
+      !active ||
+      (Object.is(previous.key, key) && previous.container === container)
+    ) {
       return;
     }
 

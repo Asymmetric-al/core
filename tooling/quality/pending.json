@@ -472,16 +472,6 @@
     "count": 4
   },
   {
-    "rule": "jsx-a11y/no-noninteractive-element-interactions",
-    "task": "RS-accessibility",
-    "count": 5
-  },
-  {
-    "rule": "jsx-a11y/no-noninteractive-tabindex",
-    "task": "RS-accessibility",
-    "count": 7
-  },
-  {
     "rule": "node/callback-return",
     "task": "RS-node",
     "count": 17
@@ -521,11 +511,6 @@
     "rule": "promise/prefer-catch",
     "task": "RS-promise-safety",
     "count": 48
-  },
-  {
-    "rule": "react/exhaustive-effect-dependencies",
-    "task": "RS-react",
-    "count": 19
   },
   {
     "rule": "react/hooks",
@@ -729,12 +714,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 418
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 191
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",

@@ -460,8 +460,11 @@ function useSupportWrite<Input, Output>(
     releaseHeld,
   );
 
-  const watchReads = useEffectEvent(() => watchShownReads(queryClient, holds));
-  useEffect(() => watchReads(), [queryClient]);
+  const watchReads = useEffectEvent((client: QueryClient) =>
+    watchShownReads(client, holds),
+  );
+
+  useEffect(() => watchReads(queryClient), [queryClient]);
 
   const mutation = useMutation({
     mutationFn: (input: Input) =>

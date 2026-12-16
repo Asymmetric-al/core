@@ -9,17 +9,22 @@ import { usePopupTriggerRoles } from "../../../../apps/admin/src/cms-ui/web-stud
 afterEach(cleanup);
 
 /** Payload's FileToolbar trigger: a span given aria-haspopup but no role. */
-function FilenameTrigger() {
+function FilenameTrigger({ late = false }: { late?: boolean }) {
   return (
     <span
-      aria-controls="popup-content"
-      aria-expanded="false"
+      aria-controls={late ? undefined : "popup-content"}
+      aria-expanded={late ? undefined : false}
       aria-haspopup="menu"
-      className="popup-button popup-button--custom file-toolbar__filename-btn"
-      data-testid="filename-trigger"
+      className={
+        late
+          ? "popup-button popup-button--custom"
+          : "popup-button popup-button--custom file-toolbar__filename-btn"
+      }
+      data-testid={late ? "late-trigger" : "filename-trigger"}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Payload gives its custom filename span a tab stop before our hook supplies the missing button role (AL-2728).
       tabIndex={0}
     >
-      photo.png
+      {late ? "late.png" : "photo.png"}
     </span>
   );
 }
@@ -47,21 +52,21 @@ function Editor({ showLate = false }: { showLate?: boolean }) {
       >
         Item
       </span>
-      {showLate ? (
-        <span
-          aria-haspopup="menu"
-          className="popup-button popup-button--custom"
-          data-testid="late-trigger"
-          tabIndex={0}
-        >
-          late.png
-        </span>
-      ) : null}
+      {showLate ? <FilenameTrigger late /> : null}
     </div>
   );
 }
 
 describe("usePopupTriggerRoles", () => {
+  it("starts with a focusable filename that lacks a button role", () => {
+    render(<FilenameTrigger />);
+    const trigger = screen.getByTestId("filename-trigger");
+
+    expect(trigger.hasAttribute("role")).toBe(false);
+    expect(trigger.tabIndex).toBe(0);
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+  });
+
   it("names Payload's span popup triggers as buttons", async () => {
     render(<Editor />);
     await waitFor(() =>
@@ -70,6 +75,7 @@ describe("usePopupTriggerRoles", () => {
       ),
     );
     expect(screen.getByRole("button", { name: "photo.png" })).toBeTruthy();
+    expect(screen.getByTestId("filename-trigger").tabIndex).toBe(0);
   });
 
   it("leaves native buttons and triggers that already have a role alone", async () => {
@@ -95,5 +101,6 @@ describe("usePopupTriggerRoles", () => {
         "button",
       ),
     );
+    expect(screen.getByTestId("late-trigger").tabIndex).toBe(0);
   });
 });

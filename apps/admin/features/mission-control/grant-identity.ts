@@ -14,7 +14,23 @@ export type GrantKind = "budget" | "model";
 
 export type GrantScope = { scopeId: string; scopeType: string };
 
-export type GrantBody = GrantScope & { expiresAt: string; overrideId: string };
+export type GrantBody = GrantScope & {
+  action?: unknown;
+  expiresAt: string;
+  overrideId: string;
+};
+
+type GrantReceipt = { action: "override_budget"; overrideId: string };
+
+export function grantReceipt(body: GrantBody): GrantReceipt {
+  if (body.action !== "override_budget") {
+    throw new Error(
+      "The earlier allowance could not be read. Check it before starting a new one.",
+    );
+  }
+
+  return { action: body.action, overrideId: body.overrideId };
+}
 
 const STORE_BASE = "asym.admin.unresolved-grants";
 const LONGEST_TIMER = 2_147_483_647;
@@ -191,9 +207,7 @@ function without(entries: Record<string, Entry>, key: string) {
   );
 }
 
-export function useUnresolvedGrants<Body extends GrantBody>(
-  kind: GrantKind,
-): Body[] {
+export function useUnresolvedGrants(kind: GrantKind): GrantBody[] {
   const key = storeKey();
 
   const raw = useSyncExternalStore(
@@ -237,16 +251,16 @@ export function useUnresolvedGrants<Body extends GrantBody>(
     () =>
       Object.entries(parse(raw).live)
         .filter(([grant]) => grant.startsWith(`${kind}:`))
-        .map(([, entry]) => entry.body as Body),
+        .map(([, entry]) => entry.body),
     [raw, kind],
   );
 }
 
-export function pressGrant<Body extends GrantBody>(
+export function pressGrant(
   kind: GrantKind,
   scope: GrantScope,
-  make: (overrideId: string) => Body,
-): Body {
+  make: (overrideId: string) => GrantBody,
+): GrantBody {
   const key = storeKey();
   const entries = parse(readStored(key)).live;
   const grant = keyOf(kind, scope);
@@ -255,7 +269,7 @@ export function pressGrant<Body extends GrantBody>(
   if (pending) {
     write(key, { ...entries, [grant]: { body: pending.body, retried: true } });
 
-    return pending.body as Body;
+    return pending.body;
   }
 
   const body = make(crypto.randomUUID());
@@ -264,11 +278,11 @@ export function pressGrant<Body extends GrantBody>(
   return body;
 }
 
-export function resendGrant<Body extends GrantBody>(
+export function resendGrant(
   kind: GrantKind,
   scope: GrantScope,
   overrideId: string,
-): Body | null {
+): GrantBody | null {
   const key = storeKey();
   const { dropped, live } = parse(readStored(key));
   const grant = keyOf(kind, scope);
@@ -284,7 +298,7 @@ export function resendGrant<Body extends GrantBody>(
 
   write(key, { ...live, [grant]: { body: pending.body, retried: true } });
 
-  return pending.body as Body;
+  return pending.body;
 }
 
 export function settleGrant(kind: GrantKind, body: GrantBody) {

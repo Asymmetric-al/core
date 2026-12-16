@@ -133,8 +133,13 @@ function MenuBar({
     const space = available.current;
     const list = links.current;
 
-    if (!space || !list || typeof ResizeObserver === "undefined") {
-      return;
+    if (
+      !canShowLinks ||
+      !space ||
+      !list ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return () => undefined;
     }
 
     const measure = () => {

@@ -37,7 +37,7 @@ export function LocationMarkers({
     const bounds = locationBounds(locations);
 
     if (!map || !bounds) {
-      return;
+      return () => undefined;
     }
 
     const update = () => {
