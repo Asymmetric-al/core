@@ -140,7 +140,11 @@ BEGIN
       AND length(coalesce(p_contact->>'last_name',''))<=200) IS NOT TRUE THEN
     RAISE EXCEPTION 'contact_required' USING ERRCODE='22023';
   END IF;
-  FOR v_line IN SELECT value FROM pg_catalog.jsonb_array_elements(p_lines) LOOP
+  -- Match the close command's shortcut lock order without reordering stored lines.
+  FOR v_line IN
+    SELECT value FROM pg_catalog.jsonb_array_elements(p_lines)
+    ORDER BY (value->>'fund_id')::uuid
+  LOOP
     IF (jsonb_typeof(v_line->'amount')='number' AND v_line->>'amount' ~ '^[1-9][0-9]{0,7}$'
         AND (v_line ? 'fund_id') <> (v_line ? 'missionary_id')) IS NOT TRUE THEN
       RAISE EXCEPTION 'lines_invalid' USING ERRCODE='22023';
@@ -148,7 +152,7 @@ BEGIN
     IF v_line ? 'fund_id' THEN
       SELECT f.legal_entity_id INTO v_target_entity FROM public.funds f
        WHERE f.tenant_id=p_tenant_id AND f.id=(v_line->>'fund_id')::uuid
-         AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover FOR KEY SHARE;
+         AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover FOR SHARE;
     ELSE
       SELECT m.legal_entity_id INTO v_target_entity FROM public.missionaries m
        WHERE m.tenant_id=p_tenant_id AND m.id=(v_line->>'missionary_id')::uuid;
