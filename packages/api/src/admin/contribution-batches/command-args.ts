@@ -1,0 +1,33 @@
+import { rpcArgs, toJsonObject } from "@asym/database/types";
+
+export interface ReceiptResendBatchRecord {
+  id: string;
+  stagedGiftId: string;
+  receiptStatus?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+export function requestReceiptResendsArgs(input: {
+  tenantId: string;
+  confirmationToken: string;
+  reason: string;
+  records: readonly ReceiptResendBatchRecord[];
+  previewSnapshot?: Record<string, unknown> | null;
+}) {
+  const batchKey = input.confirmationToken.trim();
+
+  return rpcArgs("request_receipt_resends", {
+    p_tenant_id: input.tenantId,
+    p_batch_key: batchKey,
+    p_items: input.records.map((record) => ({
+      donation_id: record.id,
+      staged_gift_id: record.stagedGiftId,
+      ...(record.receiptStatus === "sent" ? { copy: true } : {}),
+    })),
+    p_reason: input.reason.trim(),
+    p_source_surface: "bulk_action",
+    p_selection: toJsonObject({ records: input.records }),
+    p_preview: toJsonObject(input.previewSnapshot ?? {}),
+    p_confirmation: { confirmationToken: batchKey },
+  });
+}

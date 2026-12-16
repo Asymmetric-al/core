@@ -6,6 +6,7 @@ import { expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
@@ -57,7 +58,7 @@ it("answers 400 to a refund batch before any proof or write, because the batch A
     throw new Error("unexpected mutation");
   });
 
-  const supabaseAdmin = { from: write, rpc: write };
+  const sessionClient = { from: write, rpc: write };
 
   proof
     .mockReset()
@@ -67,7 +68,7 @@ it("answers 400 to a refund batch before any proof or write, because the batch A
 
   const response = await (
     POST as unknown as (context: unknown) => Promise<Response>
-  )({ auth, request, requestId: "fixture", supabaseAdmin });
+  )({ auth, request, requestId: "fixture", sessionClient });
 
   expect(response.status).toBe(400);
   expect(write).not.toHaveBeenCalled();
@@ -83,11 +84,7 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
     .filter((name) => name.endsWith("route.ts"))) {
     const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
-    if (
-      !/executeContributionAction|processPersistedContributionBatch|processContributionBatch/.test(
-        source,
-      )
-    ) {
+    if (!/executeContributionAction|request_receipt_resends/.test(source)) {
       continue;
     }
 
@@ -122,11 +119,7 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
       for (const decl of statement.declarationList.declarations) {
         const body = decl.initializer?.getText(tree) ?? "";
 
-        if (
-          !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch)\s*\(/.test(
-            body,
-          )
-        ) {
+        if (!/\bexecuteContributionAction\s*\(/.test(body)) {
           continue;
         }
 

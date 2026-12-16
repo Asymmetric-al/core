@@ -1,44 +1,42 @@
-import { toJsonObject } from "@asym/database/types";
-import { NextResponse } from "next/server";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getBulkContributionActionPolicy } from "./action-catalog";
-import {
-  contributionBatchIdFromToken,
-  isUniqueViolation,
-  replayContributionBatch,
-} from "./batch-identity";
-import { chooseContributionBatchExecutionMode } from "./preview";
-import {
-  markContributionBatchFailed,
-  processContributionBatch,
-  processPersistedContributionBatch,
-} from "./process-batch";
-import { assertSelectionInTenant } from "./selection";
+import { requestReceiptResendsArgs } from "./command-args";
+import { staffRefusalError } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
+  ApiResponseContractError,
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
-import type { OperationRouteContext } from "../../shared/with-operation";
-import { executeContributionAction } from "../contribution-operations/actions";
-import { parseContributionCommand } from "../contribution-operations/command";
-import { createContributionActionDependencies } from "../contribution-operations/dependencies";
-import {
-  assertContributionActionPermission,
-  hasContributionPermission,
-  resolveContributionCapabilities,
-} from "../contribution-operations/permissions";
-import { createMissionControlTaskInSupabase } from "../mission-control-tasks/store";
+import { withOperation } from "../../shared/with-operation";
+import { dispatchWorkflowEvents } from "../../workflows/dispatch";
+import type { WorkflowDispatchInput } from "../../workflows/dispatch";
+import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../workflows/events";
+import { assertContributionActionPermission } from "../contribution-operations/permissions";
 
-// GUIDs, like the single-action endpoint: seeded ids such as
-// 80000000-0000-0000-0000-000000000001 carry no RFC 4122 version.
+const BATCH_KEY_PATTERN = /^[A-Za-z0-9:_./-]{16,180}$/;
+
+const CONFIRMATION_REUSED =
+  "This confirmation was already used for a different batch. Close the dialog and start again.";
+
+const NOT_QUEUED =
+  "The receipts could not be queued. Send again to continue the same batch.";
+
+const RETRYABLE_CODES = new Set(["55P03", "40P01", "57014"]);
+
+const CONFIRMATION_REFUSALS = new Set([
+  "contribution_batch_creator_required",
+  "contribution_batch_key_reused",
+]);
+
 const lowerCaseGuid = z.guid().transform((id) => id.toLowerCase());
 
 const batchRecordSchema = z.object({
   id: lowerCaseGuid,
-  stagedGiftId: lowerCaseGuid.nullable().optional(),
+  stagedGiftId: lowerCaseGuid,
   receiptStatus: z.string().nullable().optional(),
   payload: z.record(z.string(), z.unknown()).optional().default({}),
 });
@@ -54,8 +52,11 @@ const previewSnapshotSchema = z
 export const batchRequestSchema = z
   .object({
     actionType: z.enum(["resend_receipt"]),
-    confirmationToken: z.string().min(1),
-    reason: z.string().trim().min(1).optional(),
+    confirmationToken: z.string().trim().regex(BATCH_KEY_PATTERN, {
+      message:
+        "The confirmation is not valid. Close the dialog and start again.",
+    }),
+    reason: z.string().trim().min(3).max(500),
     previewSnapshot: previewSnapshotSchema.optional(),
     records: z.array(batchRecordSchema).min(1).max(1000),
   })
@@ -76,383 +77,174 @@ export const batchRequestSchema = z
     }
   });
 
-async function getBatchIdFromRouteContext(
-  routeContext: OperationRouteContext | undefined,
-) {
-  const params = await routeContext?.params;
-  const batchId = params?.batchId;
+const summarySchema = z.object({
+  processed: z.number(),
+  succeeded: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  followUpTasksCreated: z.number(),
+});
 
-  if (Array.isArray(batchId)) {
-    return batchId[0] ?? null;
+const itemResultSchema = z.object({
+  batchItemId: z.string(),
+  contributionId: z.string().nullable(),
+  stagedGiftId: z.string().nullable(),
+  status: z.enum(["pending", "running", "succeeded", "skipped", "failed"]),
+  skipReason: z.string().nullable(),
+  errorCode: z.string().nullable(),
+  dispatchRequestId: z.string().nullable(),
+  taskId: z.string().nullable(),
+});
+
+const commandAnswerSchema = z.object({
+  outcome: z.enum(["completed", "replay", "running"]),
+  batch: z.object({
+    id: z.string(),
+    status: z.enum([
+      "running",
+      "complete",
+      "complete_with_issues",
+      "failed",
+      "cancelled",
+    ]),
+    executionMode: z.enum(["immediate", "background"]),
+    summary: summarySchema,
+    results: z.array(itemResultSchema),
+  }),
+});
+
+type QueuedBatch = z.infer<typeof commandAnswerSchema>["batch"];
+
+function commandRefusal(error: {
+  code?: string;
+  message?: string;
+  hint?: unknown;
+}): ApiHttpError {
+  const staff = staffRefusalError({
+    code: error.code,
+    hint: typeof error.hint === "string" ? error.hint : undefined,
+  });
+
+  if (staff) {
+    return staff;
   }
 
-  return typeof batchId === "string" && batchId.length > 0 ? batchId : null;
+  if (CONFIRMATION_REFUSALS.has(error.message ?? "")) {
+    return new ApiHttpError(409, CONFIRMATION_REUSED);
+  }
+
+  if (error.code === "42501") {
+    return new ApiHttpError(
+      403,
+      "Forbidden: requires contributions.manage_receipts",
+    );
+  }
+
+  if (error.code === "22023") {
+    return new ApiHttpError(
+      400,
+      `The receipt batch was refused (${error.message ?? "invalid request"}).`,
+    );
+  }
+
+  if (RETRYABLE_CODES.has(error.code ?? "")) {
+    return new ApiResponseContractError(503, NOT_QUEUED);
+  }
+
+  return new ApiHttpError(500, "The receipt batch could not be queued.");
 }
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+function queuedResendEvents(
+  auth: AuthenticatedContext,
+  batch: QueuedBatch,
+): WorkflowDispatchInput[] {
+  const requestedBy = requestScopeOf(auth)?.assignmentId ?? null;
+
+  return batch.results.flatMap((item) => {
+    if (
+      item.status !== "succeeded" ||
+      !item.dispatchRequestId ||
+      !item.stagedGiftId ||
+      !item.contributionId
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        name: CONTRIBUTION_RECEIPT_RESEND_EVENT,
+        envelope: {
+          tenantId: auth.tenantId,
+          workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
+          schemaVersion: 1,
+          subject: { type: "staged_gift", id: item.stagedGiftId },
+          dispatchRequestId: item.dispatchRequestId,
+          context: {
+            donationId: item.contributionId,
+            resendOf: null,
+            requestedBy,
+          },
+        },
+        dedupeId: `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${item.dispatchRequestId}`,
+      },
+    ];
+  });
+}
+
+async function handOffQueuedResends(events: WorkflowDispatchInput[]) {
+  try {
+    const handoff = await dispatchWorkflowEvents(events);
+
+    if (handoff.failed > 0) {
+      console.error("[contribution-batches] receipt_resend_handoff_failed", {
+        count: handoff.failed,
+      });
+    }
+  } catch {
+    console.error("[contribution-batches] receipt_resend_handoff_failed", {
+      count: events.length,
+    });
+  }
+}
+
+export const POST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
       const body = batchRequestSchema.parse(await ensureJsonBody(request));
-
-      const executionMode = chooseContributionBatchExecutionMode({
-        actionType: body.actionType,
-        selectedCount: body.records.length,
-      });
-
-      const bulkPolicy = getBulkContributionActionPolicy(body.actionType);
       assertContributionActionPermission(auth, body.actionType);
 
-      const actorPermissions = hasContributionPermission(
-        auth,
-        "finance:manage_contributions",
-      )
-        ? (["finance:manage_contributions"] as const)
-        : [];
-
-      const actorCapabilities = resolveContributionCapabilities(auth);
-
-      // A retry of a request whose response was lost carries the same token,
-      // so it gets the batch it already created instead of a second one.
-      const tokenBatchId = contributionBatchIdFromToken(body.confirmationToken);
-
-      const replayInput = tokenBatchId
-        ? {
-            supabaseAdmin,
-            tenantId: auth.tenantId,
-            batchId: tokenBatchId,
-            actorProfileId: auth.profileId,
-            actionType: body.actionType,
-            recordIds: body.records.map((record) => record.id),
-            records: body.records,
-            reason: body.reason ?? null,
-          }
-        : null;
-
-      const replayOrConflict = async () => {
-        const replayed = replayInput
-          ? await replayContributionBatch(replayInput)
-          : null;
-
-        if (!replayed) {
-          throw new ApiHttpError(
-            409,
-            "This confirmation was already used. Close the dialog and start again.",
-          );
-        }
-
-        return NextResponse.json({ ...replayed, requestId });
-      };
-
-      if (replayInput) {
-        const replayed = await replayContributionBatch(replayInput);
-
-        if (replayed) {
-          return NextResponse.json({ ...replayed, requestId });
-        }
-      }
-
-      await assertSelectionInTenant({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        records: body.records,
-      });
-
-      if (executionMode === "background") {
-        const { data, error } = await supabaseAdmin
-          .from("contribution_operation_batches")
-          .insert({
-            ...(tokenBatchId ? { id: tokenBatchId } : {}),
-            tenant_id: auth.tenantId,
-            operation: body.actionType,
-            risk_level: bulkPolicy.riskLevel,
-            source_surface: "bulk_action",
-            status: "running",
-            execution_mode: "background",
-            total_count: body.records.length,
-            reason: body.reason ?? null,
-            selection_snapshot: toJsonObject({
-              records: body.records,
-            }),
-            preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
-            confirmation_snapshot: {
-              confirmationToken: body.confirmationToken,
-            },
-            created_by_profile_id: auth.profileId,
-            started_at: new Date().toISOString(),
-          })
-          .select("id")
-          .single();
-
-        // A concurrent duplicate of this request created the batch first.
-        if (isUniqueViolation(error)) {
-          return replayOrConflict();
-        }
-
-        if (error) {
-          throw new Error(error.message);
-        }
-
-        const batchId = (data as { id?: string } | null)?.id ?? null;
-
-        if (batchId) {
-          const { error: itemError } = await supabaseAdmin
-            .from("contribution_operation_batch_items")
-            .insert(
-              body.records.map((record, index) => ({
-                batch_id: batchId,
-                tenant_id: auth.tenantId,
-                record_index: index,
-                resource_type: "donation",
-                resource_id: record.id,
-                donation_id: record.id,
-                staged_gift_id: record.stagedGiftId ?? null,
-                payload: toJsonObject(record.payload ?? {}),
-                status: "pending",
-                result: {},
-              })),
-            );
-
-          if (itemError) {
-            // The batch row already exists as `running`; without this it
-            // would be stranded there forever after the item insert failed.
-            await markContributionBatchFailed({
-              supabaseAdmin,
-              tenantId: auth.tenantId,
-              batchId,
-            });
-            throw new Error(itemError.message);
-          }
-        }
-
-        return NextResponse.json({
-          batch: {
-            id: batchId,
-            status: "running",
-            executionMode,
-            summary: {
-              processed: 0,
-              succeeded: 0,
-              skipped: 0,
-              failed: 0,
-              followUpTasksCreated: 0,
-            },
-          },
-          nextAction: batchId
-            ? {
-                method: "POST",
-                href: `/api/admin/contribution-batches/${batchId}/process`,
-              }
-            : null,
-          requestId,
-        });
-      }
-
-      // Immediate batches keep a row too when the token names one, so a
-      // retried request returns this outcome instead of sending again.
-      if (tokenBatchId) {
-        const { error } = await supabaseAdmin
-          .from("contribution_operation_batches")
-          .insert({
-            id: tokenBatchId,
-            tenant_id: auth.tenantId,
-            operation: body.actionType,
-            risk_level: bulkPolicy.riskLevel,
-            source_surface: "bulk_action",
-            status: "running",
-            execution_mode: "immediate",
-            total_count: body.records.length,
-            reason: body.reason ?? null,
-            selection_snapshot: toJsonObject({
-              records: body.records,
-            }),
-            preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
-            confirmation_snapshot: {
-              confirmationToken: body.confirmationToken,
-            },
-            created_by_profile_id: auth.profileId,
-            started_at: new Date().toISOString(),
-          });
-
-        if (isUniqueViolation(error)) {
-          return replayOrConflict();
-        }
-
-        if (error) {
-          throw new Error(error.message);
-        }
-      }
-
-      const contributionActionDependencies =
-        createContributionActionDependencies(supabaseAdmin);
-
-      let batch: Awaited<ReturnType<typeof processContributionBatch>>;
-
-      try {
-        batch = await processContributionBatch({
+      const { data, error } = await sessionClient.rpc(
+        "request_receipt_resends",
+        requestReceiptResendsArgs({
           tenantId: auth.tenantId,
-          actorProfileId: auth.profileId,
-          actionType: body.actionType,
-          sourceSurface: "bulk_action",
-          reason: body.reason ?? null,
           confirmationToken: body.confirmationToken,
-          actorPermissions: [...actorPermissions],
-          actorCapabilities,
-          records: body.records.map((record) => ({
-            id: record.id,
-            receiptStatus: record.receiptStatus,
-            stagedGiftId: record.stagedGiftId ?? null,
-            payload: record.payload ?? {},
-          })),
-          executeContributionAction: async (actionInput) => {
-            const { actionType, payload, ...rest } = actionInput;
-
-            return await executeContributionAction({
-              ...rest,
-              command: parseContributionCommand(actionType, payload),
-              actorPermissions: actionInput.actorPermissions ?? [],
-              actorCapabilities: actionInput.actorCapabilities,
-              confirmationToken: body.confirmationToken,
-              reason: body.reason ?? actionInput.reason,
-              dependencies: contributionActionDependencies,
-            });
-          },
-          createFollowUpTask: async ({ contributionId, reason }) => {
-            const result = await createMissionControlTaskInSupabase({
-              supabaseAdmin,
-              tenantId: auth.tenantId,
-              title: "Resolve bulk contribution action failure",
-              description: reason,
-              issueType: "receipt_failed",
-              actorProfileId: auth.profileId,
-              linkedRecords: [
-                {
-                  type: "contribution",
-                  id: contributionId,
-                },
-              ],
-            });
-
-            return result.taskId;
-          },
-        });
-      } catch (processError) {
-        // Never leave the row running: a retry would wait on it forever.
-        if (tokenBatchId) {
-          await markContributionBatchFailed({
-            supabaseAdmin,
-            tenantId: auth.tenantId,
-            batchId: tokenBatchId,
-          });
-        }
-
-        throw processError;
-      }
-
-      if (tokenBatchId) {
-        // The receipts are already sent: a failed record of the outcome is
-        // logged, not returned as a failure the client would retry.
-        const { error } = await supabaseAdmin
-          .from("contribution_operation_batches")
-          .update({
-            status: batch.status,
-            processed_count: batch.summary.processed,
-            succeeded_count: batch.summary.succeeded,
-            skipped_count: batch.summary.skipped,
-            failed_count: batch.summary.failed,
-            follow_up_task_count: batch.summary.followUpTasksCreated,
-            finished_at: new Date().toISOString(),
-          })
-          .eq("tenant_id", auth.tenantId)
-          .eq("id", tokenBatchId);
-
-        if (error) {
-          console.error(
-            "[contribution-batches] Could not record immediate batch outcome",
-            { batchId: tokenBatchId, error: error.message },
-          );
-        }
-      }
-
-      return NextResponse.json({ batch, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to process contribution batch.",
-        requestId,
+          reason: body.reason,
+          records: body.records,
+          previewSnapshot: body.previewSnapshot ?? null,
+        }),
       );
-    }
-  },
-  { capability: "admin.gifts.manage" },
-);
 
-export const POST_PROCESS_BATCH = withPlatformOperation(
-  async ({ auth, requestId, routeContext, supabaseAdmin }) => {
-    try {
-      const batchId = await getBatchIdFromRouteContext(routeContext);
-
-      if (!batchId) {
-        throw new ApiHttpError(400, "Missing batch id.");
+      if (error) {
+        throw commandRefusal(error);
       }
 
-      const contributionActionDependencies =
-        createContributionActionDependencies(supabaseAdmin);
+      const answer = commandAnswerSchema.safeParse(data);
 
-      const batch = await processPersistedContributionBatch({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        batchId,
-        actorProfileId: auth.profileId,
-        actorPermissions: hasContributionPermission(
-          auth,
-          "finance:manage_contributions",
-        )
-          ? ["finance:manage_contributions"]
-          : [],
-        actorCapabilities: resolveContributionCapabilities(auth),
-        assertActionPermission: (actionType) => {
-          assertContributionActionPermission(auth, actionType);
-        },
-        executeContributionAction: async (actionInput) => {
-          const { actionType, payload, ...rest } = actionInput;
+      if (!answer.success) {
+        throw new ApiResponseContractError(503, NOT_QUEUED);
+      }
 
-          return await executeContributionAction({
-            ...rest,
-            command: parseContributionCommand(actionType, payload),
-            actorPermissions: actionInput.actorPermissions ?? [],
-            actorCapabilities: actionInput.actorCapabilities,
-            confirmationToken: actionInput.confirmationToken,
-            reason: actionInput.reason,
-            dependencies: contributionActionDependencies,
-          });
-        },
-        createFollowUpTask: async ({ contributionId, reason, actionType }) => {
-          const result = await createMissionControlTaskInSupabase({
-            supabaseAdmin,
-            tenantId: auth.tenantId,
-            title: "Resolve bulk contribution action failure",
-            description: reason,
-            issueType:
-              actionType === "resend_receipt"
-                ? "receipt_failed"
-                : "provider_failed",
-            actorProfileId: auth.profileId,
-            linkedRecords: [
-              {
-                type: "contribution",
-                id: contributionId,
-              },
-            ],
-          });
+      const events = queuedResendEvents(auth, answer.data.batch);
 
-          return result.taskId;
-        },
-      });
+      if (events.length > 0) {
+        after(() => handOffQueuedResends(events));
+      }
 
-      return NextResponse.json({ batch, requestId });
+      return NextResponse.json({ batch: answer.data.batch, requestId });
     } catch (error) {
       return toErrorResponse(
         error,
-        "Failed to process contribution batch.",
+        "The receipt batch could not be queued.",
         requestId,
       );
     }

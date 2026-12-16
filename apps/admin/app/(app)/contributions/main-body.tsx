@@ -80,7 +80,6 @@ import {
 import { toast } from "sonner";
 
 import {
-  continueContributionBatch,
   createContributionBatch,
   MAX_CONTRIBUTION_BATCH_RECORDS,
 } from "./batch-continuation";
@@ -496,7 +495,7 @@ function describeBulkReceiptOutcome(
   { succeeded, failed, skipped }: ContributionBatchResponse["batch"]["summary"],
 ): string {
   if (status === "failed" || status === "cancelled") {
-    return `The receipt batch ${status === "failed" ? "failed" : "was cancelled"}: ${succeeded} sent, ${failed} failed.`;
+    return `The receipt batch ${status === "failed" ? "failed" : "was cancelled"}: ${succeeded} queued, ${failed} failed.`;
   }
 
   const problems = [
@@ -505,8 +504,8 @@ function describeBulkReceiptOutcome(
   ].filter(Boolean);
 
   return problems.length > 0
-    ? `Sent ${formatReceiptCount(succeeded)}; ${problems.join(" and ")}.`
-    : `Sent ${formatReceiptCount(succeeded)}.`;
+    ? `Queued ${formatReceiptCount(succeeded)}; ${problems.join(" and ")}.`
+    : `Queued ${formatReceiptCount(succeeded)}.`;
 }
 
 interface EarlierBatchSelection {
@@ -533,23 +532,17 @@ function describeEarlierBatch(
 
 function bulkReceiptActionLabel({
   submitting,
-  processedCount,
-  eligibleCount,
   earlierBatch,
   hasEligibleReceipts,
   onlyResends,
 }: {
   submitting: boolean;
-  processedCount: number | null;
-  eligibleCount: number;
   earlierBatch: EarlierBatchSelection | null;
   hasEligibleReceipts: boolean;
   onlyResends: boolean;
 }): string {
   if (submitting) {
-    return processedCount === null
-      ? "Starting batch..."
-      : `Processing batch... ${Math.min(processedCount, eligibleCount)} of ${eligibleCount}`;
+    return "Queuing receipts...";
   }
 
   if (earlierBatch !== null && hasEligibleReceipts) {
@@ -573,7 +566,6 @@ function BulkReceiptConfirmDialog({
   onIncludeResendsChange,
   onOpenChange,
   open,
-  processedCount,
   resendLocked,
   rows,
   submitting,
@@ -589,7 +581,6 @@ function BulkReceiptConfirmDialog({
   onIncludeResendsChange: (includeResends: boolean) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  processedCount: number | null;
   /**
    * The batch is saved with its records, so the resend choice is fixed: a
    * retry continues that batch and must send what the dialog shows.
@@ -613,11 +604,8 @@ function BulkReceiptConfirmDialog({
   const canSend = hasEligibleReceipts && !overLimit;
   const onlyResends = plan.ready.length === 0 && alreadySentCount > 0;
 
-  // Only the gifts the batch sends count toward progress.
   const actionLabel = bulkReceiptActionLabel({
     submitting,
-    processedCount,
-    eligibleCount,
     earlierBatch,
     hasEligibleReceipts,
     onlyResends,
@@ -952,7 +940,6 @@ interface HeldBulkReceipt {
   continuation: ContributionBatchResponse | null;
   message: string | null;
   running: Promise<ContributionBatchResponse> | null;
-  showProgress: ((processed: number) => void) | null;
 }
 
 let heldBulkReceipt: HeldBulkReceipt | null = null;
@@ -998,22 +985,7 @@ async function runHeldBulkReceipt(
       }),
     );
 
-    const body = await continueContributionBatch({
-      fetcher: ownApiFetch,
-      initialResponse: held.continuation,
-      onContinuationAction: (nextAction) => {
-        if (held.continuation) {
-          held.continuation = { batch: held.continuation.batch, nextAction };
-        }
-      },
-      onProgress: (batch) => {
-        held.continuation = {
-          batch,
-          nextAction: held.continuation?.nextAction,
-        };
-        held.showProgress?.(batch.summary.processed);
-      },
-    });
+    const body = held.continuation;
 
     if (current()) {
       heldBulkReceipt = null;
@@ -1644,10 +1616,6 @@ export function ContributionsMainBody({
 
   const [pendingExcludedCount, setPendingExcludedCount] = useState(0);
 
-  const [bulkReceiptProcessedCount, setBulkReceiptProcessedCount] = useState<
-    number | null
-  >(null);
-
   const [isBulkReceiptSubmitting, setIsBulkReceiptSubmitting] = useState(false);
 
   // Gifts that already have a receipt are resent only on explicit opt-in.
@@ -1680,7 +1648,6 @@ export function ContributionsMainBody({
 
   const closeBulkReceiptDialog = useCallback(() => {
     bulkReceiptDialogOpenRef.current = false;
-    setBulkReceiptProcessedCount(null);
     setIncludeBulkReceiptResends(false);
     setBulkReceiptBatchLock(null);
     setBulkReceiptHeldMessage(null);
@@ -1697,7 +1664,6 @@ export function ContributionsMainBody({
       const held = heldBulkReceipt;
       bulkReceiptDialogOpenRef.current = true;
       bulkReceiptOpenedForRef.current = held;
-      setBulkReceiptProcessedCount(null);
 
       if (held) {
         const settled = () => {
@@ -1857,12 +1823,10 @@ export function ContributionsMainBody({
       continuation: null,
       message: null,
       running: null,
-      showProgress: null,
     };
 
     heldBulkReceipt = batch;
 
-    batch.showProgress = setBulkReceiptProcessedCount;
     bulkReceiptOpenedForRef.current = batch;
     isBulkReceiptSubmittingRef.current = true;
     setIsBulkReceiptSubmitting(true);
@@ -1968,7 +1932,6 @@ export function ContributionsMainBody({
         onIncludeResendsChange={setIncludeBulkReceiptResends}
         onOpenChange={handleBulkReceiptDialogOpenChange}
         open={pendingBulkReceiptRows.length > 0}
-        processedCount={bulkReceiptProcessedCount}
         resendLocked={bulkReceiptBatchLock !== null}
         rows={pendingBulkReceiptRows}
         submitting={isBulkReceiptSubmitting}

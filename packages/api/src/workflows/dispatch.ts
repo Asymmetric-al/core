@@ -9,13 +9,19 @@ import {
 import type { WorkflowEventEnvelope } from "./events";
 import { inngest } from "./inngest/client";
 
-interface WorkflowSendClient {
-  send: (payload: {
-    id?: string;
-    name: string;
-    data: WorkflowEventEnvelope;
-  }) => Promise<{ ids: string[] }>;
+interface WorkflowSendPayload {
+  id?: string;
+  name: string;
+  data: WorkflowEventEnvelope;
 }
+
+interface WorkflowSendClient {
+  send: (
+    payload: WorkflowSendPayload | WorkflowSendPayload[],
+  ) => Promise<{ ids: string[] }>;
+}
+
+export const WORKFLOW_EVENTS_PER_SEND = 100;
 
 export interface WorkflowDispatchInput {
   name: string;
@@ -34,6 +40,16 @@ export interface WorkflowDispatchResult {
   error: string | null;
 }
 
+function envelopeSchemaFor(name: string) {
+  if (name === MEMBER_INVITATION_EVENT) {
+    return memberInvitationEvent;
+  }
+
+  return name === CONTRIBUTION_RECEIPT_RESEND_EVENT
+    ? receiptResendEvent
+    : workflowEventEnvelopeSchema;
+}
+
 /**
  * The dispatch adapter hands a validated workflow event envelope to Inngest.
  * It never throws: callers (the dispatch ledger in ./ledger.ts and
@@ -43,13 +59,7 @@ export function createWorkflowDispatcher(
   client: WorkflowSendClient = inngest,
 ): (input: WorkflowDispatchInput) => Promise<WorkflowDispatchResult> {
   return async function dispatchWorkflowEvent(input) {
-    const parsed = (
-      input.name === MEMBER_INVITATION_EVENT
-        ? memberInvitationEvent
-        : input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT
-          ? receiptResendEvent
-          : workflowEventEnvelopeSchema
-    ).safeParse(input.envelope);
+    const parsed = envelopeSchemaFor(input.name).safeParse(input.envelope);
 
     if (!parsed.success) {
       return {
@@ -78,4 +88,60 @@ export function createWorkflowDispatcher(
   };
 }
 
+export interface WorkflowBatchDispatchResult {
+  sent: number;
+  failed: number;
+  eventIds: string[];
+}
+
+export function createWorkflowBatchDispatcher(
+  client: WorkflowSendClient = inngest,
+): (
+  inputs: readonly WorkflowDispatchInput[],
+) => Promise<WorkflowBatchDispatchResult> {
+  return async function dispatchWorkflowEvents(inputs) {
+    const result: WorkflowBatchDispatchResult = {
+      sent: 0,
+      failed: 0,
+      eventIds: [],
+    };
+
+    const payloads: WorkflowSendPayload[] = [];
+
+    for (const input of inputs) {
+      const parsed = envelopeSchemaFor(input.name).safeParse(input.envelope);
+
+      if (parsed.success) {
+        payloads.push({
+          ...(input.dedupeId ? { id: input.dedupeId } : {}),
+          name: input.name,
+          data: parsed.data,
+        });
+      } else {
+        result.failed += 1;
+      }
+    }
+
+    for (
+      let start = 0;
+      start < payloads.length;
+      start += WORKFLOW_EVENTS_PER_SEND
+    ) {
+      const chunk = payloads.slice(start, start + WORKFLOW_EVENTS_PER_SEND);
+
+      try {
+        const sent = await client.send(chunk);
+        result.sent += chunk.length;
+        result.eventIds.push(...sent.ids);
+      } catch {
+        result.failed += chunk.length;
+      }
+    }
+
+    return result;
+  };
+}
+
 export const dispatchWorkflowEvent = createWorkflowDispatcher();
+
+export const dispatchWorkflowEvents = createWorkflowBatchDispatcher();
