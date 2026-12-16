@@ -107,7 +107,7 @@ export function canReverse(status: Status, now: number): boolean {
 }
 
 export function importNotFound(status: number | undefined): boolean {
-  return status === 404;
+  return status === 403 || status === 404;
 }
 
 export interface PendingImportStart {
@@ -136,14 +136,21 @@ export async function startImportCheck(
   source: string,
   file: Blob,
 ): Promise<Status> {
-  const upload = await api.issue_import_upload({
-    p_source: source,
-    p_request_id: pending.requestId,
-  });
+  if (pending.batchId === null) {
+    const upload = await api.issue_import_upload({
+      p_source: source,
+      p_request_id: pending.requestId,
+    });
 
-  await put(upload.signedUrl, file);
+    await put(upload.signedUrl, file);
+    pending.batchId = upload.batch_id;
+  }
 
-  return api.start_import_dry_run({ p_batch_id: upload.batch_id });
+  return api.start_import_dry_run({ p_batch_id: pending.batchId });
+}
+
+export function canStop(status: Status): boolean {
+  return status.state === "paused" && status.phase === "apply";
 }
 
 export function resumablePhase(status: Status): ImportActivePhase | null {

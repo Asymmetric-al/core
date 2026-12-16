@@ -45,6 +45,7 @@ import {
   IMPORT_STATE_LABELS,
   canCommit,
   canReverse,
+  canStop,
   formatImportTotal,
   importProgressText,
   problemText,
@@ -218,11 +219,13 @@ function RejectedRows({
 }
 
 function ReasonAction({
+  batchId,
   label,
   description,
   action,
   run,
 }: {
+  batchId: string;
   label: string;
   description: string;
   action: string;
@@ -255,6 +258,9 @@ function ReasonAction({
       setReason("");
     } catch (error_) {
       setError(messageOf(error_, "The import could not be changed."));
+      void queryClient.invalidateQueries({
+        queryKey: importBatchQueryKey(batchId),
+      });
     } finally {
       setBusy(false);
     }
@@ -298,6 +304,7 @@ function BatchActions({ status }: { status: Status }) {
 
     return (
       <ReasonAction
+        batchId={batchId}
         label="Reason for importing"
         description="The counts and totals above are what will be written. Gifts are posted as recorded outside Asym, with no receipt and no email."
         action="Import these records"
@@ -315,24 +322,42 @@ function BatchActions({ status }: { status: Status }) {
 
   if (phase) {
     return (
-      <ReasonAction
-        label="Reason for resuming"
-        description="The import carries on where it stopped, under your assignment. Nothing already written is written again."
-        action="Resume"
-        run={(reason) =>
-          importApi.resume_import({
-            p_batch_id: batchId,
-            p_phase: phase,
-            p_reason: reason,
-          })
-        }
-      />
+      <div className="flex flex-col gap-6">
+        <ReasonAction
+          batchId={batchId}
+          label="Reason for resuming"
+          description="The import carries on where it stopped, under your assignment. Nothing already written is written again."
+          action="Resume"
+          run={(reason) =>
+            importApi.resume_import({
+              p_batch_id: batchId,
+              p_phase: phase,
+              p_reason: reason,
+            })
+          }
+        />
+        {canStop(status) ? (
+          <ReasonAction
+            batchId={batchId}
+            label="Reason for stopping"
+            description="Ends this import for good and frees the way for the next one. People records it created that nothing else has touched since are archived; gifts and funds it already wrote stay. It can't be resumed."
+            action="Stop this import"
+            run={(reason) =>
+              importApi.reverse_import({
+                p_batch_id: batchId,
+                p_reason: reason,
+              })
+            }
+          />
+        ) : null}
+      </div>
     );
   }
 
   if (canReverse(status, now) && status.reverse_until) {
     return (
       <ReasonAction
+        batchId={batchId}
         label="Reason for reversing"
         description={`Archives only the people records nothing else has touched since. Gifts and funds stay. Possible until ${new Date(status.reverse_until).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
         action="Reverse this import"
@@ -378,6 +403,16 @@ export function ImportBatchPanel({ status }: { status: Status }) {
             <AlertDescription>
               <code className="font-mono text-xs">{status.problem}</code>
               <span className="sr-only">: {problemText(status.problem)}</span>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {status.state === "stopped" ? (
+          <Alert>
+            <AlertTitle>This import was stopped</AlertTitle>
+            <AlertDescription>
+              People records it created that nothing else had touched were
+              archived; gifts and funds it wrote stay. It can&apos;t be resumed.
+              Start a new import to bring in the rest.
             </AlertDescription>
           </Alert>
         ) : null}
