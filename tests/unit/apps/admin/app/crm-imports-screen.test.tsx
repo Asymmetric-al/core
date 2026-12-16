@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 
-import { useImportBatch } from "@asym/database/hooks";
+import { importBatchQueryKey, useImportBatch } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,6 +18,8 @@ import {
   pendingImportStart,
   startImportCheck,
 } from "../../../../../apps/admin/app/(app)/crm/imports/import-model";
+
+import { BatchView } from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
 
 import type { Status } from "@asym/database/types";
 
@@ -88,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   getQueryClient().clear();
 });
@@ -242,6 +246,122 @@ describe("AL-2686 the import screen", () => {
     expect(api.start_import_dry_run.mock.calls).toEqual([
       [{ p_batch_id: nextId }],
     ]);
+  });
+
+  it("keeps tracking the committed command when an older ready read arrives last", async () => {
+    const client = getQueryClient();
+    const queryKey = importBatchQueryKey(BATCH_ID);
+    client.setQueryData(queryKey, status());
+    const pending = Promise.withResolvers<Response>();
+
+    const read = vi.fn(async (_input: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? answer(status({ state: "committing", phase: "apply", cursor: 0 }))
+        : await pending.promise,
+    );
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Reason for importing"), {
+      target: { value: "Import after checking totals" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Import these records" }),
+    );
+    expect(await screen.findByText("Importing")).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve(answer(status()));
+      await pending.promise;
+    });
+    await waitFor(() => expect(client.isFetching({ queryKey })).toBe(0));
+    expect(client.getQueryData<Status>(queryKey)?.state).toBe("committing");
+    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
+  });
+
+  it("retires the reversal form at its deadline without waiting for another batch read", () => {
+    vi.useFakeTimers();
+    const reverse = "Reason for reversing";
+    const now = Date.now();
+    const deadline = 30 * 24 * 60 * 60 * 1000;
+
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "committed",
+            actual: SUMMARY,
+            reverse_until: new Date(now + deadline).toISOString(),
+          })}
+        />
+      </QueryProvider>,
+    );
+    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    act(() => vi.advanceTimersByTime(deadline - 1));
+    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByLabelText(reverse)).toBeNull();
+  });
+
+  it("shows a failed refresh and retries it instead of presenting a stale ready action", async () => {
+    const key = importBatchQueryKey(BATCH_ID);
+    getQueryClient().setQueryData(key, status());
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ error: "Refresh failed." }, 503))
+      .mockResolvedValueOnce(
+        answer(status({ state: "committed", actual: SUMMARY })),
+      );
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <QueryProvider>
+        <BatchView batchId={BATCH_ID} onReset={vi.fn()} />
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("Refresh failed.")).toBeTruthy();
+    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Imported")).toBeTruthy();
+    expect(screen.queryByText("Refresh failed.")).toBeNull();
+  });
+
+  it("does not keep a cached batch visible when access is refused on refresh", async () => {
+    getQueryClient().setQueryData(importBatchQueryKey(BATCH_ID), status());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer({ error: "Refused." }, 403)),
+    );
+    render(
+      <QueryProvider>
+        <BatchView batchId={BATCH_ID} onReset={vi.fn()} />
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("This import was not found")).toBeTruthy();
+    expect(screen.queryByText(BATCH_ID)).toBeNull();
+    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
+  });
+
+  it("tells staff that rows after an oversized line were not checked", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            rejected: 1,
+            problem: "row_too_large_remaining_rows_unchecked",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText(/later rows were not checked/i)).toBeVisible();
   });
 
   it("shows a refused import and reads the batch again", async () => {

@@ -193,7 +193,7 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
   );
 }
 
-function BatchView({
+export function BatchView({
   batchId,
   onReset,
 }: {
