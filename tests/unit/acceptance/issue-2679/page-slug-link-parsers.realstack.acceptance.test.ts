@@ -117,6 +117,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each([...NON_PAGE_FIRST_SEGMENTS].sort())(
       "%s, which the TypeScript parser refuses, is refused on create, update and historical version restore at the slug field",
       async (slug) => {
+        expect.assertions(3);
         await refusedAtTheSlug(slug);
       },
     );
@@ -138,6 +139,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
+      expect.hasAssertions();
+
       for (const slug of databaseRefuses) {
         await refusedAtTheSlug(slug);
       }

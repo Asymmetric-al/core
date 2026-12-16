@@ -144,7 +144,9 @@ export function migrateSteps(): WorkflowStep[] {
 }
 
 /** Remove Bash backslash-newline continuations without inserting separators. */
-function normalizeRunLine(run: unknown): string {
+function normalizeRunLine(
+  run: WorkflowStep["run"] | boolean | number | null,
+): string {
   return String(run ?? "")
     .replaceAll(/\\\r?\n/g, "")
     .trim();

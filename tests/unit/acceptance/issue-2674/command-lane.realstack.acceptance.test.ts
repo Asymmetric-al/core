@@ -22,6 +22,7 @@
  * Each derived list must be non-empty where WP1 ships an entry, and every
  * other function in the schema must refuse a signed-in caller, as before.
  */
+import { isObject } from "../../helpers/workflow-values";
 import {
   readColumn,
   readInteger,
@@ -112,19 +113,24 @@ function byConvention(rows: LaneRow[], schema: "tenant_guard" | "platform") {
 
   expect(pre.failures).toEqual([]);
 
-  return rows
-    .filter(
-      (row) =>
-        row.owner === owner &&
-        row.definer &&
-        (pre.allowed.has(row.signature) ||
-          laneCheckProblem({
-            schema,
-            language: row.language,
-            body: row.body,
-          }) === null),
-    )
-    .map((row) => row.fn);
+  return rows.flatMap((row) =>
+    row.owner === owner &&
+    row.definer &&
+    (pre.allowed.has(row.signature) ||
+      laneCheckProblem({
+        schema,
+        language: row.language,
+        body: row.body,
+      }) === null)
+      ? [row.fn]
+      : [],
+  );
+}
+
+function sqlState(error: unknown) {
+  const code = isObject(error) && "code" in error ? error.code : undefined;
+
+  return code === null || code === undefined ? undefined : readText(code);
 }
 
 const signedIn = (rows: LaneRow[]) =>
@@ -741,7 +747,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           } catch (error) {
             await db.query("rollback to savepoint s");
 
-            return (error as { code?: string }).code ?? "?";
+            return sqlState(error) ?? "?";
           }
         };
 
@@ -807,7 +813,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       } catch (error) {
         await db.query("rollback to savepoint s");
 
-        return (error as { code?: string }).code ?? "?";
+        return sqlState(error) ?? "?";
       }
     };
 
@@ -1029,7 +1035,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           value: readRow((await db.query(sql)).rows[0]).v ?? null,
         };
       } catch (error) {
-        return { code: (error as { code?: string }).code };
+        return { code: sqlState(error) };
       } finally {
         await db.query("rollback to savepoint acc2674_claims");
       }
@@ -1228,9 +1234,14 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             )
           ).u,
         ).toBe(false);
+
+        const message: unknown = expect.stringContaining(
+          "USAGE on schema authz",
+        );
+
         await expect(db.query(ASSERT())).rejects.toMatchObject({
           code: "42501",
-          message: expect.stringContaining("USAGE on schema authz"),
+          message,
         });
       }));
 
@@ -1254,9 +1265,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     ])("raises when tenant_guard lacks %s", (item, revoke) =>
       tx(async () => {
         await db.query(revoke);
+        const message: unknown = expect.stringContaining(item);
         await expect(db.query(ASSERT())).rejects.toMatchObject({
           code: "42501",
-          message: expect.stringContaining(item),
+          message,
         });
       }),
     );
@@ -1379,9 +1391,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         `/${scratch}: it has no environment marker, so it counts as not disposable`,
       );
 
-      if (scratchUrl.password) {
-        expect(r.out).not.toContain(`:${scratchUrl.password}@`);
-      }
+      const leakedPassword =
+        scratchUrl.password.length > 0 &&
+        r.out.includes(`:${scratchUrl.password}@`);
+
+      expect(leakedPassword).toBe(false);
     });
 
     it.each<[string | null, number, string]>([

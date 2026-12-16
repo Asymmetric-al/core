@@ -187,13 +187,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(DOWN);
         await db.query(DOWN);
         await expect(committed()).resolves.toBe(false);
+        const anyCount: unknown = expect.any(Number);
         await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
           ...Array.from(
             CLOSED.filter((table) => table !== "posts"),
             (relation) => ({
               relation,
-              columns: expect.any(Number),
+              columns: anyCount,
             }),
           ),
           { relation: "posts", columns: 18 },

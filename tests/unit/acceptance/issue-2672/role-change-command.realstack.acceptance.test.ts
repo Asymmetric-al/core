@@ -49,6 +49,7 @@
  * the CI `migrate` job, where it fails. Every check runs in its own
  * transaction, rolled back.
  */
+import { isObject } from "../../helpers/workflow-values";
 import {
   readColumn,
   readOptionalColumn,
@@ -123,7 +124,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       );
 
       for (const [key, [tenant, role, staffRow]] of Object.entries(roles)) {
-        const id = people[key as Person];
+        const id = readText(readColumn(people, key));
         // The sign-up trigger gives the login a donor membership in the demo
         // tenant; each person here holds a donor row in `tenant` instead.
         await db.query("insert into auth.users (id, email) values ($1, $2)", [
@@ -251,9 +252,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     } catch (error) {
       await db.query("rollback to savepoint call");
 
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
+
       return {
-        code: (error as { code?: string }).code ?? String(error),
-        message: (error as { message?: string }).message ?? null,
+        code:
+          code === null || code === undefined ? String(error) : readText(code),
+        message:
+          message === null || message === undefined ? null : readText(message),
         result: undefined,
       };
     }

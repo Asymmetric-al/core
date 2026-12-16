@@ -1,12 +1,12 @@
 /** #2406 spec r2 criteria 11-18 against the real PATCH /api/profile and
  * PATCH /api/donor/portal handlers (real zod, auth role helpers, error mapping).
- * Only getAuthContext, the admin client (an in-memory table recorder) and the
- * audit logger are faked. Modules reload per test so a handler that reads
+ * Modules reload per test so a handler that reads
  * NEXT_PUBLIC_SUPABASE_URL at import time sees each test's value (OQ9).
  * Mutants: M7 "prefix" hosts, M8 "profiles-archive"/".." cases, M9 criterion
  * 14 (writes before validating), M11 "another user's folder", M12 "another
  * tenant's folder", M13 purpose swaps, M17 "super_admin with tenant T".
  */
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isObject, isString } from "../../helpers/workflow-values";
 import { existsSync } from "node:fs";
@@ -19,8 +19,9 @@ import { DEMO } from "./harness";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined>;
 
 type Write = { table: string; op: string; values: unknown };
 
@@ -132,7 +133,13 @@ function fakeAdmin() {
         return { data: null, error: { code: "PGRST116", message: "no row" } };
       };
 
-      const q: Row = {};
+      class ProfileQuery extends SupabaseQuery<ReturnType<typeof run>> {
+        protected result() {
+          return Promise.resolve().then(run);
+        }
+      }
+
+      const q = new ProfileQuery();
 
       const chain =
         <Args extends unknown[]>(fn?: (...args: Args) => void) =>
@@ -154,13 +161,18 @@ function fakeAdmin() {
           write = { op: name, values };
         });
 
-      for (const name of "select order limit range gte gt lt lte not or filter".split(
-        " ",
-      )) {
-        q[name] = chain();
-      }
-
-      Object.assign(q, {
+      return Object.assign(q, {
+        select: chain(),
+        order: chain(),
+        limit: chain(),
+        range: chain(),
+        gte: chain(),
+        gt: chain(),
+        lt: chain(),
+        lte: chain(),
+        not: chain(),
+        or: chain(),
+        filter: chain(),
         eq: where((a, b) => a === b),
         neq: where((a, b) => a !== b),
         is: where((a, b) => a === b),
@@ -180,11 +192,7 @@ function fakeAdmin() {
         maybeSingle: chain(() => {
           mode = "maybe";
         }),
-        then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) =>
-          Promise.resolve().then(run).then(ok, fail),
       });
-
-      return q;
     },
     rpc(
       name: string,
@@ -361,17 +369,9 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => m.auth,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: async () => undefined }),
 }));
 
 const ORIGIN = "https://acc2406.supabase.co";
@@ -597,11 +597,21 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected profile request")),
+  );
   seed();
 });
 
 afterEach(() => {
+  const requests = vi.mocked(globalThis.fetch).mock.calls;
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (requests.length > 0) {
+    throw new Error("Profile fixtures must not contact live services");
+  }
 });
 
 async function accepted(route: "profile" | "donor", actor: Actor, body: Row) {
@@ -620,7 +630,8 @@ async function rejected(
   expect(r.status, JSON.stringify(r.body)).toBe(status);
   expect(r.body.error).toBeTypeOf("string");
   expect(m.writes).toEqual([]);
-  expect(m.tables).toEqual(before);
+
+  return before;
 }
 
 describe("#2406 PATCH /api/profile", () => {
@@ -630,19 +641,26 @@ describe("#2406 PATCH /api/profile", () => {
       CUSTODY_URL_D,
     );
     m.writes = [];
-    await rejected("profile", "D", { avatarUrl: own("avatars", "D") });
+
+    const before = await rejected("profile", "D", {
+      avatarUrl: own("avatars", "D"),
+    });
+
+    expect(m.tables).toEqual(before);
   });
 
   it.each(["avatars", "covers"])(
     "refuses a missionary's old %s bucket",
     async (purpose) => {
-      await rejected(
+      const before = await rejected(
         "profile",
         "M",
         purpose === "avatars"
           ? { avatarUrl: own(purpose) }
           : { coverUrl: own(purpose) },
       );
+
+      expect(m.tables).toEqual(before);
     },
   );
 
@@ -699,10 +717,12 @@ describe("#2406 PATCH /api/profile", () => {
   });
 
   it("withholds both legacy missionary image addresses before a profile write", async () => {
-    await rejected("profile", "M", {
+    const before = await rejected("profile", "M", {
       avatarUrl: own("avatars"),
       coverUrl: own("covers"),
     });
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 11: donor profile PATCH refuses legacy public profiles URLs and accepts canonical custody paths", async () => {
@@ -723,7 +743,8 @@ describe("#2406 PATCH /api/profile", () => {
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
 
-    await rejected("profile", "D", { avatarUrl: url });
+    const before = await rejected("profile", "D", { avatarUrl: url });
+    expect(m.tables).toEqual(before);
     await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
     expect(row("profiles", "id", profileId("D")).avatar_url).toBe(
       CUSTODY_URL_D,
@@ -904,25 +925,33 @@ describe("#2406 PATCH /api/profile", () => {
 
   it.each(BAD)(
     "#2406 criterion 13: %s returns 400 { error }",
-    (_l, actor, field, value) => rejected("profile", actor, { [field]: value }),
+    async (_l, actor, field, value) => {
+      const before = await rejected("profile", actor, { [field]: value });
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it.each(BAD)(
     "#2406 criterion 14: %s alongside valid other fields changes no row and makes no write (M9)",
-    (_l, actor, field, value) =>
-      rejected("profile", actor, {
+    async (_l, actor, field, value) => {
+      const before = await rejected("profile", actor, {
         firstName: "Changed",
         phone: "555-0100",
         [field]: value,
-      }),
+      });
+
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it("withholds a previously stored missionary URL even on an unrelated edit", async () => {
-    await rejected("profile", "M", {
+    const before = await rejected("profile", "M", {
       firstName: "Changed",
       avatarUrl: STORED.external,
       coverUrl: STORED.cover,
     });
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 15: resending a stored legacy-object avatar in this bucket unchanged returns 200 without rewrite", async () => {
@@ -935,18 +964,22 @@ describe("#2406 PATCH /api/profile", () => {
     ["a different external URL", "https://images.unsplash.com/photo-2?w=400"],
     ["a different legacy-object URL", `${P}/avatars/${UD}-999.webp`],
     ["another user's folder URL", `${P}/avatars/${T}/${X}/${F}`],
-  ])("#2406 criterion 15: changing to %s returns 400", (_l, value) =>
-    rejected("profile", "D", { avatarUrl: value }),
-  );
+  ])("#2406 criterion 15: changing to %s returns 400", async (_l, value) => {
+    const before = await rejected("profile", "D", { avatarUrl: value });
+    expect(m.tables).toEqual(before);
+  });
 
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: a changed non-donor URL returns 503 { error } with no write (OQ9)", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await rejected(
+
+    const before = await rejected(
       "profile",
       "SA",
       { firstName: "Changed", avatarUrl: own("avatars", "SA") },
       503,
     );
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: null still returns 200", async () => {
@@ -956,19 +989,32 @@ describe("#2406 PATCH /api/profile", () => {
   });
 
   it("#2406 criterion 17: a donor with a coverUrl gets 400 before any write", async () => {
-    await rejected("profile", "D", { coverUrl: own("covers", "D") }, 400);
+    const before = await rejected(
+      "profile",
+      "D",
+      { coverUrl: own("covers", "D") },
+      400,
+    );
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 17: a non-missionary with an invalid coverUrl gets 400 (validated before the role check)", async () => {
-    await rejected("profile", "D", {
+    const before = await rejected("profile", "D", {
       coverUrl: "https://evil.example.com/cover.webp",
     });
+
+    expect(m.tables).toEqual(before);
   });
 });
 
 describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-2678 WP5 rest: the donor is found through the account link of the profile's login, whose id is not the profile's, and that link's Party; D-18, AL-2681 fix round F2: the fake answers the read of the login's gifts without a donor, none; issue 2857 item 8: and the settled lifetime read, zero; D-18, AL-2681 PR 2b, issue 2857 item 36: which is now read by the login, donor_portal_login_lifetime; D-18, AL-2677 audit C1: the photo is saved inside update_donor_portal_profile, which hands it to set_donor_avatar, and the fake does the same)", () => {
   it("#2406 criterion 18 (c11): canonical custody path writes profiles.avatar_url and donors.avatar_url through set_donor_avatar and refuses legacy public profiles URLs", async () => {
-    await rejected("donor", "D", { avatarUrl: own("avatars", "D") });
+    const before = await rejected("donor", "D", {
+      avatarUrl: own("avatars", "D"),
+    });
+
+    expect(m.tables).toEqual(before);
     await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
     expect(row("profiles", "id", profileId("D")).avatar_url).toBe(
       CUSTODY_URL_D,
@@ -1011,13 +1057,21 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
     ["a query string", `${P}/${mineD}/${F}?x=1`],
   ])(
     "#2406 criterion 18 (c13/c14): %s returns 400 with no write",
-    (_l, value) =>
-      rejected("donor", "D", { firstName: "Changed", avatarUrl: value }),
+    async (_l, value) => {
+      const before = await rejected("donor", "D", {
+        firstName: "Changed",
+        avatarUrl: value,
+      });
+
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it("#2406 criterion 18 (c16): donor portal accepts custody attach and null clear without depending on public storage origin", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
-    await accepted("donor", "D", { avatarUrl: null });
+    const attached = await send("donor", "D", { avatarUrl: CUSTODY_URL_D });
+    expect(attached.status, JSON.stringify(attached.body)).toBe(200);
+    const cleared = await send("donor", "D", { avatarUrl: null });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
   });
 });

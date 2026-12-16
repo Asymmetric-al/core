@@ -172,11 +172,9 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const issued = invitationSchema.parse(answer.r);
-      expect(issued).toMatchObject({
-        selector: expect.any(String),
-        verifier: expect.any(String),
-        invitation_id: expect.any(String),
-      });
+      expect(issued.selector).toEqual(expect.any(String));
+      expect(issued.verifier).toEqual(expect.any(String));
+      expect(issued.invitation_id).toEqual(expect.any(String));
 
       return issued;
     }
@@ -213,11 +211,9 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const issued = invitationSchema.parse(answer.r);
-      expect(issued).toMatchObject({
-        selector: expect.any(String),
-        verifier: expect.any(String),
-        invitation_id: expect.any(String),
-      });
+      expect(issued.selector).toEqual(expect.any(String));
+      expect(issued.verifier).toEqual(expect.any(String));
+      expect(issued.invitation_id).toEqual(expect.any(String));
 
       return { party, ...issued };
     }

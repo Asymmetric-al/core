@@ -208,17 +208,15 @@ describe.skipIf(!ADMIN_URL)(
 
       const siteId = known ?? found[0]?.id ?? randomUUID();
 
-      if (known || found.length === 0) {
-        await db.query(
-          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
-          [siteId, tenant, name, !known],
-        );
-      } else {
-        await db.query("update public.sites set name = $2 where id = $1", [
-          siteId,
-          name,
-        ]);
-      }
+      await (known || found.length === 0
+        ? db.query(
+            "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
+            [siteId, tenant, name, !known],
+          )
+        : db.query("update public.sites set name = $2 where id = $1", [
+            siteId,
+            name,
+          ]));
 
       await db.query(claimSql({ host, tenant, site: siteId }));
       await db.query(

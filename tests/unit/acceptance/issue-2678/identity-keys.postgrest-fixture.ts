@@ -25,6 +25,32 @@ export const WORKERS = ["W", "V", "X"] as const;
 
 export type Person = (typeof PEOPLE)[number];
 
+function personValues(values: Partial<Record<Person, string>>) {
+  return {
+    get admin() {
+      return readResponseText(values, "admin");
+    },
+    get staffB() {
+      return readResponseText(values, "staffB");
+    },
+    get donor() {
+      return readResponseText(values, "donor");
+    },
+    get claimed() {
+      return readResponseText(values, "claimed");
+    },
+    get missionary() {
+      return readResponseText(values, "missionary");
+    },
+    get giver() {
+      return readResponseText(values, "giver");
+    },
+    get plain() {
+      return readResponseText(values, "plain");
+    },
+  } satisfies Record<Person, string>;
+}
+
 export function identityKeysFixture() {
   const TA = randomUUID();
   const TB = randomUUID();
@@ -66,9 +92,9 @@ export function identityKeysFixture() {
     mPlain: randomUUID(),
   };
 
-  const user = {} as Record<Person, string>;
-  const token = {} as Record<Person, string>;
-  const worker = {} as Record<(typeof WORKERS)[number], string>;
+  const user: Partial<Record<Person, string>> = {};
+  const token: Partial<Record<Person, string>> = {};
+  const worker: Partial<Record<(typeof WORKERS)[number], string>> = {};
 
   const assignment: Record<Person, [string, string]> = {
     admin: [TA, ids.mAdmin],
@@ -457,9 +483,19 @@ export function identityKeysFixture() {
     TA,
     TB,
     ids,
-    user,
-    token,
-    worker,
+    user: personValues(user),
+    token: personValues(token),
+    worker: {
+      get W() {
+        return readResponseText(worker, "W");
+      },
+      get V() {
+        return readResponseText(worker, "V");
+      },
+      get X() {
+        return readResponseText(worker, "X");
+      },
+    } satisfies Record<(typeof WORKERS)[number], string>,
     assignment,
     api,
     as,

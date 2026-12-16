@@ -694,13 +694,15 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(policySql);
-          let caught: unknown = null;
+          let rejection: { reason: unknown } | null = null;
 
           try {
             await db.query(postAssertBlock);
           } catch (error) {
-            caught = error;
+            rejection = { reason: error };
           }
+
+          const caught = rejection === null ? null : rejection.reason;
 
           expect(caught, label).not.toBeNull();
           expect(

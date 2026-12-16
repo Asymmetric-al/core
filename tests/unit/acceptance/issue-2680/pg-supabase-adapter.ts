@@ -215,8 +215,13 @@ export function createRealPgSupabaseClient(
 
       return chain;
     },
-    rpc: async (name: string, params: Record<string, unknown> = {}) => {
+    rpc: async (name: string, params: unknown = {}) => {
       const safeName = assertIdent(name);
+
+      if (!isRecord(params)) {
+        throw new TypeError("Expected named PostgreSQL RPC arguments");
+      }
+
       const entries = Object.entries(params);
 
       const argsSql = entries

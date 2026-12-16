@@ -11,6 +11,7 @@ import {
   readStrings,
   readText,
 } from "../../../fixtures/pg-results";
+import { isObject, isString } from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -82,16 +83,25 @@ export type Snapshot = { policies: Policy[]; buckets: Row[] };
 /** Actors: tenants T/T2; U donor and M missionary in T; X in T2; S super
  * admin without tenant; S2 super admin in T; N has auth.users but no profile;
  * Z (addendum 1) donor whose profiles.tenant_id is NULL. */
-const ACTORS = "T T2 U M X S S2 N Z".split(" ");
+function actorIds() {
+  return {
+    T: randomUUID(),
+    T2: randomUUID(),
+    U: randomUUID(),
+    M: randomUUID(),
+    X: randomUUID(),
+    S: randomUUID(),
+    S2: randomUUID(),
+    N: randomUUID(),
+    Z: randomUUID(),
+  };
+}
 
 export class Stack {
   readonly database = `acc2406_${randomUUID().replaceAll("-", "")}`;
-  readonly ids: Record<string, string> = Object.fromEntries(
-    ACTORS.map((k) => [k, randomUUID()]),
-  );
-  readonly profiles: Record<string, string> = Object.fromEntries(
-    ACTORS.map((k) => [k, randomUUID()]),
-  );
+  readonly ids: Record<string, string> & ReturnType<typeof actorIds> =
+    actorIds();
+  readonly profiles: Record<string, string> = actorIds();
   readonly hosted: boolean;
   readonly admin: pg.Client;
   readonly db: pg.Client;
@@ -308,7 +318,7 @@ export class Stack {
     const id = this.ids;
     const p = this.profiles;
 
-    const users = ACTORS.flatMap((k) =>
+    const users = Object.keys(id).flatMap((k) =>
       k.startsWith("T") ? [] : [id[k], p[k]],
     );
 
@@ -327,11 +337,11 @@ export class Stack {
     }
 
     const roles: [string, string | null, string][] = [
-      ["U", id.T!, "donor"],
-      ["M", id.T!, "missionary"],
-      ["X", id.T2!, "donor"],
+      ["U", id.T, "donor"],
+      ["M", id.T, "missionary"],
+      ["X", id.T2, "donor"],
       ["S", null, "super_admin"],
-      ["S2", id.T!, "super_admin"],
+      ["S2", id.T, "super_admin"],
       ["Z", null, "donor"],
     ];
 
@@ -395,8 +405,15 @@ export class Stack {
         "rollback to savepoint actor; release savepoint actor",
       );
 
+      const sqlState =
+        isObject(error) && "code" in error ? error.code : undefined;
+
+      if (sqlState !== null && sqlState !== undefined && !isString(sqlState)) {
+        throw error;
+      }
+
       return {
-        code: (error as { code?: string }).code ?? "error",
+        code: sqlState ?? "error",
         rows: [],
         count: 0,
       };

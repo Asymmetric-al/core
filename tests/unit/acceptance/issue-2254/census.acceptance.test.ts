@@ -34,98 +34,137 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { z } from "zod";
+import * as gate from "../../../../scripts/verify/field-policy-census.mjs";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { FP, MIGRATIONS, NEW_ROWS, ROOT, migrationFile } from "./harness";
 import { NEW_ROWS as V3_ROWS } from "../issue-2256/harness";
 
-type Row = Record<string, unknown>;
+const policy = z.looseObject({
+  visible: z.boolean(),
+  editable: z.boolean(),
+  exportable: z.boolean(),
+});
 
-type Manifest = {
-  record_types: Record<string, Record<string, Record<string, unknown>>>;
-  derived_record_types: Record<string, Record<string, Record<string, unknown>>>;
-};
+const sourceColumn = z.looseObject({
+  name: z.string(),
+  type: z.string(),
+  nullable: z.boolean(),
+  category: z.string(),
+  policies: z.record(z.string(), policy),
+});
 
-type Catalog = {
-  relations: string[];
-  columns: Row[];
-  reserved_present: string[];
-  rows: Row[];
-  anon_readable: Row[];
-};
+const censusSource = z.looseObject({
+  surfaces: z.array(z.string()),
+  relations: z.array(
+    z.looseObject({
+      record_type: z.string(),
+      disposition: z.string(),
+      columns: z.array(z.unknown()),
+    }),
+  ),
+});
 
-type Gate = {
-  loadManifest: (root?: string) => Manifest;
-  manifestProblems: (m: Manifest, options?: { root?: string }) => string[];
-  catalogProblems: (m: Manifest, c: Catalog) => string[];
-};
+const manifestSource = z.looseObject({
+  record_types: z.record(z.string(), z.record(z.string(), z.looseObject({}))),
+  derived_record_types: z.record(
+    z.string(),
+    z.record(z.string(), z.looseObject({})),
+  ),
+});
+
+type Manifest = z.infer<typeof manifestSource>;
+
+type PolicyRow = Pick<(typeof NEW_ROWS)[number], "record_type" | "field_key">;
+
+type Catalog = ReturnType<typeof oracle>;
 
 const temps: string[] = [];
-let gate: Gate;
-
-beforeAll(async () => {
-  gate = (await import(
-    pathToFileURL(path.join(ROOT, "scripts/verify/field-policy-census.mjs"))
-      .href
-  )) as Gate;
-});
 
 afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
+function readSource<T>(file: string, schema: z.ZodType<T>) {
+  const source: unknown = JSON.parse(readFileSync(file, "utf-8"));
 
-const isWorkerId = (r: Row) =>
+  return schema.parse(source);
+}
+
+const isWorkerId = (r: PolicyRow) =>
   r.record_type === "missionaries" && r.field_key === "id";
 
-const isWorkerSocialLinks = (r: Row) =>
+const isWorkerSocialLinks = (r: PolicyRow) =>
   r.record_type === "missionaries" && r.field_key === "social_links";
 
 /** Oracle DB: live columns + v1 column + In 4 rows + #2256 v3 rows, with the spec's column shapes. */
-function oracle(): Catalog {
-  const census = json(path.join(ROOT, FP, "census-v1.json"));
-  const v1 = json(path.join(ROOT, FP, "repository-supplement-v1.json")).column;
+function oracle() {
+  const census = readSource(
+    path.join(ROOT, FP, "census-v1.json"),
+    censusSource,
+  );
+
+  const v1 = readSource(
+    path.join(ROOT, FP, "repository-supplement-v1.json"),
+    z.looseObject({
+      column: sourceColumn.extend({ recordType: z.string() }),
+    }),
+  ).column;
 
   const live = census.relations
-    .filter((r: { disposition: string }) => r.disposition === "present")
-    .flatMap((r: { record_type: string; columns: Row[] }) =>
-      r.columns.map((c) => ({ recordType: r.record_type, ...c })),
+    .filter((r) => r.disposition === "present")
+    .flatMap((r) =>
+      z
+        .array(sourceColumn)
+        .parse(r.columns)
+        .map((c) => ({ recordType: r.record_type, ...c })),
     );
 
   const rows = [
-    ...[...live, v1].flatMap((c: Row) =>
-      census.surfaces.map((surface: string) => ({
-        record_type: c.recordType,
-        field_key: c.name,
-        surface,
-        tenant_id: null,
-        ...(c.policies as Record<string, Row>)[surface],
-        sensitivity_category: c.category,
-      })),
+    ...[...live, v1].flatMap((c) =>
+      census.surfaces.map((surface) => {
+        const flags = c.policies[surface];
+
+        if (!flags) {
+          throw new TypeError(
+            `Missing ${c.recordType}.${c.name} policy for ${surface}`,
+          );
+        }
+
+        return {
+          record_type: c.recordType,
+          field_key: c.name,
+          surface,
+          tenant_id: null,
+          ...flags,
+          sensitivity_category: c.category,
+        };
+      }),
     ),
     ...[...NEW_ROWS, ...V3_ROWS].map((r) => ({ ...r })),
-  ].map((r: Row) =>
-    isWorkerId(r)
-      ? {
-          ...r,
-          visible: r.visible === true || r.surface === "public",
-          sensitivity_category: "public",
-        }
-      : isWorkerSocialLinks(r)
-        ? {
-            ...r,
-            visible:
-              r.surface === "mission_control" || r.surface === "missionary",
-            editable:
-              r.surface === "mission_control" || r.surface === "missionary",
-            exportable: false,
-            sensitivity_category: "contact",
-          }
-        : r,
-  );
+  ].map((r) => {
+    if (isWorkerId(r)) {
+      return {
+        ...r,
+        visible: r.visible || r.surface === "public",
+        sensitivity_category: "public",
+      };
+    }
+
+    if (isWorkerSocialLinks(r)) {
+      return {
+        ...r,
+        visible: r.surface === "mission_control" || r.surface === "missionary",
+        editable: r.surface === "mission_control" || r.surface === "missionary",
+        exportable: false,
+        sensitivity_category: "contact",
+      };
+    }
+
+    return r;
+  });
 
   const column = (
     record_type: string,
@@ -144,16 +183,16 @@ function oracle(): Catalog {
   });
 
   const columns = [
-    ...live.map((c: Row) =>
+    ...live.map((c) =>
       column(
-        String(c.recordType),
-        String(c.name),
-        String(c.type),
+        c.recordType,
+        c.name,
+        c.type,
         (c.recordType === "missionaries" && c.name === "tenant_id") ||
           (c.recordType === "profiles" && c.name === "user_id") ||
           (c.recordType === "donations" && c.name === "tenant_id")
           ? false
-          : Boolean(c.nullable),
+          : c.nullable,
       ),
     ),
     column(
@@ -192,23 +231,21 @@ type Mutate = (dir: string, m: Manifest, db: Catalog) => void;
 /** Keeps, on both sides, only the columns both the manifest and the oracle classify. */
 function align(m: Manifest, db: Catalog) {
   m.derived_record_types = {};
-  const key = (t: unknown, c: unknown) => `${t}.${c}`;
+  const key = (t: string, c: string) => `${t}.${c}`;
 
   const inOracle = new Set(
     db.columns.map((c) => key(c.record_type, c.field_key)),
   );
 
-  for (const [t, columns] of Object.entries(m.record_types)) {
-    for (const c of Object.keys(columns)) {
-      if (!inOracle.has(key(t, c))) {
-        delete columns[c];
-      }
-    }
+  m.record_types = Object.fromEntries(
+    Object.entries(m.record_types).flatMap(([t, columns]) => {
+      const shared = Object.entries(columns).filter(([c]) =>
+        inOracle.has(key(t, c)),
+      );
 
-    if (!Object.keys(columns).length) {
-      delete m.record_types[t];
-    }
-  }
+      return shared.length ? [[t, Object.fromEntries(shared)] as const] : [];
+    }),
+  );
 
   const inManifest = new Set(
     Object.entries(m.record_types).flatMap(([t, columns]) =>
@@ -222,9 +259,7 @@ function align(m: Manifest, db: Catalog) {
   db.rows = db.rows.filter((r) =>
     inManifest.has(key(r.record_type, r.field_key)),
   );
-  db.relations = [
-    ...new Set(db.columns.map((c) => String(c.record_type))),
-  ].sort();
+  db.relations = [...new Set(db.columns.map((c) => c.record_type))].sort();
 }
 
 /** Runs the gate's checks on a temp copy of the files it reads. */
@@ -236,14 +271,19 @@ function runGate(mutate: Mutate = () => {}) {
     cpSync(path.join(ROOT, rel), path.join(dir, rel), { recursive: true });
   }
 
-  const manifest = structuredClone(gate.loadManifest(ROOT));
+  const manifest = manifestSource.parse(
+    structuredClone(gate.loadManifest(ROOT)),
+  );
+
   const db = oracle();
   align(manifest, db);
   mutate(dir, manifest, db);
 
+  const problems = z.array(z.string());
+
   return [
-    ...gate.manifestProblems(manifest, { root: dir }),
-    ...gate.catalogProblems(manifest, db),
+    ...problems.parse(gate.manifestProblems(manifest, { root: dir })),
+    ...problems.parse(gate.catalogProblems(manifest, db)),
   ];
 }
 
@@ -276,25 +316,43 @@ describe("#2254 criterion 9: field-policy gate", () => {
     [
       "one database flag flipped",
       (_d, _m, db) => {
-        db.rows.find(
+        const row = db.rows.find(
           (r) =>
             r.field_key === "email_verified_at" && r.surface === "missionary",
-        )!.visible = true;
+        );
+
+        if (!row) {
+          throw new Error("Missing missionary email_verified_at policy");
+        }
+
+        row.visible = true;
       },
       "ROW_DRIFT donors|email_verified_at|missionary|",
     ],
     [
       "one v2 manifest flag flipped",
       (_d, m) => {
-        m.record_types.donors!.email_normalized!.mission_control = "v-x";
+        const field = m.record_types.donors?.email_normalized;
+
+        if (!field) {
+          throw new Error("Missing email_normalized classification");
+        }
+
+        field.mission_control = "v-x";
       },
       "ROW_DRIFT donors|email_normalized|mission_control|",
     ],
     [
       "the v2 classification removed from the manifest",
       (_d, m) => {
-        delete m.record_types.donors!.email_normalized;
-        delete m.record_types.donors!.email_verified_at;
+        const donors = m.record_types.donors;
+
+        if (!donors) {
+          throw new Error("Missing donors classification");
+        }
+
+        delete donors.email_normalized;
+        delete donors.email_verified_at;
       },
       "UNCLASSIFIED donors.email_normalized",
     ],

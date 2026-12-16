@@ -2,6 +2,7 @@ import { readColumn, readInteger } from "../../../fixtures/pg-results";
 import { randomInt, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type * as ServerClient from "../../../../packages/database/supabase/server";
@@ -25,6 +26,7 @@ test.runIf(REQUIRED && !READY)(
 
 const jar = vi.hoisted(() => ({ current: new Map<string, string>() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Sign-in and recovery need a fresh cookie jar per browser outside a Next request.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -76,15 +78,6 @@ describe.skipIf(!READY)(
       await db.connect();
     });
 
-    afterAll(async () => {
-      for (const id of created) {
-        await adminDelete(id);
-      }
-
-      await db?.end();
-      vi.unstubAllEnvs();
-    });
-
     const service = {
       apikey: SERVICE,
       Authorization: `Bearer ${SERVICE}`,
@@ -103,7 +96,11 @@ describe.skipIf(!READY)(
       });
 
       expect(response.status, "create a login").toBe(200);
-      const { id } = (await response.json()) as { id: string };
+
+      const { id } = z
+        .looseObject({ id: z.string() })
+        .parse(await response.json());
+
       created.push(id);
 
       return id;
@@ -115,6 +112,15 @@ describe.skipIf(!READY)(
         headers: service,
       });
     }
+
+    afterAll(async () => {
+      for (const id of created) {
+        await adminDelete(id);
+      }
+
+      await db?.end();
+      vi.unstubAllEnvs();
+    });
 
     function post(handler: Handler, path: string, body: unknown, from: string) {
       return handler(
@@ -161,6 +167,31 @@ describe.skipIf(!READY)(
       return readInteger(readColumn(rows[0], "n"));
     }
 
+    async function countingPasswordGrants<T>(
+      work: () => Promise<T>,
+    ): Promise<{ result: T; grants: number }> {
+      const realFetch = globalThis.fetch;
+      let grants = 0;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+
+        if (
+          url.includes("/auth/v1/token") &&
+          url.includes("grant_type=password")
+        ) {
+          grants += 1;
+        }
+
+        return realFetch(input, init);
+      });
+
+      try {
+        return { result: await work(), grants };
+      } finally {
+        vi.stubGlobal("fetch", realFetch);
+      }
+    }
+
     it("keys an account by the installed provider's own normalisation: it folds ASCII case, and it refuses an address with a non-ASCII capital, which then answers as an unknown one", async () => {
       const spelled = `N4-Mixed-${nonce()}@Example.TEST`;
 
@@ -175,7 +206,11 @@ describe.skipIf(!READY)(
       });
 
       expect(create.status).toBe(200);
-      const stored = (await create.json()) as { id: string; email: string };
+
+      const stored = z
+        .looseObject({ id: z.string(), email: z.string() })
+        .parse(await create.json());
+
       created.push(stored.id);
       expect(stored.email).toBe(spelled.toLowerCase());
 
@@ -304,31 +339,6 @@ describe.skipIf(!READY)(
       expect((await tryPassword(person, PASSWORD, address())).status).toBe(200);
     });
 
-    async function countingPasswordGrants<T>(
-      work: () => Promise<T>,
-    ): Promise<{ result: T; grants: number }> {
-      const realFetch = globalThis.fetch;
-      let grants = 0;
-      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = input instanceof Request ? input.url : String(input);
-
-        if (
-          url.includes("/auth/v1/token") &&
-          url.includes("grant_type=password")
-        ) {
-          grants += 1;
-        }
-
-        return realFetch(input, init);
-      });
-
-      try {
-        return { result: await work(), grants };
-      } finally {
-        vi.stubGlobal("fetch", realFetch);
-      }
-    }
-
     it("never sends more than ten guesses at one account to the provider, however many arrive at once", async () => {
       const target = `n4-burst-${nonce()}@example.test`;
       await adminCreate(target);
@@ -420,9 +430,9 @@ describe.skipIf(!READY)(
 
       expect(grant.status).toBe(200);
 
-      const { access_token: signedIn } = (await grant.json()) as {
-        access_token: string;
-      };
+      const { access_token: signedIn } = z
+        .looseObject({ access_token: z.string() })
+        .parse(await grant.json());
 
       const calls = [
         [
@@ -470,7 +480,10 @@ describe.skipIf(!READY)(
             body: JSON.stringify(body),
           });
 
-          const refusal = (await response.json()) as { code?: string };
+          const refusal = z
+            .looseObject({ code: z.string().optional() })
+            .parse(await response.json());
+
           expect([response.status, refusal.code], `${caller}: ${name}`).toEqual(
             [refused, "42501"],
           );
@@ -604,20 +617,28 @@ describe.skipIf(!READY)(
           `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
         );
 
-        const { messages } = (await search.json()) as {
-          messages?: { ID: string }[];
-        };
+        const { messages } = z
+          .looseObject({
+            messages: z.array(z.looseObject({ ID: z.string() })).nullish(),
+          })
+          .parse(await search.json());
 
         const id = messages?.[0]?.ID;
 
         if (id) {
-          const message = (await (
-            await fetch(`${MAIL_URL}/api/v1/message/${id}`)
-          ).json()) as { HTML?: string; Text?: string };
+          const message = z
+            .looseObject({
+              HTML: z.string().nullish(),
+              Text: z.string().nullish(),
+            })
+            .parse(
+              await (await fetch(`${MAIL_URL}/api/v1/message/${id}`)).json(),
+            );
 
-          const href = `${message.HTML ?? ""}\n${message.Text ?? ""}`.match(
-            /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/,
-          )?.[0];
+          const href =
+            /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/.exec(
+              `${message.HTML ?? ""}\n${message.Text ?? ""}`,
+            )?.[0];
 
           if (href) {
             return href.replaceAll("&amp;", "&");
@@ -663,7 +684,8 @@ describe.skipIf(!READY)(
 
       expect(code).toBeTruthy();
       expect(
-        (await supabase.auth.exchangeCodeForSession(code!)).error,
+        (await supabase.auth.exchangeCodeForSession(z.string().parse(code)))
+          .error,
       ).toBeNull();
 
       const saved = await post(

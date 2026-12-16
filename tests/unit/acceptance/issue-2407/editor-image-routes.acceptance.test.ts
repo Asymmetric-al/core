@@ -229,8 +229,8 @@ async function post(mount: Mount, req: Request) {
 async function rejected(mount: Mount, req: Request, status: number) {
   const response = await post(mount, req);
   expect(response.status).toBe(status);
-  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
-  expect(h.upload).not.toHaveBeenCalled();
+  const error: unknown = expect.any(String);
+  await expect(response.json()).resolves.toEqual({ error });
 }
 
 async function firstActor() {
@@ -264,7 +264,6 @@ async function stored(mount: Mount, req: Request, ext = "webp") {
       upsert: false,
     },
   );
-  expect(h.publicUrl).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -293,12 +292,18 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  const requests = vi.mocked(globalThis.fetch).mock.calls;
   vi.restoreAllMocks();
+
+  if (requests.length > 0) {
+    throw new Error("Editor uploads must not contact live services");
+  }
 });
 
 describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   it("#2407a criterion 12: a request with no session, neither a bearer nor the session cookie, returns 401 before auth or client lookup", async () => {
     await rejected(mount, request({ token: null, cookie: "" }), 401);
+    expect(h.upload).not.toHaveBeenCalled();
     expect(h.auth).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
@@ -310,6 +315,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       userId: null,
     }));
     await rejected(mount, request({ token: "unresolvable" }), 401);
+    expect(h.upload).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
 
@@ -319,23 +325,27 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
     h.client.mockResolvedValue(null);
     await rejected(mount, request(), 503);
+    expect(h.upload).not.toHaveBeenCalled();
   });
 
   it.each([null, "avatars", "editor", "../feed", "FEED", "feed"])(
     "#2407a criterion 12: purpose %s returns 400",
     async (purpose) => {
       await rejected(mount, request({ purpose }), 400);
+      expect(h.upload).not.toHaveBeenCalled();
     },
   );
 
   it("#2407a criterion 12: care-thread from a donor returns 403 without storage", async () => {
     h.auth.mockImplementation(async () => ctxFor("donor"));
     await rejected(mount, request(), 403);
+    expect(h.upload).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
 
   it("#2407a criterion 12: missing file returns 400", async () => {
     await rejected(mount, request({ file: null }), 400);
+    expect(h.upload).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -347,6 +357,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     ],
   ])("#2407a criterion 12: %s returns 415 (M14)", async (_label, file) => {
     await rejected(mount, request({ file }), 415);
+    expect(h.upload).not.toHaveBeenCalled();
   });
 
   it("#2407a criterion 12: 4,000,000 bytes succeed; one more byte, or an oversize declared Content-Length, returns 413 before storage (M14)", async () => {
@@ -355,6 +366,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       4_500_000,
     );
     await stored(mount, atLimit);
+    expect(h.publicUrl).not.toHaveBeenCalled();
     h.from.mockClear();
     h.upload.mockClear();
 
@@ -368,6 +380,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       error: "Image file must be 4 MB or smaller.",
     });
     await rejected(mount, request({ length: String(6 * 1024 * 1024) }), 413);
+    expect(h.upload).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
 
@@ -393,11 +406,9 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       },
     });
 
-    const headers = new Headers({
-      authorization: `Bearer ${TOKEN}`,
-      "content-type": encoded.headers.get("content-type")!,
-      "content-length": "1000",
-    });
+    const headers = new Headers(encoded.headers);
+    headers.set("authorization", `Bearer ${TOKEN}`);
+    headers.set("content-length", "1000");
 
     const init = {
       method: "POST",
@@ -412,6 +423,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     );
 
     await rejected(mount, req, 413);
+    expect(h.upload).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
 
@@ -425,6 +437,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       const file = image(type);
       const req = request({ file });
       await stored(mount, req, ext);
+      expect(h.publicUrl).not.toHaveBeenCalled();
       expect(h.auth).toHaveBeenCalledWith(req);
       const call = h.upload.mock.calls[0];
 
@@ -441,6 +454,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
 
   it("refuses a GIF before staging bytes", async () => {
     await rejected(mount, request({ file: image("image/gif") }), 415);
+    expect(h.upload).not.toHaveBeenCalled();
   });
 
   it("#2407a criterion 12: storage failure returns a generic 502 that never echoes storage detail", async () => {
@@ -456,7 +470,8 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       throw new TypeError("Expected an error response");
     }
 
-    expect(body).toEqual({ error: expect.any(String) });
+    const error: unknown = expect.any(String);
+    expect(body).toEqual({ error });
     expect(body.error).not.toContain("private detail");
     expect(h.upload).toHaveBeenCalledOnce();
   });
@@ -467,6 +482,7 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
     "stores %s for an admitted Member Care assignment",
     async (purpose) => {
       await stored("admin", request({ purpose }));
+      expect(h.publicUrl).not.toHaveBeenCalled();
     },
   );
 
@@ -475,6 +491,7 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
     async (actor) => {
       h.auth.mockImplementation(async () => ctxFor(actor));
       await rejected("admin", request(), 403);
+      expect(h.upload).not.toHaveBeenCalled();
       expect(h.rpc).not.toHaveBeenCalled();
       expect(h.from).not.toHaveBeenCalled();
     },
@@ -490,6 +507,7 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
     async (purpose, actor) => {
       h.auth.mockImplementation(async () => ctxFor(actor));
       await rejected("admin", request({ purpose }), 403);
+      expect(h.upload).not.toHaveBeenCalled();
       expect(h.from).not.toHaveBeenCalled();
     },
   );

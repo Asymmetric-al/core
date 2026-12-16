@@ -171,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           order by p.pronargs`,
       );
 
-      const shape = {
+      const privileges = {
         owner: "postgres",
         definer: false,
         config: ["search_path=public"],
@@ -181,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toEqual([
         {
           args: "p_tenant_id uuid, p_staged_gift_id uuid, p_allocations jsonb, p_expected_status text",
-          ...shape,
+          ...privileges,
         },
       ]);
     });
@@ -203,7 +203,8 @@ describe.skipIf(!ADMIN_URL)(
             `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
             [fixture.tenantId, fixture.giftId, JSON.stringify(NEW_SPLIT)],
           )
-          .then(() => "ok", refusalCode);
+          .then(() => "ok")
+          .catch(refusalCode);
 
         await db.query("rollback to savepoint dropped");
         expect(code).toBe("42883");
@@ -276,7 +277,8 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(NEW_SPLIT),
             "needs_review",
           ])
-          .then(() => null, refusalCode);
+          .then(() => null)
+          .catch(refusalCode);
 
         // The call waits on the refund's row lock.
         await expect

@@ -10,6 +10,7 @@
  * read (`HOSTED_DEFAULTS`; WP1.6). Lock and statement timeouts make a lock wait fail fast;
  * DROP DATABASE ... WITH (FORCE) cleans up.
  */
+import { isObject } from "../../helpers/workflow-values";
 import { readRows } from "../../../fixtures/pg-results";
 import { z } from "zod";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -19,8 +20,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
+import type { QueryResult } from "pg";
 
-export const ROOT = path.resolve(__dirname, "../../../..");
+export const ROOT = path.resolve(import.meta.dirname, "../../../..");
 export const MIG = "supabase/migrations";
 export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 
@@ -229,6 +231,14 @@ export const read = (file: string) =>
 
 type Row = ReturnType<typeof readRows>[number];
 
+function replayRows(result: QueryResult | QueryResult[]): Row[] {
+  if (Array.isArray(result)) {
+    return result.flatMap((statement) => readRows(statement.rows));
+  }
+
+  return readRows(result.rows);
+}
+
 function psql(url: string, args: string[]): Promise<number | null> {
   const { connection, env } = psqlConnection(url);
 
@@ -347,7 +357,9 @@ export class Replay {
   }
 
   async rows(sql: string, params: unknown[] = []) {
-    return readRows((await (await this.db()).query(sql, params)).rows);
+    const client = await this.db();
+
+    return replayRows(await client.query(sql, params));
   }
 
   async disconnect() {
@@ -392,9 +404,17 @@ export class Replay {
       );
       const r = await db.query(sql);
 
-      return { code: null, rows: readRows(r.rows) };
+      return { code: null, rows: replayRows(r) };
     } catch (error) {
-      return { code: (error as { code?: string }).code ?? "error", rows: [] };
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      return {
+        code:
+          code === null || code === undefined
+            ? "error"
+            : z.string().parse(code),
+        rows: [],
+      };
     } finally {
       await db.query("rollback");
     }

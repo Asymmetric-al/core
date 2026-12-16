@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -35,36 +34,27 @@ const anon = process.env.WP5_IDENTITY_IT_ANON_KEY;
 const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 
-const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
-  auth: null,
-}));
+let currentAuth: AuthModule.AuthContext | null = null;
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
+  getAuthContext: async () => currentAuth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
 });
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const PEOPLE = ["C", "R", "E", "S", "ST"] as const;
 
@@ -196,7 +186,7 @@ const as = (who: Person, role: "missionary" | "staff" | "donor") => {
   currentWho = who;
   const userId = readResponseText(user, who);
 
-  s.auth = {
+  currentAuth = {
     userId,
     profileId: userId,
     email: null,

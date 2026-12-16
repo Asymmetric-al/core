@@ -426,7 +426,7 @@ describe("analyzeSelfHostedForkSafety", () => {
     (_label, ifExpr) => {
       const report = analyzeSelfHostedForkSafety({
         "runs-on": PROXMOX,
-        ...(ifExpr === undefined ? {} : { if: ifExpr }),
+        ...(ifExpr === undefined ? undefined : { if: ifExpr }),
         steps: [{ run: "echo hi" }],
       });
 
@@ -517,11 +517,15 @@ describe("isSelfHostedRunsOn with the GitHub-hosted fallback", () => {
 });
 
 describe("CI_RUNNER_FALLBACK uses GitHub's case-insensitive string equality", () => {
-  const sameRepo = EVENT_SCENARIOS.find((scenario) => !scenario.fork)!;
+  const sameRepo = EVENT_SCENARIOS.find((scenario) => !scenario.fork);
 
   const withFallback = (value: string) => {
+    if (sameRepo === undefined) {
+      throw new Error("Expected a same-repository scenario");
+    }
+
     const ctx = scenarioContext(sameRepo, {});
-    (ctx.contexts.vars as Record<string, string>).CI_RUNNER_FALLBACK = value;
+    ctx.contexts.vars = { CI_RUNNER_FALLBACK: value };
 
     return ctx;
   };

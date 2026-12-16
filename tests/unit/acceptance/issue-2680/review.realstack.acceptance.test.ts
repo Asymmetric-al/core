@@ -232,11 +232,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, caller] of callers) {
           for (const sql of commands) {
             const r = await act(caller, sql);
-            expect(r.code, `${label}: ${sql}: ${r.message}`).toBe("42501");
 
-            if (openingPasses.has(caller)) {
-              expect(r.message, label).toBe(NO_AUTHORITY);
-            }
+            const expected = openingPasses.has(caller)
+              ? { code: "42501", message: NO_AUTHORITY }
+              : { code: "42501" };
+
+            expect(r, `${label}: ${sql}: ${r.message}`).toMatchObject(expected);
           }
         }
 

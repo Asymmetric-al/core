@@ -1,4 +1,8 @@
-import { readRequiredRow, readText } from "../../../fixtures/pg-results";
+import {
+  readInteger,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -400,7 +404,7 @@ async function statuses(replay: Replay, seeded: Seeded) {
 
       return [
         key,
-        `${String(r.status)}:${String(r.withdrawal_cause ?? "-")}:${String(r.rev)}`,
+        `${readText(r.status)}:${readText(r.withdrawal_cause ?? "-")}:${readInteger(r.rev)}`,
       ];
     }),
   );
@@ -627,9 +631,12 @@ describe.skipIf(!ADMIN_URL)(
         const state = await seed(unreadable);
         const db = await unreadable.db();
         await db.query("DROP TABLE cms.pages");
-        await expect(db.query(sql)).rejects.toMatchObject({
-          message: expect.stringMatching(/wp7_3b_screening_sources_unreadable/),
-        });
+
+        const message: unknown = expect.stringMatching(
+          /wp7_3b_screening_sources_unreadable/,
+        );
+
+        await expect(db.query(sql)).rejects.toMatchObject({ message });
         await db.query("rollback").catch(() => undefined);
         expect((await statuses(unreadable, state)).state7).toBe("live:-:1");
       } finally {

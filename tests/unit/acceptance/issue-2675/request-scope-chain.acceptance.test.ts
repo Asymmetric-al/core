@@ -26,6 +26,7 @@ import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The operator check needs an empty Next.js cookie store in Vitest. Ambient headers must fail so the resolver uses only the API request.
 vi.mock("next/headers", () => ({
   // The session client reads the request's Supabase session cookies; this
   // caller has none, so its Data API requests go out with the anon key.
@@ -47,10 +48,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     ),
     error: null,
   }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
 }));
 
 const SUPABASE_URL = "https://example.supabase.co";
@@ -75,16 +72,19 @@ const IN_SECOND: E2EAuthMembership = {
 
 /** Every request that left for Supabase's Data API, with its headers. */
 let sessionRows: E2EAuthMembership[] = [];
+const unexpected: string[] = [];
 const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
   vi.stubEnv("E2E_AUTH_BYPASS", "true");
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
   vi.stubEnv("E2E_AUTH_SECRET", "request-scope-chain-secret");
   vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
   dataApi.length = 0;
+  unexpected.length = 0;
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -94,10 +94,21 @@ beforeEach(() => {
         init.headers ?? (input instanceof Request ? input.headers : undefined),
       );
 
-      if (headers.get("authorization") === "Bearer verified-unit-session") {
-        const path = new URL(url).pathname;
+      const target = new URL(url);
+      const path = target.pathname;
 
-        if (path === "/auth/v1/user") {
+      const method =
+        init.method ?? (input instanceof Request ? input.method : "GET");
+
+      const bearer =
+        headers.get("authorization") === "Bearer verified-unit-session";
+
+      const project =
+        target.origin === SUPABASE_URL &&
+        headers.get("apikey") === "example-anon-key";
+
+      if (project && bearer) {
+        if (method === "GET" && path === "/auth/v1/user") {
           return Response.json({
             id: USER,
             aud: "authenticated",
@@ -105,11 +116,19 @@ beforeEach(() => {
           });
         }
 
-        if (path === "/rest/v1/profiles") {
+        if (
+          method === "GET" &&
+          path === "/rest/v1/profiles" &&
+          target.searchParams.get("user_id") === `eq.${USER}` &&
+          target.searchParams.get("select") === "id"
+        ) {
           return Response.json({ id: USER });
         }
 
-        if (path === "/rest/v1/rpc/current_user_assignments") {
+        if (
+          method === "POST" &&
+          path === "/rest/v1/rpc/current_user_assignments"
+        ) {
           return Response.json(
             sessionRows.map((row) => ({
               id: row.id,
@@ -124,13 +143,20 @@ beforeEach(() => {
         }
       }
 
-      if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
+      if (
+        project &&
+        method === "POST" &&
+        ((bearer && path === "/rest/v1/rpc/tenant_member_directory") ||
+          (headers.get("authorization") === "Bearer example-anon-key" &&
+            path === "/rest/v1/rpc/platform_operator_session"))
+      ) {
         dataApi.push({ url, headers });
 
         return Response.json([]);
       }
 
-      return Response.json({ message: "not served here" }, { status: 404 });
+      unexpected.push(`${method} ${path}`);
+      throw new Error("Unexpected Supabase request");
     },
   );
 });
@@ -140,6 +166,10 @@ afterEach(() => {
   vi.resetModules();
 
   vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
 });
 
 /** The users list, as the admin proxy hands it a request from this person. */

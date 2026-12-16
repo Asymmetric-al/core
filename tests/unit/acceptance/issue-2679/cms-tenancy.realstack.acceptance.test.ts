@@ -1,3 +1,4 @@
+import { isCallable } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
@@ -419,16 +420,34 @@ describe.skipIf(!ADMIN_URL)(
           await import("../../../../apps/admin/src/cms/collections/page-builders");
 
         const req = await s.reqFor(editorA);
+
+        if (
+          !isCallable(sameTenantOptions) ||
+          !isCallable(sameSitePageOptions)
+        ) {
+          throw new TypeError("Expected Payload filter callbacks");
+        }
+
+        const filter = {
+          blockData: undefined,
+          id: pageA.id,
+          req,
+          siblingData: {},
+          user: req.user,
+        };
+
         expect(
-          (sameTenantOptions as (a: unknown) => unknown)({
+          sameTenantOptions({
+            ...filter,
+            relationTo: "site-presentations",
             data: { tenant: A },
-            req,
           }),
         ).toEqual({ tenant: { equals: A } });
         expect(
-          (sameSitePageOptions as (a: unknown) => unknown)({
+          sameSitePageOptions({
+            ...filter,
+            relationTo: "pages",
             data: { tenant: A, site: siteA.id },
-            req,
           }),
         ).toEqual({
           and: [{ tenant: { equals: A } }, { site: { equals: siteA.id } }],
@@ -762,7 +781,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("test 4, note 2 and note 12: references in drafts, rich text and pasted blocks", () => {
-      type Case = [string, () => unknown, boolean];
+      type ReferenceNode = ReturnType<
+        typeof relationshipNode | typeof internalLink | typeof uploadNode
+      >;
+
+      type Case = [string, () => ReferenceNode, boolean];
 
       const cases = (): Case[] => [
         [
@@ -867,14 +890,12 @@ describe.skipIf(!ADMIN_URL)(
               ),
             );
 
-            expect(outcome.ok).toBe(allowed);
+            expect(outcome).toMatchObject(
+              allowed ? { ok: true } : { ok: false, status: 400 },
+            );
 
             if (allowed) {
               return;
-            }
-
-            if (!outcome.ok) {
-              expect(outcome.status).toBe(400);
             }
 
             await expect(versionsOf(pageA.id)).resolves.toBe(before);
@@ -1169,11 +1190,14 @@ describe.skipIf(!ADMIN_URL)(
         ],
       ] as const;
 
-      const operations = [
-        ["create, draft", "create", true],
-        ["create, not draft", "create", false],
-        ["update, draft", "update", true],
-        ["update, not draft", "update", false],
+      const creates = [
+        ["create, draft", true],
+        ["create, not draft", false],
+      ] as const;
+
+      const updates = [
+        ["update, draft", true],
+        ["update, not draft", false],
       ] as const;
 
       const stored = async (id: string) =>
@@ -1202,39 +1226,40 @@ describe.skipIf(!ADMIN_URL)(
 
       describe.each(placements)("%s", (placement, build) => {
         describe.each(nodes)("%s", (nodeLabel, node) => {
-          it.each(operations.map((operation) => [...operation]))(
+          it.each(creates)(
             `${placement}, ${nodeLabel}: %s is refused and nothing is stored`,
-            async (_label, operation, draft) => {
-              if (operation === "create") {
-                const slug = `f1-${randomUUID().slice(0, 8)}`;
+            async (_label, draft) => {
+              const slug = `f1-${randomUUID().slice(0, 8)}`;
 
-                const outcome = await s.settle(
-                  s.payload.create(
-                    asA({
-                      collection: "pages",
-                      draft,
-                      data: {
-                        site: siteA.id,
-                        title: "F1",
-                        slug,
-                        ...build(node()),
-                      },
-                    }),
-                  ),
-                );
+              const outcome = await s.settle(
+                s.payload.create(
+                  asA({
+                    collection: "pages",
+                    draft,
+                    data: {
+                      site: siteA.id,
+                      title: "F1",
+                      slug,
+                      ...build(node()),
+                    },
+                  }),
+                ),
+              );
 
-                if (outcome.ok) {
-                  s.created.push(["pages", readRowId(outcome.value)]);
-                }
-
-                assert.isFalse(outcome.ok);
-                expect(outcome.status).toBe(400);
-
-                await expect(slugCount(slug)).resolves.toBe(0);
-
-                return;
+              if (outcome.ok) {
+                s.created.push(["pages", readRowId(outcome.value)]);
               }
 
+              assert.isFalse(outcome.ok);
+              expect(outcome.status).toBe(400);
+
+              await expect(slugCount(slug)).resolves.toBe(0);
+            },
+          );
+
+          it.each(updates)(
+            `${placement}, ${nodeLabel}: %s is refused and nothing is stored`,
+            async (_label, draft) => {
               const target = await s.page(A, siteA.id);
               const before = await versionsOf(target.id);
               const rowBefore = await stored(target.id);
@@ -1772,9 +1797,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const result of results) {
-          if (result.status === "fulfilled") {
-            expect(readRowId(result.value)).toBe(siteId);
-          }
+          expect(readRowId(readColumn(result, "value"))).toBe(siteId);
         }
 
         expect(

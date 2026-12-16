@@ -20,6 +20,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
+const anyTimestamp: unknown = expect.any(String);
 const WORKER_FRAME = "public.read_public_worker_frame(text,text,uuid)";
 const PROJECT_FRAME = "public.read_public_project_frame(text,text,uuid)";
 
@@ -419,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(readRequiredRow(frame).updates[0]).toEqual({
           title: "Newest",
           content: "Newest body",
-          created_at: expect.any(String),
+          created_at: anyTimestamp,
         });
       });
 
@@ -527,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
               {
                 title: "Sensitive",
                 content: "Sensitive body",
-                created_at: expect.any(String),
+                created_at: anyTimestamp,
               },
             ],
             photo_asset_id: null,
@@ -860,7 +861,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, frame, path) => {
           const release = releaseFor(pages, path);
 
-          for (const args of [
+          for (const [host, requestedPath, requestedRelease] of [
             [id.hosts.b, path, release],
             [id.hosts.a3, path, release],
             [id.hosts.unknown, path, release],
@@ -873,7 +874,9 @@ describe.skipIf(!ADMIN_URL)(
             [null, path, release],
             [id.hosts.a, null, release],
           ] as const) {
-            await expect(frame(...args)).resolves.toEqual([]);
+            await expect(
+              frame(host, requestedPath, requestedRelease),
+            ).resolves.toEqual([]);
           }
 
           await within(async () => {
@@ -1140,7 +1143,7 @@ describe.skipIf(!ADMIN_URL)(
           ["public_worker_frames.name", "contact"],
           ["public_worker_frames.updates", "public"],
           ["public_project_frames.name", "contact"],
-        ]) {
+        ] as const) {
           expect(flags(key), key).toEqual({
             mission_control: `--- ${category}`,
             donor: `--- ${category}`,

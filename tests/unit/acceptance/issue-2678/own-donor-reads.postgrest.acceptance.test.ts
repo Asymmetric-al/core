@@ -37,38 +37,13 @@ import {
 } from "./harness";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
-const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
+const s = vi.hoisted<{ auth: AuthContext | null }>(() => ({
   auth: null,
 }));
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        {
-          auth: { persistSession: false, autoRefreshToken: false },
-          global: { fetch: (...args) => globalThis.fetch(...args) },
-        },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
 }));
 
 const PEOPLE = [

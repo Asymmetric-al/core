@@ -64,15 +64,16 @@ export async function fixtureSessionId(
   userId?: string | null,
   proofTenant?: string,
 ) {
-  if (
-    (role !== "authenticated" && role !== "tenant_guard") ||
-    !userId ||
-    !uuid.test(userId)
-  ) {
-    return undefined;
-  }
+  const eligible =
+    (role === "authenticated" || role === "tenant_guard") &&
+    userId !== null &&
+    userId !== undefined &&
+    userId !== "" &&
+    uuid.test(userId);
 
-  return (await prepareProviderSession(admin, userId, proofTenant)).session;
+  return eligible
+    ? (await prepareProviderSession(admin, userId, proofTenant)).session
+    : undefined;
 }
 
 export async function proveOnlyProviderSession(

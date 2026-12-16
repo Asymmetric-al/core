@@ -6,6 +6,8 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
@@ -37,6 +39,8 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
 
+    const unexpected: string[] = [];
+
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
@@ -47,6 +51,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
+
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected Web Studio requests: ${unexpected.join(", ")}`,
+        );
+      }
     });
 
     async function tx(fn: () => Promise<void>) {
@@ -163,14 +173,16 @@ describe.skipIf(!ADMIN_URL)(
     async function notes(who: string, row: string) {
       const counts: number[] = [];
 
-      for (const headers of [
+      const scopes: (Record<string, string> | undefined)[] = [
         {
           "x-asym-tenant": readText(id.TA),
           "x-asym-assignment": readText(id[row]),
         },
         { "x-asym-tenant": readText(id.TA) },
         undefined,
-      ]) {
+      ];
+
+      for (const headers of scopes) {
         const out = await call(
           who,
           "select count(*)::int as n from public.crm_notes",
@@ -186,27 +198,45 @@ describe.skipIf(!ADMIN_URL)(
 
     async function webStudio(who: string, row: string) {
       const strategy = createSupabaseAuthStrategy({
-        createSupabaseClient: (() => ({
-          auth: {
-            getUser: async () => ({
-              data: { user: { id: id[who], email: `${who}@example.org` } },
-            }),
-          },
-          rpc: async (fn: string) => {
-            if (fn !== "current_user_assignments") {
-              throw new Error(fn);
-            }
+        createSupabaseClient: (url, key, options) =>
+          createServerClient<Database>(url, key, {
+            ...options,
+            global: {
+              headers: { Authorization: "Bearer web-studio-session" },
+              async fetch(input, init) {
+                const request = new Request(input, init);
+                const { origin, pathname } = new URL(request.url);
 
-            try {
-              return {
-                data: await readerFor(who).listActiveAssignments(),
-                error: null,
-              };
-            } catch (error) {
-              return { data: null, error };
-            }
-          },
-        })) as never,
+                if (
+                  origin === "https://example.supabase.co" &&
+                  request.headers.get("authorization") ===
+                    "Bearer web-studio-session"
+                ) {
+                  if (
+                    request.method === "GET" &&
+                    pathname === "/auth/v1/user"
+                  ) {
+                    return Response.json({
+                      id: id[who],
+                      email: `${who}@example.org`,
+                    });
+                  }
+
+                  if (
+                    request.method === "POST" &&
+                    pathname === "/rest/v1/rpc/current_user_assignments"
+                  ) {
+                    return Response.json(
+                      await readerFor(who).listActiveAssignments(),
+                    );
+                  }
+                }
+
+                unexpected.push(`${request.method} ${pathname}`);
+                throw new Error("Unexpected Web Studio request");
+              },
+            },
+          }),
         readWebStudioCookie: (value: string | null) =>
           readWebStudioCookie(value, SECRET),
       });

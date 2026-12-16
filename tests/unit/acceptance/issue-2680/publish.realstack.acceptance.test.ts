@@ -1966,59 +1966,53 @@ describe.skipIf(!ADMIN_URL)(
           [wId, id.TA, pId, id.TA],
         );
 
-        if (linkCase.kind === "navigation") {
-          const nav = serializeNavigationForPublish(
-            {
-              label: `Menu ${linkCase.name}`,
-              items: [
-                {
-                  label: "Support Worker",
-                  href: linkCase.href(wId),
-                  openInNewTab: false,
-                },
-              ],
-            },
-            sitePagePaths,
-            undefined,
-            ownHosts,
-          );
+        const preparePublish = async () => {
+          if (linkCase.kind === "navigation") {
+            const nav = serializeNavigationForPublish(
+              {
+                label: `Menu ${linkCase.name}`,
+                items: [
+                  {
+                    label: "Support Worker",
+                    href: linkCase.href(wId),
+                    openInNewTab: false,
+                  },
+                ],
+              },
+              sitePagePaths,
+              undefined,
+              ownHosts,
+            );
 
-          const navSite = randomUUID();
-          await db.query(
-            `insert into public.sites (id, tenant_id, name, is_default, status)
+            const navSite = randomUUID();
+            await db.query(
+              `insert into public.sites (id, tenant_id, name, is_default, status)
              values ($1, $2, $3, false, 'active')`,
-            [navSite, id.TA, `R1 Site ${linkCase.name}`],
-          );
+              [navSite, id.TA, `R1 Site ${linkCase.name}`],
+            );
 
-          const req = await runAs(
-            dev,
-            requestPublishSql({
-              tenant: id.TA,
-              site: navSite,
-              navDoc: docId,
-              navUpdatedAt,
-              navRefWorkers: nav.referencedWorkerIds,
-              navRefFunds: nav.referencedFundIds,
-            }),
-          );
+            return {
+              request: {
+                tenant: id.TA,
+                site: navSite,
+                navDoc: docId,
+                navUpdatedAt,
+                navRefWorkers: nav.referencedWorkerIds,
+                navRefFunds: nav.referencedFundIds,
+              },
+              fulfil: (intentId: string) =>
+                fulfilPublishSql({
+                  intentId,
+                  navDoc: docId,
+                  navUpdatedAt,
+                  navBody: nav.body,
+                  navRefWorkers: nav.referencedWorkerIds,
+                  navRefFunds: nav.referencedFundIds,
+                  digest: sha256(`r1-${linkCase.name}-${docId}`),
+                }),
+            };
+          }
 
-          expect(req.ok, `${linkCase.name}: ${req.message}`).toBe(true);
-          const intentId = readText(readColumn(req.row?.res, "intent_id"));
-
-          const ful = await runService(
-            fulfilPublishSql({
-              intentId,
-              navDoc: docId,
-              navUpdatedAt,
-              navBody: nav.body,
-              navRefWorkers: nav.referencedWorkerIds,
-              navRefFunds: nav.referencedFundIds,
-              digest: sha256(`r1-${linkCase.name}-${docId}`),
-            }),
-          );
-
-          expect(ful.ok, `${linkCase.name}: ${ful.message}`).toBe(true);
-        } else {
           const page = serializePageForPublish(
             {
               title: `Page ${linkCase.name}`,
@@ -2036,9 +2030,8 @@ describe.skipIf(!ADMIN_URL)(
             { mediaAltById, sitePagePaths, ownHosts },
           );
 
-          const req = await runAs(
-            dev,
-            requestPublishSql({
+          return {
+            request: {
               tenant: id.TA,
               site: siteA,
               pageDoc: docId,
@@ -2048,27 +2041,27 @@ describe.skipIf(!ADMIN_URL)(
               refWorkers: page.referencedWorkerIds,
               refFunds: page.referencedFundIds,
               reach: "listed",
-            }),
-          );
+            },
+            fulfil: (intentId: string) =>
+              fulfilPublishSql({
+                intentId,
+                pageDoc: docId,
+                pageVersion: verId,
+                pageSlug: page.slug,
+                pageBody: page.body,
+                refWorkers: page.referencedWorkerIds,
+                refFunds: page.referencedFundIds,
+                digest: sha256(`r1-${linkCase.name}-${docId}`),
+              }),
+          };
+        };
 
-          expect(req.ok, `${linkCase.name}: ${req.message}`).toBe(true);
-          const intentId = readText(readColumn(req.row?.res, "intent_id"));
-
-          const ful = await runService(
-            fulfilPublishSql({
-              intentId,
-              pageDoc: docId,
-              pageVersion: verId,
-              pageSlug: page.slug,
-              pageBody: page.body,
-              refWorkers: page.referencedWorkerIds,
-              refFunds: page.referencedFundIds,
-              digest: sha256(`r1-${linkCase.name}-${docId}`),
-            }),
-          );
-
-          expect(ful.ok, `${linkCase.name}: ${ful.message}`).toBe(true);
-        }
+        const publish = await preparePublish();
+        const req = await runAs(dev, requestPublishSql(publish.request));
+        expect(req.ok, `${linkCase.name}: ${req.message}`).toBe(true);
+        const intentId = readText(readColumn(req.row?.res, "intent_id"));
+        const ful = await runService(publish.fulfil(intentId));
+        expect(ful.ok, `${linkCase.name}: ${ful.message}`).toBe(true);
 
         await db.query("begin");
 
@@ -3202,38 +3195,38 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      if (starterReq.ok) {
-        const starterFul = await runService(
-          fulfilPublishSql({
-            intentId: readText(readColumn(starterReq.row?.res, "intent_id")),
-            pageDoc: starterDoc,
-            pageVersion: starterVer,
-            pageSlug: starterSlug,
-            pageBody: {
-              schemaVersion: 1,
-              family: "missionary",
-              title: "María Muñoz — Give",
-              slug: starterSlug,
-              path: `/${starterSlug}`,
-              blocks: [],
-            },
-            digest: sha256(`a2-starter-${starterDoc}`),
-          }),
-        );
+      const starterRefusal = starterReq.ok
+        ? await runService(
+            fulfilPublishSql({
+              intentId: readText(readColumn(starterReq.row?.res, "intent_id")),
+              pageDoc: starterDoc,
+              pageVersion: starterVer,
+              pageSlug: starterSlug,
+              pageBody: {
+                schemaVersion: 1,
+                family: "missionary",
+                title: "María Muñoz — Give",
+                slug: starterSlug,
+                path: `/${starterSlug}`,
+                blocks: [],
+              },
+              digest: sha256(`a2-starter-${starterDoc}`),
+            }),
+          )
+        : starterReq;
 
-        expect(starterFul.ok).toBe(false);
-        expect(starterFul.code).toBe("42501");
-        expect(starterFul.message).not.toMatch(
-          /mar[ií]a|mu[nñ]oz|elena|vance|cypress/i,
-        );
-        expect(starterFul.message).toMatch(/page title/i);
-        expect(starterFul.message).toMatch(/page address/i);
-      } else {
-        expect(starterReq.code).toBe("42501");
-        expect(starterReq.message).not.toMatch(
-          /mar[ií]a|mu[nñ]oz|elena|vance|cypress/i,
-        );
-        expect(starterReq.message).toMatch(/page address/i);
+      expect(starterRefusal.ok).toBe(false);
+      expect(starterRefusal.code).toBe("42501");
+      expect(starterRefusal.message).not.toMatch(
+        /mar[ií]a|mu[nñ]oz|elena|vance|cypress/i,
+      );
+
+      const requiredWarnings = starterReq.ok
+        ? [/page title/i, /page address/i]
+        : [/page address/i];
+
+      for (const warning of requiredWarnings) {
+        expect(starterRefusal.message).toMatch(warning);
       }
 
       const aliasDoc = randomUUID();
@@ -3825,22 +3818,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(headRead.ok, `${roleSpec.label} heads`).toBe(true);
 
-        if (roleSpec.seesMeta) {
-          expect(headRead.rows).toHaveLength(2);
+        expect(headRead.rows).toHaveLength(roleSpec.seesMeta ? 2 : 0);
 
-          for (const h of headRead.rows) {
-            expect(h.status).toBe("withdrawn");
-            expect(h.path).toBeNull();
-          }
-
-          const restrictedHead = headRead.rows.find(
-            (r) => r.doc_id === pageDoc,
-          );
-
-          expect(restrictedHead?.withdrawal_cause).toBe("worker_restriction");
-        } else {
-          expect(headRead.rows).toHaveLength(0);
+        for (const h of headRead.rows) {
+          expect(h.status).toBe("withdrawn");
+          expect(h.path).toBeNull();
         }
+
+        const restrictedHead = headRead.rows.find((r) => r.doc_id === pageDoc);
+        expect(restrictedHead?.withdrawal_cause).toBe(
+          roleSpec.seesMeta ? "worker_restriction" : undefined,
+        );
       }
 
       const orgBMeta = await runAsRaw(
@@ -5009,34 +4997,30 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      if (repubReq.ok) {
-        const repubFul = await runService(
-          fulfilPublishSql({
-            intentId: readText(readColumn(repubReq.row, "res", "intent_id")),
-            pageDoc: repubDoc,
-            pageVersion: repubVer,
-            pageSlug: starterSlug,
-            pageBody: {
-              schemaVersion: 1,
-              family: "missionary",
-              title: "Cedar Trail — Give",
-              slug: starterSlug,
-              path: `/${starterSlug}`,
-              blocks: [],
-            },
-            digest: sha256(`n4-repub-${repubDoc}`),
-          }),
-        );
+      const repubRefusal = repubReq.ok
+        ? await runService(
+            fulfilPublishSql({
+              intentId: readText(readColumn(repubReq.row, "res", "intent_id")),
+              pageDoc: repubDoc,
+              pageVersion: repubVer,
+              pageSlug: starterSlug,
+              pageBody: {
+                schemaVersion: 1,
+                family: "missionary",
+                title: "Cedar Trail — Give",
+                slug: starterSlug,
+                path: `/${starterSlug}`,
+                blocks: [],
+              },
+              digest: sha256(`n4-repub-${repubDoc}`),
+            }),
+          )
+        : repubReq;
 
-        expect(repubFul.ok).toBe(false);
-        expect(repubFul.code).toBe("42501");
-        expect(repubFul.message).toMatch(/page address/i);
-        expect(repubFul.message).not.toMatch(/jos[eé]|garc[ií]a/i);
-      } else {
-        expect(repubReq.code).toBe("42501");
-        expect(repubReq.message).toMatch(/page address/i);
-        expect(repubReq.message).not.toMatch(/jos[eé]|garc[ií]a/i);
-      }
+      expect(repubRefusal.ok).toBe(false);
+      expect(repubRefusal.code).toBe("42501");
+      expect(repubRefusal.message).toMatch(/page address/i);
+      expect(repubRefusal.message).not.toMatch(/jos[eé]|garc[ií]a/i);
 
       const linkDoc = randomUUID();
       const linkVer = randomUUID();

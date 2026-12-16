@@ -199,10 +199,10 @@ describe.skipIf(!required && !(url && anon && database))(
         ["a hidden fund", () => id.hosts.a, "/f-hidden"],
         ["no name", () => null, "/"],
       ])("answers %s with the same empty list", async (_label, host, path) => {
-        const { data, error, status } = await admit(host(), path);
-        expect(error).toBeNull();
-        expect(status).toBe(200);
-        expect(data).toEqual([]);
+        const answer = await admit(host(), path);
+        expect(answer.error).toBeNull();
+        expect(answer.status).toBe(200);
+        expect(answer.data).toEqual([]);
       });
 
       it.each([...ADMISSION_TABLES, "tenants"])(

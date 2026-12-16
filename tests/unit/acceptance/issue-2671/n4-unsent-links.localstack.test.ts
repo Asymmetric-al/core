@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
   messages: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The address-change flow needs writable session cookies without a Next request store.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -55,6 +56,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Registration queues after() work that this test must drain before checking consent and live links.
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
@@ -98,20 +100,15 @@ vi.mock("@asym/email", async (importActual) => ({
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => {
-    const actual = await importActual<{
-      deliverAuthMail: (
-        request: unknown,
-        mail: unknown,
-        anchor: unknown,
-      ) => Promise<unknown>;
-    }>();
+    const actual =
+      await importActual<
+        typeof import("../../../../packages/api/src/identity/auth-mail-store")
+      >();
 
     return {
       ...actual,
       deliverAuthMail: async (
-        request: { tenantId: string; recipient: { email: string } },
-        mail: unknown,
-        anchor: unknown,
+        ...[request, mail, anchor]: Parameters<typeof actual.deliverAuthMail>
       ) => {
         if (h.withdraw.has(request.recipient.email)) {
           await h.suppress(request.tenantId, request.recipient.email);
@@ -323,8 +320,8 @@ describe.skipIf(!READY)(
       };
     }
 
-    const asks: Record<Kind, (email: string) => Promise<unknown>> = {
-      async invitation(email) {
+    const asks = {
+      async invitation(email: string) {
         f.trackLeaseAccount(email);
         const inviter = await f.staff();
         await f.admin.query(
@@ -353,7 +350,7 @@ describe.skipIf(!READY)(
 
         return outcome;
       },
-      async recovery(email) {
+      async recovery(email: string) {
         const site = f.sites[f.tenantA];
 
         if (!site) {
@@ -376,7 +373,7 @@ describe.skipIf(!READY)(
           sender: SENDER,
         });
       },
-      async registration(email) {
+      async registration(email: string) {
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
@@ -412,17 +409,19 @@ describe.skipIf(!READY)(
 
         await trackLogin(email);
 
-        return body;
+        return z
+          .looseObject({ ok: z.boolean(), message: z.string() })
+          .parse(body);
       },
     };
 
-    const firstAnswer: Record<Kind, () => unknown> = {
+    const firstAnswer: Record<Kind, () => string | typeof registrationSent> = {
       invitation: () => "suppressed",
       recovery: () => "suppressed",
       registration: () => registrationSent,
     };
 
-    const secondAnswer: Record<Kind, () => unknown> = {
+    const secondAnswer: Record<Kind, () => string | typeof registrationSent> = {
       invitation: () => "sent",
       recovery: () => "sent",
       registration: () => registrationSent,

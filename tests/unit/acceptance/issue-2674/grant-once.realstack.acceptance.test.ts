@@ -5,6 +5,7 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
+import { isObject } from "../../helpers/workflow-values";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -125,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
     const callerOf = (person: Person, tenant: string = TA): Caller => ({
       user: people[person],
       tenant,
-      assignment: rows[`${person}:${tenant}`]!,
+      assignment: rows[`${person}:${tenant}`] ?? null,
       aal: "aal2",
     });
 
@@ -199,9 +200,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint call");
         await db.query("reset role");
 
+        const message =
+          isObject(error) && "message" in error ? error.message : undefined;
+
         return {
           rows: [],
-          error: (error as { message?: string }).message ?? String(error),
+          error:
+            message === undefined || message === null
+              ? String(error)
+              : readText(message),
         };
       }
     }
@@ -230,8 +237,8 @@ describe.skipIf(!ADMIN_URL)(
           return waits;
         }
 
-        await new Promise((done) => {
-          setTimeout(done, 25);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
         });
       }
 

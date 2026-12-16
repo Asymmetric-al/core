@@ -100,16 +100,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(commandsSql).toContain("wp7_3_publish_commands_busy");
       expect(commandsSql).toContain("NOWAIT");
 
-      const lockRank: Record<string, number> = {
-        AccessShareLock: 1,
-        RowShareLock: 2,
-        RowExclusiveLock: 3,
-        ShareUpdateExclusiveLock: 4,
-        ShareLock: 5,
-        ShareRowExclusiveLock: 6,
-        ExclusiveLock: 7,
-        AccessExclusiveLock: 8,
-      };
+      const lockRank = new Map([
+        ["AccessShareLock", 1],
+        ["RowShareLock", 2],
+        ["RowExclusiveLock", 3],
+        ["ShareUpdateExclusiveLock", 4],
+        ["ShareLock", 5],
+        ["ShareRowExclusiveLock", 6],
+        ["ExclusiveLock", 7],
+        ["AccessExclusiveLock", 8],
+      ]);
 
       const readHeldLocks = async (client: Client) => {
         const res = await client.query<{ rel: string; mode: string }>(
@@ -127,7 +127,7 @@ describe.skipIf(!ADMIN_URL)(
         const map = new Map<string, number>();
 
         for (const row of res.rows) {
-          const rank = lockRank[row.mode] ?? 0;
+          const rank = lockRank.get(row.mode) ?? 0;
 
           if (rank > (map.get(row.rel) ?? 0)) {
             map.set(row.rel, rank);

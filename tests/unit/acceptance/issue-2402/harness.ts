@@ -13,7 +13,12 @@ import {
   readStrings,
   readText,
 } from "../../../fixtures/pg-results";
-import { isBoolean, isNumber, isObject } from "../../helpers/workflow-values";
+import {
+  isBoolean,
+  isNumber,
+  isObject,
+  isString,
+} from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -55,28 +60,30 @@ export const batch = (p: string) =>
   read(p).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 
 export function literal(v: unknown): string {
+  const text = isObject(v) ? JSON.stringify(v) : String(v);
+
   if (v === null) {
     return "NULL";
   }
 
   if (isBoolean(v) || isNumber(v)) {
-    return String(v);
+    return text;
   }
-
-  const text = isObject(v) ? JSON.stringify(v) : String(v);
 
   return `'${text.replaceAll("'", "''")}'`;
 }
 
+export type RpcIndex = 0 | 1 | 2 | 3 | 4;
+
 // Positional RPC matrix: create, update, delete, user preference, tenant default.
 // prettier-ignore
-export const args = (i: number, tenant: string, view: string = randomUUID(), patch: unknown = {}) => [
+export const args = (i: RpcIndex, tenant: string, view: string = randomUUID(), patch: unknown = {}) => ([
   [tenant, "crm.giftHistory", "View", false, 1, null, patch],
   [tenant, "crm.giftHistory", view, "Renamed", true, true, true, 1, "resend_receipt", true, patch, true],
   [tenant, "crm.giftHistory", view, null],
   [tenant, "crm.giftHistory", "resend_receipt", true, 1, patch],
   [tenant, "crm.giftHistory", "resend_receipt", true, 1, patch],
-][i]!;
+] satisfies [unknown[], unknown[], unknown[], unknown[], unknown[]])[i];
 
 export function call(i: number, values: unknown[], profile?: string) {
   const a = [...values];
@@ -248,10 +255,10 @@ export class Stack {
 
     await this.db
       .query(`insert into public.tenants(id,name,slug) values (${q(id.A)},'acc2402 A',${q(id.A)}),(${q(id.B)},'acc2402 B',${q(id.B)});
-      insert into auth.users(id) select unnest(array[${[...Object.values(id), ...Object.values(p)].map(q)}]::uuid[]);
-      delete from public.profiles where id=any(array[${[...Object.values(id), ...Object.values(p)].map(q)}]::uuid[]);
+      insert into auth.users(id) select unnest(array[${[...Object.values(id), ...Object.values(p)].map(q).join(",")}]::uuid[]);
+      delete from public.profiles where id=any(array[${[...Object.values(id), ...Object.values(p)].map(q).join(",")}]::uuid[]);
       alter table public.profiles drop constraint if exists profiles_user_id_matches_id;
-      delete from authz.memberships where user_id=any(array[${Object.values(id).map(q)}]::uuid[]);`);
+      delete from authz.memberships where user_id=any(array[${Object.values(id).map(q).join(",")}]::uuid[]);`);
 
     const roles = {
       staff: "staff",
@@ -339,11 +346,23 @@ export class Stack {
       await this.db.query(
         "rollback to savepoint actor; release savepoint actor",
       );
-      const err = error as { code?: string; message?: string };
+
+      const sqlState =
+        isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
+
+      if (
+        (sqlState !== undefined && !isString(sqlState)) ||
+        (message !== null && message !== undefined && !isString(message))
+      ) {
+        throw error;
+      }
 
       return {
-        code: err.code,
-        message: err.message ?? "",
+        code: sqlState,
+        message: message ?? "",
         value: null,
       };
     }

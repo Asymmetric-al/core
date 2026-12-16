@@ -194,13 +194,13 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
-
   beforeEach(async () => {
     await db.query("begin");
     await db.query(fixtureSql(id));
   });
   afterEach(() => db.query("rollback"));
+
+  afterAll(() => db.end());
 
   it("projects only an approved name, story and custody address on the worker", async () => {
     const asset = await ready(author);
@@ -567,6 +567,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await act(reviewer, decision(first, "reject", "Needs edits"));
       const secondAsset = await ready(author);
       const second = await submit("Second try after lift", secondAsset);
+      expect(second).not.toBe(first);
       await expectMatrix(second, secondAsset, {
         story: "Second try after lift",
         state: "submitted",
@@ -801,8 +802,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
     expect(withAlias.rows[0]?.name).toBe("Cedar");
 
-    const buildHtml = (missionaryName: string | null) =>
-      receiptFileTemplate(1)!({
+    const buildHtml = (missionaryName: string | null) => {
+      const template = receiptFileTemplate(1);
+
+      if (template === null) {
+        throw new TypeError("Missing receipt template version 1");
+      }
+
+      return template({
         facts: {
           receipt_number: 1001,
           facts_version: 2,
@@ -828,6 +835,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           },
         ],
       }).html;
+    };
 
     const aliasHtml = buildHtml(withAlias.rows[0]?.name ?? null);
     expect(aliasHtml).toContain("<td>Cedar</td>");

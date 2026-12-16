@@ -1,3 +1,5 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -75,13 +77,6 @@ vi.mock("../../../../packages/database/supabase/admin", () => ({
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: createServerClientMock,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logExport: vi.fn(),
-  })),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -538,43 +533,84 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
-      const workerClient = {
-        from: vi.fn((table: string) => {
-          if (table === "tenants") {
-            return chain({ data: { status: "active" }, error: null });
-          }
-
-          return chain({
-            data: {
-              id: ROW_ID,
-              tenant_id: TENANT_A,
-              resend_email_id: "re_1",
-              received_via_connection: false,
-              from_email: "donor@example.org",
-              subject: "Receipt",
-              to_recipients: ["help@example.org"],
-              cc_recipients: [],
-              bcc_recipients: [],
-              received_at: "2026-06-01T00:00:00.000Z",
-              parsed_text: null,
-              parsed_html: null,
-              message_id_header: null,
-              in_reply_to_header: null,
-              references_headers: [],
-              attachment_count: 0,
-              body_retrieval_status: "pending",
-              body_retrieval_attempts: 0,
-              attachment_retrieval_status: "pending",
-              attachment_retrieval_attempts: 0,
-              attachments_retrieved_at: null,
-              conversation_id: null,
-              support_message_id: null,
-            },
-            error: null,
-          });
-        }),
-        rpc: vi.fn().mockResolvedValue({ data: { ok: true }, error: null }),
+      const inbound = {
+        id: ROW_ID,
+        tenant_id: TENANT_A,
+        resend_email_id: "re_1",
+        received_via_connection: false,
+        from_email: "donor@example.org",
+        subject: "Receipt",
+        to_recipients: ["help@example.org"],
+        cc_recipients: [],
+        bcc_recipients: [],
+        received_at: "2026-06-01T00:00:00.000Z",
+        parsed_text: null,
+        parsed_html: null,
+        message_id_header: null,
+        in_reply_to_header: null,
+        references_headers: [],
+        attachment_count: 0,
+        body_retrieval_status: "pending",
+        body_retrieval_attempts: 0,
+        attachment_retrieval_status: "pending",
+        attachment_retrieval_attempts: 0,
+        attachments_retrieved_at: null,
+        conversation_id: null,
+        support_message_id: null,
       };
+
+      const workerRpc = vi.fn<(name: string, args: unknown) => void>();
+      const refused: string[] = [];
+      const origin = "https://inbound.example.test";
+
+      const workerClient = createClient<Database>(origin, "worker-test-key", {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          fetch: async (input, init) => {
+            const request = new Request(input, init);
+
+            const {
+              origin: host,
+              pathname,
+              searchParams,
+            } = new URL(request.url);
+
+            if (host === origin && request.method === "GET") {
+              if (
+                pathname === "/rest/v1/tenants" &&
+                searchParams.get("id") === `eq.${TENANT_A}`
+              ) {
+                return Response.json([{ status: "active" }]);
+              }
+
+              if (
+                pathname === "/rest/v1/email_inbound_messages" &&
+                searchParams.get("id") === `eq.${ROW_ID}` &&
+                searchParams.get("tenant_id") === `eq.${TENANT_A}`
+              ) {
+                return Response.json([inbound]);
+              }
+            }
+
+            if (
+              host === origin &&
+              request.method === "POST" &&
+              (pathname === "/rest/v1/rpc/inbound_email_record_body" ||
+                pathname === "/rest/v1/rpc/inbound_email_record_attachments")
+            ) {
+              workerRpc(
+                pathname.slice("/rest/v1/rpc/".length),
+                await request.json(),
+              );
+
+              return Response.json({ ok: true });
+            }
+
+            refused.push(`${request.method} ${request.url}`);
+            throw new Error("Unexpected inbound worker request");
+          },
+        },
+      });
 
       const provider = {
         apiKey: "re_live_secret_key",
@@ -613,18 +649,18 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           }),
       };
 
-      await retrieveInboundBody(workerClient as never, provider, {
+      await retrieveInboundBody(workerClient, provider, {
         tenantId: TENANT_A,
         inboundEmailRowId: ROW_ID,
       });
-      await listInboundAttachments(workerClient as never, provider, {
+      await listInboundAttachments(workerClient, provider, {
         tenantId: TENANT_A,
         inboundEmailRowId: ROW_ID,
       });
       let bodyFailureError: unknown;
 
       try {
-        await retrieveInboundBody(workerClient as never, provider, {
+        await retrieveInboundBody(workerClient, provider, {
           tenantId: TENANT_A,
           inboundEmailRowId: ROW_ID,
         });
@@ -640,7 +676,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       ).toBe("inbound_body_retrieval_failed: inbound_body_provider_error");
 
       const attachmentFailure = await listInboundAttachments(
-        workerClient as never,
+        workerClient,
         provider,
         {
           tenantId: TENANT_A,
@@ -650,7 +686,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
 
       expect(attachmentFailure.status).toBe("failed");
       await recordInboundProcessingFailure(
-        workerClient as never,
+        workerClient,
         { tenantId: TENANT_A, inboundEmailRowId: ROW_ID },
         "re_live_secret_key https://signed.example/att SECRET_BODY_PAYLOAD SECRET_ATTACHMENT_BYTES",
       );
@@ -664,7 +700,8 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       expect(allLogs).not.toMatch(
         /re_live_secret_key|signed\.example|SECRET_BODY_PAYLOAD|SECRET_ATTACHMENT_BYTES/,
       );
-      expect(workerClient.rpc).toHaveBeenCalledWith(
+      expect(refused).toEqual([]);
+      expect(workerRpc).toHaveBeenCalledWith(
         "inbound_email_record_body",
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
@@ -673,7 +710,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           p_error: "inbound_body_provider_error",
         }),
       );
-      expect(workerClient.rpc).toHaveBeenCalledWith(
+      expect(workerRpc).toHaveBeenCalledWith(
         "inbound_email_record_attachments",
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,

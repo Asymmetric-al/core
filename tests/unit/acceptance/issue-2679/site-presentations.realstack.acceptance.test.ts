@@ -1,10 +1,20 @@
+import { isJsonValue } from "../../../../apps/admin/lib/value-guards";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { z } from "zod";
 import { createProviderSession } from "../shared/provider-session";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack } from "./cms-harness";
@@ -32,11 +42,11 @@ const REF = "wp6rest1sweeptestref";
 
 type Org = { tenant: string; site: string };
 
-type Query = (options: {
+type QueryOptions = {
   databaseUrl: string;
   sql: string;
   label?: string;
-}) => unknown;
+};
 
 const stepModule = () =>
   import("../../../../apps/admin/src/cms/site-presentation-step");
@@ -159,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           .catch(() => undefined);
       }
 
-      if (s) {
+      if (s !== undefined) {
         await setDisposableRolePassword({
           adminUrl: ADMIN_URL,
           client: s.admin,
@@ -168,8 +178,6 @@ describe.skipIf(!ADMIN_URL)(
         }).catch(() => undefined);
       }
 
-      vi.doUnmock("@asym/auth/context");
-      vi.doUnmock("../../../../packages/api/src/shared/request-session-client");
       await s?.cleanup();
     });
 
@@ -216,7 +224,10 @@ describe.skipIf(!ADMIN_URL)(
 
     function sessionClient() {
       return {
-        async rpc(fn: string, args: Record<string, unknown>) {
+        async rpc(
+          fn: string,
+          args: { p_tenant_id: string; p_touch?: boolean; p_name?: string },
+        ) {
           if (!/^[a-z_][a-z0-9_]*$/.test(fn)) {
             throw new Error(`refused rpc ${fn}`);
           }
@@ -245,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const result = await client.query(
               `select public.${fn}(${names.map((name, index) => `${name} => $${index + 1}`).join(", ")}) as result`,
-              names.map((name) => args[name]),
+              Object.values(args),
             );
 
             await client.query("commit");
@@ -299,28 +310,115 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    let mocked = false;
-
     async function signedIn() {
-      if (!mocked) {
-        vi.doMock("@asym/auth/context", async (original) => ({
-          ...(await original<
-            typeof import("../../../../packages/auth/context")
-          >()),
-          getAuthContext: async () => authFor(),
-        }));
-        vi.doMock(
-          "../../../../packages/api/src/shared/request-session-client",
-          async (original) => ({
-            ...(await original<
-              typeof import("../../../../packages/api/src/shared/request-session-client")
-            >()),
-            requestCarriesSupabaseSession: () => true,
-            createRequestSessionClient: async () => sessionClient(),
-          }),
-        );
-        mocked = true;
-      }
+      const auth = authFor();
+      const unexpected: unknown[] = [];
+
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+
+        if (unexpected.length > 0) {
+          throw new AggregateError(unexpected, "Unexpected site request");
+        }
+      });
+
+      const transport: typeof fetch = async (input, init) => {
+        try {
+          const request = new Request(input, init);
+          const { origin, pathname, searchParams } = new URL(request.url);
+
+          if (
+            origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+            request.headers.get("authorization") !== "Bearer realstack"
+          ) {
+            throw new Error("Unexpected Site caller or origin");
+          }
+
+          if (request.method === "GET" && pathname === "/auth/v1/user") {
+            return Response.json({ id: auth.userId, email: auth.email });
+          }
+
+          if (
+            request.method === "GET" &&
+            pathname === "/rest/v1/profiles" &&
+            searchParams.get("user_id") === `eq.${auth.userId}`
+          ) {
+            return Response.json({ id: auth.profileId });
+          }
+
+          if (
+            request.method === "POST" &&
+            pathname === "/rest/v1/rpc/current_user_assignments"
+          ) {
+            const { assignment } = auth;
+
+            return Response.json([
+              {
+                id: assignment.assignmentId,
+                user_id: assignment.userId,
+                tenant_id: assignment.tenantId,
+                role: assignment.membershipRole,
+                staff_role: assignment.staffRole,
+                is_tenant_admin: assignment.isTenantAdmin,
+                updated_at: assignment.revision,
+              },
+            ]);
+          }
+
+          const fn = pathname.slice("/rest/v1/rpc/".length);
+
+          if (
+            request.method !== "POST" ||
+            !pathname.startsWith("/rest/v1/rpc/") ||
+            ![
+              "create_site",
+              "check_staff_session",
+              "tenant_site_settings_v2",
+            ].includes(fn) ||
+            request.headers.get("x-asym-tenant") !== caller.tenant ||
+            request.headers.get("x-asym-assignment") !== caller.assignment
+          ) {
+            throw new Error(
+              `Unexpected Site request: ${request.method} ${pathname}`,
+            );
+          }
+
+          const args: unknown = await request.json();
+          const tenant = z.literal(caller.tenant);
+
+          const argumentsFor = () => {
+            if (fn === "create_site") {
+              return z.strictObject({
+                p_tenant_id: tenant,
+                p_name: z.string(),
+              });
+            }
+
+            if (fn === "check_staff_session") {
+              return z.strictObject({
+                p_tenant_id: tenant,
+                p_touch: z.boolean().optional(),
+              });
+            }
+
+            return z.strictObject({ p_tenant_id: tenant });
+          };
+
+          const result = await sessionClient().rpc(
+            fn,
+            argumentsFor().parse(args),
+          );
+
+          return result.error
+            ? Response.json(result.error, { status: 400 })
+            : Response.json(result.data);
+        } catch (error) {
+          unexpected.push(error);
+          throw error;
+        }
+      };
+
+      vi.stubGlobal("fetch", transport);
 
       const { NextRequest } = await import("next/server");
 
@@ -329,6 +427,9 @@ describe.skipIf(!ADMIN_URL)(
           method: "POST",
           headers: {
             authorization: "Bearer realstack",
+            "x-asym-role-class": "staff",
+            "x-asym-tenant": caller.tenant,
+            "x-asym-assignment": caller.assignment,
             "content-type": "application/json",
           },
           body: JSON.stringify({ name }),
@@ -349,13 +450,19 @@ describe.skipIf(!ADMIN_URL)(
     function scoped(
       orgs: { tenants: string[]; sites: string[] },
       between?: () => void,
-    ): Query {
+    ) {
       let arrays = 0;
 
-      return (options) => {
+      return (options: QueryOptions) => {
         const value: unknown = queryJson(options);
 
         if (!Array.isArray(value)) {
+          if (!isJsonValue(value)) {
+            throw new TypeError(
+              "Expected JSON from the site presentation query",
+            );
+          }
+
           return value;
         }
 
@@ -401,7 +508,7 @@ describe.skipIf(!ADMIN_URL)(
       return readInteger(readColumn(rows[0], "n"));
     }
 
-    async function sweepInProcess(query: Query) {
+    async function sweepInProcess(query: ReturnType<typeof scoped>) {
       const { readSitePresentationState, judgeSitePresentations } =
         await recordsModule();
 
@@ -767,25 +874,23 @@ describe.skipIf(!ADMIN_URL)(
 
       let creates = 0;
 
-      const stopping = new Proxy(s.payload, {
-        get(target, key) {
-          const value = Reflect.get(target, key);
+      const stopping: Parameters<
+        typeof import("../../../../apps/admin/src/cms/site-presentation-step").ensureSitePresentation
+      >[0] = {
+        find: s.payload.find.bind(s.payload),
+        findByID: s.payload.findByID.bind(s.payload),
+        delete: s.payload.delete.bind(s.payload),
+        update: s.payload.update.bind(s.payload),
+        create: async (args) => {
+          creates += 1;
 
-          if (key !== "create" || typeof value !== "function") {
-            return typeof value === "function" ? value.bind(target) : value;
+          if (creates > 1) {
+            throw new Error("the runner was stopped");
           }
 
-          return async (args: unknown) => {
-            creates += 1;
-
-            if (creates > 1) {
-              throw new Error("the runner was stopped");
-            }
-
-            return value.call(target, args);
-          };
+          return await s.payload.create(args);
         },
-      });
+      };
 
       await expect(
         presentSites(stopping, judged.missing, {

@@ -8,6 +8,7 @@
  * request.jwt.claim.sub, which current PostgREST no longer sets, stays empty,
  * so the guard resolves the caller from the JSON claims setting (AL-2674 A9).
  */
+import { isObject } from "../../helpers/workflow-values";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
@@ -162,12 +163,18 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
         message: "",
       };
     } catch (error) {
-      const err = error as { code?: string; message?: string };
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
 
       return {
         rows: [],
-        code: err.code ?? "?",
-        message: err.message ?? String(error),
+        code: code === null || code === undefined ? "?" : readText(code),
+        message:
+          message === null || message === undefined
+            ? String(error)
+            : readText(message),
       };
     } finally {
       await db.query("rollback to savepoint acc2674");

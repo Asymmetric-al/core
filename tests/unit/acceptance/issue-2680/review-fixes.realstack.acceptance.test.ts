@@ -565,17 +565,15 @@ describe.skipIf(!ADMIN_URL)(
           await expect(sees(follower, post)).resolves.toBe(true);
           await restrict(id.pM2, "restricted", "Cedar", null);
 
-          if (move === "assignment only") {
-            await db.query(
-              "update public.posts set ministry_assignment_id = $1 where id = $2",
-              [id.m2, post],
-            );
-          } else {
-            await db.query(
-              "update public.posts set missionary_id = $1, ministry_assignment_id = $3 where id = $2",
-              [id.UM2, post, id.m2],
-            );
-          }
+          await (move === "assignment only"
+            ? db.query(
+                "update public.posts set ministry_assignment_id = $1 where id = $2",
+                [id.m2, post],
+              )
+            : db.query(
+                "update public.posts set missionary_id = $1, ministry_assignment_id = $3 where id = $2",
+                [id.UM2, post, id.m2],
+              ));
 
           await expect(state(post)).resolves.toMatchObject({
             author_user_id: id.UM,

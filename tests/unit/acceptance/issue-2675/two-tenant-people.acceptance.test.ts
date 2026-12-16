@@ -19,14 +19,14 @@
  */
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeServiceClient } from "../../../fixtures/fake-service-client";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import { StrictTableQuery } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { FakeServiceData } from "../../../fixtures/fake-service-client";
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 import { getSupportTicket } from "../../../../packages/api/src/admin/support/service";
 import { GET as usersGET } from "../../../../packages/api/src/admin/users";
 import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
@@ -34,35 +34,23 @@ import { findFullProfileById } from "../../../../packages/api/src/profile/querie
 import { findProfileByUserId } from "../../../../packages/api/src/shared/queries";
 import { tenantMemberProfileIds } from "../../../../packages/api/src/shared/tenant-members";
 
-type HandlerFixtures = {
-  auth: ReturnType<typeof vi.fn>;
-  client: ReturnType<typeof fakeServiceClient> | null;
-};
-
-const h = vi.hoisted((): HandlerFixtures => ({ auth: vi.fn(), client: null }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: h.client, error: null }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => h.client,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The directory route reads the administrator cookie through Next.js request storage, which Vitest lacks. The two tenants use the same login.
+vi.mock("next/headers", () => ({
+  headers: async () =>
+    new Headers({ host: "admin.example.test", "x-forwarded-proto": "https" }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "__Host-sb-127-auth-token",
+        value: JSON.stringify({
+          access_token: "directory-session",
+          refresh_token: "unused",
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      },
+    ],
   }),
-);
+}));
 
 const TA = "00000000-0000-4000-8000-0000000000a1";
 const TB = "00000000-0000-4000-8000-0000000000b1";
@@ -163,10 +151,222 @@ function data(): FakeServiceData {
 
 let client: ReturnType<typeof fakeServiceClient>;
 
+let selectedTenant = TA;
+const unexpected: string[] = [];
+const project = "http://127.0.0.1:54321";
+
+const assignmentId = (tenant: string) =>
+  tenant === TA
+    ? "00000000-0000-4000-8000-000000000001"
+    : "00000000-0000-4000-8000-000000000002";
+
+function applyQuery<Row extends Record<string, unknown>>(
+  query: StrictTableQuery<Row>,
+  params: URLSearchParams,
+) {
+  for (const [key, value] of params) {
+    if (key === "select") {
+      query.select(value);
+    } else if (key === "order") {
+      for (const part of value.split(",")) {
+        const [column, direction, nulls] = part.split(".");
+
+        if (
+          !column ||
+          direction !== "asc" ||
+          (nulls !== undefined && nulls !== "nullslast")
+        ) {
+          throw new Error("Unexpected order");
+        }
+
+        query.order(column, { ascending: true, nullsFirst: false });
+      }
+    } else if (key === "limit" || key === "offset") {
+      if (!params.has("offset") || !params.has("limit")) {
+        throw new Error("Expected an explicit page range");
+      }
+
+      const offset = z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .parse(params.get("offset"));
+
+      const limit = z.coerce
+        .number()
+        .int()
+        .positive()
+        .parse(params.get("limit"));
+
+      query.range(offset, offset + limit - 1);
+    } else if (value.startsWith("eq.")) {
+      const target = value.slice(3);
+
+      if (key === "is_tenant_admin") {
+        query.eq(key, z.enum(["true", "false"]).parse(target) === "true");
+      } else {
+        query.eq(key, target);
+      }
+    } else if (
+      key === "id" &&
+      value.startsWith("in.(") &&
+      value.endsWith(")")
+    ) {
+      query.in(key, value.slice(4, -1).split(","));
+    } else if (key === "email" && value === "not.is.null") {
+      query.not(key, "is", null);
+    } else {
+      throw new Error(`Unexpected filter ${key}`);
+    }
+  }
+}
+
+async function serve(request: Request) {
+  const { origin, pathname, searchParams } = new URL(request.url);
+
+  const session =
+    request.headers.get("authorization") === "Bearer directory-session";
+
+  const service =
+    request.headers.get("authorization") === "Bearer directory-service";
+
+  if (origin !== project || (!session && !service)) {
+    throw new Error("Unexpected directory request");
+  }
+
+  if (session && request.method === "GET" && pathname === "/auth/v1/user") {
+    return Response.json({ id: userId("admA"), email: null });
+  }
+
+  if (
+    session &&
+    request.method === "GET" &&
+    pathname === "/rest/v1/profiles" &&
+    searchParams.get("user_id") === `eq.${userId("admA")}` &&
+    searchParams.get("select") === "id"
+  ) {
+    return Response.json({ id: P.admA });
+  }
+
+  if (
+    session &&
+    request.method === "POST" &&
+    pathname === "/rest/v1/rpc/current_user_assignments"
+  ) {
+    return Response.json([
+      {
+        id: assignmentId(selectedTenant),
+        user_id: userId("admA"),
+        tenant_id: selectedTenant,
+        role: "staff",
+        staff_role: "development",
+        is_tenant_admin: true,
+        updated_at: "1",
+      },
+    ]);
+  }
+
+  if (request.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
+    const name = pathname.slice("/rest/v1/rpc/".length);
+
+    const args = z
+      .looseObject({ p_tenant_id: z.string() })
+      .parse(await request.json());
+
+    if (
+      session &&
+      name === "tenant_member_directory" &&
+      request.headers.get("x-asym-tenant") === selectedTenant &&
+      request.headers.get("x-asym-assignment") === assignmentId(selectedTenant)
+    ) {
+      const query = client.rpc(name, args);
+
+      if (!(query instanceof StrictTableQuery)) {
+        throw new TypeError("Expected the directory query");
+      }
+
+      applyQuery(query, searchParams);
+      const result = await query;
+
+      return Response.json(result.data);
+    }
+
+    if (
+      service &&
+      ["tenant_member_profiles", "support_member_names"].includes(name)
+    ) {
+      const result = await client.rpc(name, args);
+
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
+
+      return Response.json(result.data);
+    }
+  }
+
+  const table = pathname.slice("/rest/v1/".length);
+
+  if (
+    service &&
+    request.method === "GET" &&
+    pathname.startsWith("/rest/v1/") &&
+    [
+      "profiles",
+      "support_tickets",
+      "eve_notification_recipient_configs",
+    ].includes(table)
+  ) {
+    const query = client.from(table);
+    applyQuery(query, searchParams);
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      query.single();
+    }
+
+    const result = await query;
+
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
+
+    return Response.json(result.data);
+  }
+
+  throw new Error(`Unexpected route ${pathname}`);
+}
+
+async function offline(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    return await serve(new Request(input, init));
+  } catch (error) {
+    unexpected.push(String(error));
+    throw error;
+  }
+}
+
+const serviceClient = createClient<Database>(project, "directory-service", {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: offline },
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   client = fakeServiceClient(data());
-  h.client = client;
+  unexpected.length = 0;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", project);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "directory-anon");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal("fetch", offline);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.join(", "));
+  }
 });
 
 const sorted = (ids: string[]) => [...ids].sort();
@@ -177,7 +377,7 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
       sorted(
         (
           await listEveNotificationRecipients({
-            supabaseAdmin: client as never,
+            supabaseAdmin: serviceClient,
             tenantId: t,
           })
         ).map((r) => r.profileId),
@@ -189,33 +389,17 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
 
   it("the member list: each tenant's live members, the two-tenant donor and administrator in both", async () => {
     const list = async (t: string, role = "") => {
-      h.auth.mockResolvedValue({
-        userId: userId("admA"),
-        email: null,
-        tenantId: t,
-        role: "admin",
-        memberships: membershipsForRole("admin", t),
-        // D-18: exercise the same member-list boundary with the administrator's selected row in each tenant.
-        assignment: {
-          assignmentId:
-            t === TA
-              ? "00000000-0000-4000-8000-000000000001"
-              : "00000000-0000-4000-8000-000000000002",
-          tenantId: t,
-          userId: userId("admA"),
-          membershipRole: "staff",
-          staffRole: "development",
-          isTenantAdmin: true,
-          revision: "1",
-        },
-        profileId: P.admA,
-        isAuthenticated: true,
-      } satisfies AuthContext);
+      selectedTenant = t;
 
       const response = await usersGET(
         new NextRequest(
           `https://admin.example.test/api/admin/users?limit=50${role}`,
-          { headers: { cookie: "__Host-sb-127-auth-token=session" } },
+          {
+            headers: {
+              cookie: "__Host-sb-127-auth-token=session",
+              "x-asym-role-class": "staff",
+            },
+          },
         ),
       );
 
@@ -267,9 +451,9 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
   });
 
   it("an assignee is named in a tenant only when they belong to it", async () => {
-    const named = await getSupportTicket(client as never, TB, "SUP-B1");
+    const named = await getSupportTicket(serviceClient, TB, "SUP-B1");
     expect(named?.assignedToName).toBe("both Person");
-    const stranger = await getSupportTicket(client as never, TB, "SUP-B2");
+    const stranger = await getSupportTicket(serviceClient, TB, "SUP-B2");
     expect(stranger?.assignedToName).toBeUndefined();
   });
 
@@ -278,10 +462,10 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
   // person in the request's tenant, which is where "in no other tenant" holds.
   it("own-profile lookups read the person's own profile, whichever tenants they belong to", async () => {
     expect(
-      (await findProfileByUserId(client as never, userId("riley"))).data,
+      (await findProfileByUserId(serviceClient, userId("riley"))).data,
     ).toMatchObject({ id: P.riley });
     expect(
-      (await findFullProfileById(client as never, P.both)).data,
+      (await findFullProfileById(serviceClient, P.both)).data,
     ).toMatchObject({ id: P.both });
   });
 

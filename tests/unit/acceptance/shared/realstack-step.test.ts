@@ -374,13 +374,16 @@ const withLocalImports = (
   seen.add(normalized);
   const text = readFileSync(file, "utf-8");
 
-  const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
-    .map((match) => path.join(path.dirname(file), `${match[1]}.ts`))
-    .filter(
-      (target) =>
-        target.startsWith(`tests${path.sep}unit${path.sep}`) &&
-        existsSync(target),
-    );
+  const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)].flatMap(
+    (match) => {
+      const target = path.join(path.dirname(file), `${match[1]}.ts`);
+
+      return target.startsWith(`tests${path.sep}unit${path.sep}`) &&
+        existsSync(target)
+        ? [target]
+        : [];
+    },
+  );
 
   return [
     { file, text },
@@ -606,13 +609,17 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   );
 
   it("the release step runs the release database and CMS role suites", () => {
-    expectRealstackStep(
+    const files = requiredDatabaseFiles().filter((f) => !f.startsWith(`${A}/`));
+
+    const step = expectRealstackStep(
       "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-      requiredDatabaseFiles().filter((f) => !f.startsWith(`${A}/`)),
+      files,
       {
         RELEASE_IT_ADMIN_DATABASE_URL: MIGRATED,
         TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED,
       },
     );
+
+    expect(stepTestPaths(step).sort()).toEqual(files.sort());
   });
 });

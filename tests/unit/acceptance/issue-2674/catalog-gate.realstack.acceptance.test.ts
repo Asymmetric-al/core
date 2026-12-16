@@ -27,6 +27,7 @@ import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -76,13 +77,22 @@ function catalogSnapshot(result: unknown) {
   return readRow(JSON.parse(readText(Object.values(row)[0])));
 }
 
-type Failure = { code: string; table?: string; function?: string };
+const catalogFailures = z.array(
+  z.looseObject({
+    code: z.string(),
+    table: z.string().nullish(),
+    function: z.string().nullish(),
+  }),
+);
 
 /** Every function this suite plants is named acc2674_*. */
-const planted = (failures: Failure[]) =>
+const planted = (failures: z.infer<typeof catalogFailures>) =>
   failures
-    .filter((f) => String(f.function ?? f.table).includes("acc2674_"))
-    .map((f) => `${f.code} ${f.function ?? f.table}`)
+    .flatMap((f) =>
+      String(f.function ?? f.table).includes("acc2674_")
+        ? [`${f.code} ${f.function ?? f.table}`]
+        : [],
+    )
     .sort();
 
 const DEF = (schema: string, name: string, extra = "set search_path = ''") =>
@@ -451,7 +461,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
   }
 
   it("the migrated database passes the gate's runner, and its counts match the catalog", async () => {
-    const r = runTenantRlsCatalogGate({ databaseUrl: ADMIN_URL });
+    const r = runTenantRlsCatalogGate({
+      databaseUrl: ADMIN_URL,
+      appliedThrough: undefined,
+      authenticatedDefiners: undefined,
+    });
+
     expect(r.failures).toEqual([]);
     expect(r.ok).toBe(true);
     const own = await ownCounts();
@@ -550,27 +565,32 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     async (_name, sql, expected, allowlist) => {
       const r = await judge(
         sql,
-        allowlist
-          ? {
+        allowlist === undefined
+          ? json(ANON_DEFINER_ALLOWLIST_PATH)
+          : {
               entries: [
                 ...allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH)),
                 ...allowlistEntries(allowlist),
               ],
-            }
-          : json(ANON_DEFINER_ALLOWLIST_PATH),
+            },
       );
 
-      if (expected.length > 0) {
-        expect(planted(r.failures)).toEqual(expected);
-      } else {
-        expect(
-          r.failures.map((f: Failure) => `${f.code} ${f.function ?? f.table}`),
-        ).toEqual([
-          "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
-          "DEFINER_ANON_EXECUTE public.handle_new_user()",
-        ]);
-      }
+      const failures = catalogFailures.parse(r.failures);
 
+      const observed =
+        expected.length > 0
+          ? planted(failures)
+          : failures.map((f) => `${f.code} ${f.function ?? f.table}`);
+
+      const wanted =
+        expected.length > 0
+          ? expected
+          : [
+              "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
+              "DEFINER_ANON_EXECUTE public.handle_new_user()",
+            ];
+
+      expect(observed).toEqual(wanted);
       expect(r.ok).toBe(false);
     },
   );

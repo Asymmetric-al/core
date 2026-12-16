@@ -26,6 +26,8 @@ import { isAssignmentRow } from "../../../../packages/auth/principal/reader";
 import { readText, readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
@@ -69,6 +71,8 @@ describe.skipIf(!ADMIN_URL)(
 
     const as = asRole(db, id);
 
+    const unexpected: string[] = [];
+
     beforeAll(async () => {
       // The strategy reads a session only where Supabase is configured.
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -80,6 +84,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
+
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected Web Studio requests: ${unexpected.join(", ")}`,
+        );
+      }
     });
 
     async function tx(fn: () => Promise<void>) {
@@ -142,24 +152,40 @@ describe.skipIf(!ADMIN_URL)(
      * `principal-links` row is not under test here.
      */
     const strategy = createSupabaseAuthStrategy({
-      createSupabaseClient: (() => ({
-        auth: {
-          getUser: async () => ({
-            data: { user: { id: id.UWS, email: "uws@example.org" } },
-          }),
-        },
-        rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") {
-            throw new Error(fn);
-          }
+      createSupabaseClient: (url, key, options) =>
+        createServerClient<Database>(url, key, {
+          ...options,
+          global: {
+            headers: { Authorization: "Bearer web-studio-session" },
+            async fetch(input, init) {
+              const request = new Request(input, init);
+              const { origin, pathname } = new URL(request.url);
 
-          try {
-            return { data: await reader.listActiveAssignments(), error: null };
-          } catch (error) {
-            return { data: null, error };
-          }
-        },
-      })) as never,
+              if (
+                origin === "https://example.supabase.co" &&
+                request.headers.get("authorization") ===
+                  "Bearer web-studio-session"
+              ) {
+                if (request.method === "GET" && pathname === "/auth/v1/user") {
+                  return Response.json({
+                    id: id.UWS,
+                    email: "uws@example.org",
+                  });
+                }
+
+                if (
+                  request.method === "POST" &&
+                  pathname === "/rest/v1/rpc/current_user_assignments"
+                ) {
+                  return Response.json(await reader.listActiveAssignments());
+                }
+              }
+
+              unexpected.push(`${request.method} ${pathname}`);
+              throw new Error("Unexpected Web Studio request");
+            },
+          },
+        }),
       readWebStudioCookie: (value: string | null) =>
         readWebStudioCookie(value, SECRET),
     });

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
 import type { PayloadDocument } from "../../../../apps/admin/src/cms/ports/payload-doc-schema";
 import type { StaffSubrole } from "@asym/database/types";
@@ -207,7 +208,11 @@ export async function bootCmsStack() {
     const cookies = [`${selection.name}=${selection.value}`];
 
     if (options.signedIn !== false) {
-      cookies.unshift(`${e2e.E2E_AUTH_COOKIE_NAME}=${identity}`);
+      cookies.unshift(
+        ...e2e
+          .e2eAuthCookieNamesToRead(null)
+          .map((name) => `${name}=${identity}`),
+      );
     }
 
     const request = new Request(`${ORIGIN}${path}`, {
@@ -256,12 +261,20 @@ export async function bootCmsStack() {
     try {
       return { ok: true as const, value: await attempt };
     } catch (error) {
-      const value = error as {
-        name?: string;
-        status?: number;
-        data?: { errors?: { path?: string; message?: string }[] };
-        message?: string;
-      };
+      const value = z
+        .looseObject({
+          name: z.string().optional(),
+          status: z.number().optional(),
+          data: z
+            .looseObject({
+              errors: z
+                .array(z.looseObject({ path: z.string().optional() }))
+                .optional(),
+            })
+            .nullish(),
+          message: z.string().optional(),
+        })
+        .parse(error);
 
       return {
         ok: false as const,

@@ -78,7 +78,18 @@ export function moneyFixture() {
 
       return null;
     } catch (error) {
-      return refusalOf(error as { code?: string; message?: string });
+      const refusal = z
+        .looseObject({
+          code: z.string().optional(),
+          message: z.string().optional(),
+        })
+        .safeParse(error);
+
+      if (!refusal.success) {
+        throw error;
+      }
+
+      return refusalOf(refusal.data);
     } finally {
       await db.query(
         "ROLLBACK TO money_commit; RELEASE SAVEPOINT money_commit",

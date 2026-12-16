@@ -1452,9 +1452,15 @@ describe.skipIf(!ADMIN_URL)(
 
         if (claim) {
           await rm(object, { force: true });
-          await expect(readFile(object)).rejects.toMatchObject({
-            code: "ENOENT",
-          });
+        }
+
+        const reads = await Promise.allSettled(claim ? [readFile(object)] : []);
+
+        expect(reads).toMatchObject(
+          claim ? [{ status: "rejected", reason: { code: "ENOENT" } }] : [],
+        );
+
+        if (claim) {
           await complete(run.fencing_token, claim);
         }
 
@@ -1556,15 +1562,18 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const finishing = finisher
-          .query(
-            "SELECT public.finish_media_purge_run($1,'completed','{}',null)",
-            [run.fencing_token],
-          )
-          .then(() => "completed")
-          .catch((error: unknown) =>
-            isRecord(error) ? error.code : undefined,
-          );
+        const finishing = (async () => {
+          try {
+            await finisher.query(
+              "SELECT public.finish_media_purge_run($1,'completed','{}',null)",
+              [run.fencing_token],
+            );
+
+            return "completed";
+          } catch (error) {
+            return isRecord(error) ? error.code : undefined;
+          }
+        })();
 
         await expect
           .poll(async () =>

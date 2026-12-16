@@ -224,21 +224,23 @@ describe.skipIf(!ADMIN_URL)(
         workers: (string | null)[],
         funds: (string | null)[],
         reach: string,
-      ): Promise<string | null> {
+      ) {
         await db.query("savepoint publish_check");
+        let failure: ReturnType<typeof pgError> | undefined;
 
         try {
-          await db.query(
-            "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
-            [id.TA, workers, funds, reach],
-          );
+          try {
+            await db.query(
+              "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
+              [id.TA, workers, funds, reach],
+            );
+          } catch (error) {
+            failure = pgError(error);
+          }
 
-          return null;
-        } catch (error) {
-          const e = pgError(error);
-          expect(e.code).toBe("42501");
+          expect(failure?.code).toBe(failure ? "42501" : undefined);
 
-          return e.hint ?? "no hint";
+          return failure ? (failure.hint ?? "no hint") : null;
         } finally {
           await db.query("rollback to savepoint publish_check");
         }

@@ -25,7 +25,10 @@ import {
 } from "@asym/api/storage/media-store";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import sharp from "sharp";
@@ -48,6 +51,7 @@ const configured = Boolean(url || database || anonKey || serviceKey);
 
 const requestScope = new AsyncLocalStorage<NextRequest>();
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Storage routes need the requesting staff member's cookies from AsyncLocalStorage because Vitest has no Next.js request store.
 vi.mock("next/headers", async (importOriginal) => {
   const original = await importOriginal<typeof import("next/headers")>();
 
@@ -58,14 +62,12 @@ vi.mock("next/headers", async (importOriginal) => {
   };
 });
 
-let realAdminClient: SupabaseClient | null = null;
+let realAdminClient: SupabaseClient<Database> | null = null;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () =>
-    realAdminClient
-      ? { client: realAdminClient, error: null }
-      : { client: null, error: "Admin client unavailable" },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.WP6_MEDIA_IT_URL);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", process.env.WP6_MEDIA_IT_SERVICE_KEY);
+});
 
 const { registered, registerFailures } = vi.hoisted(() => ({
   registered: [] as { id: string; tenantId: string }[],
@@ -87,13 +89,6 @@ vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
     return { id: media.id };
   },
   deleteMediaRecord: async () => undefined,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({
-    logExport: async () => undefined,
-    log: async () => undefined,
-  }),
 }));
 
 const uploadStart = z.looseObject({
@@ -341,7 +336,7 @@ describe.skipIf(!required && !configured)(
     const mStaffNoCapA = randomUUID();
 
     let db: Client | undefined;
-    let storageAdmin: SupabaseClient;
+    let storageAdmin: SupabaseClient<Database>;
     let mediaUrl: string;
     let uploadKey: string;
     let adminKey: string;
@@ -533,9 +528,13 @@ describe.skipIf(!required && !configured)(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
 
-      storageAdmin = createClient(url, serviceKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+      const admin = getAdminClient();
+
+      if (!admin.client) {
+        throw new Error(admin.error);
+      }
+
+      storageAdmin = admin.client;
       realAdminClient = storageAdmin;
 
       staffA = await createSignedInUser("staff-a");
@@ -987,9 +986,7 @@ describe.skipIf(!required && !configured)(
         expect(inMeta.exif, ext).toBeDefined();
         expect(inMeta.icc, ext).toBeDefined();
 
-        if (expectInputXmp) {
-          expect(inMeta.xmp, ext).toBeDefined();
-        }
+        expect(!expectInputXmp || inMeta.xmp !== undefined, ext).toBe(true);
 
         const s = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
@@ -2109,9 +2106,13 @@ describe.skipIf(!required && !configured)(
       const { webStudioMediaRegisterEndpoint } =
         await import("../../../../apps/admin/src/cms/media-endpoints");
 
-      const register = webStudioMediaRegisterEndpoint.handler as (
-        req: unknown,
-      ) => Promise<Response>;
+      const { BasePayload, createPayloadRequest } =
+        await import("../../../../apps/admin/node_modules/payload/dist/index.js");
+
+      const payload = Object.assign(new BasePayload(), { marker: "payload" });
+      payload.config = await (
+        await import("../../../../apps/admin/payload.config")
+      ).default;
 
       registered.length = 0;
 
@@ -2128,14 +2129,16 @@ describe.skipIf(!required && !configured)(
         isTenantAdmin: false,
       });
 
-      const ask = (
+      const ask = async (
         user: CreatedUser,
         who: ReturnType<typeof actor>,
         assetId: string,
       ) =>
-        register(
-          Object.assign(
-            new Request(
+        await webStudioMediaRegisterEndpoint.handler(
+          await createPayloadRequest({
+            payload,
+            user: who,
+            req: new Request(
               "http://127.0.0.1:3001/web-studio/api/web-studio/media/register",
               {
                 method: "POST",
@@ -2146,8 +2149,8 @@ describe.skipIf(!required && !configured)(
                 body: JSON.stringify({ assetId, alt: "Registered" }),
               },
             ),
-            { user: who, payload: { marker: "payload" }, context: {} },
-          ),
+            context: {},
+          }),
         );
 
       const bytes = await sharp({
@@ -2156,11 +2159,10 @@ describe.skipIf(!required && !configured)(
         .jpeg()
         .toBuffer();
 
-      const upload = async (
+      const stageUpload = async (
         user: CreatedUser,
         tenantId: string,
         assignmentId: string,
-        finalize = true,
       ) => {
         const startRes = await startMediaPost(
           staffRequest("/api/cms/media/start", user, tenantId, assignmentId, {
@@ -2183,26 +2185,34 @@ describe.skipIf(!required && !configured)(
 
         expect(put.ok, `signed PUT ${put.status}`).toBe(true);
 
-        if (finalize) {
-          const finalizeRes = await finalizeMediaPost(
-            staffRequest(
-              "/api/cms/media/finalize",
-              user,
-              tenantId,
-              assignmentId,
-              {
-                assetId: started.assetId,
-              },
-            ),
-          );
-
-          expect(finalizeRes.status).toBe(200);
-          await trackAssetKeys(
-            uploadResult.parse(await finalizeRes.json()).asset,
-          );
-        }
-
         return started.assetId;
+      };
+
+      const upload = async (
+        user: CreatedUser,
+        tenantId: string,
+        assignmentId: string,
+      ) => {
+        const assetId = await stageUpload(user, tenantId, assignmentId);
+
+        const finalizeRes = await finalizeMediaPost(
+          staffRequest(
+            "/api/cms/media/finalize",
+            user,
+            tenantId,
+            assignmentId,
+            {
+              assetId,
+            },
+          ),
+        );
+
+        expect(finalizeRes.status).toBe(200);
+        await trackAssetKeys(
+          uploadResult.parse(await finalizeRes.json()).asset,
+        );
+
+        return assetId;
       };
 
       const objectsUnder = async (tenantId: string) =>
@@ -2220,7 +2230,7 @@ describe.skipIf(!required && !configured)(
 
       const readyA = await upload(staffA, tenantA, mStaffA);
       const readyB = await upload(staffB, tenantB, mStaffB);
-      const uploadingA = await upload(staffA, tenantA, mStaffA, false);
+      const uploadingA = await stageUpload(staffA, tenantA, mStaffA);
       const deletedA = await upload(staffA, tenantA, mStaffA);
       expect(
         (
@@ -2445,21 +2455,27 @@ describe.skipIf(!required && !configured)(
 
       expect(rmLate.error).toBeNull();
 
-      const compRes = await storageAdmin.rpc("complete_media_purge_claim", {
-        p_fencing_token: fenceToken,
-        p_claim_id: readRequiredRow(a1Claim).claim_id,
-        p_outcome: "purged",
-        p_failure_code: null,
-      });
+      const compRes = await storageAdmin.rpc(
+        "complete_media_purge_claim",
+        rpcArgs("complete_media_purge_claim", {
+          p_fencing_token: fenceToken,
+          p_claim_id: readRequiredRow(a1Claim).claim_id,
+          p_outcome: "purged",
+          p_failure_code: null,
+        }),
+      );
 
       expect(compRes.error).toBeNull();
 
-      const finRunRes = await storageAdmin.rpc("finish_media_purge_run", {
-        p_fencing_token: fenceToken,
-        p_status: "completed",
-        p_counts: {},
-        p_failure_code: null,
-      });
+      const finRunRes = await storageAdmin.rpc(
+        "finish_media_purge_run",
+        rpcArgs("finish_media_purge_run", {
+          p_fencing_token: fenceToken,
+          p_status: "completed",
+          p_counts: {},
+          p_failure_code: null,
+        }),
+      );
 
       expect(finRunRes.error).toBeNull();
 
@@ -2663,7 +2679,44 @@ describe.skipIf(!required && !configured)(
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      let primaryError: unknown;
+      const cleanup = async (primaryError?: unknown) => {
+        const cleanupErrors: string[] = [];
+
+        for (const [bucket, key] of [
+          ["profiles", profileKey],
+          ["document-uploads", editorKey],
+          ["email-assets", emailKey],
+        ] as const) {
+          try {
+            const { error } = await storageAdmin.storage
+              .from(bucket)
+              .remove([key]);
+
+            if (error) {
+              cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
+            }
+          } catch (error) {
+            cleanupErrors.push(
+              `${bucket}/${key}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+
+        if (cleanupErrors.length > 0) {
+          const cleanupError = new Error(
+            `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
+          );
+
+          const hasPrimaryError = Boolean(primaryError);
+
+          throw hasPrimaryError
+            ? new AggregateError(
+                [primaryError, cleanupError],
+                `Disposable Storage closure proof failed and cleanup also failed: ${cleanupErrors.join("; ")}`,
+              )
+            : cleanupError;
+        }
+      };
 
       try {
         const upProfile = await donorStorageClient.storage
@@ -2852,47 +2905,18 @@ describe.skipIf(!required && !configured)(
 
         expect(custodyRes.status).toBe(200);
       } catch (error) {
-        primaryError = error;
-      } finally {
-        const cleanupErrors: string[] = [];
+        await cleanup(error);
 
-        for (const [bucket, key] of [
-          ["profiles", profileKey],
-          ["document-uploads", editorKey],
-          ["email-assets", emailKey],
-        ] as const) {
-          try {
-            const { error } = await storageAdmin.storage
-              .from(bucket)
-              .remove([key]);
+        const failed = Boolean(error);
 
-            if (error) {
-              cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
-            }
-          } catch (error) {
-            cleanupErrors.push(
-              `${bucket}/${key}: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
+        if (failed) {
+          throw error;
         }
 
-        if (cleanupErrors.length > 0) {
-          const cleanupError = new Error(
-            `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
-          );
-
-          primaryError = primaryError
-            ? new AggregateError(
-                [primaryError, cleanupError],
-                `Disposable Storage closure proof failed and cleanup also failed: ${cleanupErrors.join("; ")}`,
-              )
-            : cleanupError;
-        }
+        return;
       }
 
-      if (primaryError) {
-        throw primaryError;
-      }
+      await cleanup();
     });
   },
 );

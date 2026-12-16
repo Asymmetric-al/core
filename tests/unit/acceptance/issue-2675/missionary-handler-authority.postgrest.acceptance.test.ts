@@ -17,7 +17,7 @@ import * as directory from "../../../../packages/api/src/missionaries";
 import * as profile from "../../../../packages/api/src/profile";
 import { POST_ACTIVITY } from "../../../../packages/api/src/missionary-portal/donor";
 
-import type * as EnvModule from "../../../../packages/env";
+import type { Database } from "@asym/database/types";
 
 const url = process.env.MISSIONARY_IT_SUPABASE_URL;
 const anon = process.env.MISSIONARY_IT_ANON_KEY;
@@ -37,51 +37,16 @@ const organization = () => ({
   follower: randomUUID(),
 });
 
+function fixtureId(value: string): value is ReturnType<typeof randomUUID> {
+  return z.guid().safeParse(value).success;
+}
+
 const firstOrg = organization();
 const orgs = [firstOrg, organization()];
 let selected = firstOrg;
 let caller = "";
 let role: "donor" | "missionary" = "missionary";
-let client: ReturnType<typeof createClient>;
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client, error: null }),
-}));
-
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get(
-        target: { [key: PropertyKey]: string | number | boolean | undefined },
-        prop,
-      ) {
-        if (prop === "NEXT_PUBLIC_SUPABASE_URL") {
-          return process.env.MISSIONARY_IT_SUPABASE_URL ?? "http://127.0.0.1:1";
-        }
-
-        if (prop === "NEXT_PUBLIC_SUPABASE_ANON_KEY") {
-          return process.env.MISSIONARY_IT_ANON_KEY ?? "no-key";
-        }
-
-        return target[prop];
-      },
-    }),
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/profile/revisions", () => ({
-  readOwnProfileRevision: async () => null,
-  submitProfileChanges: async () => null,
-}));
+let client: ReturnType<typeof createClient<Database>>;
 
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
@@ -215,7 +180,7 @@ describe.skipIf(!configured)(
       caller = person;
       db = new Client({ connectionString: database });
       await db.connect();
-      client = createClient(url, key, {
+      client = createClient<Database>(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
       await db.query("begin");
@@ -343,7 +308,23 @@ describe.skipIf(!configured)(
             "http",
             async (scope, patch) => {
               caller = scope.person;
-              selected = { ...previous, ...scope };
+              const { tenant, assignment, task: taskId } = scope;
+
+              if (
+                !fixtureId(tenant) ||
+                !fixtureId(assignment) ||
+                !fixtureId(taskId)
+              ) {
+                throw new TypeError("Expected UUIDs for the moved donor task");
+              }
+
+              selected = {
+                ...previous,
+                ...scope,
+                tenant,
+                assignment,
+                task: taskId,
+              };
 
               const body = await json(
                 await task.PATCH(

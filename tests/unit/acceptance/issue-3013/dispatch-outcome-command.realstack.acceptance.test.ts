@@ -1,3 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
 import {
   readBlockingPids,
   readColumn,
@@ -18,6 +21,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   test,
 } from "vitest";
 
@@ -25,7 +29,6 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
-import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
 import type { FixtureRow } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
@@ -236,11 +239,17 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-    const refusal = (run: () => Promise<unknown>) =>
-      run().then(
-        () => ({ code: "none", message: "the call was accepted" }),
-        failureOf,
-      );
+    const refusal = async <T>(run: () => Promise<T>) => {
+      const pending = run();
+
+      try {
+        await pending;
+
+        return { code: "none", message: "the call was accepted" };
+      } catch (error) {
+        return failureOf(error);
+      }
+    };
 
     async function stored(id: string) {
       return requestSchema.parse(
@@ -372,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         await closeSessions();
         await db.query("ROLLBACK").catch(() => undefined);
 
-        if (fx) {
+        if (fx !== undefined) {
           await db.query(
             `DELETE FROM ${TABLE} WHERE tenant_id = ANY($1::uuid[])`,
             [[fx.A.tenant, fx.B.tenant]],
@@ -670,30 +679,40 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.outcome).toBe(model.answer.data?.outcome);
           expect(answer.tenant_id).toBe(fx.A.tenant);
           expect(answer.request).toEqual(after);
-          expect(effect(before, after)).toEqual(
-            effect(model.before, model.after),
+          const expectedEffect = effect(model.before, model.after);
+          expect(effect(before, after)).toEqual(expectedEffect);
+
+          const dispatchTime = (value: string | null) =>
+            value === null ? Number.NEGATIVE_INFINITY : Date.parse(value);
+
+          const stamped = dispatchTime(after.dispatched_at);
+          const previousStamp = dispatchTime(before.dispatched_at);
+
+          expect(stamped).toBeGreaterThanOrEqual(
+            expectedEffect.delivery_stamped ? calledAt : previousStamp,
+          );
+          expect(stamped).toBeLessThanOrEqual(
+            expectedEffect.delivery_stamped ? returnedAt : previousStamp,
           );
 
-          if (answer.outcome === "unchanged") {
-            expect(after).toEqual(before);
-          }
+          const expectedBackoffMs =
+            Date.parse(model.after.next_attempt_at) - model.calledAt;
 
-          if (after.dispatched_at !== before.dispatched_at) {
-            const stamped = Date.parse(after.dispatched_at ?? "");
-            expect(stamped).toBeGreaterThanOrEqual(calledAt);
-            expect(stamped).toBeLessThanOrEqual(returnedAt);
-          }
+          const due = Date.parse(after.next_attempt_at);
+          const previousDue = Date.parse(before.next_attempt_at);
 
-          if (after.next_attempt_at !== before.next_attempt_at) {
-            const expectedBackoffMs =
-              Date.parse(model.after.next_attempt_at) - model.calledAt;
+          expect(due).toBeGreaterThanOrEqual(
+            expectedEffect.backoff_moved
+              ? calledAt + expectedBackoffMs
+              : previousDue,
+          );
+          expect(due).toBeLessThanOrEqual(
+            expectedEffect.backoff_moved
+              ? returnedAt + expectedBackoffMs
+              : previousDue,
+          );
 
-            const due = Date.parse(after.next_attempt_at);
-            expect(due).toBeGreaterThanOrEqual(calledAt + expectedBackoffMs);
-            expect(due).toBeLessThanOrEqual(returnedAt + expectedBackoffMs);
-          }
-
-          expect(after).toMatchObject({
+          const unchanged = {
             id: before.id,
             tenant_id: before.tenant_id,
             idempotency_key: before.idempotency_key,
@@ -702,7 +721,22 @@ describe.skipIf(!ADMIN_URL)(
             created_at: before.created_at,
             lease_expires_at: before.lease_expires_at,
             max_attempts: before.max_attempts,
-          });
+          };
+
+          expect(after).toMatchObject(unchanged);
+          expect(after).toEqual(
+            answer.outcome === "unchanged"
+              ? before
+              : {
+                  ...answer.request,
+                  ...unchanged,
+                  status: model.after.status,
+                  dispatch_attempts: model.after.dispatch_attempts,
+                  event_ids: model.after.event_ids,
+                  last_error_code: model.after.last_error_code,
+                  last_error_message: model.after.last_error_message,
+                },
+          );
         },
       );
 
@@ -772,9 +806,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("answers unknown_anchor for a request that does not exist, before it reads the outcome", async () => {
-        const model = new WorkflowLedgerTable().client() as unknown as {
-          rpc(name: string, args: Record<string, unknown>): { data: Answer };
-        };
+        const model = new WorkflowLedgerTable().client();
 
         await expect(record(UNKNOWN_REQUEST, accepted())).resolves.toEqual({
           outcome: "unknown_anchor",
@@ -790,16 +822,23 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "unknown_anchor",
           request_id: null,
         });
-        expect(
-          model.rpc(COMMAND, {
+
+        const answer = await model.rpc(
+          COMMAND,
+          rpcArgs(COMMAND, {
             p_request_id: UNKNOWN_REQUEST,
             p_dispatched: null,
             p_event_ids: null,
             p_error_code: null,
             p_error_message: null,
             p_retry_backoff_seconds: null,
-          }).data,
-        ).toEqual({ outcome: "unknown_anchor", request_id: UNKNOWN_REQUEST });
+          }),
+        );
+
+        expect(answer.data).toEqual({
+          outcome: "unknown_anchor",
+          request_id: UNKNOWN_REQUEST,
+        });
       });
 
       it.each([
@@ -1458,8 +1497,7 @@ describe.skipIf(!ADMIN_URL)(
       const written = (lines: string[], after: RegExp) =>
         lines
           .slice(lines.findIndex((line) => after.test(line)) + 1)
-          .filter((line) => line.startsWith("--   "))
-          .map((line) => line.slice(5));
+          .flatMap((line) => (line.startsWith("--   ") ? [line.slice(5)] : []));
 
       const catalog = async () =>
         readRow(
@@ -1542,43 +1580,72 @@ describe.skipIf(!ADMIN_URL)(
       function commandClient(isolation = "READ COMMITTED") {
         const named: string[] = [];
 
-        const client = {
-          rpc: async (name: string, args: Record<string, unknown>) => {
-            const names = Object.keys(args);
-            named.push(...names);
+        const origin = "https://commands.example.test";
+        const unexpected: unknown[] = [];
+        onTestFinished(() => {
+          if (unexpected.length > 0) {
+            throw new AggregateError(
+              unexpected,
+              "Unexpected dispatch command request",
+            );
+          }
+        });
 
-            try {
-              const data = await asRole(
-                db,
-                "service_role",
-                async () =>
-                  readColumn(
-                    (
-                      await db.query(
-                        `SELECT public.${name}(${names
-                          .map(
-                            (argument, index) => `${argument} => $${index + 1}`,
-                          )
-                          .join(", ")}) AS data`,
-                        names.map((argument) => args[argument]),
-                      )
-                    ).rows[0],
-                    "data",
-                  ),
-                isolation,
-              );
+        const client = createClient<Database>(origin, "command-test-key", {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: async (input, init) => {
+              const request = new Request(input, init);
+              const name = COMMAND;
 
-              return { data, error: null };
-            } catch (error) {
-              return { data: null, error: failureOf(error) };
-            }
+              if (
+                request.method !== "POST" ||
+                request.url !== `${origin}/rest/v1/rpc/${name}`
+              ) {
+                const error = new Error(
+                  `Unexpected command: ${request.method} ${request.url}`,
+                );
+
+                unexpected.push(error);
+
+                throw error;
+              }
+
+              const args = readRow(await request.json());
+              const names = Object.keys(args);
+              named.push(...names);
+
+              try {
+                const data = await asRole(
+                  db,
+                  "service_role",
+                  async () =>
+                    readColumn(
+                      (
+                        await db.query(
+                          `SELECT public.${name}(${names
+                            .map(
+                              (argument, index) =>
+                                `${argument} => $${index + 1}`,
+                            )
+                            .join(", ")}) AS data`,
+                          names.map((argument) => args[argument]),
+                        )
+                      ).rows[0],
+                      "data",
+                    ),
+                  isolation,
+                );
+
+                return Response.json(data);
+              } catch (error) {
+                return Response.json(failureOf(error), { status: 400 });
+              }
+            },
           },
-        };
+        });
 
-        return {
-          named,
-          client: client as unknown as RequestWorkflowDispatchDeps["client"],
-        };
+        return { named, client };
       }
 
       const requestOf = async (id: string) =>

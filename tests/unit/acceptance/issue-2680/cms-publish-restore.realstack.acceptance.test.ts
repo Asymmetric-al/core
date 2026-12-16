@@ -39,6 +39,7 @@ vi.mock(
   () => import("../../../../apps/admin/payload.config"),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The delete race needs two cookie-scoped Postgres sessions with lock probes between calls. A live Supabase Auth session cannot run those probes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -90,8 +91,9 @@ vi.mock("@supabase/ssr", () => ({
 
         return {
           ...client,
-          rpc: async (fn: string, params?: Record<string, unknown>) => {
-            const res = await origRpc(fn, params);
+          rpc: async (...args: Parameters<typeof origRpc>) => {
+            const [fn] = args;
+            const res = await origRpc(...args);
 
             if (fn === "web_studio_publish_hold") {
               await afterBefore();
@@ -292,7 +294,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     afterAll(async () => {
       SESSION_SPECS.clear();
 
-      if (s?.admin) {
+      if (s?.admin !== undefined) {
         for (const tenantId of [A, B]) {
           await s.admin
             .query("delete from public.audit_logs where tenant_id = $1", [
@@ -334,7 +336,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         }
 
         for (const p of [publisherA, editorNoPublishA, staffB]) {
-          if (p) {
+          if (p !== undefined) {
             await s.admin
               .query("delete from auth.users where id = $1", [p.id])
               .catch(() => undefined);
@@ -469,7 +471,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     });
 
     it("R4: enforces live-head delete refusal via real site_release_heads RLS across publisher of A, non-publisher of A, and staff of B", async () => {
-      const { hasLiveSiteHead } =
+      const { hasLiveSiteHead, openCoreSession } =
         await import("../../../../apps/admin/src/cms/tenancy/core-session");
 
       const livePageA = await s.page(A, SITE_A, {
@@ -602,12 +604,19 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(singleNavNoPubA.ok).toBe(false);
       expect(singleNavNoPubA.status).toBe(409);
 
+      const bSession = await openCoreSession(await reqPubB());
+
+      if (!bSession) {
+        throw new Error("Missing publisher B session");
+      }
+
+      expect(bSession.tenantId).toBe(
+        readRequiredRow(SESSION_SPECS.get("pub-b")).tenantId,
+      );
+
       const bSessionReadingA = await hasLiveSiteHead(
         {
-          client: createRealPgSupabaseClient(ADMIN_URL, {
-            role: "authenticated",
-            session: readRequiredRow(SESSION_SPECS.get("pub-b")),
-          }) as never,
+          client: bSession.client,
           tenantId: A,
         },
         "page",
@@ -995,7 +1004,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         expect(bulkResB.ok).toBe(false);
         expect(bulkResB.status).toBe(409);
         expect(probePromise).not.toBeNull();
-        expect((await probePromise!).ok).toBe(true);
+        await expect(probePromise).resolves.toMatchObject({ ok: true });
 
         const fulfilRes = await serviceClient.rpc("fulfil_site_publish", {
           p_intent_id: openedIntentId,
@@ -1157,7 +1166,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         expect(bulkResWB.ok).toBe(false);
         expect(bulkResWB.status).toBe(409);
         expect(republishProbe).not.toBeNull();
-        expect((await republishProbe!).ok).toBe(true);
+        await expect(republishProbe).resolves.toMatchObject({ ok: true });
 
         const republished = await serviceClient.rpc("fulfil_site_publish", {
           p_intent_id: republishIntentId,

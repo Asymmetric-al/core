@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -28,56 +27,34 @@ import { POST as withdraw } from "../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../packages/api/src/profile";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type * as EnvModule from "../../../../packages/env";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 import { readResponseRows, readResponse, readResponseText } from "./harness";
 
-const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
-  auth: null,
-}));
+let currentAuth: AuthModule.AuthContext | null = null;
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
+  getAuthContext: async () => currentAuth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key",
+  );
 });
 
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
-          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, key),
-    }),
-  };
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
 
 const NOT_SET_UP = "WORKER_RECORD_NOT_SET_UP";
 
@@ -91,7 +68,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(() => f.cleanup(), 120_000);
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
-      s.auth = f.auth(who, tenant);
+      currentAuth = f.auth(who, tenant);
 
       return {
         get: (path: string) => f.request(who, "GET", path),

@@ -21,17 +21,6 @@ import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
  * accepted request answers with the demo snapshot.
  */
 
-vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => ({ getAll: () => [], set: () => undefined })),
-  headers: vi.fn(async () => {
-    throw new Error("an API request carries its own headers");
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
-}));
-
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const USER = "e2e-donor-two-organizations";

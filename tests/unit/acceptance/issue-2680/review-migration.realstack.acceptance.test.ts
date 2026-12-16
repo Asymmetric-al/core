@@ -60,13 +60,19 @@ describe.skipIf(!ADMIN_URL)(
           [id.pM2],
         );
 
-        const migrated = migrator
-          .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
-          .then(() => "done")
-          .catch(
-            (error: unknown) =>
-              `${pgError(error).code} ${pgError(error).message}`,
-          );
+        const migrationSql = readFileSync(migration("_wp7_1_review"), "utf-8");
+
+        const migrate = async () => {
+          try {
+            await migrator.query(migrationSql);
+
+            return "done";
+          } catch (error) {
+            return `${pgError(error).code} ${pgError(error).message}`;
+          }
+        };
+
+        const migrated = migrate();
 
         const observer = await replay.db();
         await waitsOn(observer, migratorPid, restrictorPid);

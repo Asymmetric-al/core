@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
     const notices: string[] = [];
     const reservedReleases = new Map<string, string>();
     let expected = 0;
-    let applied: unknown = "not run";
+    let application: { result: unknown } | undefined;
 
     const file = migration("_wp7_4c_public_admission");
     const text = readFileSync(file, "utf-8");
@@ -177,10 +177,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
       expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
       notices.length = 0;
-      applied = await db
+
+      const result = await db
         .query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""))
         .then(() => null)
         .catch((error: unknown) => error);
+
+      application = { result };
     }
 
     beforeAll(prepareAdmissionMigration, 120_000);
@@ -191,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("applies without raising and reports the live heads under those names with a NOTICE", () => {
-      expect(applied).toBeNull();
+      expect(application ? application.result : "not run").toBeNull();
       expect(expected).toBeGreaterThanOrEqual(RESERVED_HEAD_PATHS.length);
 
       const counted = notices.flatMap((message) => {
@@ -232,8 +235,9 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("still admits /about-us on the same Site (guard)", async () => {
+      const releaseId: unknown = expect.any(String);
       await expect(admit("/about-us")).resolves.toEqual([
-        { tenant_id: id.TA, release_id: expect.any(String) },
+        { tenant_id: id.TA, release_id: releaseId },
       ]);
     });
 

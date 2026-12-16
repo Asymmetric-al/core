@@ -1,3 +1,5 @@
+import type { UUID } from "node:crypto";
+import { z } from "zod";
 import {
   readBoolean,
   readColumn,
@@ -37,6 +39,20 @@ type PostState = {
   version: number;
   useVersion: number;
 };
+
+const POST_KEYS = [
+  "postPublic",
+  "postPartners",
+  "postPartnersOfSecondWorker",
+  "postSubmitted",
+  "postRejected",
+  "postWithdrawn",
+  "postHidden",
+  "postWithheld",
+  "postOlderVersion",
+] as const;
+
+type PostKey = (typeof POST_KEYS)[number];
 
 const POSTS = {
   postPublic: {
@@ -120,9 +136,7 @@ const POSTS = {
     version: 2,
     useVersion: 1,
   },
-} as const satisfies Record<string, PostState>;
-
-type PostKey = keyof typeof POSTS;
+} as const satisfies Record<PostKey, PostState>;
 
 const RELEASES = [
   "releaseLive",
@@ -138,11 +152,22 @@ const PROFILES = [
 
 type UseKey = PostKey | (typeof RELEASES)[number] | (typeof PROFILES)[number];
 
+function isUuid(value: string): value is UUID {
+  return z.uuid().safeParse(value).success;
+}
+
+function readUuid(value: string | undefined) {
+  if (value === undefined || !isUuid(value)) {
+    throw new TypeError("Expected a publisher UUID");
+  }
+
+  return value;
+}
+
 function isPostKey(key: string): key is PostKey {
   return Object.hasOwn(POSTS, key);
 }
 
-const POST_KEYS = Object.keys(POSTS) as PostKey[];
 const ALL_KEYS: UseKey[] = [...RELEASES, ...POST_KEYS, ...PROFILES];
 
 const readable = (post: PostState) =>
@@ -201,9 +226,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const publisher = {
-        user: id.UST,
-        assignment: id.mST,
-      } as Pick<AdmissionIds, "user" | "assignment">;
+        user: readUuid(id.UST),
+        assignment: readUuid(id.mST),
+      } satisfies Pick<AdmissionIds, "user" | "assignment">;
 
       for (const worker of [id.mA, id.m2]) {
         await insertRelease(db, publisher, {

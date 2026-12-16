@@ -136,109 +136,150 @@ function criteria(hosted: boolean) {
   const title = `#2407a real-stack [RS]${hosted ? " (criterion 9: hosted grants + private default privileges before migrating)" : ""}`;
   describe.skipIf(!URL)(title, () => {
     let s: H.Stack;
+    let initialized = false;
     beforeAll(async () => {
       s = new H.Stack(URL, hosted);
+      initialized = true;
       await s.open();
     }, 300_000);
 
     afterAll(async () => {
-      if (s) {
+      if (initialized) {
         await s.close();
       }
     });
 
-    const check = (name: string, fn: () => Promise<void>) =>
-      it(`#2407a criterion ${name}${tag}`, () => {
+    const criterion = (name: string) => `#2407a criterion ${name}${tag}`;
+
+    it(
+      criterion(
+        "2: document-uploads public with 5242880 / four types, no bucket added, other buckets unchanged, backup row = prior values, backup table unreachable (M6/M19)",
+      ),
+      () => {
         H.migrated();
 
-        return s.tx(fn);
-      });
+        return s.tx(async () => {
+          expect(
+            s.priorApplied,
+            "storage.buckets lacks the limit columns (bootstrap, OQ17)",
+          ).toBe(true);
 
-    check(
-      "2: document-uploads public with 5242880 / four types, no bucket added, other buckets unchanged, backup row = prior values, backup table unreachable (M6/M19)",
-      async () => {
-        expect(
-          s.priorApplied,
-          "storage.buckets lacks the limit columns (bootstrap, OQ17)",
-        ).toBe(true);
+          const [b] = await s.rows(
+            "select public from storage.buckets where id=$1",
+            [H.BUCKET],
+          );
 
-        const [b] = await s.rows(
-          "select public from storage.buckets where id=$1",
-          [H.BUCKET],
-        );
+          expect(readBoolean(readColumn(b, "public"))).toBe(true);
+          await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
 
-        expect(readBoolean(readColumn(b, "public"))).toBe(true);
-        await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
-        const others = (rows: H.Row[]) => rows.filter((r) => r.id !== H.BUCKET);
-        // (b) relaxes this for its care bucket; (a) adds no bucket.
-        expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
-        await expect(
-          s.rows(
-            `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
-          ),
-        ).resolves.toEqual([{ bucket_id: H.BUCKET, ...H.PRIOR }]);
-        await expect(
-          s.rows(
-            `select r as role, p as privilege from unnest(array['anon','authenticated','service_role']) r,
+          const others = (rows: H.Row[]) =>
+            rows.filter((r) => r.id !== H.BUCKET);
+          // (b) relaxes this for its care bucket; (a) adds no bucket.
+
+          expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
+          await expect(
+            s.rows(
+              `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
+            ),
+          ).resolves.toEqual([{ bucket_id: H.BUCKET, ...H.PRIOR }]);
+          await expect(
+            s.rows(
+              `select r as role, p as privilege from unnest(array['anon','authenticated','service_role']) r,
            unnest(array['SELECT','INSERT','UPDATE','DELETE']) p where has_table_privilege(r::name, $1::text, p)`,
-            [H.BACKUP],
-          ),
-        ).resolves.toEqual([]);
-      },
-    );
-    check(
-      "3: M, A, S2 insert editor/T/{self}/<uuid>.webp (A also RETURNING id); S only under demo",
-      async () => {
-        await expect(inserts(s, table(s, ALLOW3), [])).resolves.toEqual([]);
-      },
-    );
-    check(
-      "3: RLS refuses every off-layout, cross-actor or unauthenticated INSERT with 42501 and no row (M1-M4)",
-      async () => {
-        await expect(inserts(s, [], table(s, DENY3))).resolves.toEqual([]);
-      },
-    );
-    check(
-      "4: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (M5)",
-      async () => {
-        await expect(updates(s)).resolves.toEqual([]);
-      },
-    );
-    check(
-      "5: anon lists 0 rows, each user sees only owner = self, owner-only DELETE, P4 qual unchanged (M7)",
-      async () => {
-        await expect(reads(s)).resolves.toEqual([]);
-
-        const del = (rows: H.Policy[]) =>
-          rows.find((p) => p.policyname === H.DELETE_POLICY);
-
-        expect(del(s.pre.policies)).toBeDefined();
-        expect(del(await s.policies())).toEqual(del(s.pre.policies));
-      },
-    );
-    check(
-      "10 + Chief (a): document-uploads policies are exactly N1, N2, N3, P4 (P2->N1 and P1->N3 together); P1-P3 absent; other policies unchanged (M7)",
-      async () => {
-        const now = await s.policies();
-        expect(names(now)).toEqual(EXPECTED);
-
-        for (const old of H.OLD_POLICIES) {
-          expect(now.map((p) => p.policyname)).not.toContain(old);
-        }
-
-        const policyCommands = Object.fromEntries(
-          now.map((p) => [p.policyname, [p.cmd, p.roles]]),
-        );
-
-        expect(policyCommands).toMatchObject({
-          [H.NEW_POLICIES[0]]: ["INSERT", ["authenticated"]],
-          [H.NEW_POLICIES[1]]: ["UPDATE", ["authenticated"]],
-          [H.NEW_POLICIES[2]]: ["SELECT", ["authenticated"]],
+              [H.BACKUP],
+            ),
+          ).resolves.toEqual([]);
         });
-        expect(rest(now)).toEqual(rest(s.pre.policies));
-        expect(rest(now).map((p) => p.policyname)).toContain(
-          "Public read email-assets",
-        );
+      },
+    );
+
+    it(
+      criterion(
+        "3: M, A, S2 insert editor/T/{self}/<uuid>.webp (A also RETURNING id); S only under demo",
+      ),
+      () => {
+        H.migrated();
+
+        return s.tx(async () => {
+          await expect(inserts(s, table(s, ALLOW3), [])).resolves.toEqual([]);
+        });
+      },
+    );
+
+    it(
+      criterion(
+        "3: RLS refuses every off-layout, cross-actor or unauthenticated INSERT with 42501 and no row (M1-M4)",
+      ),
+      () => {
+        H.migrated();
+
+        return s.tx(async () => {
+          await expect(inserts(s, [], table(s, DENY3))).resolves.toEqual([]);
+        });
+      },
+    );
+
+    it(
+      criterion(
+        "4: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (M5)",
+      ),
+      () => {
+        H.migrated();
+
+        return s.tx(async () => {
+          await expect(updates(s)).resolves.toEqual([]);
+        });
+      },
+    );
+
+    it(
+      criterion(
+        "5: anon lists 0 rows, each user sees only owner = self, owner-only DELETE, P4 qual unchanged (M7)",
+      ),
+      () => {
+        H.migrated();
+
+        return s.tx(async () => {
+          await expect(reads(s)).resolves.toEqual([]);
+
+          const del = (rows: H.Policy[]) =>
+            rows.find((p) => p.policyname === H.DELETE_POLICY);
+
+          expect(del(s.pre.policies)).toBeDefined();
+          expect(del(await s.policies())).toEqual(del(s.pre.policies));
+        });
+      },
+    );
+
+    it(
+      criterion(
+        "10 + Chief (a): document-uploads policies are exactly N1, N2, N3, P4 (P2->N1 and P1->N3 together); P1-P3 absent; other policies unchanged (M7)",
+      ),
+      () => {
+        H.migrated();
+
+        return s.tx(async () => {
+          const now = await s.policies();
+          expect(names(now)).toEqual(EXPECTED);
+
+          for (const old of H.OLD_POLICIES) {
+            expect(now.map((p) => p.policyname)).not.toContain(old);
+          }
+
+          const policyCommands = Object.fromEntries(
+            now.map((p) => [p.policyname, [p.cmd, p.roles]]),
+          );
+
+          expect(policyCommands).toMatchObject({
+            [H.NEW_POLICIES[0]]: ["INSERT", ["authenticated"]],
+            [H.NEW_POLICIES[1]]: ["UPDATE", ["authenticated"]],
+            [H.NEW_POLICIES[2]]: ["SELECT", ["authenticated"]],
+          });
+          expect(rest(now)).toEqual(rest(s.pre.policies));
+          expect(rest(now).map((p) => p.policyname)).toContain(
+            "Public read email-assets",
+          );
+        });
       },
     );
 
@@ -306,11 +347,8 @@ function criteria(hosted: boolean) {
         );
         const found = await inserts(s, table(s, ALLOW3), table(s, DENY3));
 
-        if (issue) {
-          expect(found).toContain(issue);
-        } else {
-          expect(found).toEqual([]);
-        }
+        const observed = issue ? found.includes(issue) : found;
+        expect(observed).toEqual(issue ? true : []);
       });
     });
 

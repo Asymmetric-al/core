@@ -9,7 +9,9 @@ import {
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
 } from "../../../../packages/api/src/workflows/ledger";
-import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
+import type { Database } from "@asym/database/types";
+import { partialRpcArgs } from "@asym/database/types";
+import { fixtureSetting } from "../issue-2678/harness";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   removeTwoTenants,
@@ -81,21 +83,31 @@ describe.skipIf(!ready)(
     const db = new Client({ connectionString: database });
 
     const clientFor = (key: string) =>
-      createClient(url!, key, {
+      createClient(fixtureSetting(url), key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
     const worker = () =>
-      clientFor(service!) as unknown as RequestWorkflowDispatchDeps["client"];
+      createClient<Database>(fixtureSetting(url), fixtureSetting(service), {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
 
-    let fx: Fixture;
+    let fx: Fixture | undefined;
     let key = 0;
+
+    const fixture = () => {
+      if (!fx) {
+        throw new Error("Missing dispatch fixture");
+      }
+
+      return fx;
+    };
 
     const input = () => {
       key += 1;
 
       return {
-        tenantId: fx.A.tenant,
+        tenantId: fixture().A.tenant,
         productArea: "giving",
         workflowName: "issue-3013/outcome.requested",
         subject: { type: "dispatch_outcome_fixture", id: `subject-${key}` },
@@ -198,7 +210,7 @@ describe.skipIf(!ready)(
         error: null,
       });
       expect(result.request).toMatchObject({
-        tenantId: fx.A.tenant,
+        tenantId: fixture().A.tenant,
         status: "dispatched",
         dispatchAttempts: 1,
         eventIds: ["evt-a", "evt-b"],
@@ -296,7 +308,7 @@ describe.skipIf(!ready)(
     it("refuses the anonymous key and leaves the request as it was", async () => {
       const request = await seedRequest();
 
-      const { data, error } = await clientFor(anon!).rpc(COMMAND, {
+      const result = await clientFor(fixtureSetting(anon)).rpc(COMMAND, {
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a"],
@@ -305,8 +317,8 @@ describe.skipIf(!ready)(
         p_retry_backoff_seconds: null,
       });
 
-      expect(data).toBeNull();
-      expect(error?.code).toBe("42501");
+      expect(result.data).toBeNull();
+      expect(result.error?.code).toBe("42501");
       await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
@@ -323,11 +335,9 @@ describe.skipIf(!ready)(
         p_event_ids: ["evt-a"],
       };
 
-      const model = new WorkflowLedgerTable().client() as unknown as {
-        rpc(name: string, args: object): { error: { code?: string } | null };
-      };
+      const model = new WorkflowLedgerTable().client();
 
-      const withNull = await clientFor(service!).rpc(COMMAND, {
+      const withNull = await clientFor(fixtureSetting(service)).rpc(COMMAND, {
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a", null],
@@ -336,14 +346,19 @@ describe.skipIf(!ready)(
         p_retry_backoff_seconds: null,
       });
 
-      const shortCall = await clientFor(service!).rpc(COMMAND, short);
+      const shortCall = await clientFor(fixtureSetting(service)).rpc(
+        COMMAND,
+        short,
+      );
 
       expect(withNull.error).toMatchObject({
         code: "22023",
         message: "Event ids are one flat list without a null",
       });
       expect(shortCall.error?.code).toBe("PGRST202");
-      expect(model.rpc(COMMAND, short).error?.code).toBe("PGRST202");
+      expect(
+        (await model.rpc(COMMAND, partialRpcArgs(COMMAND, short))).error?.code,
+      ).toBe("PGRST202");
       await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,

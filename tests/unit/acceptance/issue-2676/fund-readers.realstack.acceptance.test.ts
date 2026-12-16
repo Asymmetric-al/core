@@ -3,6 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import {
   assert,
   afterAll,
   beforeAll,
@@ -64,18 +69,30 @@ describe.skipIf(!ADMIN_URL)(
         headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
       };
 
+      const unexpected: unknown[] = [];
+
       const session: CoreSession = {
         tenantId: id.TA,
-        client: {
-          rpc: async (fn: string, args: Record<string, string>) => {
+        client: createFakeSupabaseClient(async (input, init) => {
+          try {
+            const request = new Request(input, init);
+
             if (
-              fn !== "web_studio_fund_subject" ||
-              Object.keys(args).sort().join(",") !== "p_fund_id,p_tenant_id"
+              request.method !== "POST" ||
+              request.url !==
+                `${FAKE_SUPABASE_URL}/rest/v1/rpc/web_studio_fund_subject`
             ) {
               throw new Error(
-                `the fund reader called ${fn}(${Object.keys(args).join(", ")}), not web_studio_fund_subject(p_tenant_id, p_fund_id)`,
+                `Unexpected fund reader request: ${request.method} ${request.url}`,
               );
             }
+
+            const args = z
+              .strictObject({
+                p_tenant_id: z.literal(id.TA),
+                p_fund_id: z.enum([general, feeCover]),
+              })
+              .parse(await request.json());
 
             const answer = await queryAs(
               "authenticated",
@@ -83,12 +100,14 @@ describe.skipIf(!ADMIN_URL)(
               `select * from public.web_studio_fund_subject(p_tenant_id => '${args.p_tenant_id}', p_fund_id => '${args.p_fund_id}')`,
             );
 
-            return {
-              data: answer.code ? null : answer.rows,
-              error: answer.code ? { message: answer.message } : null,
-            };
-          },
-        } as unknown as CoreSession["client"],
+            return answer.code
+              ? Response.json({ message: answer.message }, { status: 400 })
+              : Response.json(answer.rows);
+          } catch (error) {
+            unexpected.push(error);
+            throw error;
+          }
+        }),
       };
 
       await db.query("begin");
@@ -123,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           readFund(session, feeCover.toUpperCase()),
         ).resolves.toBeNull();
+        expect(unexpected).toEqual([]);
       } finally {
         await db.query("rollback");
       }

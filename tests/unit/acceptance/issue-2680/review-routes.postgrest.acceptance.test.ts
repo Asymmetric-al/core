@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -39,26 +40,10 @@ vi.mock("@asym/auth/context", async (orig) => ({
   getAuthContext: async () => s.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("next/cache", () => ({
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Editing the reviewed post calls revalidateTag outside a Next.js request store. This suite checks the write and subsequent reads through PostgREST.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
   revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
 }));
 
 function postIds(posts: unknown) {
@@ -94,22 +79,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       who: string,
       assignmentId: string,
       role: "donor" | "missionary",
-    ): AuthContext =>
-      ({
+    ): AuthContext => ({
+      userId: who,
+      email: null,
+      tenantId: TA,
+      role,
+      memberships: membershipsForRole(role, TA),
+      profileId: who,
+      isAuthenticated: true,
+      assignment: {
         userId: who,
-        email: null,
         tenantId: TA,
-        role,
-        memberships: membershipsForRole(role, TA),
-        profileId: who,
-        isAuthenticated: true,
-        assignment: {
-          userId: who,
-          tenantId: TA,
-          membershipRole: role,
-          assignmentId,
-        },
-      }) as AuthContext;
+        membershipRole: role,
+        assignmentId,
+        staffRole: null,
+        isTenantAdmin: false,
+        revision: "1",
+      },
+    });
 
     const reviewer = (): AuthContext => ({
       userId: user.admin,
@@ -139,7 +126,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       assignmentDenial: null,
     });
 
-    const call = (who: keyof typeof token, path: string, init?: RequestInit) =>
+    const call = (
+      who: keyof typeof token,
+      path: string,
+      init?: Pick<RequestInit, "body" | "method"> & {
+        headers?: Record<string, string>;
+      },
+    ) =>
       new NextRequest(`http://localhost${path}`, {
         ...init,
         headers: {
@@ -472,6 +465,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             id: readText(readColumn(await created.json(), "post", "id")),
           };
 
+          let approvalStatus: number | undefined;
+
           if (approve) {
             s.auth = reviewer();
 
@@ -486,8 +481,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               { params: Promise.resolve({ postId: post.id }) },
             );
 
-            expect(approved.status).toBe(200);
+            approvalStatus = approved.status;
           }
+
+          expect(approvalStatus).toBe(approve ? 200 : undefined);
 
           const comment = readRowId(
             (
@@ -515,10 +512,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
           return {
             status: response.status,
-            body: (await response.json()) as {
-              error?: string;
-              comments?: { id: string; user: { first_name: string } }[];
-            },
+            body: z
+              .looseObject({
+                error: z.string().optional(),
+                comments: z
+                  .array(
+                    z.looseObject({
+                      id: z.string(),
+                      user: z.looseObject({
+                        first_name: z.string().nullable(),
+                      }),
+                    }),
+                  )
+                  .optional(),
+              })
+              .parse(await response.json()),
           };
         };
 

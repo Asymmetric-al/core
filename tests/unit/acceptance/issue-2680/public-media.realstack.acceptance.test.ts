@@ -599,9 +599,10 @@ describe.skipIf(!ADMIN_URL)(
           "returns NULL for a photo %s, with the same name, tagline, story and updates",
           async (_label, change) => {
             const [before] = await fullFrame();
+            const name: unknown = expect.any(String);
             expect(before).toMatchObject({
               worker_id: id.workers.ok,
-              name: expect.any(String),
+              name,
               tagline: "Tagline",
               story: "Story",
               photo_asset_id: assets.photo,
@@ -786,12 +787,13 @@ describe.skipIf(!ADMIN_URL)(
             [WORKER_FRAME],
           );
 
+          const source: unknown = expect.any(String);
           expect(restored).toEqual([
             {
               ...migrated.frame[0],
               result:
                 "TABLE(worker_id uuid, name text, tagline text, story text, updates jsonb)",
-              source: expect.any(String),
+              source,
             },
           ]);
 

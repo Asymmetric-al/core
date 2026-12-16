@@ -129,10 +129,13 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `alter default privileges for role postgres grant select on tables to ${role}`,
             );
+
+            const message: unknown = expect.stringContaining(
+              `global default privileges of postgres still grant: r ${role}`,
+            );
+
             await expect(db.query(ASSERT), role).rejects.toMatchObject({
-              message: expect.stringContaining(
-                `global default privileges of postgres still grant: r ${role}`,
-              ),
+              message,
             });
             await db.query("rollback to savepoint s");
           }
@@ -532,11 +535,14 @@ describe.skipIf(!ADMIN_URL)(
             `create function public.acc2671_names_a_retired_type() returns text
              language plpgsql as $f$ begin return 'people'::public.crm_sync_domain::text; end $f$`,
           );
+
+          const message: unknown = expect.stringContaining(
+            "function public.acc2671_names_a_retired_type()",
+          );
+
           await expect(db.query(body)).rejects.toMatchObject({
             code: "2BP01",
-            message: expect.stringContaining(
-              "function public.acc2671_names_a_retired_type()",
-            ),
+            message,
           });
           await db.query("rollback to savepoint named_in_a_body");
 
@@ -607,6 +613,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           value,
+          records: value.record_types,
           donors: value.record_types.donors,
           processorIdentifiers: value.processor_identifiers,
         };
@@ -735,7 +742,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(stale.stderr).toContain(`STALE donors.${column}`);
 
         const dropped = gate((m) => {
-          delete m.donors[column];
+          m.records.donors = Object.fromEntries(
+            Object.entries(m.donors).filter(([field]) => field !== column),
+          );
         });
 
         expect(dropped.status, dropped.stderr).toBe(0);

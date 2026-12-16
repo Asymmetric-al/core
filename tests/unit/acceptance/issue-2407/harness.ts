@@ -5,6 +5,7 @@
  * timeouts (40P01 lesson, #2256/#2260), DROP ... WITH (FORCE). Adapted from
  * acceptance/2406 (not on develop; nothing is imported from issue-2406).
  */
+import { isObject } from "../../helpers/workflow-values";
 import {
   readColumn,
   readInteger,
@@ -451,8 +452,10 @@ export class Stack {
         "rollback to savepoint actor; release savepoint actor",
       );
 
+      const state = isObject(error) && "code" in error ? error.code : undefined;
+
       return {
-        code: (error as { code?: string }).code ?? "error",
+        code: state === null || state === undefined ? "error" : readText(state),
         rows: [],
         count: 0,
       };

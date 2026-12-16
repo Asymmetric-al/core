@@ -37,36 +37,24 @@ function assertSafeReplayAdminUrl(adminUrl: string): void {
   }
 }
 
-function readPgError(err: unknown): {
-  code?: string;
-  message?: string;
-  hint?: string;
-} {
-  if (!isObject(err)) {
-    return {};
-  }
-
-  const record: Record<string, unknown> = Object.fromEntries(
-    Object.entries(err),
+function readPgError(err: unknown) {
+  const fields = new Map<string, unknown>(
+    isObject(err) ? Object.entries(err) : [],
   );
 
-  const out: { code?: string; message?: string; hint?: string } = {};
+  const code = fields.get("code");
+  const message = fields.get("message");
+  const hint = fields.get("hint");
+  const detail = isString(message) ? message : undefined;
 
-  if (isString(record.code)) {
-    out.code = record.code;
-  }
+  const description =
+    detail ?? (err instanceof Error ? err.message : undefined);
 
-  if (isString(record.message)) {
-    out.message = record.message;
-  } else if (err instanceof Error) {
-    out.message = err.message;
-  }
-
-  if (isString(record.hint)) {
-    out.hint = record.hint;
-  }
-
-  return out;
+  return {
+    ...(isString(code) ? { code } : undefined),
+    ...(description === undefined ? undefined : { message: description }),
+    ...(isString(hint) ? { hint } : undefined),
+  };
 }
 
 async function waitForLockWait(
@@ -86,8 +74,8 @@ async function waitForLockWait(
       return;
     }
 
-    await new Promise((r) => {
-      setTimeout(r, 15);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 15);
     });
   }
 
@@ -233,31 +221,29 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(`set local role ${role}`);
 
-        if (caller) {
-          await db.query(
-            `select set_config('request.jwt.claims', $1, true),
+        await (caller
+          ? db.query(
+              `select set_config('request.jwt.claims', $1, true),
                     set_config('request.jwt.claim.sub', '', true),
                     set_config('request.headers', $2, true)`,
-            [
-              JSON.stringify({
-                sub: caller.userId,
-                role,
-                ...(sessionId ? { session_id: sessionId } : {}),
-              }),
-              JSON.stringify({
-                "x-asym-tenant": caller.tenantId,
-                "x-asym-assignment": caller.membershipId,
-                "x-asym-role-class": caller.roleClass,
-              }),
-            ],
-          );
-        } else {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
+              [
+                JSON.stringify({
+                  sub: caller.userId,
+                  role,
+                  ...(sessionId ? { session_id: sessionId } : undefined),
+                }),
+                JSON.stringify({
+                  "x-asym-tenant": caller.tenantId,
+                  "x-asym-assignment": caller.membershipId,
+                  "x-asym-role-class": caller.roleClass,
+                }),
+              ],
+            )
+          : db.query(
+              `select set_config('request.jwt.claims', '', true),
                     set_config('request.jwt.claim.sub', '', true),
                     set_config('request.headers', '', true)`,
-          );
-        }
+            ));
 
         const res = await db.query(sql, params);
         await db.query("reset role");
@@ -707,7 +693,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query("savepoint sp_expired_proof");
-      let expiredErr: { code?: string; message?: string; hint?: string } = {};
+      let expiredErr: ReturnType<typeof readPgError> | undefined;
 
       try {
         await db.query("set local role authenticated");
@@ -739,8 +725,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint sp_expired_proof");
       }
 
-      expect(expiredErr.code).toBe("42501");
-      expect(expiredErr.hint).toBe("FRESH_PROOF_REQUIRED");
+      expect(expiredErr?.code).toBe("42501");
+      expect(expiredErr?.hint).toBe("FRESH_PROOF_REQUIRED");
 
       const siteAfterExpired = readRow(
         (
@@ -1289,17 +1275,22 @@ test.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const pendingUpdate = conn2
-        .query("select public.set_site_identity($1, $2, $3, $4)", [
-          tenantId,
-          siteId,
-          "Lapsed Proof Rename",
-          true,
-        ])
-        .then(
-          () => ({ ok: true as const, err: null }),
-          (error: unknown) => ({ ok: false as const, err: readPgError(error) }),
-        );
+      const updateSite = async () => {
+        try {
+          await conn2.query("select public.set_site_identity($1, $2, $3, $4)", [
+            tenantId,
+            siteId,
+            "Lapsed Proof Rename",
+            true,
+          ]);
+
+          return { ok: true as const, err: null };
+        } catch (error) {
+          return { ok: false as const, err: readPgError(error) };
+        }
+      };
+
+      const pendingUpdate = updateSite();
 
       await waitForLockWait(admin, conn2Pid);
 

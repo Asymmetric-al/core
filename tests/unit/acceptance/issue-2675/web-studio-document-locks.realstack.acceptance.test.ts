@@ -68,19 +68,6 @@ type Editor = Pick<PrincipalLinkRow, "id"> & {
 type FormStateHandler =
   (typeof import("../../../../apps/admin/src/cms/web-studio-server-functions").webStudioServerFunctions)["form-state"];
 
-type LockRequest = {
-  req: Awaited<ReturnType<PayloadModule["createPayloadRequest"]>>;
-  user: Editor;
-  collectionSlug: "navigation";
-  id: string;
-  schemaPath: "navigation";
-  operation: "update";
-  formState: object;
-  docPreferences: { fields: object };
-  returnLockStatus: true;
-  updateLastEdited: true;
-};
-
 type RouteHandler = (
   request: Request,
   args: { params: Promise<{ slug: string[] }> },
@@ -98,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     const stamp = randomUUID().slice(0, 8);
     let payload: Awaited<ReturnType<PayloadModule["getPayload"]>>;
-    let webStudioFormState: (args: LockRequest) => ReturnType<FormStateHandler>;
+    let webStudioFormState: FormStateHandler;
     let createPayloadRequest: PayloadModule["createPayloadRequest"];
 
     const created: [ServiceWrite["collection"], Doc][] = [];
@@ -148,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       const { webStudioServerFunctions } =
         await import("../../../../apps/admin/src/cms/web-studio-server-functions");
 
-      webStudioFormState = webStudioServerFunctions["form-state"] as never;
+      webStudioFormState = webStudioServerFunctions["form-state"];
 
       const { default: config } =
         await import("../../../../apps/admin/payload.config");
@@ -284,6 +271,10 @@ describe.skipIf(!ADMIN_URL)(
       await webStudioFormState({
         req,
         user,
+        importMap: {},
+        cookies: new Map(),
+        permissions: {},
+        docPermissions: undefined,
         collectionSlug: "navigation",
         id: documentOfB.id,
         schemaPath: "navigation",
@@ -340,6 +331,10 @@ describe.skipIf(!ADMIN_URL)(
           req: { headers: new Headers(), user: person },
         }),
         user: person,
+        importMap: {},
+        cookies: new Map(),
+        permissions: {},
+        docPermissions: undefined,
         collectionSlug: "navigation",
         id: doc.id,
         schemaPath: "navigation",

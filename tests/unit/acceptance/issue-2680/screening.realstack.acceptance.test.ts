@@ -750,9 +750,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(res.result.message).toMatch(/page summary/);
           expect(res.result.message).not.toMatch(/wren|calder/i);
 
-          if (res.pageDoc) {
-            await expect(statusOf(res.pageDoc)).resolves.toBeUndefined();
-          }
+          expect(res.pageDoc).toBeTruthy();
+          await expect(statusOf(res.pageDoc)).resolves.toBeUndefined();
         },
       );
     });
