@@ -19,21 +19,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import {
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@asym/ui/components/shadcn/table";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -59,6 +52,67 @@ function messageOf(error: unknown, fallback: string): string {
   return error instanceof ImportRequestError ? error.message : fallback;
 }
 
+const importTable = {
+  enableRowSelection: false,
+  enableFilters: false,
+  enablePagination: false,
+  manualPagination: true,
+  enableSorting: false,
+  enableColumnVisibility: false,
+  enableKeyboardNavigation: false,
+  enableViewToggle: false,
+  mobileBreakpoint: 0,
+};
+
+interface CountRow {
+  kind: keyof Summary["counts"];
+  label: string;
+  expected: number;
+  actual: number | undefined;
+}
+
+const fileColumns: ColumnDef<CountRow>[] = [
+  { accessorKey: "label", header: "Records" },
+  {
+    accessorKey: "expected",
+    header: "In the file",
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.expected}</span>
+    ),
+  },
+];
+
+const processedColumns: ColumnDef<CountRow>[] = [
+  ...fileColumns,
+  {
+    accessorKey: "actual",
+    header: "Processed",
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.actual}</span>
+    ),
+  },
+];
+
+const errorColumns: ColumnDef<ImportRowError>[] = [
+  {
+    accessorKey: "row_no",
+    header: "Row",
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.row_no}</span>
+    ),
+  },
+  {
+    accessorKey: "code",
+    header: "Problem",
+    cell: ({ row }) => (
+      <>
+        <code className="font-mono text-xs">{row.original.code}</code>
+        <span className="sr-only">: {problemText(row.original.code)}</span>
+      </>
+    ),
+  },
+];
+
 function SummaryTable({
   expected,
   actual,
@@ -74,31 +128,18 @@ function SummaryTable({
 
   return (
     <div className="flex flex-col gap-4">
-      <Table>
-        <TableCaption className="sr-only">What the file holds</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Records</TableHead>
-            <TableHead>In the file</TableHead>
-            {actual ? <TableHead>Processed</TableHead> : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {IMPORT_KIND_ROWS.map(({ kind, label }) => (
-            <TableRow key={kind}>
-              <TableCell>{label}</TableCell>
-              <TableCell>
-                <span className="tabular-nums">{expected.counts[kind]}</span>
-              </TableCell>
-              {actual ? (
-                <TableCell>
-                  <span className="tabular-nums">{actual.counts[kind]}</span>
-                </TableCell>
-              ) : null}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <DataTableResponsive
+        label="What the file holds"
+        config={importTable}
+        columns={actual ? processedColumns : fileColumns}
+        data={IMPORT_KIND_ROWS.map(({ kind, label }) => ({
+          kind,
+          label,
+          expected: expected.counts[kind],
+          actual: actual?.counts[kind],
+        }))}
+        getRowId={(row) => row.kind}
+      />
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <dt className="text-muted-foreground">New records</dt>
@@ -180,28 +221,13 @@ function RejectedRows({
           and start a new import.
         </AlertDescription>
       </Alert>
-      <Table>
-        <TableCaption className="sr-only">Rejected rows</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Row</TableHead>
-            <TableHead>Problem</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row.row_no}>
-              <TableCell>
-                <span className="tabular-nums">{row.row_no}</span>
-              </TableCell>
-              <TableCell>
-                <code className="font-mono text-xs">{row.code}</code>
-                <span className="sr-only">: {problemText(row.code)}</span>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <DataTableResponsive
+        label="Rejected rows"
+        config={importTable}
+        columns={errorColumns}
+        data={rows}
+        getRowId={(row) => String(row.row_no)}
+      />
       {rows.length < status.rejected ? (
         <Button
           variant="outline"

@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,6 +88,24 @@ function serve(read: () => Status, post: (method: string) => Response) {
 
 beforeEach(() => {
   getQueryClient().clear();
+
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
 });
 
 afterEach(() => {
@@ -459,6 +478,55 @@ describe("AL-2686 the import screen", () => {
     expect(screen.getByLabelText("Reason for resuming")).toBeTruthy();
     expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
   });
+
+  it("shows all rejected rows in order as staff ask for later pages", async () => {
+    const entries = Array.from({ length: 51 }, (_, i) => ({
+      row_no: i + 1,
+      code: "invalid_row",
+    }));
+
+    const rejected = status({
+      state: "rejected",
+      rejected: entries.length,
+      errors: entries.slice(0, 50),
+    });
+
+    const read = vi.fn(async () =>
+      answer({ ...rejected, errors: entries.slice(50) }),
+    );
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ImportBatchPanel status={rejected} />
+      </QueryProvider>,
+    );
+
+    const summary = screen.getByRole("table", { name: "What the file holds" });
+    expect(
+      within(summary).queryByRole("columnheader", { name: "Processed" }),
+    ).toBeNull();
+
+    const table = screen.getByRole("table", { name: "Rejected rows" });
+    expect(within(table).getAllByRole("row")).toHaveLength(51);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show more rejected rows" }),
+    );
+    expect(
+      await within(table).findByRole("row", { name: /^51 invalid_row/ }),
+    ).toBeTruthy();
+    expect(within(table).getAllByRole("row")).toHaveLength(52);
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0]?.textContent),
+    ).toEqual(entries.map((row) => String(row.row_no)));
+    expect(read).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: "Show more rejected rows" }),
+    ).toBeNull();
+  }, 15_000);
 
   it("tells staff that rows after an oversized line were not checked", () => {
     render(
