@@ -1,3 +1,5 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { TablesInsert } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -32,7 +34,7 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r2a-harness";
 import type { Side } from "./wp8a-p2r2a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -72,7 +74,7 @@ describe.skipIf(!ADMIN_URL)(
     const LINE_BALANCE =
       "public.donation_intake_lines_balance, public.donations_intake_lines_balance";
 
-    const atCommit = async (fn: () => Promise<unknown>) => {
+    const atCommit = async (fn: () => Promise<void>) => {
       await db.query("SAVEPOINT r2a_commit");
 
       try {
@@ -88,9 +90,12 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
         await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
-        const e = error as { code?: string; message?: string };
 
-        return `${e.code} ${e.message}`;
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return `${String(error.code)} ${String(error.message)}`;
       }
 
       await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
@@ -166,10 +171,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const text = r2aMigration("fee_cover_key").text;
 
-        const backfill =
+        const backfill = readText(
           /INSERT INTO public\.funds \(tenant_id[\s\S]*?DO NOTHING;/.exec(
             text,
-          )![0];
+          )?.[0],
+        );
 
         const first = await db.query(backfill);
 
@@ -199,8 +205,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ name: "Fee cover", currency: "usd", tenant: true }]);
 
-        const preflight =
-          /DO \$\$\nDECLARE\n  v_inactive[\s\S]*?\nEND\n\$\$;/.exec(text)![0];
+        const preflight = readText(
+          /DO \$\$\nDECLARE\n {2}v_inactive[\s\S]*?\nEND\n\$\$;/.exec(
+            text,
+          )?.[0],
+        );
 
         await expect(code(preflight)).resolves.toBe("ok");
         await db.query(
@@ -214,9 +223,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("SAVEPOINT detail");
 
-        const detail = await db
-          .query(preflight)
-          .catch((error: { detail?: string }) => error.detail);
+        const detail = await db.query(preflight).catch((error: unknown) => {
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return error.detail;
+        });
 
         await db.query("ROLLBACK TO SAVEPOINT detail");
         expect(detail).toMatch(
@@ -239,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await bareIntake(fx.A, 1000);
 
         const line = (
-          over: Record<string, unknown>,
+          over: Partial<TablesInsert<"donation_intake_lines">>,
           as: "tenant_guard" | "postgres" = "tenant_guard",
         ) => {
           const v = {
@@ -255,11 +268,9 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           return (async () => {
-            if (as === "tenant_guard") {
-              await enterAs(db, "tenant_guard", fx.A.tenant);
-            } else {
-              await role(db, null);
-            }
+            await (as === "tenant_guard"
+              ? enterAs(db, "tenant_guard", fx.A.tenant)
+              : role(db, null));
 
             const names = Object.keys(v);
 

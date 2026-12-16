@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
+  e2eAuthCookieNamesToRead,
 } from "../../../../packages/auth/e2e-auth";
 import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
@@ -73,32 +73,17 @@ const IN_SECOND: E2EAuthMembership = {
   tenantId: SECOND,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 /** Every request that left for Supabase's Data API, with its headers. */
 let sessionRows: E2EAuthMembership[] = [];
 const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "request-scope-chain-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "request-scope-chain-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
   dataApi.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -154,13 +139,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
 
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = savedEnv[key];
-    }
-  }
+  vi.unstubAllEnvs();
 });
 
 /** The users list, as the admin proxy hands it a request from this person. */
@@ -182,13 +161,27 @@ async function listUsers(
   );
 }
 
-async function identityCookie(memberships: E2EAuthMembership[]) {
-  return `${E2E_AUTH_COOKIE_NAME}=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: memberships[0]!.tenantId,
-    memberships,
-  })}`;
+async function identityCookie(
+  memberships: [E2EAuthMembership, ...E2EAuthMembership[]],
+) {
+  return `${e2eAuthCookieNamesToRead(null)[0]}=${await createE2EAuthCookieValue(
+    {
+      userId: USER,
+      role: "staff",
+      tenantId: memberships[0].tenantId,
+      memberships,
+    },
+  )}`;
+}
+
+function firstRead(requests: typeof dataApi) {
+  const [first] = requests;
+
+  if (!first) {
+    throw new TypeError("Expected a recorded Data API request");
+  }
+
+  return first;
 }
 
 function directoryReads() {
@@ -207,8 +200,10 @@ describe("a forged header, through the resolver, to the session client's request
     expect(response.status).toBe(200);
     const reads = directoryReads();
     expect(reads).toHaveLength(1);
-    expect(reads[0]!.headers.get("x-asym-tenant")).toBe(SECOND);
-    expect(reads[0]!.headers.get("x-asym-assignment")).toBe(IN_SECOND.id);
+    expect(firstRead(reads).headers.get("x-asym-tenant")).toBe(SECOND);
+    expect(firstRead(reads).headers.get("x-asym-assignment")).toBe(
+      IN_SECOND.id,
+    );
   });
 
   it("sends the resolved row, not the caller's headers, when the caller sent none", async () => {
@@ -217,8 +212,8 @@ describe("a forged header, through the resolver, to the session client's request
     expect(response.status).toBe(200);
     const reads = directoryReads();
     expect(reads).toHaveLength(1);
-    expect(reads[0]!.headers.get("x-asym-tenant")).toBe(DEMO);
-    expect(reads[0]!.headers.get("x-asym-assignment")).toBe(IN_DEMO.id);
+    expect(firstRead(reads).headers.get("x-asym-tenant")).toBe(DEMO);
+    expect(firstRead(reads).headers.get("x-asym-assignment")).toBe(IN_DEMO.id);
   });
 
   it.each([
@@ -326,9 +321,11 @@ describe("Eve governance operator route", () => {
   it("runs the operator RPC under the resolver's assignment, even when no scope headers were sent", async () => {
     const response = await patchGovernance({});
     expect(dataApi).toHaveLength(1);
-    expect(dataApi[0]!.url).toContain("/rpc/platform_operator_session");
-    expect(dataApi[0]!.headers.get("x-asym-tenant")).toBe(SECOND);
-    expect(dataApi[0]!.headers.get("x-asym-assignment")).toBe(IN_SECOND.id);
+    expect(firstRead(dataApi).url).toContain("/rpc/platform_operator_session");
+    expect(firstRead(dataApi).headers.get("x-asym-tenant")).toBe(SECOND);
+    expect(firstRead(dataApi).headers.get("x-asym-assignment")).toBe(
+      IN_SECOND.id,
+    );
     expect(response.status).toBe(403);
     expect(response.headers.has("x-asym-scope-refused")).toBe(false);
   });

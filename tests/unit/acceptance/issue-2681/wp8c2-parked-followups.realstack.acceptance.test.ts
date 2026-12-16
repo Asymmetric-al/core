@@ -25,7 +25,13 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
-import { readRow, readRowId, readRows, readText } from "./postgres-result";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the parked follow-up database",
@@ -107,12 +113,13 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
     expect(result.ok, result.message).toBe(true);
 
-    return result.rows[0].r.items as {
-      id: string;
-      generation: number;
-      evidenceEventId?: string;
-      decisionOperationId?: string;
-    }[];
+    const { items: workItems } = readCommand(result.rows[0]);
+
+    if (!Array.isArray(workItems)) {
+      throw new TypeError("Expected parked work items");
+    }
+
+    return readRows(workItems);
   }
 
   async function balance(side: Side) {
@@ -169,15 +176,16 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         lease.attempt,
       ]);
 
-      const claim = await workerCommand(
-        "select public.claim_deferred_dispute($1) r",
-        [event.id],
+      const disputeClaim = readRow(
+        await workerCommand("select public.claim_deferred_dispute($1) r", [
+          event.id,
+        ]),
       );
 
       await expect(
         workerCommand("select public.reduce_deferred_dispute($1,$2) r", [
           event.id,
-          claim.attempt,
+          disputeClaim.attempt,
         ]),
       ).resolves.toMatchObject({ outcome: "applied" });
       const paid = await success(f, pi);

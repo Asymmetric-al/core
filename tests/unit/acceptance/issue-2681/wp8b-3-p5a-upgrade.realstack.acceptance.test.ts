@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { expect, test } from "vitest";
 import {
@@ -35,7 +36,7 @@ test.runIf(ADMIN_URL)(
 
       const correct = async (
         gift: typeof late,
-        values: Record<string, unknown>,
+        values: JsonObject,
         type: string,
       ) =>
         readText(

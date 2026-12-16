@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -178,7 +180,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
   const write = (
     action: string,
-    proposal: object,
+    proposal: JsonObject,
     rev = 0,
     key: string = randomUUID(),
     giftId: string = original.id,
@@ -378,8 +380,10 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           effective_amount_cents: "1000",
         },
       ]);
-      expect(Object.keys(own[0])).not.toContain("reason");
-      expect(Object.keys(own[0])).not.toContain("provider_account_ref");
+      expect(Object.keys(readRow(own[0]))).not.toContain("reason");
+      expect(Object.keys(readRow(own[0]))).not.toContain(
+        "provider_account_ref",
+      );
     }));
 
   it("withholds the donor identifier and donor filter on an anonymous worker-scoped read", () =>
@@ -747,16 +751,18 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     );
 
     expect(posted.ok, posted.message).toBe(true);
-    expect(posted.rows[0]?.posted).toMatchObject({
-      receipt_fact_id: expect.any(String),
-    });
-    const postedId = posted.rows[0]?.id;
+    const receiptFactId: unknown = expect.any(String);
 
-    if (typeof postedId !== "string") {
+    expect(posted.rows[0]?.posted).toMatchObject({
+      receipt_fact_id: receiptFactId,
+    });
+    const parsedId = z.string().safeParse(posted.rows[0]?.id);
+
+    if (!parsedId.success) {
       throw new Error("Posting returned no gift ID");
     }
 
-    return { A, actor, beneficiary, intake, stage, postedId };
+    return { A, actor, beneficiary, intake, stage, postedId: parsedId.data };
   }
 
   it("withholds a legacy corrected receipt claim when its posted worker label becomes unsafe", () =>
@@ -811,7 +817,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
         await db.query("reset role");
 
-        return claim.rows[0].result;
+        return readRow(claim.rows[0]).result;
       };
 
       await expect(claimSnapshot()).resolves.toMatchObject({
@@ -1043,14 +1049,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows[0],
       );
 
-      const total = async (worker: string) =>
+      const total = async (beneficiaryId: string) =>
         readInteger(
           readRow(
             (
               await db.query(
                 `select coalesce(sum(effective_amount_cents),0)::int as cents
       from public.posted_gift_effective_lines_for_tenant($1,null,null,$2) where posted_gift_id=$3`,
-                [fx.A.tenant, worker, original.id],
+                [fx.A.tenant, beneficiaryId, original.id],
               )
             ).rows[0],
           ).cents,

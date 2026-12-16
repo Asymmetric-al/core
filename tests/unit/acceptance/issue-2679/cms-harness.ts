@@ -1,3 +1,7 @@
+import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
+import type { PayloadDocument } from "../../../../apps/admin/src/cms/ports/payload-doc-schema";
+import type { StaffSubrole } from "@asym/database/types";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -9,18 +13,19 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 export const ORIGIN = "https://admin.example.org";
 
-export type Doc = Record<string, unknown> & { id: string };
+export type Doc = PayloadDocument;
 
 export type Person = {
   id: string;
   collection: "principal-links";
   tenantId: string;
   assignmentId: string;
-  staffRole: string | null;
+  staffRole: StaffSubrole | null;
   isTenantAdmin: boolean;
 };
 
-type RouteHandler = (request: Request, args: unknown) => Promise<Response>;
+type CmsMethod =
+  keyof typeof import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
 
 export function withRole(url: string, role: string) {
   const parsed = new URL(url);
@@ -50,29 +55,7 @@ export async function bootCmsStack() {
   );
 
   const payloadModule =
-    (await import("../../../../apps/admin/node_modules/payload/dist/index.js")) as unknown as {
-      getPayload: (options: { config: unknown; importMap: unknown }) => Promise<
-        Record<string, never> & {
-          destroy(): Promise<void>;
-          find(args: Record<string, unknown>): Promise<{ docs: Doc[] }>;
-          findByID(args: Record<string, unknown>): Promise<Doc>;
-          findVersions(args: Record<string, unknown>): Promise<{ docs: Doc[] }>;
-          findVersionByID(args: Record<string, unknown>): Promise<Doc>;
-          restoreVersion(args: Record<string, unknown>): Promise<Doc>;
-          create(args: Record<string, unknown>): Promise<Doc>;
-          update(
-            args: Record<string, unknown>,
-          ): Promise<Doc & { docs?: Doc[]; errors?: unknown[] }>;
-          delete(
-            args: Record<string, unknown>,
-          ): Promise<Doc & { docs?: Doc[]; errors?: unknown[] }>;
-          count(args: Record<string, unknown>): Promise<{ totalDocs: number }>;
-        }
-      >;
-      createPayloadRequest: (
-        options: Record<string, unknown>,
-      ) => Promise<unknown>;
-    };
+    await import("../../../../apps/admin/node_modules/payload/dist/index.js");
 
   const { default: config } =
     await import("../../../../apps/admin/payload.config");
@@ -84,11 +67,14 @@ export async function bootCmsStack() {
 
   const actor = await import("../../../../apps/admin/src/cms/ports/actor-port");
 
-  const rest =
-    (await import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route")) as unknown as Record<
-      string,
-      RouteHandler
-    >;
+  const rest: Record<
+    CmsMethod,
+    (
+      request: Request,
+      args: { params: Promise<{ slug: string[] }> },
+    ) => Promise<Response>
+  > =
+    await import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
 
   const e2e = await import("../../../../packages/auth/e2e-auth");
 
@@ -107,10 +93,10 @@ export async function bootCmsStack() {
 
   const person = async (
     tenantId: string,
-    staffRole: string | null = "development",
+    staffRole: StaffSubrole | null = "development",
   ): Promise<Person> => {
     const id = randomUUID();
-    await service.ensurePrincipalLink(payload as never, {
+    await service.ensurePrincipalLink(payload, {
       userId: id,
       email: `${id}@example.org`,
     });
@@ -126,10 +112,10 @@ export async function bootCmsStack() {
   };
 
   const site = async (tenantId: string, siteId = randomUUID()) => {
-    const doc = (await service.createSitePresentation(payload as never, {
+    const doc = await service.createSitePresentation(payload, {
       siteId,
       tenantId,
-    })) as Doc;
+    });
 
     created.push(["site-presentations", doc.id]);
 
@@ -137,11 +123,11 @@ export async function bootCmsStack() {
   };
 
   const media = async (tenantId: string, id = randomUUID(), alt = "Alt") => {
-    const doc = (await service.registerMediaRecord(payload as never, {
+    const doc = await service.registerMediaRecord(payload, {
       id,
       tenantId,
       alt,
-    })) as Doc;
+    });
 
     created.push(["media", doc.id]);
 
@@ -151,9 +137,9 @@ export async function bootCmsStack() {
   const page = async (
     tenantId: string,
     siteId: string,
-    data: Record<string, unknown> = {},
+    data: JsonBodyObject = {},
   ) => {
-    const doc = (await service.serviceCreate(payload as never, {
+    const doc = await service.serviceCreate(payload, {
       collection: "pages",
       data: {
         tenant: tenantId,
@@ -163,7 +149,7 @@ export async function bootCmsStack() {
         ...data,
       },
       draft: true,
-    })) as Doc;
+    });
 
     created.push(["pages", doc.id]);
 
@@ -173,14 +159,12 @@ export async function bootCmsStack() {
   const navigation = async (
     tenantId: string,
     siteId: string,
-    items: Record<string, unknown>[] = [
-      { label: "Out", href: "https://x.test/a" },
-    ],
+    items: JsonBodyObject[] = [{ label: "Out", href: "https://x.test/a" }],
   ) => {
-    const doc = (await service.serviceCreate(payload as never, {
+    const doc = await service.serviceCreate(payload, {
       collection: "navigation",
       data: { tenant: tenantId, site: siteId, label: "Menu", items },
-    })) as Doc;
+    });
 
     created.push(["navigation", doc.id]);
 
@@ -191,11 +175,11 @@ export async function bootCmsStack() {
     payloadModule.createPayloadRequest({
       payload,
       req: { headers, user },
-    }) as Promise<never>;
+    });
 
   const restAs = async (
     user: Person,
-    method: string,
+    method: CmsMethod,
     path: string,
     body?: unknown,
     options: { tenantHeader?: string; signedIn?: boolean } = {},
@@ -209,11 +193,11 @@ export async function bootCmsStack() {
           id: user.assignmentId,
           tenantId: user.tenantId,
           role: "staff",
-          staffRole: (user.staffRole ?? null) as never,
+          staffRole: user.staffRole ?? null,
           isTenantAdmin: user.isTenantAdmin,
         },
       ],
-    } as never);
+    });
 
     const selection = await webStudioTenantCookie({
       tenantId: user.tenantId,
@@ -236,7 +220,7 @@ export async function bootCmsStack() {
         "x-asym-assignment": user.assignmentId,
         "content-type": "application/json",
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
 
     const slug = new URL(request.url).pathname
@@ -244,17 +228,19 @@ export async function bootCmsStack() {
       .split("/")
       .filter(Boolean);
 
-    const handler = rest[method]!;
+    const handler = rest[method];
 
     const response = await handler(request, {
       params: Promise.resolve({ slug }),
     });
 
     const text = await response.text();
-    let json: Record<string, unknown> | null = null;
+    let json: JsonBodyObject | null = null;
 
     try {
-      json = JSON.parse(text) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(text);
+
+      json = isJsonBodyRecord(parsed) ? parsed : null;
     } catch {
       json = null;
     }
@@ -296,7 +282,7 @@ export async function bootCmsStack() {
     ]) {
       for (const [slug, id] of created.filter(([c]) => c === collection)) {
         await service
-          .serviceDelete(payload as never, { collection: slug as never, id })
+          .serviceDelete(payload, { collection: slug, id })
           .catch(() => undefined);
       }
     }

@@ -187,8 +187,9 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
               )
             ).rows,
           ).toEqual([{ status: "pending", priority: "medium", sort_key: 0 }]);
+          const taskId: unknown = expect.any(String);
           expect(created).toEqual({
-            id: expect.any(String),
+            id: taskId,
             title: "General",
             donor_id: null,
           });
@@ -361,12 +362,12 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         [first.donor, newOwner, readRowId(newWorker.rows[0])],
       );
       await db.query("set local role service_role");
-      const scope = [profile, first.tenant, first.assignment];
+      const firstScope = [profile, first.tenant, first.assignment];
       expect(
         (
           await db.query(
             "select id, donor_id from public.missionary_owned_tasks($1,$2,$3)",
-            scope,
+            firstScope,
           )
         ).rows,
       ).toEqual([{ id: first.task, donor_id: null }]);
@@ -374,7 +375,7 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         (
           await db.query(
             "select id from public.missionary_owned_tasks($1,$2,$3) where donor_id=$4",
-            [...scope, first.donor],
+            [...firstScope, first.donor],
           )
         ).rows,
       ).toEqual([]);
@@ -382,7 +383,7 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         (
           await db.query(
             "select id,donor_id from public.missionary_task_write($1,$2,$3,'update',$4,$5)",
-            [...scope, first.task, { title: "edited" }],
+            [...firstScope, first.task, { title: "edited" }],
           )
         ).rows,
       ).toEqual([{ id: first.task, donor_id: null }]);

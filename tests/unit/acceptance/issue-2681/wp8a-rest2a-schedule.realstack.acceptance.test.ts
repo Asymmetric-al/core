@@ -1,3 +1,5 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -27,7 +29,14 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -47,27 +56,32 @@ describe.skipIf(!ADMIN_URL)(
     describe("the reconciliation reads each mapped account (record 1012, issue 2776)", () => {
       async function reconcile(
         accountRow: string,
-        snapshot: Record<string, unknown>,
-      ) {
+        snapshot: JsonObject,
+      ): Promise<Outcome> {
         await role(db, "service_role");
         await db.query("SAVEPOINT rest2a_reconcile");
 
         try {
-          const r = (
-            await db.query(
-              "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r",
-              [accountRow, JSON.stringify(snapshot)],
-            )
-          ).rows[0].r as Outcome;
+          const r = readCommand(
+            (
+              await db.query(
+                "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r",
+                [accountRow, JSON.stringify(snapshot)],
+              )
+            ).rows[0],
+          );
 
           await db.query("RELEASE SAVEPOINT rest2a_reconcile");
 
           return r;
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT rest2a_reconcile");
-          const err = error as { code?: string; message?: string };
 
-          return { refusal: `${err.code} ${err.message}` } as Outcome;
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return { refusal: `${String(error.code)} ${String(error.message)}` };
         } finally {
           await role(db, null);
         }
@@ -198,12 +212,18 @@ describe.skipIf(!ADMIN_URL)(
       async function accountsDue(limit: number) {
         await role(db, "service_role");
 
-        const rows = (
-          await db.query(
-            "SELECT id, detail FROM public.money_due_work($1) WHERE kind = 'account'",
-            [limit],
-          )
-        ).rows as { id: string; detail: string }[];
+        const rows = readRows(
+          (
+            await db.query(
+              "SELECT id, detail FROM public.money_due_work($1) WHERE kind = 'account'",
+              [limit],
+            )
+          ).rows,
+        ).map((row) => ({
+          ...row,
+          id: readRowId(row),
+          detail: readText(row.detail),
+        }));
 
         await role(db, null);
 
@@ -213,16 +233,21 @@ describe.skipIf(!ADMIN_URL)(
       async function eligibleAccounts() {
         await role(db, null);
 
-        return (
-          await db.query(
-            `SELECT a.id, a.reconciled_at
+        return readRows(
+          (
+            await db.query(
+              `SELECT a.id, a.reconciled_at
                FROM public.payment_provider_accounts AS a
                JOIN public.payment_account_bindings AS b
                  ON b.tenant_id = a.tenant_id AND b.legal_entity_id = a.legal_entity_id
                 AND b.provider_account_ref = a.provider_account_id AND b.livemode = a.livemode
               WHERE a.livemode = false AND b.status IN ('pending', 'active', 'restricted')`,
-          )
-        ).rows as { id: string; reconciled_at: string | null }[];
+            )
+          ).rows,
+        ).map((row) => ({
+          id: readRowId(row),
+          reconciled_at: row.reconciled_at,
+        }));
       }
 
       it("F5: every connected test account whose binding is pending, active or restricted is listed within ceil(N / limit) ticks (the budget may defer a listed account, which keeps its place: ADR 0009 rule 55, WP8c item 28): N accounts, a limit of N - 1, two ticks; a pending binding is listed", () =>
@@ -315,12 +340,18 @@ describe.skipIf(!ADMIN_URL)(
       async function due(limit = 50) {
         await role(db, "service_role");
 
-        const rows = (
-          await db.query(
-            "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
-            [limit],
-          )
-        ).rows as { kind: string; id: string; detail: string | null }[];
+        const rows = readRows(
+          (
+            await db.query(
+              "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
+              [limit],
+            )
+          ).rows,
+        ).map((row) => ({
+          ...row,
+          id: readRowId(row),
+          kind: readText(row.kind),
+        }));
 
         await role(db, null);
 
@@ -402,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
-          const watched = [
+          const watched = new Set([
             fresh.operation_id,
             queued.operation_id,
             leased.operation_id,
@@ -413,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
             stale.id,
             accountEvent,
             mapped,
-          ];
+          ]);
 
           const accounts = readRow(
             (
@@ -424,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const limit = Math.max(50, readInteger(accounts.count));
-          const mine = (await due(limit)).filter((r) => watched.includes(r.id));
+          const mine = (await due(limit)).filter((r) => watched.has(r.id));
 
           const expected = [
             { kind: "account", id: mapped, detail: w.A.account },

@@ -20,7 +20,14 @@ import {
 import { UPDATE_IMAGE_FIXTURES } from "./update-image-fixtures";
 
 import type { Ids, Who } from "./harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -89,12 +96,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const read = (caller: Who | null, sql: string) =>
-      caller
-        ? queryAs("authenticated", caller as never, sql)
-        : queryAs("anon", {}, sql);
+      caller ? queryAs("authenticated", caller, sql) : queryAs("anon", {}, sql);
 
     const act = (caller: Who, sql: string) =>
-      writeAs("authenticated", caller as never, sql);
+      writeAs("authenticated", caller, sql);
 
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
@@ -116,7 +121,7 @@ describe.skipIf(!ADMIN_URL)(
       const r = await act(caller, startSql(tenant));
       expect(r.code, r.message).toBeNull();
 
-      return (r.rows[0]!.r as { asset_id: string }).asset_id;
+      return readText(readColumn(r.rows[0], "r", "asset_id"));
     };
 
     const ready = async (asset: string) => {
@@ -179,13 +184,13 @@ describe.skipIf(!ADMIN_URL)(
       const r = await act(caller, submitSqlWith(id.TA, title, options));
       expect(r.code, r.message).toBeNull();
 
-      return r.rows[0]!.id as string;
+      return readRowId(r.rows[0]);
     };
 
     const approve = async (post: string) => {
       const r = await act(
         reviewer,
-        approveSql(id.TA, post, await versionOf(db, post)),
+        approveSql(id.TA, post, readInteger(await versionOf(db, post))),
       );
 
       expect(r.code, r.message).toBeNull();
@@ -203,35 +208,40 @@ describe.skipIf(!ADMIN_URL)(
 
     const uses = async (asset?: string) =>
       (
-        await db.query(
+        await db.query<{
+          asset_id: string;
+          post_id: string | null;
+          content_version: number | null;
+        }>(
           `select asset_id::text, post_id::text, content_version
              from public.media_uses
             where tenant_id = $1 and ($2::uuid is null or asset_id = $2::uuid)
             order by asset_id, content_version`,
           [id.TA, asset ?? null],
         )
-      ).rows as {
-        asset_id: string;
-        post_id: string;
-        content_version: number;
-      }[];
+      ).rows;
 
     const written = async () =>
       (
-        await db.query(
+        await db.query<{
+          assets: number;
+          uploads: number;
+          uses: number;
+          posts: number;
+        }>(
           `select (select count(*)::int from public.media_assets where tenant_id = $1) assets,
                   (select count(*)::int from public.ministry_media_uploads where tenant_id = $1) uploads,
                   (select count(*)::int from public.media_uses where tenant_id = $1) uses,
                   (select count(*)::int from public.posts where tenant_id = $1) posts`,
           [id.TA],
         )
-      ).rows[0] as Record<string, number>;
+      ).rows[0];
 
     const tenantOf = async (caller: Who | null, asset: string) => {
       const r = caller
         ? await queryAs(
             "authenticated",
-            { sub: caller.sub } as never,
+            { sub: caller.sub },
             `select tenant_id::text from public.resolve_signed_in_media_tenant(${lit(asset)})`,
           )
         : await queryAs(
@@ -260,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(r.code, r.message).toBeNull();
 
-      return r.rows[0]!.ok as boolean;
+      return readBoolean(readColumn(r.rows[0], "ok"));
     };
 
     it("the two upload commands take no owner, assignment, Party or profile argument", async () => {
@@ -632,7 +642,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(result.code, result.message).toBeNull();
-        const saved = result.rows[0]!.id as { id: string; revision: string };
+        const record = readRow(readColumn(result.rows[0], "id"));
+
+        const saved = {
+          id: readRowId(record),
+          revision: readText(record.revision),
+        };
 
         const revision = await db.query(
           "select updated_at = $2::timestamptz as matches from public.posts where id = $1",
@@ -666,7 +681,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(uses()).resolves.toEqual([]);
         await approve(post);
-        const v1 = await versionOf(db, post);
+        const v1 = readInteger(await versionOf(db, post));
 
         const firstUses = [
           { asset_id: x, post_id: post, content_version: v1 },
@@ -683,7 +698,7 @@ describe.skipIf(!ADMIN_URL)(
         await submit("Now only the third", { post, content: [z] });
         await expect(uses()).resolves.toEqual(firstUses);
         await approve(post);
-        const v2 = await versionOf(db, post);
+        const v2 = readInteger(await versionOf(db, post));
         expect(v2).toBeGreaterThan(v1);
         await expect(uses(z)).resolves.toEqual([
           { asset_id: z, post_id: post, content_version: v2 },
@@ -705,7 +720,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const reject = await act(
           reviewer,
-          rejectSql(id.TA, rejected, await versionOf(db, rejected), "No"),
+          rejectSql(
+            id.TA,
+            rejected,
+            readInteger(await versionOf(db, rejected)),
+            "No",
+          ),
         );
 
         expect(reject.code, reject.message).toBeNull();
@@ -722,8 +742,10 @@ describe.skipIf(!ADMIN_URL)(
           content: [z],
         });
 
-        const byPost = (rows: { post_id: string }[]) =>
-          [...rows].sort((a, b) => a.post_id.localeCompare(b.post_id));
+        const byPost = (rows: Awaited<ReturnType<typeof uses>>) =>
+          [...rows].sort((a, b) =>
+            readText(a.post_id).localeCompare(readText(b.post_id)),
+          );
 
         expect(byPost(await uses(z))).toEqual(
           byPost([
@@ -731,7 +753,7 @@ describe.skipIf(!ADMIN_URL)(
             {
               asset_id: z,
               post_id: automatic,
-              content_version: await versionOf(db, automatic),
+              content_version: readInteger(await versionOf(db, automatic)),
             },
           ]),
         );
@@ -762,7 +784,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           for (const role of ["anon", "service_role", "tenant_guard"]) {
-            const r = await writeAs(role, {} as never, sql);
+            const r = await writeAs(role, {}, sql);
             expect(r.code, `${role} ${sql}: ${r.message}`).toBe("42501");
           }
         }
@@ -799,7 +821,12 @@ describe.skipIf(!ADMIN_URL)(
           (
             await act(
               reviewer,
-              rejectSql(id.TA, rejected, await versionOf(db, rejected), "No"),
+              rejectSql(
+                id.TA,
+                rejected,
+                readInteger(await versionOf(db, rejected)),
+                "No",
+              ),
             )
           ).code,
         ).toBeNull();
@@ -844,11 +871,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const table: Record<string, string[]> = {};
 
-        for (const kind of Object.keys(image) as (keyof typeof image)[]) {
+        for (const [kind, asset] of Object.entries(image)) {
           table[kind] = [];
 
           for (const [label, caller] of callers) {
-            if (await served(caller, image[kind])) {
+            if (await served(caller, asset)) {
               table[kind].push(label);
             }
           }
@@ -856,13 +883,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(table).toEqual(expected);
 
-        for (const kind of Object.keys(image) as (keyof typeof image)[]) {
-          const anon = await tenantOf(null, image[kind]);
+        for (const asset of Object.values(image)) {
+          const anon = await tenantOf(null, asset);
           expect(anon.code).toBe("42501");
 
           const named = await read(
             staffBnamingA,
-            `select public.resolve_signed_in_media_access(${lit(image[kind])}) as ok`,
+            `select public.resolve_signed_in_media_access(${lit(asset)}) as ok`,
           );
 
           expect(named.code === "42501" || named.rows[0]?.ok === false).toBe(
@@ -940,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const result = await queryAs(
           "authenticated",
-          { sub: "UST" } as never,
+          { sub: "UST" },
           `select reviewer_assignment_id from public.resolve_signed_in_media_tenant(${lit(asset)})`,
         );
 
@@ -985,7 +1012,7 @@ describe.skipIf(!ADMIN_URL)(
         const staffRead = (assetId: string) =>
           queryAs(
             "authenticated",
-            { sub: "UST" } as never,
+            { sub: "UST" },
             `select tenant_id::text from public.resolve_staff_media_access(${lit(assetId)})`,
           );
 
@@ -1183,7 +1210,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(update.code, update.message).toBeNull();
-        const postId = update.rows[0]!.id as string;
+        const postId = readRowId(update.rows[0]);
         await approve(postId);
 
         await expect(uses(waitingPhoto)).resolves.toEqual([]);

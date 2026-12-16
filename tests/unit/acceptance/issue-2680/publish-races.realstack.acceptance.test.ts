@@ -1,10 +1,17 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  pgError,
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOn,
+} from "./harness";
 import {
   readColumn,
   readOptionalColumn,
@@ -31,19 +38,17 @@ type RaceFixture = {
   worker: string;
 };
 
-const settle = (promise: Promise<unknown>) =>
-  promise.then(
-    () => ({ ok: true as const, code: null as string | null, message: "" }),
-    (error: unknown) => {
-      const err = error as { code?: string; message?: string };
+async function settle(promise: Promise<unknown>) {
+  try {
+    await promise;
 
-      return {
-        ok: false as const,
-        code: err.code ?? null,
-        message: err.message ?? "",
-      };
-    },
-  );
+    return { ok: true, code: null, message: "" };
+  } catch (error) {
+    const err = pgError(error);
+
+    return { ok: false, code: err.code ?? null, message: err.message ?? "" };
+  }
+}
 
 async function beginAsUser(
   client: Client,
@@ -124,10 +129,10 @@ function fulfilQuery(
     pageDoc?: string | null;
     pageVersion?: string | null;
     pageSlug?: string | null;
-    pageBody?: Record<string, unknown> | null;
+    pageBody?: JsonBodyObject | null;
     navDoc?: string | null;
     navUpdatedAt?: string | null;
-    navBody?: Record<string, unknown> | null;
+    navBody?: JsonBodyObject | null;
     digest: string;
   },
 ) {

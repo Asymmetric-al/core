@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { claimSql } from "../issue-2676/site-fixture";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   fixtureIds,
@@ -18,7 +19,7 @@ import {
 } from "./harness";
 import type { Ids } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
-import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -71,7 +72,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local role anon");
 
         return (
-          await db.query(
+          await db.query<{ tenant_id: string; release_id: string }>(
             "select tenant_id, release_id from public.admit_public_request($1, $2)",
             [host, path],
           )
@@ -110,7 +111,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return { code: null, message: "", hint: null };
       } catch (error) {
-        const e = error as { code?: string; message?: string; hint?: string };
+        const e = pgError(error);
 
         return {
           code: e.code ?? null,
@@ -136,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
       for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm)) {
-        await db.query(statement[1]!);
+        await db.query(readText(statement[1]));
       }
 
       const before = readFileSync(
@@ -144,10 +145,11 @@ describe.skipIf(!ADMIN_URL)(
         "utf-8",
       );
 
-      const normaliser =
+      const normaliser = readText(
         /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
           before,
-        )![0];
+        )?.[0],
+      );
 
       await db.query(
         normaliser.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
@@ -177,10 +179,8 @@ describe.skipIf(!ADMIN_URL)(
       notices.length = 0;
       applied = await db
         .query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""))
-        .then(
-          () => null,
-          (error: Error) => error,
-        );
+        .then(() => null)
+        .catch((error: unknown) => error);
     }
 
     beforeAll(prepareAdmissionMigration, 120_000);
@@ -194,12 +194,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(applied).toBeNull();
       expect(expected).toBeGreaterThanOrEqual(RESERVED_HEAD_PATHS.length);
 
-      const counted = notices
-        .map((message) => NOTICE.exec(message))
-        .filter((match) => match !== null);
+      const counted = notices.flatMap((message) => {
+        const match = NOTICE.exec(message);
+
+        return match === null ? [] : [match];
+      });
 
       expect(counted, notices.join("\n")).toHaveLength(1);
-      expect(Number(counted[0]![1])).toBe(expected);
+      expect(Number(readText(counted[0]?.[1]))).toBe(expected);
     });
 
     it("counts in a bigint, so no count of heads can raise", () => {
@@ -255,12 +257,16 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
-        rows[0]!.definition,
+        readRequiredRow(rows[0]).definition,
       )?.[1];
 
       expect(list).toBeTruthy();
-      const applied = Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!);
-      expect([...applied].sort()).toEqual(
+
+      const segments = Array.from(readText(list).matchAll(/'([^']+)'/g), (m) =>
+        readText(m[1]),
+      );
+
+      expect([...segments].sort()).toEqual(
         [...TYPESCRIPT_RESERVED, ...FREED_LATER].sort(),
       );
     });

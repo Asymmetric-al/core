@@ -23,6 +23,13 @@
  * OPERATOR_MFA_REQUIRED=1; without the values the suite skips, and with that
  * flag it fails instead. It creates two logins of its own and removes them.
  */
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import {
+  readRow,
+  readRows,
+  readText,
+  readRowId,
+} from "../issue-2681/postgres-result";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
@@ -49,13 +56,19 @@ test.runIf(REQUIRED && !READY)(
 );
 
 /** The claims of an access token, unverified: what Auth says it issued. */
-function claims(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-  ) as Record<string, unknown>;
+function claims(token: string) {
+  const payload = readText(token.split(".")[1]);
+
+  return readRow(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+  );
 }
 
-type Reply = { status: number; json: Record<string, unknown> | null };
+type Reply = { status: number; json: unknown };
+
+function errorCode(reply: Reply) {
+  return isRecord(reply.json) ? reply.json.code : undefined;
+}
 
 async function call(url: string, init: RequestInit): Promise<Reply> {
   const response = await fetch(url, {
@@ -67,7 +80,7 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
 
   return {
     status: response.status,
-    json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+    json: text ? JSON.parse(text) : null,
   };
 }
 
@@ -127,14 +140,14 @@ function rpc(fn: string, token: string) {
 async function cleanupProofUsers(
   users: { email: string; id: string }[],
   steps: {
-    findIds(emails: string[]): Promise<string[]>;
-    removeOperators(ids: string[]): Promise<void>;
-    removeAudit(ids: string[]): Promise<void>;
-    removeLogin(id: string): Promise<void>;
-    close(): Promise<void>;
+    findIds: (emails: string[]) => Promise<string[]>;
+    removeOperators: (ids: string[]) => Promise<void>;
+    removeAudit: (ids: string[]) => Promise<void>;
+    removeLogin: (id: string) => Promise<void>;
+    close: () => Promise<void>;
   },
 ) {
-  const ids = new Set(users.map((user) => user.id).filter(Boolean));
+  const ids = new Set(users.flatMap((user) => (user.id ? [user.id] : [])));
   const errors: unknown[] = [];
 
   async function attempt(step: () => Promise<void>) {
@@ -145,7 +158,7 @@ async function cleanupProofUsers(
     }
   }
 
-  const missing = users.filter((user) => !user.id).map((user) => user.email);
+  const missing = users.flatMap((user) => (user.id ? [] : [user.email]));
 
   if (missing.length) {
     await attempt(async () => {
@@ -232,7 +245,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = String(readRow(created.json).id);
     }
 
     async function signIn(email: string) {
@@ -243,7 +256,7 @@ describe.skipIf(!READY)(
 
       expect(session.status, JSON.stringify(session.json)).toBe(200);
 
-      return String(session.json!.access_token);
+      return String(readRow(session.json).access_token);
     }
 
     /** Enrols a TOTP factor on an `aal1` token and passes the challenge; returns the `aal2` token. */
@@ -255,30 +268,29 @@ describe.skipIf(!READY)(
       );
 
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = String(readRow(enrolled.json).id);
+      const secret = String(readRow(readRow(enrolled.json).totp).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
 
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: String(readRow(challenge.json).id),
+          code: totp(secret),
+        },
         token,
       );
 
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
 
-      return String(verified.json!.access_token);
+      return String(readRow(verified.json).access_token);
     }
 
     let operatorAal1 = "";
     let operatorAal2 = "";
 
-    beforeAll(async () => {
-      await db.connect();
-      await createLogin(operator);
-      await createLogin(person);
-
+    function addOperator() {
       // The list's one writer, against the stack's own database.
       const added = spawnSync(
         process.execPath,
@@ -305,6 +317,14 @@ describe.skipIf(!READY)(
         user_id: operator.id,
         changed: true,
       });
+    }
+
+    beforeAll(async () => {
+      await db.connect();
+      await createLogin(operator);
+      await createLogin(person);
+
+      addOperator();
       operatorAal1 = await signIn(operator.email);
     });
 
@@ -355,7 +375,7 @@ describe.skipIf(!READY)(
     // records the answer it would have had.
     it("answers a call with no session, as anon, with a permission refusal", async () => {
       const refused = await rpc("platform_operator_session", ANON);
-      expect([refused.status, refused.json?.code]).toEqual([401, "42501"]);
+      expect([refused.status, errorCode(refused)]).toEqual([401, "42501"]);
     });
 
     it("issues a password session at aal1, which the read function admits and the shared check refuses for want of the second factor", async () => {
@@ -451,7 +471,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = String(readRow(created.json).id);
     }
 
     function addToList(login: { email: string }) {
@@ -483,11 +503,11 @@ describe.skipIf(!READY)(
         password,
       });
 
-      expect(session.status, JSON.stringify(session.json?.code)).toBe(200);
+      expect(session.status, JSON.stringify(errorCode(session))).toBe(200);
 
       return {
-        access: String(session.json!.access_token),
-        refresh: String(session.json!.refresh_token),
+        access: String(readRow(session.json).access_token),
+        refresh: String(readRow(session.json).refresh_token),
       };
     }
 
@@ -496,11 +516,11 @@ describe.skipIf(!READY)(
         refresh_token: session.refresh,
       });
 
-      expect(renewed.status, JSON.stringify(renewed.json?.code)).toBe(200);
+      expect(renewed.status, JSON.stringify(errorCode(renewed))).toBe(200);
 
       return {
-        access: String(renewed.json!.access_token),
-        refresh: String(renewed.json!.refresh_token),
+        access: String(readRow(renewed.json).access_token),
+        refresh: String(readRow(renewed.json).refresh_token),
       };
     }
 
@@ -511,11 +531,11 @@ describe.skipIf(!READY)(
         token,
       );
 
-      expect(enrolled.status, JSON.stringify(enrolled.json?.code)).toBe(200);
+      expect(enrolled.status, JSON.stringify(errorCode(enrolled))).toBe(200);
 
       return {
-        id: String(enrolled.json!.id),
-        secret: String((enrolled.json!.totp as { secret: string }).secret),
+        id: String(readRow(enrolled.json).id),
+        secret: String(readRow(readRow(enrolled.json).totp).secret),
       };
     }
 
@@ -529,22 +549,22 @@ describe.skipIf(!READY)(
         token,
       );
 
-      expect(challenge.status, JSON.stringify(challenge.json?.code)).toBe(200);
+      expect(challenge.status, JSON.stringify(errorCode(challenge))).toBe(200);
 
       const verified = await auth(
         `/factors/${factor.id}/verify`,
         {
-          challenge_id: String(challenge.json!.id),
+          challenge_id: String(readRow(challenge.json).id),
           code: totp(factor.secret),
         },
         token,
       );
 
-      expect(verified.status, JSON.stringify(verified.json?.code)).toBe(200);
+      expect(verified.status, JSON.stringify(errorCode(verified))).toBe(200);
 
       return {
-        access: String(verified.json!.access_token),
-        refresh: String(verified.json!.refresh_token),
+        access: String(readRow(verified.json).access_token),
+        refresh: String(readRow(verified.json).refresh_token),
       };
     }
 
@@ -623,7 +643,7 @@ describe.skipIf(!READY)(
       second = await enrol(session.access);
       session = await verify(session.access, second);
       const removed = await unenrol(session.access, first.id);
-      expect(removed.status, JSON.stringify(removed.json?.code)).toBe(200);
+      expect(removed.status, JSON.stringify(errorCode(removed))).toBe(200);
       session = await refresh(session);
       expect(claims(session.access).aal).toBe("aal2");
       session = await verify(session.access, second);
@@ -634,7 +654,7 @@ describe.skipIf(!READY)(
 
     it("(3) removing the last verified factor and refreshing gives aal1, and the shared check refuses", async () => {
       const removed = await unenrol(session.access, second.id);
-      expect(removed.status, JSON.stringify(removed.json?.code)).toBe(200);
+      expect(removed.status, JSON.stringify(errorCode(removed))).toBe(200);
       session = await refresh(session);
       expect(claims(session.access).aal).toBe("aal1");
       const refused = await rpc("platform_operator_session", session.access);
@@ -649,7 +669,7 @@ describe.skipIf(!READY)(
       expect(claims(session.access).aal).toBe("aal1");
       const pending = await enrol(session.access);
       const removed = await unenrol(session.access, pending.id);
-      expect(removed.status, JSON.stringify(removed.json?.code)).toBe(200);
+      expect(removed.status, JSON.stringify(errorCode(removed))).toBe(200);
       const next = await enrol(session.access);
       expect(next.id).not.toBe(pending.id);
       const cleared = await unenrol(session.access, next.id);
@@ -744,7 +764,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = String(readRow(created.json).id);
     }
 
     async function signIn(email: string) {
@@ -755,7 +775,7 @@ describe.skipIf(!READY)(
 
       expect(session.status, JSON.stringify(session.json)).toBe(200);
 
-      return String(session.json!.access_token);
+      return String(readRow(session.json).access_token);
     }
 
     async function secondFactor(token: string) {
@@ -766,26 +786,29 @@ describe.skipIf(!READY)(
       );
 
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = String(readRow(enrolled.json).id);
+      const secret = String(readRow(readRow(enrolled.json).totp).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
 
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: String(readRow(challenge.json).id),
+          code: totp(secret),
+        },
         token,
       );
 
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
 
-      return String(verified.json!.access_token);
+      return String(readRow(verified.json).access_token);
     }
 
     async function read(
       fn: string,
       token: string,
-      args: Record<string, unknown>,
+      args: { p_tenant_id: string } | { p_limit: number },
       headers: Record<string, string> = {},
     ) {
       const response = await fetch(`${API}/rest/v1/rpc/${fn}`, {
@@ -885,7 +908,12 @@ describe.skipIf(!READY)(
       expect(claims(operatorAal2).aal).toBe("aal2");
       const listed = await picker(operatorAal2, DEMO, scoped(DEMO));
       expect(listed.status, JSON.stringify(listed.json)).toBe(200);
-      const people = listed.json as Record<string, unknown>[];
+
+      if (!Array.isArray(listed.json)) {
+        throw new TypeError("Expected a list of rows");
+      }
+
+      const people = readRows(listed.json);
       expect(people).toContainEqual(
         expect.objectContaining({ id: operator.id, email: operator.email }),
       );
@@ -901,7 +929,11 @@ describe.skipIf(!READY)(
       expect(rows.status, JSON.stringify(rows.json)).toBe(200);
       expect(Array.isArray(rows.json)).toBe(true);
 
-      for (const row of rows.json as Record<string, unknown>[]) {
+      if (!Array.isArray(rows.json)) {
+        throw new TypeError("Expected a list of rows");
+      }
+
+      for (const row of readRows(rows.json)) {
         expect(row.tenant_id).toBeNull();
       }
     });
@@ -958,14 +990,16 @@ describe.skipIf(!READY)(
         [operator.id, DEMO, SECOND],
       );
 
-      const donorRow = rows.find((row) => row.tenant_id === DEMO)!.id;
+      const donorRow = readRowId(rows.find((row) => row.tenant_id === DEMO));
 
-      const staffRow = (
-        await db.query<{ id: string }>(
-          "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
-          [operator.id, DEMO],
-        )
-      ).rows[0]!.id;
+      const staffRow = readRowId(
+        (
+          await db.query<{ id: string }>(
+            "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
+            [operator.id, DEMO],
+          )
+        ).rows[0],
+      );
 
       const { rows: statuses } = await db.query<{ status: string }>(
         "select status from public.tenants where id = $1",
@@ -1009,7 +1043,7 @@ describe.skipIf(!READY)(
         }
       } finally {
         await db.query("update public.tenants set status = $1 where id = $2", [
-          statuses[0]!.status,
+          readText(readRow(statuses[0]).status),
           SECOND,
         ]);
         await db.query(

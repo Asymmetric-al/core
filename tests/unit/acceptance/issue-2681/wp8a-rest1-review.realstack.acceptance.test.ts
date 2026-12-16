@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -81,9 +82,17 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET CONSTRAINTS ALL DEFERRED");
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT review");
-          const e = error as { code?: string; message?: string };
 
-          return { ok: false, code: e.code, message: e.message, rows: [] };
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return {
+            ok: false,
+            code: error.code,
+            message: error.message,
+            rows: [],
+          };
         }
       }
 

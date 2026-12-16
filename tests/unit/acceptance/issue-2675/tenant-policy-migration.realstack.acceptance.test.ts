@@ -11,6 +11,7 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import { z } from "zod";
 import {
   readBoolean,
   readInteger,
@@ -157,7 +158,7 @@ const NOBODY = [
 const ADMIN_ONLY = ["pdf_templates"];
 
 /** Values a generated row needs where a column's check constraint asks for one. */
-const OVERRIDES: Record<string, Record<string, string>> = {
+const OVERRIDES = {
   contribution_adjustments: { source_surface: "'api'", status: "'applied'" },
   contribution_corrections: {
     correction_type: "'metadata_update'",
@@ -457,7 +458,7 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     selected_claim_ids: "array[gen_random_uuid()]",
     evidence: `'[{"kind":"test"}]'::jsonb`,
   },
-};
+} satisfies Record<string, Record<string, string>>;
 
 /**
  * Whether policy `p` admits no write, judged by the predicate Postgres applies
@@ -533,17 +534,17 @@ describe.skipIf(!ADMIN_URL)(
         [`public.${table}`],
       );
 
-      const values: Record<string, string> = {
+      const values = {
         ...Object.fromEntries(
           cols.map((c) => requiredColumn(c, () => "'acc2675'")),
         ),
-        ...OVERRIDES[table],
+        ...Object.entries(OVERRIDES).find(([name]) => name === table)?.[1],
         ...given,
       };
 
       const names = Object.keys(values);
       await db.query(
-        `insert into public.${table} (${names.map((n) => `"${n}"`).join(", ")}) values (${names.map((n) => values[n]).join(", ")})`,
+        `insert into public.${table} (${names.map((n) => `"${n}"`).join(", ")}) values (${Object.values(values).join(", ")})`,
       );
     }
 
@@ -801,9 +802,11 @@ describe.skipIf(!ADMIN_URL)(
             // current_tenant_id keeps the PUBLIC EXECUTE that #2270 (C1)
             // pins for the invoker helpers; anon still reaches no row, since
             // it may not call the resolver beneath it.
-            if (f.fn !== "authz.current_tenant_id()") {
-              expect(f.anon, readText(f.fn)).toBe(false);
+            if (f.fn === "authz.current_tenant_id()") {
+              continue;
             }
+
+            expect(f.anon, readText(f.fn)).toBe(false);
           }
 
           const staffRead = await rows(
@@ -1032,13 +1035,18 @@ describe.skipIf(!ADMIN_URL)(
             ...NOBODY,
             ...ADMIN_ONLY,
           ]) {
-            await insertRow(t, {
-              tenant_id: q("TA"),
-              ...(t === "member_care_private_notes"
-                ? { author_user_id: q("UFC") }
-                : {}),
-              ...(t === "external_identifiers" ? EXTERNAL_TARGET : {}),
-            });
+            const columns: Record<string, string> = {};
+            columns.tenant_id = q("TA");
+
+            if (t === "member_care_private_notes") {
+              columns.author_user_id = q("UFC");
+            }
+
+            if (t === "external_identifiers") {
+              Object.assign(columns, EXTERNAL_TARGET);
+            }
+
+            await insertRow(t, columns);
           }
 
           await db.query("set local session_replication_role = origin");
@@ -1071,43 +1079,40 @@ describe.skipIf(!ADMIN_URL)(
               `select count(*)::int n from public.${t}`,
             );
 
-            if (ADMIN_ONLY.includes(t)) {
-              expect(staff.code, `${t}: ${staff.message}`).toBeNull();
-              expect(readCount(staff), `${t} UADM`).toBe(1);
+            const adminOnly = ADMIN_ONLY.includes(t);
+            const careOnly = !adminOnly && CARE_ONLY.includes(t);
+            const canRead = adminOnly || (!careOnly && !NOBODY.includes(t));
+            expect(staff.code, `${t}: ${staff.message}`).toBeNull();
+            expect(
+              readCount(staff),
+              adminOnly || careOnly ? `${t} UADM` : t,
+            ).toBe(canRead ? 1 : 0);
 
-              const finance = await as(
-                "authenticated",
-                { sub: "UFC", headers: under("mFin") },
-                `select count(*)::int n from public.${t}`,
-              );
-
-              expect(finance.code, `${t} mFin`).toBeNull();
-              expect(readCount(finance), `${t} mFin`).toBe(0);
-            } else if (CARE_ONLY.includes(t)) {
-              expect(staff.code, `${t}: ${staff.message}`).toBeNull();
-              expect(readCount(staff), `${t} UADM`).toBe(0);
-
-              const finance = await as(
-                "authenticated",
-                { sub: "UFC", headers: under("mFin") },
-                `select count(*)::int n from public.${t}`,
-              );
-
-              expect(finance.code, `${t} mFin`).toBeNull();
-              expect(readCount(finance), `${t} mFin`).toBe(0);
-
-              const care = await as(
-                "authenticated",
-                { sub: "UFC", headers: under("mCare") },
-                `select count(*)::int n from public.${t}`,
-              );
-
-              expect(care.code, `${t} mCare`).toBeNull();
-              expect(readCount(care), `${t} mCare`).toBe(1);
-            } else {
-              expect(staff.code, `${t}: ${staff.message}`).toBeNull();
-              expect(readCount(staff), t).toBe(NOBODY.includes(t) ? 0 : 1);
+            if (!adminOnly && !careOnly) {
+              continue;
             }
+
+            const finance = await as(
+              "authenticated",
+              { sub: "UFC", headers: under("mFin") },
+              `select count(*)::int n from public.${t}`,
+            );
+
+            expect(finance.code, `${t} mFin`).toBeNull();
+            expect(readCount(finance), `${t} mFin`).toBe(0);
+
+            if (adminOnly) {
+              continue;
+            }
+
+            const care = await as(
+              "authenticated",
+              { sub: "UFC", headers: under("mCare") },
+              `select count(*)::int n from public.${t}`,
+            );
+
+            expect(care.code, `${t} mCare`).toBeNull();
+            expect(readCount(care), `${t} mCare`).toBe(1);
           }
         }));
 
@@ -1370,7 +1375,7 @@ describe.skipIf(!ADMIN_URL)(
       async function asClaims(
         sub: User,
         headers: Record<string, string> | undefined,
-        extra: Record<string, unknown>,
+        extra: { app_metadata: { tenant_id: string | undefined } },
         sql: string,
       ) {
         await db.query("savepoint claims");
@@ -1402,7 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
             code: null as string | null,
           };
         } catch (error) {
-          return { rows: [], code: (error as { code?: string }).code ?? "?" };
+          return { rows: [], code: readText(readRow(error).code ?? "?") };
         } finally {
           await db.query("rollback to savepoint claims");
         }
@@ -1555,7 +1560,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await replica(false);
-          const fixture = `'{${Object.values(posts).join(",")}}'::uuid[]`;
+          const postIds = `'{${Object.values(posts).join(",")}}'::uuid[]`;
 
           for (const [sub, headers, tenants, expected] of [
             ["UP", under("mPA"), ["TA"], ["aPublic", "aFollowers"]],
@@ -1585,12 +1590,12 @@ describe.skipIf(!ADMIN_URL)(
             const mine = await as(
               "authenticated",
               { sub, headers },
-              `select id from public.posts where id = any(${fixture})`,
+              `select id from public.posts where id = any(${postIds})`,
             );
 
             expect(mine.code, label).toBeNull();
-            expect(mine.rows.map((r) => r.id).sort(), label).toEqual(
-              expected.map((k) => posts[k]).sort(),
+            expect(mine.rows.map((r) => readText(r.id)).sort(), label).toEqual(
+              expected.map((k) => readText(posts[k])).sort(),
             );
           }
         }));
@@ -1776,8 +1781,8 @@ describe.skipIf(!ADMIN_URL)(
             expect(r.code, r.message).toBeNull();
 
             return Object.fromEntries(
-              r.rows.map((row) => [
-                Object.keys(id).find((k) => id[k] === row.user_id),
+              r.rows.map((row): [string, [unknown, unknown]] => [
+                String(Object.keys(id).find((k) => id[k] === row.user_id)),
                 [row.display_name, row.avatar_url],
               ]),
             );
@@ -2144,15 +2149,21 @@ describe.skipIf(!ADMIN_URL)(
       it("R7: no row of any tenant table without the headers, nor with the assignment header alone, outside the reviewed exceptions (D-18, AL-2678: the requester's own read of account_claim_requests is gone, so its row is swept and its requester reads none of it with no header; persons is gone and external_identifiers is staff-only; the fixture donors and missionaries are linked to their Parties as the migration backfills; AL-2680: posts and the four post tables keep anonymous exceptions only, so their signed-in reads are swept like any tenant table's; AL-2677 WP4b Wave 3: the settings, template, automation and notification-policy tables gain signed-in reads, so they are swept too, with the two values their check constraints need)", () =>
         tx(async () => {
           const pinned = new Set(
-            (
-              JSON.parse(
-                readFileSync(
-                  "docs/security/tenant-policy-exceptions.json",
-                  "utf-8",
+            z
+              .object({
+                entries: z.array(
+                  z.object({ table: z.string(), roles: z.array(z.string()) }),
                 ),
-              ) as { entries: { table: string; roles: string[] }[] }
-            ).entries
-              .filter((e) => e.roles.some((role) => role !== "anon"))
+              })
+              .parse(
+                JSON.parse(
+                  readFileSync(
+                    "docs/security/tenant-policy-exceptions.json",
+                    "utf-8",
+                  ),
+                ),
+              )
+              .entries.filter((e) => e.roles.some((role) => role !== "anon"))
               .map((e) => e.table),
           );
 
@@ -2180,9 +2191,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           // A row of each pinned table that no caller below may read.
-          const pinnedRow: Record<string, Record<string, string>> = {
+          const pinnedRow = {
             profiles: {},
-          };
+          } satisfies Record<string, Record<string, string>>;
 
           expect(candidates.filter((t) => pinned.has(t))).toEqual(
             [...Object.keys(pinnedRow).sort(), "field_policies"].sort(),
@@ -2194,7 +2205,7 @@ describe.skipIf(!ADMIN_URL)(
           const account = "'acct_acc2675'";
           const intent = "'pi_acc2675'";
 
-          const subject: Record<string, Record<string, string>> = {
+          const subject = {
             account_claim_requests: { requested_by: q("UB") },
             account_links: { linked_via: "'account_claim'" },
             contribution_correction_requests: { donation_id: q("g1") },
@@ -2227,25 +2238,34 @@ describe.skipIf(!ADMIN_URL)(
             member_care_private_notes: { author_user_id: q("UADM") },
             donor_feed_preferences: { donor_id: q("dDON") },
             publication_policies: { path: "'update'", mode: "'review'" },
-          };
+          } satisfies Record<string, Record<string, string>>;
 
           const only: Record<string, string> = {};
           await replica(true);
 
           for (const t of tables) {
             if (t !== "gift_disputes") {
-              await insertRow(t, { tenant_id: q("TA"), ...subject[t] });
+              await insertRow(t, {
+                tenant_id: q("TA"),
+                ...Object.entries(subject).find(([name]) => name === t)?.[1],
+              });
             }
           }
 
           for (const [t, given] of Object.entries(pinnedRow)) {
             only[t] = randomUUID();
-            await insertRow(t, {
+            const columns: Record<string, string> = {};
+            Object.assign(columns, {
               id: `'${only[t]}'`,
               tenant_id: q("TA"),
               ...given,
-              ...(t === "profiles" ? { user_id: `'${only[t]}'` } : {}),
             });
+
+            if (t === "profiles") {
+              columns.user_id = `'${only[t]}'`;
+            }
+
+            await insertRow(t, columns);
           }
 
           await replica(false);
@@ -2524,14 +2544,13 @@ describe.skipIf(!ADMIN_URL)(
             ).toBe(true);
           }
 
-          const missing = subselects
-            .filter(
-              (s) =>
-                !s.where.includes(
-                  `${s.alias}.tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)`,
-                ),
+          const missing = subselects.flatMap((s) =>
+            s.where.includes(
+              `${s.alias}.tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)`,
             )
-            .map((s) => s.n);
+              ? []
+              : [s.n],
+          );
 
           expect(missing).toEqual([]);
         }));
@@ -2812,7 +2831,7 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("rollback to savepoint rollback_case");
 
-          return (error as Error).message;
+          return readText(readRow(error).message);
         }
       };
 
@@ -3002,10 +3021,15 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(sql);
-          const r = await queryTenantRlsCatalog(db);
+          const r: unknown = await queryTenantRlsCatalog(db);
+          const { rows: catalogRows } = readRow(r);
+
+          if (!Array.isArray(catalogRows)) {
+            throw new TypeError("Expected catalog rows");
+          }
 
           const snapshot: unknown = JSON.parse(
-            readText(Object.values(readRow(r.rows[0]))[0]),
+            readText(Object.values(readRow(catalogRows[0]))[0]),
           );
 
           const { failures } = evaluateTenantRlsCatalog(
@@ -3082,17 +3106,19 @@ describe.skipIf(!ADMIN_URL)(
             "select to_regprocedure('public.current_user_organizations()') is not null present",
           );
 
-          if (readBoolean(readRow(organizations[0]).present)) {
-            const orgs = await as(
-              "authenticated",
-              { sub: "UP" },
-              "select tenant_id from public.current_user_organizations()",
-            );
-
-            expect(sorted(orgs.rows.map((r) => r.tenant_id))).toEqual(
-              sorted([id.TA, id.TB]),
-            );
+          if (!readBoolean(readRow(organizations[0]).present)) {
+            return;
           }
+
+          const orgs = await as(
+            "authenticated",
+            { sub: "UP" },
+            "select tenant_id from public.current_user_organizations()",
+          );
+
+          expect(sorted(orgs.rows.map((r) => r.tenant_id))).toEqual(
+            sorted([id.TA, id.TB]),
+          );
         }));
 
       it("no location for a caller with no resolved row, since WP7 part 4b (AL-2680) closed locations to every signed-in reader (42501), and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller (D-18, AL-2677 WP4b Wave 3: locations reopen to a staff read of the request's tenant, so that caller now reads no row instead of 42501, while a staff member of the tenant reads it and one of another tenant does not)", () =>

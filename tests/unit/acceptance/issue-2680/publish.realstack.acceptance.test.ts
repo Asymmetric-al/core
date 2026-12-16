@@ -1,3 +1,4 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -13,6 +14,7 @@ import {
 import { MEDIA_STATUSES } from "../../../../packages/api/src/storage/media-constants";
 
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -21,8 +23,13 @@ import {
   lit,
   who,
 } from "./harness";
-import type { Ids, Who } from "./harness";
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import type { Ids, Who, Outcome } from "./harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -60,8 +67,8 @@ function requestPublishSql(params: {
   locale?: string | null;
   pageRefPaths?: string[];
   navRefPaths?: string[];
-  pageBody?: Record<string, unknown> | null;
-  navBody?: Record<string, unknown> | null;
+  pageBody?: JsonBodyObject | null;
+  navBody?: JsonBodyObject | null;
 }) {
   const navRefSuffix =
     (params.navRefWorkers && params.navRefWorkers.length > 0) ||
@@ -85,8 +92,7 @@ function requestPublishSql(params: {
       ? `p_navigation_body => ${lit(JSON.stringify(params.navBody))}::jsonb`
       : null,
   ]
-    .filter(Boolean)
-    .map((arg) => `,\n    ${arg}`)
+    .flatMap((arg) => (arg === null ? [] : [`,\n    ${arg}`]))
     .join("");
 
   return `select public.request_site_publish(
@@ -112,13 +118,13 @@ function fulfilPublishSql(params: {
   pageDoc?: string | null;
   pageVersion?: string | null;
   pageSlug?: string | null;
-  pageBody?: Record<string, unknown> | null;
+  pageBody?: JsonBodyObject | null;
   mediaIds?: string[];
   refWorkers?: string[];
   refFunds?: string[];
   navDoc?: string | null;
   navUpdatedAt?: string | null;
-  navBody?: Record<string, unknown> | null;
+  navBody?: JsonBodyObject | null;
   navRefWorkers?: string[];
   navRefFunds?: string[];
   pageRefPaths?: string[];
@@ -141,8 +147,7 @@ function fulfilPublishSql(params: {
       ? `p_navigation_referenced_page_paths => ${textArray(params.navRefPaths)}`
       : null,
   ]
-    .filter(Boolean)
-    .map((arg) => `,\n    ${arg}`)
+    .flatMap((arg) => (arg === null ? [] : [`,\n    ${arg}`]))
     .join("");
 
   return `select public.fulfil_site_publish(
@@ -199,8 +204,8 @@ describe.skipIf(!ADMIN_URL)(
       code: string | null;
       hint: string | null;
       message: string;
-      row: Record<string, unknown> | undefined;
-      rows: Record<string, unknown>[];
+      row: Outcome["rows"][number] | undefined;
+      rows: Outcome["rows"];
     };
 
     const runAs = async (person: Who, sql: string): Promise<CallOutcome> => {
@@ -209,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
       const sessionId = await fixtureSessionId(
         db,
         "authenticated",
-        id[person.sub as keyof Ids],
+        id[person.sub],
       );
 
       await db.query("set local role authenticated;");
@@ -222,13 +227,13 @@ describe.skipIf(!ADMIN_URL)(
           [
             JSON.stringify({
               session_id: sessionId,
-              sub: id[person.sub as keyof Ids],
+              sub: id[person.sub],
               role: "authenticated",
             }),
             JSON.stringify(person.headers),
           ],
         );
-        const res = await db.query(sql);
+        const res = await db.query<Outcome["rows"][number]>(sql);
         await db.query("commit");
 
         return {
@@ -236,12 +241,12 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           hint: null,
           message: "",
-          row: res.rows[0] as Record<string, unknown> | undefined,
-          rows: res.rows as Record<string, unknown>[],
+          row: res.rows[0],
+          rows: res.rows,
         };
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
-        const err = error as { code?: string; hint?: string; message?: string };
+        const err = pgError(error);
 
         return {
           ok: false,
@@ -258,7 +263,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin; set local role service_role;");
 
       try {
-        const res = await db.query(sql);
+        const res = await db.query<Outcome["rows"][number]>(sql);
         await db.query("commit");
 
         return {
@@ -266,12 +271,12 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           hint: null,
           message: "",
-          row: res.rows[0] as Record<string, unknown> | undefined,
-          rows: res.rows as Record<string, unknown>[],
+          row: res.rows[0],
+          rows: res.rows,
         };
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
-        const err = error as { code?: string; hint?: string; message?: string };
+        const err = pgError(error);
 
         return {
           ok: false,
@@ -289,8 +294,10 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[] = [],
     ) => (await db.query<T>(sql, params)).rows;
 
-    const scalar = async <T>(sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows[0] as Record<string, T> | undefined;
+    const scalar = async <T extends object>(
+      sql: string,
+      params: unknown[] = [],
+    ) => (await db.query<T>(sql, params)).rows[0];
 
     beforeAll(async () => {
       await db.connect();
@@ -613,11 +620,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(fulfilled.ok, fulfilled.message).toBe(true);
 
-      const out = fulfilled.row?.res as {
-        page_release_id: string;
-        already_fulfilled: boolean;
-        path: string;
-      };
+      const out = readRow(readColumn(fulfilled.row, "res"));
 
       expect(out.already_fulfilled).toBe(false);
       expect(out.path).toBe("/our-story");
@@ -648,7 +651,7 @@ describe.skipIf(!ADMIN_URL)(
         release_id: out.page_release_id,
         path: "/our-story",
       });
-      expect(Number(heads[0]!.head_revision)).toBe(1);
+      expect(Number(readRequiredRow(heads[0]).head_revision)).toBe(1);
 
       const audits = await rows(
         "select user_id, action, details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
@@ -656,10 +659,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(audits).toHaveLength(1);
-      expect(audits[0]!.user_id).toBe(id.UST);
-      expect(
-        (audits[0]!.details as Record<string, unknown>).assignment_id,
-      ).toBe(id.mST);
+      expect(readRequiredRow(audits[0]).user_id).toBe(id.UST);
+      expect(readColumn(audits[0], "details", "assignment_id")).toBe(id.mST);
 
       const retrySame = await runService(
         fulfilPublishSql({
@@ -673,14 +674,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(retrySame.ok, retrySame.message).toBe(true);
-      expect(
-        (
-          retrySame.row?.res as {
-            already_fulfilled: boolean;
-            page_release_id: string;
-          }
-        ).already_fulfilled,
-      ).toBe(true);
+      expect(readColumn(retrySame.row, "res", "already_fulfilled")).toBe(true);
       expect(readText(readColumn(retrySame.row?.res, "page_release_id"))).toBe(
         out.page_release_id,
       );
@@ -725,10 +719,12 @@ describe.skipIf(!ADMIN_URL)(
         fulfilPublishSql({
           intentId: expiredId,
           pageDoc,
-          pageVersion: (await scalar<string>(
-            "select page_version_id from public.publish_intents where id = $1",
-            [expiredId],
-          ))!.page_version_id,
+          pageVersion: readRequiredRow(
+            await scalar<{ page_version_id: string | null }>(
+              "select page_version_id from public.publish_intents where id = $1",
+              [expiredId],
+            ),
+          ).page_version_id,
           pageSlug: "our-story",
           pageBody: { title: "Expired", blocks: [] },
           digest: sha256("expired"),
@@ -890,16 +886,21 @@ describe.skipIf(!ADMIN_URL)(
         readColumn(assetIntent.row?.res, "intent_id"),
       );
 
-      const assetRow = (await scalar<string>(
-        "select page_doc_id, page_version_id from public.publish_intents where id = $1",
-        [assetIntentId],
-      ))!;
+      const assetRow = readRequiredRow(
+        await scalar<{
+          page_doc_id: string | null;
+          page_version_id: string | null;
+        }>(
+          "select page_doc_id, page_version_id from public.publish_intents where id = $1",
+          [assetIntentId],
+        ),
+      );
 
       const foreignAssetFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
-          pageDoc: assetRow.page_doc_id!,
-          pageVersion: assetRow.page_version_id!,
+          pageDoc: assetRow.page_doc_id,
+          pageVersion: assetRow.page_version_id,
           pageSlug: "foreign-asset",
           pageBody: { title: "Bad asset", blocks: [] },
           mediaIds: [assetB],
@@ -920,8 +921,8 @@ describe.skipIf(!ADMIN_URL)(
       const careFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
-          pageDoc: assetRow.page_doc_id!,
-          pageVersion: assetRow.page_version_id!,
+          pageDoc: assetRow.page_doc_id,
+          pageVersion: assetRow.page_version_id,
           pageSlug: "foreign-asset",
           pageBody: { title: "Care image", blocks: [] },
           mediaIds: [careAsset],
@@ -950,8 +951,8 @@ describe.skipIf(!ADMIN_URL)(
       const controlFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
-          pageDoc: assetRow.page_doc_id!,
-          pageVersion: assetRow.page_version_id!,
+          pageDoc: assetRow.page_doc_id,
+          pageVersion: assetRow.page_version_id,
           pageSlug: "foreign-asset",
           pageBody: { title: "Control ready image", blocks: [] },
           mediaIds: [controlReadyAsset],
@@ -1033,7 +1034,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(movedFulfil.ok, movedFulfil.message).toBe(true);
 
-      const head = await scalar<string>(
+      const head = await scalar<{ path: string | null; head_revision: string }>(
         "select path, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, homeDoc],
       );
@@ -1092,16 +1093,21 @@ describe.skipIf(!ADMIN_URL)(
         readColumn(alteredReq.row?.res, "intent_id"),
       );
 
-      const alteredRow = (await scalar<string>(
-        "select page_doc_id, page_version_id from public.publish_intents where id = $1",
-        [alteredIntent],
-      ))!;
+      const alteredRow = readRequiredRow(
+        await scalar<{
+          page_doc_id: string | null;
+          page_version_id: string | null;
+        }>(
+          "select page_doc_id, page_version_id from public.publish_intents where id = $1",
+          [alteredIntent],
+        ),
+      );
 
       const alteredFulfil = await runService(
         fulfilPublishSql({
           intentId: alteredIntent,
-          pageDoc: alteredRow.page_doc_id!,
-          pageVersion: alteredRow.page_version_id!,
+          pageDoc: alteredRow.page_doc_id,
+          pageVersion: alteredRow.page_version_id,
           pageSlug: "different-slug",
           pageBody: { title: "Altered", blocks: [] },
           digest: sha256("altered"),
@@ -1328,10 +1334,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(fulR.ok, fulR.message).toBe(true);
 
       const usesBefore = Number(
-        (await scalar<string>(
-          "select count(*)::text c from public.media_uses where tenant_id = $1",
-          [id.TA],
-        ))!.c,
+        readRequiredRow(
+          await scalar<{ c: string }>(
+            "select count(*)::text c from public.media_uses where tenant_id = $1",
+            [id.TA],
+          ),
+        ).c,
       );
 
       const toSensitive = await runAs(
@@ -1390,7 +1398,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(toRestricted.ok, toRestricted.message).toBe(true);
 
-      const afterRestrict = await scalar<string>(
+      const afterRestrict = await scalar<{
+        status: string;
+        release_id: string | null;
+      }>(
         "select status, release_id::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, workerPageDoc],
       );
@@ -1398,10 +1409,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(afterRestrict).toEqual({ status: "withdrawn", release_id: null });
 
       const usesAfterRestrict = Number(
-        (await scalar<string>(
-          "select count(*)::text c from public.media_uses where tenant_id = $1",
-          [id.TA],
-        ))!.c,
+        readRequiredRow(
+          await scalar<{ c: string }>(
+            "select count(*)::text c from public.media_uses where tenant_id = $1",
+            [id.TA],
+          ),
+        ).c,
       );
 
       expect(usesAfterRestrict).toBe(usesBefore);
@@ -1422,10 +1435,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(blankWithdraw.ok).toBe(false);
       expect(blankWithdraw.code).toBe("22023");
 
-      const confirmedRelease = (await scalar<{ release_id: string }>(
-        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
-        [id.TA, restrictedPageDoc],
-      ))!.release_id;
+      const confirmedRelease = readRequiredRow(
+        await scalar<{ release_id: string }>(
+          "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+          [id.TA, restrictedPageDoc],
+        ),
+      ).release_id;
 
       const okWithdraw = await runAs(
         dev,
@@ -1434,7 +1449,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(okWithdraw.ok, okWithdraw.message).toBe(true);
 
-      const afterWithdraw = await scalar<string>(
+      const afterWithdraw = await scalar<{
+        status: string;
+        release_id: string | null;
+        head_revision: string;
+      }>(
         "select status, release_id::text, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, restrictedPageDoc],
       );
@@ -1511,7 +1530,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(containOk.ok, containOk.message).toBe(true);
 
-      const assetState = await scalar<string>(
+      const assetState = await scalar<{ status: string }>(
         "select status from public.media_assets where id = $1",
         [assetContain],
       );
@@ -1519,14 +1538,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(assetState?.status).toBe("contained");
 
       const mediaColCount = Number(
-        (await scalar<string>(
-          "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
-        ))!.c,
+        readRequiredRow(
+          await scalar<{ c: string }>(
+            "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
+          ),
+        ).c,
       );
 
       expect(mediaColCount).toBe(25);
 
-      const purgeColumns = await scalar<string>(
+      const purgeColumns = await scalar<{ c: string | null }>(
         "select string_agg(column_name::text, ',' order by column_name) c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets' and column_name = any($1::text[])",
         [
           [
@@ -1575,7 +1596,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(signedInReadContained.ok).toBe(true);
       expect(signedInReadContained.row?.allowed).toBe(false);
 
-      const pageStillLive = await scalar<string>(
+      const pageStillLive = await scalar<{ status: string }>(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, pageDoc],
       );
@@ -1708,11 +1729,7 @@ describe.skipIf(!ADMIN_URL)(
         sitePagePaths,
         undefined,
         ownHosts,
-      ) as unknown as {
-        body: Record<string, unknown>;
-        referencedWorkerIds: string[];
-        referencedFundIds: string[];
-      };
+      );
 
       expect(navDnp.referencedWorkerIds).toEqual([workerDnp]);
 
@@ -1758,11 +1775,7 @@ describe.skipIf(!ADMIN_URL)(
         sitePagePaths,
         undefined,
         ownHosts,
-      ) as unknown as {
-        body: Record<string, unknown>;
-        referencedWorkerIds: string[];
-        referencedFundIds: string[];
-      };
+      );
 
       expect(navUnrev.referencedWorkerIds).toEqual([r1WorkerUnrev]);
 
@@ -1896,7 +1909,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(foreignReq.code).toBe(unknownReq.code);
       expect(foreignReq.message).toBe(unknownReq.message);
 
-      const shapes = [
+      const linkCases = [
         {
           kind: "navigation" as const,
           name: "nav-missionary",
@@ -1936,7 +1949,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      for (const shape of shapes) {
+      for (const linkCase of linkCases) {
         const pId = randomUUID();
         const wId = randomUUID();
         const docId = randomUUID();
@@ -1945,7 +1958,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
            values ($1, $2, $3, $4, 'standard', 'manual', false)`,
-          [pId, id.TA, `R1 Worker ${shape.name}`, `Alias ${shape.name}`],
+          [pId, id.TA, `R1 Worker ${linkCase.name}`, `Alias ${linkCase.name}`],
         );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
@@ -1953,14 +1966,14 @@ describe.skipIf(!ADMIN_URL)(
           [wId, id.TA, pId, id.TA],
         );
 
-        if (shape.kind === "navigation") {
+        if (linkCase.kind === "navigation") {
           const nav = serializeNavigationForPublish(
             {
-              label: `Menu ${shape.name}`,
+              label: `Menu ${linkCase.name}`,
               items: [
                 {
                   label: "Support Worker",
-                  href: shape.href(wId),
+                  href: linkCase.href(wId),
                   openInNewTab: false,
                 },
               ],
@@ -1968,17 +1981,13 @@ describe.skipIf(!ADMIN_URL)(
             sitePagePaths,
             undefined,
             ownHosts,
-          ) as unknown as {
-            body: Record<string, unknown>;
-            referencedWorkerIds: string[];
-            referencedFundIds: string[];
-          };
+          );
 
           const navSite = randomUUID();
           await db.query(
             `insert into public.sites (id, tenant_id, name, is_default, status)
              values ($1, $2, $3, false, 'active')`,
-            [navSite, id.TA, `R1 Site ${shape.name}`],
+            [navSite, id.TA, `R1 Site ${linkCase.name}`],
           );
 
           const req = await runAs(
@@ -1993,7 +2002,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
+          expect(req.ok, `${linkCase.name}: ${req.message}`).toBe(true);
           const intentId = readText(readColumn(req.row?.res, "intent_id"));
 
           const ful = await runService(
@@ -2004,23 +2013,23 @@ describe.skipIf(!ADMIN_URL)(
               navBody: nav.body,
               navRefWorkers: nav.referencedWorkerIds,
               navRefFunds: nav.referencedFundIds,
-              digest: sha256(`r1-${shape.name}-${docId}`),
+              digest: sha256(`r1-${linkCase.name}-${docId}`),
             }),
           );
 
-          expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
+          expect(ful.ok, `${linkCase.name}: ${ful.message}`).toBe(true);
         } else {
           const page = serializePageForPublish(
             {
-              title: `Page ${shape.name}`,
-              slug: `r1-${shape.name.toLowerCase()}`,
+              title: `Page ${linkCase.name}`,
+              slug: `r1-${linkCase.name.toLowerCase()}`,
               family: "standard",
               layout: [
                 {
                   blockType: "call-to-action",
                   headline: "Give",
                   buttonLabel: "Support",
-                  buttonHref: shape.href(wId),
+                  buttonHref: linkCase.href(wId),
                 },
               ],
             },
@@ -2042,7 +2051,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
+          expect(req.ok, `${linkCase.name}: ${req.message}`).toBe(true);
           const intentId = readText(readColumn(req.row?.res, "intent_id"));
 
           const ful = await runService(
@@ -2054,11 +2063,11 @@ describe.skipIf(!ADMIN_URL)(
               pageBody: page.body,
               refWorkers: page.referencedWorkerIds,
               refFunds: page.referencedFundIds,
-              digest: sha256(`r1-${shape.name}-${docId}`),
+              digest: sha256(`r1-${linkCase.name}-${docId}`),
             }),
           );
 
-          expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
+          expect(ful.ok, `${linkCase.name}: ${ful.message}`).toBe(true);
         }
 
         await db.query("begin");
@@ -2074,7 +2083,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, docId],
           );
 
-          expect(inTxHead.rows[0], shape.name).toMatchObject({
+          expect(inTxHead.rows[0], linkCase.name).toMatchObject({
             status: "withdrawn",
             release_id: null,
           });
@@ -2115,7 +2124,7 @@ describe.skipIf(!ADMIN_URL)(
           [bystander.partyId],
         );
 
-        let head = await scalar<string>(
+        let head = await scalar<{ status: string }>(
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, docId],
         );
@@ -2126,7 +2135,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'sensitive', public_alias = $2 where id = $1",
           [targetPartyId, `Alias ${label}`],
         );
-        head = await scalar<string>(
+        head = await scalar<{ status: string }>(
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, docId],
         );
@@ -2136,7 +2145,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'standard' where id = $1",
           [targetPartyId],
         );
-        head = await scalar<string>(
+        head = await scalar<{ status: string }>(
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, docId],
         );
@@ -2151,7 +2160,7 @@ describe.skipIf(!ADMIN_URL)(
         refWorkers?: string[];
         refFunds?: string[];
         reach?: "listed" | "link_only";
-        blocks?: Record<string, unknown>[];
+        blocks?: JsonBodyObject[];
       }) => {
         const docId = randomUUID();
         const verId = randomUUID();
@@ -2210,7 +2219,7 @@ describe.skipIf(!ADMIN_URL)(
         [dnpWorker.partyId],
       );
       await expect(
-        scalar<string>(
+        scalar<{ status: string; withdrawal_cause: string | null }>(
           "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, dnpDoc],
         ),
@@ -2234,7 +2243,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, hrDoc],
           )
@@ -2260,7 +2269,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, r2hrDoc],
           )
@@ -2292,7 +2301,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, projDoc],
           )
@@ -2324,7 +2333,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, blockDoc],
           )
@@ -2382,7 +2391,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, navDocId],
           )
@@ -2443,7 +2452,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(res.ok, res.message).toBe(true);
       }
 
-      const containedRow = await scalar<string>(
+      const containedRow = await scalar<{ status: string }>(
         "select status from public.media_assets where tenant_id = $1 and id = $2",
         [id.TA, r6Contained],
       );
@@ -2587,7 +2596,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           (
-            await scalar<string>(
+            await scalar<{ status: string }>(
               "select status from public.media_assets where tenant_id = $1 and id = $2",
               [id.TA, target],
             )
@@ -2678,7 +2687,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(pubFul.ok).toBe(false);
       expect(
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.media_assets where tenant_id = $1 and id = $2",
             [id.TA, r6Contained],
           )
@@ -3270,7 +3279,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const refusedBodies: {
         label: string;
-        body: Record<string, unknown>;
+        body: JsonBodyObject;
       }[] = [
         {
           label: "folded display name in caption",
@@ -3351,7 +3360,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const sample of refusedBodies) {
         const d = randomUUID();
         const v = randomUUID();
-        const slug = String(sample.body.slug);
+        const slug = readText(sample.body.slug);
 
         const r = await runAs(
           dev,
@@ -3547,7 +3556,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
       }
 
-      const unrelatedStillLive = await scalar<string>(
+      const unrelatedStillLive = await scalar<{ status: string }>(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, givenOnlyDoc],
       );
@@ -3587,7 +3596,7 @@ describe.skipIf(!ADMIN_URL)(
         sub: string,
         headers: Record<string, string>,
         sql: string,
-      ): Promise<CallOutcome> => {
+      ): Promise<Omit<CallOutcome, "hint">> => {
         await db.query("begin");
         const sessionId = await fixtureSessionId(db, "authenticated", sub);
         await db.query("set local role authenticated;");
@@ -3606,19 +3615,19 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(headers),
             ],
           );
-          const res = await db.query(sql);
+          const res = await db.query<Outcome["rows"][number]>(sql);
           await db.query("commit");
 
           return {
             ok: true,
             code: null,
             message: "",
-            row: res.rows[0] as Record<string, unknown> | undefined,
-            rows: res.rows as Record<string, unknown>[],
+            row: res.rows[0],
+            rows: res.rows,
           };
         } catch (error) {
           await db.query("rollback").catch(() => undefined);
-          const err = error as { code?: string; message?: string };
+          const err = pgError(error);
 
           return {
             ok: false,
@@ -3728,10 +3737,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(fulManual.ok, fulManual.message).toBe(true);
 
-      const manualRelease = (await scalar<{ release_id: string }>(
-        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
-        [id.TA, manualDoc],
-      ))!.release_id;
+      const manualRelease = readRequiredRow(
+        await scalar<{ release_id: string }>(
+          "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+          [id.TA, manualDoc],
+        ),
+      ).release_id;
 
       const manualWithdraw = await runAs(
         dev,
@@ -3745,7 +3756,7 @@ describe.skipIf(!ADMIN_URL)(
         [workerParty],
       );
 
-      const publishAudit = await scalar<{ details: Record<string, unknown> }>(
+      const publishAudit = await scalar<{ details: JsonBodyObject }>(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentId],
       );
@@ -3908,21 +3919,21 @@ describe.skipIf(!ADMIN_URL)(
         user_id: string;
         action: string;
         resource_id: string;
-        details: Record<string, unknown>;
+        details: JsonBodyObject;
       }>(
         "select user_id, action, resource_id, details from public.audit_logs where tenant_id = $1 and action = 'site_release.revealed' and resource_id = $2",
         [id.TA, releaseId],
       );
 
       expect(revealAudits).toHaveLength(1);
-      expect(revealAudits[0]!.user_id).toBe(id.US);
-      expect(revealAudits[0]!.details).toEqual({
+      expect(readRequiredRow(revealAudits[0]).user_id).toBe(id.US);
+      expect(readRequiredRow(revealAudits[0]).details).toEqual({
         assignment_id: id.mS,
         reason: "Safety audit review",
       });
-      expect(JSON.stringify(revealAudits[0]!.details)).not.toMatch(
-        /hannah|mercer|willow/i,
-      );
+      expect(
+        JSON.stringify(readRequiredRow(revealAudits[0]).details),
+      ).not.toMatch(/hannah|mercer|willow/i);
     });
 
     it("B7: a menu-only publish always resolves to listed in the intent, response, release, and audit log", async () => {
@@ -3954,14 +3965,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(req.ok, req.message).toBe(true);
 
-      const intentRes = req.row!.res as {
-        intent_id: string;
-        resolved_reach: string;
-      };
+      const intentRes = readRow(readColumn(req.row, "res"));
 
       expect(intentRes.resolved_reach).toBe("listed");
 
-      const intentRow = await scalar<string>(
+      const intentRow = await scalar<{ resolved_reach: string }>(
         "select resolved_reach from public.publish_intents where tenant_id = $1 and id = $2",
         [id.TA, intentRes.intent_id],
       );
@@ -3970,7 +3978,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const ful = await runService(
         fulfilPublishSql({
-          intentId: intentRes.intent_id,
+          intentId: readText(intentRes.intent_id),
           navDoc,
           navUpdatedAt,
           navBody,
@@ -3980,21 +3988,18 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(ful.ok, ful.message).toBe(true);
 
-      const fulRes = ful.row!.res as {
-        navigation_release_id: string;
-        reach: string;
-      };
+      const fulRes = readRow(readColumn(ful.row, "res"));
 
       expect(fulRes.reach).toBe("listed");
 
-      const relRow = await scalar<string>(
+      const relRow = await scalar<{ reach: string }>(
         "select reach from public.site_releases where tenant_id = $1 and id = $2",
         [id.TA, fulRes.navigation_release_id],
       );
 
       expect(relRow?.reach).toBe("listed");
 
-      const auditRow = await scalar<Record<string, unknown>>(
+      const auditRow = await scalar<{ details: { reach?: string } }>(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentRes.intent_id],
       );
@@ -4031,10 +4036,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(req.ok, req.message).toBe(true);
 
-      const intentRes = req.row!.res as {
-        intent_id: string;
-        resolved_reach: string;
-      };
+      const intentRes = readRow(readColumn(req.row, "res"));
 
       expect(intentRes.resolved_reach).toBe("link_only");
 
@@ -4047,7 +4049,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const ful = await runService(
         fulfilPublishSql({
-          intentId: intentRes.intent_id,
+          intentId: readText(intentRes.intent_id),
           pageDoc,
           pageVersion: pageVer,
           pageSlug: slug,
@@ -4058,21 +4060,18 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(ful.ok, ful.message).toBe(true);
 
-      const fulRes = ful.row!.res as {
-        page_release_id: string;
-        reach: string;
-      };
+      const fulRes = readRow(readColumn(ful.row, "res"));
 
       expect(fulRes.reach).toBe("link_only");
 
-      const relRow = await scalar<string>(
+      const relRow = await scalar<{ reach: string }>(
         "select reach from public.site_releases where tenant_id = $1 and id = $2",
         [id.TA, fulRes.page_release_id],
       );
 
       expect(relRow?.reach).toBe("link_only");
 
-      const auditRow = await scalar<Record<string, unknown>>(
+      const auditRow = await scalar<{ details: { reach?: string } }>(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentRes.intent_id],
       );
@@ -4081,14 +4080,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("A7(b): withdraw_restricted_site_releases has no dead branches and every surviving WHEN clause and body branch is strictly necessary", async () => {
-      const fnDefRow = await scalar<string>(
+      const fnDefRow = await scalar<{ def: string }>(
         "select pg_get_functiondef('private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure) as def",
       );
 
-      const fnDef = fnDefRow!.def;
+      const fnDef = readRequiredRow(fnDefRow).def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
 
-      const trigDefRow = await scalar<string>(
+      const trigDefRow = await scalar<{ def: string }>(
         `select pg_get_triggerdef(oid) as def
            from pg_trigger
           where tgrelid = 'public.parties'::regclass
@@ -4096,7 +4095,7 @@ describe.skipIf(!ADMIN_URL)(
             and not tgisinternal`,
       );
 
-      const trigDef = trigDefRow!.def;
+      const trigDef = readRequiredRow(trigDefRow).def;
 
       const siteA7b = randomUUID();
       await db.query(
@@ -4133,7 +4132,7 @@ describe.skipIf(!ADMIN_URL)(
           workers?: string[];
           refPaths?: string[];
           reach?: "listed" | "link_only";
-          body: Record<string, unknown>;
+          body: JsonBodyObject;
         },
       ) => {
         const verId = randomUUID();
@@ -4159,7 +4158,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ful = await runService(
           fulfilPublishSql({
-            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(req.row, "res", "intent_id")),
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: slug,
@@ -4204,11 +4203,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const headStatus = async (docId: string) =>
           (
-            await tx.query(
+            await tx.query<{ status: string }>(
               "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
               [id.TA, docId],
             )
-          ).rows[0]?.status as string;
+          ).rows[0]?.status;
 
         await tx.query("savepoint baseline");
         await tx.query(
@@ -4408,7 +4407,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const cedarFul = await runService(
           fulfilPublishSql({
-            intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(cedarReq.row, "res", "intent_id")),
             pageDoc: cedarDoc,
             pageVersion: cedarVer,
             pageSlug: cedarSlug,
@@ -4457,7 +4456,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const laterFul = await runService(
           fulfilPublishSql({
-            intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(laterReq.row, "res", "intent_id")),
             pageDoc: laterDoc,
             pageVersion: laterVer,
             pageSlug: laterSlug,
@@ -4573,7 +4572,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const fulLive = await runService(
         fulfilPublishSql({
-          intentId: (reqLive.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(reqLive.row, "res", "intent_id")),
           pageDoc: liveDoc,
           pageVersion: liveVer,
           pageSlug: liveSlug,
@@ -4589,7 +4588,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, graceParty],
       );
 
-      const afterRestrict = await scalar<string>(
+      const afterRestrict = await scalar<{ status: string }>(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, liveDoc],
       );
@@ -4627,7 +4626,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const fulNext = await runService(
         fulfilPublishSql({
-          intentId: (reqNext.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(reqNext.row, "res", "intent_id")),
           pageDoc: nextDoc,
           pageVersion: nextVer,
           pageSlug: nextSlug,
@@ -4668,7 +4667,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const fulTwoWord = await runService(
         fulfilPublishSql({
-          intentId: (reqTwoWord.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(reqTwoWord.row, "res", "intent_id")),
           pageDoc: twoWordDoc,
           pageVersion: twoWordVer,
           pageSlug: twoWordSlug,
@@ -4703,10 +4702,7 @@ describe.skipIf(!ADMIN_URL)(
         [janeWorker, id.TA, janeParty],
       );
 
-      const makeRichBody = (
-        slug: string,
-        children: Record<string, unknown>[],
-      ) => ({
+      const makeRichBody = (slug: string, children: JsonBodyObject[]) => ({
         schemaVersion: 1,
         family: "standard",
         title: "Regional Update",
@@ -4834,7 +4830,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const publishPage = async (
         slugPrefix: string,
-        children: Record<string, unknown>[],
+        children: JsonBodyObject[],
       ) => {
         const docId = randomUUID();
         const verId = randomUUID();
@@ -4858,7 +4854,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ful = await runService(
           fulfilPublishSql({
-            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(req.row, "res", "intent_id")),
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: slug,
@@ -4888,7 +4884,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const statusOf = async (docId: string) =>
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, docId],
           )
@@ -4972,7 +4968,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const fulPre = await runService(
         fulfilPublishSql({
-          intentId: (reqPre.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(reqPre.row, "res", "intent_id")),
           pageDoc: preDoc,
           pageVersion: preVer,
           pageSlug: starterSlug,
@@ -5016,7 +5012,7 @@ describe.skipIf(!ADMIN_URL)(
       if (repubReq.ok) {
         const repubFul = await runService(
           fulfilPublishSql({
-            intentId: (repubReq.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(repubReq.row, "res", "intent_id")),
             pageDoc: repubDoc,
             pageVersion: repubVer,
             pageSlug: starterSlug,
@@ -5063,7 +5059,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const linkFul = await runService(
         fulfilPublishSql({
-          intentId: (linkReq.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(linkReq.row, "res", "intent_id")),
           pageDoc: linkDoc,
           pageVersion: linkVer,
           pageSlug: linkSlug,
@@ -5113,7 +5109,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const aliasFul = await runService(
         fulfilPublishSql({
-          intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(aliasReq.row, "res", "intent_id")),
           pageDoc: aliasDoc,
           pageVersion: aliasVer,
           pageSlug: aliasSlug,
@@ -5141,7 +5137,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const statusOf = async (docId: string) =>
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, docId],
           )
@@ -5183,7 +5179,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ful = await runService(
           fulfilPublishSql({
-            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(req.row, "res", "intent_id")),
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: slug,
@@ -5252,7 +5248,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const aliasFul = await runService(
         fulfilPublishSql({
-          intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
+          intentId: readText(readColumn(aliasReq.row, "res", "intent_id")),
           pageDoc: aliasDoc,
           pageVersion: aliasVer,
           pageSlug: aliasSlug,
@@ -5440,7 +5436,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ful = await runService(
           fulfilPublishSql({
-            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(req.row, "res", "intent_id")),
             pageDoc: opts.docId,
             pageVersion: verId,
             pageSlug: opts.slug,
@@ -5487,7 +5483,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ful = await runService(
           fulfilPublishSql({
-            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            intentId: readText(readColumn(req.row, "res", "intent_id")),
             navDoc,
             navUpdatedAt: navTs,
             navBody: {
@@ -5503,7 +5499,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const statusOf = async (docId: string) =>
         (
-          await scalar<string>(
+          await scalar<{ status: string }>(
             "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, docId],
           )
@@ -5565,7 +5561,7 @@ describe.skipIf(!ADMIN_URL)(
         href: "/community-note",
       });
 
-      const home1Refs = await scalar<string[]>(
+      const home1Refs = await scalar<{ referenced_worker_ids: string[] }>(
         `select r.referenced_worker_ids
            from public.site_release_heads h
            join public.site_releases r on r.id = h.release_id

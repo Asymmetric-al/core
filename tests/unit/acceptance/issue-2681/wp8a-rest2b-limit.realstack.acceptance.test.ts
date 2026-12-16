@@ -58,7 +58,9 @@ const answerOf = (a: Awaited<ReturnType<typeof signedInStep>>) => {
     throw new Error(`refused: ${a.code} ${a.message}`);
   }
 
-  return a.rows[0]!.r as Record<string, unknown> | null;
+  const { r } = readRow(a.rows[0]);
+
+  return r === null ? null : readRow(r);
 };
 
 describe.skipIf(!ADMIN_URL)(
@@ -426,9 +428,12 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "service_role");
 
-          const removed = (
-            await db.query("SELECT public.purge_intake_attempts() AS n")
-          ).rows[0].n as number;
+          const removed = readInteger(
+            readRow(
+              (await db.query("SELECT public.purge_intake_attempts() AS n"))
+                .rows[0],
+            ).n,
+          );
 
           await role(db, null);
           expect(removed).toBeGreaterThanOrEqual(1);
@@ -518,12 +523,14 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
 
-          const first = (
-            await s1.query(
-              ATTEMPT_SQL,
-              attemptArgs({ host: hosts.site, address: from }),
-            )
-          ).rows[0].r;
+          const first = readRow(
+            (
+              await s1.query(
+                ATTEMPT_SQL,
+                attemptArgs({ host: hosts.site, address: from }),
+              )
+            ).rows[0],
+          ).r;
 
           await s2.query("BEGIN");
           await s2.query("SET LOCAL ROLE service_role");
@@ -667,23 +674,25 @@ describe.skipIf(!ADMIN_URL)(
               const [replayKey] = keys;
               assert.isDefined(replayKey);
 
-              const first = (
-                await s1.query(SIGNED_IN_SQL.fund, [
-                  fx.B.fund,
-                  "limit",
-                  JSON.stringify(
-                    signedInRequest(
-                      {
-                        host: CORE,
-                        key: replayKey,
-                        lines: [{ fund: fx.B.fund, amount: 1000 }],
-                        actor,
-                      },
-                      { address: "192.0.2.240" },
+              const first = readRow(
+                (
+                  await s1.query(SIGNED_IN_SQL.fund, [
+                    fx.B.fund,
+                    "limit",
+                    JSON.stringify(
+                      signedInRequest(
+                        {
+                          host: CORE,
+                          key: replayKey,
+                          lines: [{ fund: fx.B.fund, amount: 1000 }],
+                          actor,
+                        },
+                        { address: "192.0.2.240" },
+                      ),
                     ),
-                  ),
-                ])
-              ).rows[0].r;
+                  ])
+                ).rows[0],
+              ).r;
 
               await s2.query("BEGIN");
               await s2.query("SET LOCAL ROLE service_role");

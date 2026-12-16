@@ -12,6 +12,7 @@ import {
   test,
 } from "vitest";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -28,6 +29,7 @@ import {
   readRequiredRow,
   readRow,
   readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -72,7 +74,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     `select public.submit_profile_revision(${lit(id.TA)}, ${lit(story)}, 'Serving locally', 'Field name', ${lit(photo)}) as id`;
 
   const submit = async (story: string, photo: string | null = null) =>
-    String((await act(author, submitSql(story, photo)))[0]!.id);
+    String(readColumn((await act(author, submitSql(story, photo)))[0], "id"));
 
   const decision = (
     revision: string,
@@ -99,7 +101,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       `select public.start_own_media_upload(${lit(id.TA)},1000,'image/png') as upload`,
     );
 
-    const asset = (upload[0]!.upload as { asset_id: string }).asset_id;
+    const asset = readText(readColumn(upload[0], "upload", "asset_id"));
     await db.query(
       "update public.media_assets set status='ready', mime_type='image/png', content_hash=encode(sha256(id::text::bytea),'hex'), master_key='test/'||id::text, byte_size=1000,width=10,height=10 where id=$1",
       [asset],
@@ -184,7 +186,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   const uses = async (revision: string) =>
     (
-      await db.query(
+      await db.query<{ asset_id: string }>(
         "select asset_id from public.media_uses where profile_revision_id=$1 order by asset_id",
         [revision],
       )
@@ -620,12 +622,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     const asset = await ready(author);
 
     const revision = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
 
     await act(reviewer, decision(revision, "approve"));
@@ -759,7 +764,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       await db.query(submitSql("New login checks hint"));
     } catch (error) {
-      relinkedHint = (error as { hint?: string }).hint;
+      relinkedHint = pgError(error).hint;
     } finally {
       await db.query("rollback to savepoint a4_hint");
     }
@@ -772,12 +777,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   it("R13: pins do_not_publish receipt worker labels (alias or em-dash, never legal/approved name) and updated function comments", async () => {
     const rev = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
 
     await act(reviewer, decision(rev, "approve"));
@@ -875,10 +883,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     );
 
     expect(ref).toBeTruthy();
-    const startLine = Number(ref![1]);
-    const endLine = Number(ref![2]);
 
-    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf-8")
+    if (!ref) {
+      throw new Error("Missing image migration line range");
+    }
+
+    const startLine = Number(ref[1]);
+    const endLine = Number(ref[2]);
+
+    const sourceLines = readFileSync(`supabase/migrations/${ref[3]}`, "utf-8")
       .split(/\r?\n/)
       .slice(startLine - 1, endLine);
 

@@ -33,14 +33,22 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-function named(schema: string, fn: string, args: Record<string, unknown>) {
+type StaffArgs = ReturnType<
+  typeof approveStagedGiftArgs | typeof relinkStagedGiftDonorArgs
+>;
+
+type WorkerArgs = ReturnType<typeof receiptResendPickupArgs> & {
+  p_tenant_id?: string;
+};
+
+function named(schema: string, fn: string, args: StaffArgs | WorkerArgs) {
   const keys = Object.keys(args);
 
   return {
     sql: `SELECT ${schema}.${fn}(${keys
       .map((key, index) => `${key} => $${index + 1}`)
       .join(", ")}) AS r`,
-    params: keys.map((key) => args[key]),
+    params: Object.values(args),
   };
 }
 
@@ -61,21 +69,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function asStaff(
-      who: Staff,
-      fn: string,
-      args: Record<string, unknown>,
-    ) {
+    async function asStaff(who: Staff, fn: string, args: StaffArgs) {
       const call = named("public", fn, args);
 
       return await asCaller(db, who, call.sql, call.params);
     }
 
-    async function asWorker(
-      schema: string,
-      fn: string,
-      args: Record<string, unknown>,
-    ) {
+    async function asWorker(schema: string, fn: string, args: WorkerArgs) {
       const call = named(schema, fn, args);
 
       await role(db, null);
@@ -163,22 +163,20 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(queued.outcome).toBe("queued");
 
-      return queued.dispatch_request_id as string;
+      return readText(queued.dispatch_request_id);
     }
 
     async function ledgerRow(id: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, dispatch_attempts, event_ids FROM public.workflow_dispatch_requests WHERE id = $1",
-          [id],
-        )
-      ).rows[0] as {
-        status: string;
-        dispatch_attempts: number;
-        event_ids: string[];
-      };
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, dispatch_attempts, event_ids FROM public.workflow_dispatch_requests WHERE id = $1",
+            [id],
+          )
+        ).rows[0],
+      );
     }
 
     it("approve_and_post_staged_gift posts a gift of the caller's organization with the route's arguments and refuses the other organization's gift", () =>

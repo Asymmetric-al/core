@@ -1,9 +1,19 @@
+import type { JsonObject } from "@asym/database/types";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -22,11 +32,14 @@ import type { MailSide } from "./wp8b-3-p3-harness";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
-const { verifyMock, admin } = vi.hoisted(() => ({
+const { verifyMock, admin } = vi.hoisted<{
+  verifyMock: ReturnType<typeof vi.fn>;
+  admin: { client: ReturnType<typeof serviceClient> | null };
+}>(() => ({
   verifyMock: vi.fn(),
-  admin: { client: null as unknown },
+  admin: { client: null },
 }));
 
 vi.mock("@asym/email", () => ({
@@ -43,8 +56,6 @@ vi.mock("@asym/env", () => ({
     RESEND_WEBHOOK_SECRET: "fixture-not-a-secret",
   },
 }));
-
-type Row = Record<string, unknown>;
 
 const MARK = { asym_record: "1" };
 
@@ -82,16 +93,21 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider([accepted()]);
       await receipt(s, p.send);
       const [record] = await recordsOf(db, s.tenant);
+      assert.isDefined(record);
 
       return {
         ...s,
-        record: record as Row,
-        messageId: String(record!.resend_message_id),
-        call: p.calls[0]!,
+        record,
+        messageId: String(record.resend_message_id),
+        call: p.calls[0],
       };
     };
 
-    const outbound = (type: string, emailId: string, data: Row = {}) => ({
+    const outbound = (
+      type: string,
+      emailId: string,
+      data: JsonObject = {},
+    ) => ({
       type,
       created_at: new Date().toISOString(),
       data: {
@@ -103,10 +119,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     });
 
-    const deliver = async (
-      event: unknown,
-      svixId: string = `evt_${randomUUID()}`,
-    ) => {
+    const deliver = async (event: unknown, svixId = `evt_${randomUUID()}`) => {
       verifyMock.mockReturnValueOnce({ success: true, event });
 
       const response = await POST(
@@ -124,18 +137,20 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         status: response.status,
-        body: (await response.json()) as Row,
+        body: readRow(await response.json()),
       };
     };
 
     const suppressionsOf = async (tenant: string) =>
-      (
-        await db.query(
-          `SELECT email, suppression_type FROM public.email_suppressions
+      readRows(
+        (
+          await db.query(
+            `SELECT email, suppression_type FROM public.email_suppressions
             WHERE tenant_id = $1 ORDER BY suppression_type`,
-          [tenant],
-        )
-      ).rows;
+            [tenant],
+          )
+        ).rows,
+      );
 
     const eventsOf = async (tenant: string) =>
       readInteger(
@@ -174,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-webhook: a delivery and then a bounce for a record's message attach to that record in its organization; the bounce suppresses the event's one recipient and the gift stays sent (Q5); the send carried only the mark", async () => {
       const s = await sent("Hook");
+      assert.isDefined(s.call);
       expect(s.call.options.tags).toEqual([
         { name: "asym_record", value: "1" },
       ]);
@@ -233,9 +249,11 @@ describe.skipIf(!ADMIN_URL)(
         mail: mailDeps(replay.url, ended.send),
       });
 
-      const opened = (await recordsOf(db, s.tenant)).find(
-        (r) => r.source_id === second.gift,
-      )!;
+      const opened = readRow(
+        (await recordsOf(db, s.tenant)).find(
+          (r) => r.source_id === second.gift,
+        ),
+      );
 
       expect(opened.status).toBe("submitting");
       await db.query(
@@ -265,13 +283,13 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(
         p.calls.filter((c) =>
-          String(c.options.idempotencyKey ?? "").includes(s.tenant),
+          (c.options.idempotencyKey ?? "").includes(s.tenant),
         ),
       ).toHaveLength(0);
 
-      const after = (await recordsOf(db, s.tenant)).find(
-        (r) => r.id === opened.id,
-      )!;
+      const after = readRow(
+        (await recordsOf(db, s.tenant)).find((r) => r.id === opened.id),
+      );
 
       expect(after).toMatchObject({
         status: "suppressed",
@@ -493,7 +511,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.status).toBe(200);
         await expect(suppressionsOf(s.tenant)).resolves.toEqual([]);
         const [r] = await recordsOf(db, s.tenant);
-        expect(r!.status).toBe("bounced");
+        expect(readRow(r).status).toBe("bounced");
         noAddress(r);
         expect(warn).toHaveBeenCalledWith(
           expect.stringMatching(/suppression/i),

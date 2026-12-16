@@ -53,22 +53,6 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function world() {
-      const fx = await seedTwoTenants(db);
-      await role(db, null);
-      await db.query(
-        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = ANY($1::uuid[])",
-        [[fx.A.entity, fx.B.entity], TAX_ID],
-      );
-      const adminA = await staff(db, fx.A, "admin");
-      const financeA = await staff(db, fx.A, "finance");
-      const w = await worker(db, fx.A, "standard");
-      const own = await workerFund(fx.A, w);
-      const general = await orgFund(adminA, fx.A, "General Fund");
-
-      return { fx, adminA, financeA, w, own, general };
-    }
-
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
@@ -114,6 +98,22 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+    }
+
+    async function world() {
+      const fx = await seedTwoTenants(db);
+      await role(db, null);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = ANY($1::uuid[])",
+        [[fx.A.entity, fx.B.entity], TAX_ID],
+      );
+      const adminA = await staff(db, fx.A, "admin");
+      const financeA = await staff(db, fx.A, "finance");
+      const w = await worker(db, fx.A, "standard");
+      const own = await workerFund(fx.A, w);
+      const general = await orgFund(adminA, fx.A, "General Fund");
+
+      return { fx, adminA, financeA, w, own, general };
     }
 
     async function setting(admin: Staff, enabled: boolean) {

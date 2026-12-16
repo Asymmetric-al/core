@@ -1,7 +1,7 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import type { DatabaseError } from "pg";
 import {
   afterAll,
   assert,
@@ -41,6 +41,7 @@ import {
   readRow,
   readRowId,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -142,12 +143,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           await removeTwoTenants(db, fx);
         }
 
         for (const person of [finance, other, viewer]) {
-          if (person) {
+          if (person !== undefined) {
             await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
           }
         }
@@ -159,28 +160,32 @@ describe.skipIf(!ADMIN_URL)(
     it("finds every observed payment once across pages, including an abandoned intake", async () => {
       await inTx(db, async () => {
         const first = await asCaller(db, finance, readPage, [null]);
+
+        const firstPage: unknown = expect.objectContaining({
+          nextCursor: localIds[49],
+          checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
+          findings: [
+            { donationId: localIds[0], reason: "paid_not_staged" },
+            { donationId: localIds[1], reason: "paid_not_staged" },
+          ],
+        });
+
         expect(first.rows).toEqual([
           {
-            page: expect.objectContaining({
-              nextCursor: localIds[49],
-              checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
-              findings: [
-                { donationId: localIds[0], reason: "paid_not_staged" },
-                { donationId: localIds[1], reason: "paid_not_staged" },
-              ],
-            }),
+            page: firstPage,
           },
         ]);
         const last = await asCaller(db, finance, readPage, [localIds[49]]);
+
+        const lastPage: unknown = expect.objectContaining({
+          nextCursor: null,
+          checkedCounts: { intakes: 2, paid: 1, staged: 0, posted: 0 },
+          findings: [{ donationId: localIds[51], reason: "paid_not_staged" }],
+        });
+
         expect(last.rows).toEqual([
           {
-            page: expect.objectContaining({
-              nextCursor: null,
-              checkedCounts: { intakes: 2, paid: 1, staged: 0, posted: 0 },
-              findings: [
-                { donationId: localIds[51], reason: "paid_not_staged" },
-              ],
-            }),
+            page: lastPage,
           },
         ]);
       });
@@ -623,9 +628,11 @@ describe.skipIf(!ADMIN_URL)(
 
               return null;
             } catch (error) {
-              const e = error as DatabaseError;
+              if (!isRecord(error)) {
+                throw error;
+              }
 
-              return { code: e.code, hint: e.hint };
+              return { code: error.code, hint: error.hint };
             } finally {
               await db.query("ROLLBACK TO SAVEPOINT refused_read");
               await db.query("RELEASE SAVEPOINT refused_read");
@@ -677,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(page.ok).toBe(true);
               await client.query("COMMIT");
-              runIds.push(page.rows[0]!.page.runId);
+              runIds.push(readText(readRow(readRow(page.rows[0]).page).runId));
 
               return page.rows;
             } catch (error) {
@@ -697,9 +704,14 @@ describe.skipIf(!ADMIN_URL)(
           result.status === "fulfilled" ? [result.value] : [],
         );
 
-        const [first, other] = pages.map((rows) => readRow(rows[0]).page);
+        const [first, secondPage] = pages.map((rows) =>
+          readRow(readRow(rows[0]).page),
+        );
+
+        assert.isDefined(first);
+        assert.isDefined(secondPage);
         const { runId: firstRun, ...firstPage } = first;
-        const { runId: otherRun, ...otherPage } = other;
+        const { runId: otherRun, ...otherPage } = secondPage;
 
         expect(firstPage).toEqual(otherPage);
         expect(firstRun).not.toBe(otherRun);

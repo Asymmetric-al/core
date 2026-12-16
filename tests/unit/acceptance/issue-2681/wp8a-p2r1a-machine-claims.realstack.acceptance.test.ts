@@ -32,6 +32,14 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+function timestamp(value: unknown) {
+  if (!(value instanceof Date)) {
+    throw new TypeError("Expected a PostgreSQL timestamp");
+  }
+
+  return value;
+}
+
 const unknown = (delay = 30) => ({
   result: "unknown",
   retry_delay_seconds: delay,
@@ -73,12 +81,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    const verdict = (a: { ok: boolean }) =>
-      a.ok ? "ok" : refusal(a as Parameters<typeof refusal>[0]);
+    const verdict = (a: Parameters<typeof refusal>[0]) =>
+      a.ok ? "ok" : refusal(a);
 
     async function retried(
       intake: Intake,
-      outcome: object,
+      outcome: ReturnType<typeof unknown | typeof notPerformed>,
       attemptNumber: number,
     ) {
       await expect(
@@ -349,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const t = fx.A.tenant;
-        const rows: Record<number, unknown> = {};
+        const rows: Record<number, string | unknown[]> = {};
 
         const r1 = await guardIntake(db, fx.A);
         const stored1 = await rowOf(db, r1.operationId);
@@ -368,13 +376,13 @@ describe.skipIf(!ADMIN_URL)(
           r9.attempt,
           stored9.status,
           stored9.attempt_count,
-          (stored9.send_deadline as Date).getTime() -
-            (stored9.first_sent_at as Date).getTime(),
-          (stored9.lease_expires_at as Date).toISOString() ===
+          timestamp(stored9.send_deadline).getTime() -
+            timestamp(stored9.first_sent_at).getTime(),
+          timestamp(stored9.lease_expires_at).toISOString() ===
             new Date(readText(r9.lease_expires_at)).toISOString(),
         ];
 
-        rows[4] = (await claim(db, r1.operationId)).outcome;
+        rows[4] = readText((await claim(db, r1.operationId)).outcome);
 
         const object = paymentIntent();
         const r11 = await report(db, r1.operationId, 1, succeeded(object));
@@ -397,10 +405,10 @@ describe.skipIf(!ADMIN_URL)(
           stored11.lease_expires_at,
           intakeRef === object,
         ];
-        rows[10] = (
-          await report(db, r1.operationId, 1, succeeded(object))
-        ).outcome;
-        rows[2] = (await claim(db, r1.operationId)).status;
+        rows[10] = readText(
+          (await report(db, r1.operationId, 1, succeeded(object))).outcome,
+        );
+        rows[2] = readText((await claim(db, r1.operationId)).status);
 
         const r12 = await guardIntake(db, fx.A);
         await claim(db, r12.operationId);
@@ -433,9 +441,9 @@ describe.skipIf(!ADMIN_URL)(
           stored13.outcome_unknown,
           stored13.last_error_code,
           new Date(readText(scheduled.next_attempt_at)).getTime() ===
-            (stored13.next_attempt_at as Date).getTime(),
+            timestamp(stored13.next_attempt_at).getTime(),
         ];
-        rows[5] = (await claim(db, r13.operationId)).outcome;
+        rows[5] = readText((await claim(db, r13.operationId)).outcome);
 
         const r6 = await guardIntake(db, fx.A);
         await claim(db, r6.operationId);
@@ -465,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
         await claim(db, r7.operationId);
         await retried(r7, notPerformed(), 1);
         await windowEndsIn(db, r7.operationId, 30);
-        rows[7] = (await claim(db, r7.operationId)).outcome;
+        rows[7] = readText((await claim(db, r7.operationId)).outcome);
 
         const r8 = await guardIntake(db, fx.B);
         await role(db, null);
@@ -473,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_account_bindings SET status = 'pending' WHERE id = $1",
           [fx.B.binding],
         );
-        rows[8] = (await claim(db, r8.operationId)).outcome;
+        rows[8] = readText((await claim(db, r8.operationId)).outcome);
 
         const r14 = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, r14.operationId);
@@ -513,7 +521,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.donation_saga_outbox SET status = 'abandoned' WHERE id = $1",
             [r16.operationId],
           ),
-        )} ${(await rowOf(db, r16.operationId)).status}`;
+        )} ${readText((await rowOf(db, r16.operationId)).status)}`;
 
         const parkedRow = async () => {
           const p = await guardIntake(db, fx.A, { maxAttempts: 1 });

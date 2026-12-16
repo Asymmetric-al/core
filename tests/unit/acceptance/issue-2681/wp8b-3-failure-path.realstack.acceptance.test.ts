@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
@@ -225,15 +226,23 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await onBeforeGiftLookup?.(intake.donationId);
-      const id = (await giftOf(db, intake.donationId))?.id;
 
-      if (typeof id !== "string") {
+      const parsedId = z
+        .string()
+        .safeParse((await giftOf(db, intake.donationId))?.id);
+
+      if (!parsedId.success) {
         throw new Error("Fixture did not stage a gift");
       }
 
       await db.query("COMMIT");
 
-      return { fx, financeA, id, donation: readText(intake.donationId) };
+      return {
+        fx,
+        financeA,
+        id: parsedId.data,
+        donation: readText(intake.donationId),
+      };
     }
 
     type Lock = { advisory: number } | { table: string } | { row: true };
@@ -273,10 +282,7 @@ describe.skipIf(!ADMIN_URL)(
       let timer: ReturnType<typeof setTimeout> | undefined;
 
       const settled = await Promise.race([
-        work.then(
-          () => true,
-          () => true,
-        ),
+        Promise.allSettled([work]).then(() => true),
         new Promise<false>((resolve) => {
           timer = setTimeout(() => resolve(false), ms);
         }),
@@ -287,12 +293,18 @@ describe.skipIf(!ADMIN_URL)(
       return settled;
     }
 
+    function isOperation<T>(
+      work: Promise<T> | (() => Promise<T>),
+    ): work is () => Promise<T> {
+      return typeof work === "function";
+    }
+
     async function within<T>(
       wait: string,
       work: Promise<T> | (() => Promise<T>),
       ms = WAIT_MS,
     ): Promise<T> {
-      const pending = typeof work === "function" ? work() : work;
+      const pending = isOperation(work) ? work() : work;
 
       if (!(await settlesWithin(pending, ms))) {
         await pending.catch(() => undefined);
@@ -467,13 +479,18 @@ describe.skipIf(!ADMIN_URL)(
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
 
-      const waitStarted = async (after: number, ms: number) =>
-        (
-          await db.query(
-            "SELECT p1_pause.wait_started($1, $2, $3) AS started",
-            [pid, after, ms],
-          )
-        ).rows[0].started as number | null;
+      const waitStarted = async (after: number, ms: number) => {
+        const started = readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.wait_started($1, $2, $3) AS started",
+              [pid, after, ms],
+            )
+          ).rows[0],
+        ).started;
+
+        return started === null ? null : z.number().parse(started);
+      };
 
       const blockedAt = await waitStarted(0, WAIT_MS);
 
@@ -540,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
       }: {
         workerAhead?: boolean;
         boundMs?: number;
-        beforeGate?: () => Promise<unknown>;
+        beforeGate?: () => Promise<void>;
       } = {},
     ) {
       const other = await pidOf(s);
@@ -749,14 +766,16 @@ describe.skipIf(!ADMIN_URL)(
           finish(w, paused.run),
         );
 
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
+
         expect({ giftLock: said(giftLock), answer }).toEqual({
           giftLock: "committed",
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
         await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
@@ -799,18 +818,23 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const runs of [1, 2]) {
           const { elapsed, answer } = await timedRun();
+
+          const failure: unknown = expect.objectContaining({
+            outcome: "failed",
+            failed_sqlstate: "57014",
+            failed_runs: runs,
+          });
+
           expect({ runs, answer }).toEqual({
             runs,
-            answer: expect.objectContaining({
-              outcome: "failed",
-              failed_sqlstate: "57014",
-              failed_runs: runs,
-            }),
+            answer: failure,
           });
           expect(elapsed).toBeLessThan(DEADLINE_MS + LOCK_BOUND_MS);
         }
 
         const third = await timedRun();
+        const timeout: unknown = expect.stringMatching(/^55P03 /);
+
         expect({
           answer: third.answer,
           endedByTheBound:
@@ -818,7 +842,7 @@ describe.skipIf(!ADMIN_URL)(
             third.elapsed < DEADLINE_MS + LOCK_BOUND_MS + 1500,
           released,
         }).toEqual({
-          answer: expect.stringMatching(/^55P03 /),
+          answer: timeout,
           endedByTheBound: true,
           released: false,
         });
@@ -887,6 +911,13 @@ describe.skipIf(!ADMIN_URL)(
           finish(w, run),
         );
 
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
+
         expect({ asked, answer }).toEqual({
           asked: {
             organization:
@@ -896,12 +927,7 @@ describe.skipIf(!ADMIN_URL)(
             donationForShare:
               '55P03 could not obtain lock on row in relation "donations"',
           },
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
         await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
@@ -1093,12 +1119,14 @@ describe.skipIf(!ADMIN_URL)(
               run,
             );
 
-            const ended = (
-              await s.query(
-                "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
-                [pid],
-              )
-            ).rows[0] as { at: number; state: string };
+            const ended = readRow(
+              (
+                await s.query(
+                  "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
+                  [pid],
+                )
+              ).rows[0],
+            );
 
             expect({ ok: answer.ok, state: ended.state }).toEqual({
               ok: false,
@@ -1107,8 +1135,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(finish(w, run)).resolves.toEqual(
               expect.stringMatching(/^55P03 /),
             );
-            expect(ended.at - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
-            expect(ended.at - recoveredAt).toBeLessThan(budget + 400);
+            const endedAt = z.number().parse(ended.at);
+            expect(endedAt - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
+            expect(endedAt - recoveredAt).toBeLessThan(budget + 400);
           } finally {
             await onPolicy.catch(() => undefined);
             await db.query("COMMIT");

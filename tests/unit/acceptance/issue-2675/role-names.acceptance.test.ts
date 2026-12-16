@@ -59,12 +59,12 @@ const PATTERNS = [
 ];
 
 /** Remaining hits, by file, with the reason each stays. */
-const ALLOWED: Record<string, [number, string]> = {
+const ALLOWED = {
   "packages/api/src/auth/demo-account.ts": [
     1,
     "the demo persona to create; grants nothing",
   ],
-};
+} satisfies Record<string, [number, string]>;
 
 function roleNameHits(text: string): number {
   return PATTERNS.reduce((n, re) => n + [...text.matchAll(re)].length, 0);
@@ -98,7 +98,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
             near.includes("super_admin") ||
               (f.endsWith("demo-account.ts") &&
                 near.includes('role === "admin"')),
-            `${f}: ${near.split("\n")[0]!.trim()}`,
+            `${f}: ${near.slice(0, near.includes("\n") ? near.indexOf("\n") : near.length).trim()}`,
           ).toBe(true);
         }
       }

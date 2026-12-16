@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { Replay } from "../issue-2674/privileges-harness";
 import { fixtureIds, fixtureSql } from "../issue-2678/harness";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   backendPid,
@@ -61,10 +62,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const migrated = migrator
           .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
-          .then(
-            () => "done",
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
+          .then(() => "done")
+          .catch(
+            (error: unknown) =>
+              `${pgError(error).code} ${pgError(error).message}`,
           );
 
         const observer = await replay.db();

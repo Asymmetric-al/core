@@ -92,7 +92,15 @@ async function restrictionTimings(run = measure) {
     large.push(await run(108));
   }
 
-  const median = (samples: number[]) => samples.sort((a, b) => a - b)[1]!;
+  const median = (samples: number[]) => {
+    const middle = samples.sort((a, b) => a - b)[1];
+
+    if (middle === undefined) {
+      throw new Error("A median needs the second of three samples");
+    }
+
+    return middle;
+  };
 
   return { small: median(small), large: median(large) };
 }
@@ -104,9 +112,15 @@ test("discards the warmup and tolerates one scheduler stall per size while disti
       [108, [12_000, 8000, large, large]],
     ]);
 
-    const result = await restrictionTimings(async (size) =>
-      samples.get(size)!.shift()!,
-    );
+    const result = await restrictionTimings(async (size) => {
+      const sample = samples.get(size)?.shift();
+
+      if (sample === undefined) {
+        throw new Error(`No sample left for ${size} heads`);
+      }
+
+      return sample;
+    });
 
     expect(result).toEqual({ small: 100, large });
     expect(result.large <= 6 * result.small).toBe(large === 400);

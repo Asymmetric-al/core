@@ -400,12 +400,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const f = await commit(() => fixture([10_000], true));
       await files.readyFile(f.A.tenant, f.stage);
 
-      const release = Promise.withResolvers<void>();
-      const called = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<undefined>();
+      const called = Promise.withResolvers<undefined>();
 
       const fake = provider([
         async () => {
-          called.resolve();
+          called.resolve(undefined);
           await release.promise;
 
           return variant === "lost response" ? noAnswer() : accepted();
@@ -428,7 +428,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ]);
 
         if (variant === "sent") {
-          release.resolve();
+          release.resolve(undefined);
           await sending;
         }
 
@@ -484,7 +484,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           await expect(correctionLinks()).resolves.toEqual(successor);
         }
 
-        release.resolve();
+        release.resolve(undefined);
         await sending.catch(() => undefined);
         await commit(async () => {
           await drain((await event(f.A, f.pi, 4000, a.refund)).event);
@@ -499,7 +499,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await expect(correctionLinks()).resolves.toEqual(successor);
         expect(fake.calls).toHaveLength(1);
       } finally {
-        release.resolve();
+        release.resolve(undefined);
         await sending.catch(() => undefined);
       }
     },
@@ -661,8 +661,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const client = mailClient();
       const fake = provider([accepted()]);
 
-      const gate = Promise.withResolvers<void>();
-      const opened = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<undefined>();
+      const opened = Promise.withResolvers<undefined>();
 
       const refund = () =>
         commit(
@@ -684,15 +684,15 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         expect(ready.rowCount).toBe(0);
       }
 
-      const sending = sendStagedGiftReceipt({
+      const delivery = sendStagedGiftReceipt({
         supabaseAdmin: {
           ...client,
-          rpc: async (name: string, args: Record<string, unknown>) => {
+          rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
             if (
               name === "mail_delivery_claim_anchored" &&
               variant === "pending"
             ) {
-              opened.resolve();
+              opened.resolve(undefined);
               await gate.promise;
             }
 
@@ -702,10 +702,21 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         tenantId: f.A.tenant,
         stagedGiftId: readText(f.stage),
         mail: mailDeps(ADMIN_URL, fake.send),
-      }).then(
-        () => null,
-        (error: Error) => error.message,
-      );
+      });
+
+      const sending = (async () => {
+        try {
+          await delivery;
+
+          return null;
+        } catch (error) {
+          if (!(error instanceof Error)) {
+            throw error;
+          }
+
+          return error.message;
+        }
+      })();
 
       try {
         if (variant === "pending") {
@@ -723,7 +734,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           });
         }
       } finally {
-        gate.resolve();
+        gate.resolve(undefined);
       }
 
       expect.soft(await sending).toMatch(/corrected receipt/i);

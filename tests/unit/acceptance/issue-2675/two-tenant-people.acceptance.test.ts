@@ -17,6 +17,7 @@
  * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +34,12 @@ import { findFullProfileById } from "../../../../packages/api/src/profile/querie
 import { findProfileByUserId } from "../../../../packages/api/src/shared/queries";
 import { tenantMemberProfileIds } from "../../../../packages/api/src/shared/tenant-members";
 
-const h = vi.hoisted(() => ({ auth: vi.fn(), client: null as unknown }));
+type HandlerFixtures = {
+  auth: ReturnType<typeof vi.fn>;
+  client: ReturnType<typeof fakeServiceClient> | null;
+};
+
+const h = vi.hoisted((): HandlerFixtures => ({ auth: vi.fn(), client: null }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -79,7 +85,20 @@ const profileId = (k: string) =>
 const userId = (k: string) =>
   `00000000-0000-4000-9000-${String(index(k)).padStart(12, "0")}`;
 
-const P = Object.fromEntries(PEOPLE.map(([k]) => [k, profileId(k)]));
+const P = {
+  admA: profileId("admA"),
+  admB: profileId("admB"),
+  finA: profileId("finA"),
+  both: profileId("both"),
+  riley: profileId("riley"),
+  rev: profileId("rev"),
+} satisfies Record<(typeof PEOPLE)[number][0], string>;
+
+const directoryUser = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  role: z.string(),
+});
 
 function data(): FakeServiceData {
   const member = (
@@ -202,9 +221,9 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
 
       expect(response.status).toBe(200);
 
-      const body = (await response.json()) as {
-        users: { id: string; tenant_id: string; role: string }[];
-      };
+      const body = z
+        .object({ users: z.array(directoryUser) })
+        .parse(await response.json());
 
       for (const user of body.users) {
         expect(user.tenant_id).toBe(t);
@@ -215,7 +234,7 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
       return sorted(body.users.map((u) => u.id));
     };
 
-    let lastUsers: Record<string, unknown>[] = [];
+    let lastUsers: z.infer<typeof directoryUser>[] = [];
     await expect(list(TA)).resolves.toEqual(
       sorted([P.admA, P.finA, P.both, P.riley]),
     );

@@ -35,7 +35,7 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
-import { readRow } from "./postgres-result";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -77,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isDefined(donor);
         expect(donor).toMatchObject({
           name: "Ann Lee",
-          email: intake.contact!.email,
+          email: readRow(intake.contact).email,
           profile_id: null,
           party_id: readRow(after.parties.at(-1)).id,
         });
@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(count(unlinked.parties) - count(before.parties)).toBe(1);
         const unlinkedDonor = unlinked.donors.find((d) => d.id === firstDonor);
         expect(unlinkedDonor).toMatchObject({ email: login.email });
-        expect(unlinkedDonor!.party_id).not.toBe(login.party);
+        expect(readRow(unlinkedDonor).party_id).not.toBe(login.party);
         expect(unlinked.links).toEqual(before.links);
         expect(unlinked.memberships).toEqual(before.memberships);
 
@@ -349,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A, { donor: true, confirmed: false });
-        await expectSecondDonorRefused(db, fx.A.tenant, login.party!);
+        await expectSecondDonorRefused(db, fx.A.tenant, readText(login.party));
         const before = await identityRows(db, fx.A.tenant);
 
         const intake = await giftIntake(db, fx.A, {

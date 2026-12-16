@@ -8,8 +8,10 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import type { Outcome } from "./harness";
 import {
   readInteger,
+  readBoolean,
   readRow,
   readRowId,
   readRows,
@@ -177,10 +179,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           } catch (error) {
             await db.query("rollback to savepoint r3");
 
-            const { code, constraint } = error as {
-              code?: string;
-              constraint?: string;
-            };
+            const { code, constraint } = readRow(error);
 
             return { code, constraint };
           }
@@ -606,16 +605,24 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             }))
             .sort((a, b) => a.membership_id.localeCompare(b.membership_id)),
         ).toEqual(
-          [
-            ["mAdm", "UADM", "staff", "development", true],
-            ["mCare", "UFC", "staff", "member_care", false],
-            ["mDev", "UDEV", "staff", "development", false],
-            ["mDonA", "UDON", "donor", null, false],
-            ["mFin", "UFC", "staff", "finance", false],
-          ].map(([m, u, role, staff, admin]) => ({
+          (
+            [
+              ["mAdm", "UADM", "staff", "development", true],
+              ["mCare", "UFC", "staff", "member_care", false],
+              ["mDev", "UDEV", "staff", "development", false],
+              ["mDonA", "UDON", "donor", null, false],
+              ["mFin", "UFC", "staff", "finance", false],
+            ] satisfies [
+              string,
+              keyof typeof DISPLAY,
+              string,
+              string | null,
+              boolean,
+            ][]
+          ).map(([m, u, role, staff, admin]) => ({
             membership_id: m,
             user_id: u,
-            display_name: DISPLAY[u as keyof typeof DISPLAY],
+            display_name: DISPLAY[u],
             role,
             staff_role: staff,
             is_tenant_admin: admin,
@@ -699,6 +706,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           [id.UDON],
         );
 
+        const updatedAt: unknown = expect.any(Date);
         expect(r.rows.filter((row) => row.user_id === id.UDON)).toEqual([
           {
             membership_id: id.mDonB,
@@ -709,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             role: "donor",
             staff_role: null,
             is_tenant_admin: false,
-            updated_at: expect.any(Date),
+            updated_at: updatedAt,
           },
         ]);
       }));
@@ -741,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       `select membership_id, profile_id, role, staff_role, is_tenant_admin, is_live
          from public.tenant_member_profiles('${id[tenant]}'${args})`;
 
-    const keys = (r: { rows: Record<string, unknown>[] }) =>
+    const keys = (r: Outcome) =>
       r.rows.map((row) => keyOf(row.membership_id)).sort();
 
     it("gives each tenant its own live members, the two-tenant donor in both", () =>
@@ -780,7 +788,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         const byProfile = await as(
           "service_role",
           {},
-          READER("TB", `, array['${udon.id}']::uuid[]`),
+          READER("TB", `, array['${readRowId(udon)}']::uuid[]`),
         );
 
         expect(keys(byProfile)).toEqual(["mDonB"]);
@@ -931,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       tx(async () => {
         expect(DATA_STEP).not.toBe("");
 
-        const legacy: Record<string, [string, string | null]> = {
+        const legacy = {
           staffCare: ["staff", "TA"],
           adminNone: ["admin", "TA"],
           adminCare: ["admin", "TA"],
@@ -941,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           financeRole: ["finance", "TA"],
           staffRevoked: ["staff", "TA"],
           careAndDev: ["staff", "TA"],
-        };
+        } satisfies Record<string, [string, string | null]>;
 
         const people = Object.keys(legacy);
 
@@ -1013,9 +1021,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           ["staffRevoked", "TA", "staff", "development", false, false],
           ["superNoTenant", "DEMO", "staff", "development", true, true],
         ]);
+
         // A staff member created by the backfill holds the development
         // sub-role and not the care.access capability.
-        const live = after.filter((r) => r.is_active && r.role === "staff");
+        const live = after.filter(
+          (r) => readBoolean(r.is_active) && r.role === "staff",
+        );
+
         expect(live.length).toBeGreaterThan(0);
 
         for (const r of live) {

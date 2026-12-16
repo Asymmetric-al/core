@@ -4,7 +4,11 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -70,11 +74,11 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query("set local role service_role");
-        const { rows } = await db.query(sql, params);
+        const { rows } = await db.query<{ res: T }>(sql, params);
         await db.query("reset role");
         await db.query("release savepoint service");
 
-        return rows[0].res as T;
+        return readRequiredRow(rows[0]).res;
       } catch (error) {
         await db.query("rollback to savepoint service");
         throw error;
@@ -156,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const claimRowsFor = async (tenant: string, of: Stored) =>
       (
-        await db.query(
+        await db.query<{ storage_keys: string[] }>(
           `select c.storage_keys from public.media_purge_claims as c
              join public.media_storage_generations as g on g.id = c.generation_id
             where c.tenant_id = $1 and g.content_hash = $2 and g.generation = $3`,

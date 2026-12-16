@@ -1,3 +1,4 @@
+import type { Outcome } from "./harness";
 import {
   readInteger,
   readRow,
@@ -29,12 +30,6 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const SECRET = "realstack-revocation-cookie-secret";
-
-type Outcome = {
-  rows: Record<string, unknown>[];
-  code: string | null;
-  message: string;
-};
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest: a membership revoked with revoke_membership is refused at the next request (real stack)",
@@ -111,9 +106,13 @@ describe.skipIf(!ADMIN_URL)(
         return { rows: readRows(r.rows), code: null, message: "" };
       } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
+        return {
+          rows: [],
+          code: readText(err.code ?? "?"),
+          message: readText(err.message ?? ""),
+        };
       }
     }
 
@@ -133,7 +132,7 @@ describe.skipIf(!ADMIN_URL)(
             ? { data: null, error: { code: out.code, message: out.message } }
             : { data: out.rows, error: null };
         },
-      } as never);
+      });
 
     async function missionControl(who: string, row: string) {
       const named = await resolveActiveAssignment(
@@ -212,22 +211,26 @@ describe.skipIf(!ADMIN_URL)(
           readWebStudioCookie(value, SECRET),
       });
 
-      const store = new Map<string, Record<string, unknown>>();
+      const store = new Map<string, { collection?: string; id?: number }>();
 
       const payload = {
         find: async (options: {
           collection: string;
           where?: Record<string, { equals?: unknown }>;
         }) => {
-          const [[field, condition]] = Object.entries(options.where ?? {}) as [
-            [string, { equals?: unknown }],
-          ];
+          const [filter] = Object.entries(options.where ?? {});
+
+          if (!filter) {
+            throw new TypeError("Expected a principal link filter");
+          }
+
+          const [field, condition] = filter;
 
           return {
             docs: [...store.values()].filter(
               (doc) =>
                 doc.collection === options.collection &&
-                doc[field] === condition?.equals,
+                readRow(doc)[field] === condition?.equals,
             ),
           };
         },
@@ -244,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         update: async (options: {
           collection: string;
-          id: unknown;
+          id: string | number;
           data: object;
         }) => {
           const key = `${options.collection}:${options.id}`;
@@ -260,11 +263,14 @@ describe.skipIf(!ADMIN_URL)(
         SECRET,
       );
 
-      const req: {
-        method: string;
-        context: Record<string, unknown>;
+      type StudioRequest = NonNullable<
+        Parameters<typeof readWebStudioRefusal>[0]
+      > & {
+        method: "GET";
         responseHeaders?: Headers;
-      } = { method: "GET", context: {} };
+      };
+
+      const req: StudioRequest = { method: "GET", context: {} };
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -286,15 +292,15 @@ describe.skipIf(!ADMIN_URL)(
         error: forbidden,
         req,
         context: req.context,
-      } as never) as { status?: number; response?: unknown } | undefined;
+      } as never);
 
       return {
         admitted: false,
         refusal: readWebStudioRefusal(req),
-        status: answer?.status,
+        status: answer && "status" in answer ? answer.status : undefined,
         header: req.responseHeaders?.get(WEB_STUDIO_REFUSAL_HEADER) ?? null,
         location: req.responseHeaders?.get("location") ?? null,
-        body: answer?.response,
+        body: answer && "response" in answer ? answer.response : undefined,
       };
     }
 
@@ -329,15 +335,19 @@ describe.skipIf(!ADMIN_URL)(
           "no_assignment",
         ]);
         await expect(notes("UDEV", "mDev")).resolves.toEqual([0, 0, 0]);
+
+        const message: unknown = expect.stringMatching(
+          /Choose the organization/,
+        );
+
+        const refusalBody: unknown = expect.objectContaining({ message });
         await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
           admitted: false,
           refusal: "no_selection",
           status: 403,
           header: "no_selection",
           location: null,
-          body: expect.objectContaining({
-            message: expect.stringMatching(/Choose the organization/),
-          }),
+          body: refusalBody,
         });
 
         await expect(notes("UFC", "mFin")).resolves.toEqual([1, 0, 0]);

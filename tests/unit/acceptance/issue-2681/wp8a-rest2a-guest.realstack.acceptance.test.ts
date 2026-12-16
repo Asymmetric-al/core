@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -37,8 +38,13 @@ import {
   storeEvent,
   work,
 } from "./wp8a-rest2a-harness";
-import type { Outcome } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -96,21 +102,29 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT rest2a_defer");
 
       try {
-        const r = (
-          await db.query("SELECT public.defer_payment_event($1, $2) AS r", [
-            eventId,
-            attemptNo,
-          ])
-        ).rows[0].r as Outcome;
+        const r = readCommand(
+          (
+            await db.query("SELECT public.defer_payment_event($1, $2) AS r", [
+              eventId,
+              attemptNo,
+            ])
+          ).rows[0],
+        );
 
         await db.query("RELEASE SAVEPOINT rest2a_defer");
 
         return { ok: true as const, r };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT rest2a_defer");
-        const err = error as { code?: string; message?: string };
 
-        return { ok: false as const, refusal: `${err.code} ${err.message}` };
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return {
+          ok: false as const,
+          refusal: `${String(error.code)} ${String(error.message)}`,
+        };
       } finally {
         await role(db, null);
       }
@@ -119,17 +133,19 @@ describe.skipIf(!ADMIN_URL)(
     async function deferredTasks(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT t.id, t.issue_type, t.source_module,
+      return readRows(
+        (
+          await db.query(
+            `SELECT t.id, t.issue_type, t.source_module,
                   array(SELECT l.record_type || ':' || l.record_id FROM public.mission_control_task_links AS l
                          WHERE l.task_id = t.id ORDER BY 1) AS links
              FROM public.mission_control_tasks AS t
             WHERE t.tenant_id = $1 AND t.issue_type = 'payment_event_deferred'
             ORDER BY t.created_at`,
-          [tenant],
-        )
-      ).rows as { id: string; issue_type: string; links: string[] }[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     describe("the anonymous config read (W8-R18, plan :1125)", () => {
@@ -317,12 +333,14 @@ describe.skipIf(!ADMIN_URL)(
         expect((await work(db, event.id)).outcome).toBe("applied");
         await role(db, null);
 
-        const gift = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [r.donation_id],
-          )
-        ).rows[0] as { donor_id: string };
+        const gift = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [r.donation_id],
+            )
+          ).rows[0],
+        );
 
         expect(gift.donor_id).toEqual(expect.any(String));
 
@@ -438,11 +456,15 @@ describe.skipIf(!ADMIN_URL)(
           const applied = await work(db, event.id);
           const opaque = [r.donation_id, r.operation_id, pi, event.id];
 
-          const mask = (value: unknown) =>
-            opaque.reduce(
-              (text, id) => text.split(id).join("<id>"),
-              JSON.stringify(value),
-            );
+          const mask = (value: unknown) => {
+            let text = JSON.stringify(value);
+
+            for (const id of opaque) {
+              text = text.split(id).join("<id>");
+            }
+
+            return text;
+          };
 
           return { begun: mask(r), outcome: applied.outcome, raw: r };
         };
@@ -481,8 +503,8 @@ describe.skipIf(!ADMIN_URL)(
               "tenant_id",
             ].sort(),
           );
-          expect(answer.begun).not.toContain(known.party!);
-          expect(answer.begun).not.toContain(known.donor!);
+          expect(answer.begun).not.toContain(known.party);
+          expect(answer.begun).not.toContain(known.donor);
           expect(answer.begun).not.toMatch(/party|match|donor|linked/i);
         }
 
@@ -631,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const event of [refund, dispute]) {
             const claimed = await claimEvent(db, event.id);
-            const d = await defer(event.id, claimed.attempt as number);
+            const d = await defer(event.id, readInteger(claimed.attempt));
             expect(d).toMatchObject({
               ok: true,
               r: { outcome: "deferred", donation_id: gift.donation_id },
@@ -693,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const claimed = await claimEvent(db, stray.id);
           await expect(
-            defer(stray.id, claimed.attempt as number),
+            defer(stray.id, readInteger(claimed.attempt)),
           ).resolves.toMatchObject({
             ok: true,
             r: { outcome: "deferred", donation_id: null },
@@ -704,7 +726,7 @@ describe.skipIf(!ADMIN_URL)(
           const payment = await storeEvent(db, w.A, { pi: paymentIntent() });
           const paymentClaim = await claimEvent(db, payment.id);
           await expect(
-            defer(payment.id, paymentClaim.attempt as number),
+            defer(payment.id, readInteger(paymentClaim.attempt)),
           ).resolves.toEqual({
             ok: false,
             refusal: "22023 not_a_deferred_event",
@@ -766,22 +788,24 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           const state = async () =>
-            (
-              await db.query(
-                `SELECT e.processing_status,
+            readRow(
+              (
+                await db.query(
+                  `SELECT e.processing_status,
                         (SELECT count(*)::int FROM public.mission_control_tasks AS t
                           WHERE t.tenant_id = e.tenant_id AND t.issue_type = 'payment_event_deferred') AS tasks
                    FROM public.stripe_connect_events AS e WHERE e.id = $1`,
-                [refund.id],
-              )
-            ).rows[0];
+                  [refund.id],
+                )
+              ).rows[0],
+            );
 
           await asOwner(
             "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
             [refund.id],
           );
           await expect(
-            defer(refund.id, claimed.attempt as number),
+            defer(refund.id, readInteger(claimed.attempt)),
           ).resolves.toEqual({
             ok: false,
             refusal: "55000 lease_lost",
@@ -802,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
             [w.A.tenant, w.A.account, other.id],
           );
           await expect(
-            defer(refund.id, claimed.attempt as number),
+            defer(refund.id, readInteger(claimed.attempt)),
           ).resolves.toEqual({
             ok: false,
             refusal: "55000 lease_lost",

@@ -1,10 +1,11 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   ADMISSION_TABLES,
   ADMITTED_PATHS,
@@ -188,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the servable subject is the publish check's subject", () => {
-      const workerSets = (): Record<string, (string | null)[]> => ({
+      const workerSets = () => ({
         none: [],
         ok: [id.workers.ok],
         restricted: [id.workers.restricted],
@@ -201,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
         okTwiceAndNull: [id.workers.ok, id.workers.ok, null],
       });
 
-      const fundSets = (): Record<string, (string | null)[]> => ({
+      const fundSets = () => ({
         none: [],
         open: [id.funds.open],
         closed: [id.funds.closed],
@@ -234,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return null;
         } catch (error) {
-          const e = error as { code?: string; hint?: string };
+          const e = pgError(error);
           expect(e.code).toBe("42501");
 
           return e.hint ?? "no hint";
@@ -253,12 +254,14 @@ describe.skipIf(!ADMIN_URL)(
               const refusal = await publishCheckRefusal(workers, funds, reach);
               const publishes = refusal === null;
 
-              const servable = (
-                await read<{ ok: boolean }>(
-                  "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
-                  [id.TA, workers, funds, reach],
-                )
-              )[0]!.ok;
+              const servable = readRequiredRow(
+                (
+                  await read<{ ok: boolean }>(
+                    "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
+                    [id.TA, workers, funds, reach],
+                  )
+                )[0],
+              ).ok;
 
               if (refusal) {
                 refusals.add(refusal);
@@ -318,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
               and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
         );
 
-        expect(rows[0]!.grantees).toEqual([
+        expect(readRequiredRow(rows[0]).grantees).toEqual([
           "anon",
           "authenticated",
           "service_role",

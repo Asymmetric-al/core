@@ -146,15 +146,17 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const stored = (
-            await db.query(
-              `SELECT dn.id, dn.address, d.donor_id AS intake_donor
+          const stored = readRow(
+            (
+              await db.query(
+                `SELECT dn.id, dn.address, d.donor_id AS intake_donor
                  FROM public.donations AS d
                  JOIN public.donors AS dn ON dn.id = d.donor_id
                 WHERE d.id = $1`,
-              [cityIntake.donationId],
-            )
-          ).rows[0] as { id: string; address: unknown; intake_donor: string };
+                [cityIntake.donationId],
+              )
+            ).rows[0],
+          );
 
           expect(stored.id).not.toBe(twin);
           expect(stored.address).toEqual(ownAddress);

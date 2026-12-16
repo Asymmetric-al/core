@@ -42,7 +42,6 @@ import { GET as missionaryPortalGET } from "../../../../packages/api/src/mission
 import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
 import { hasContextCapability } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 
 const h = vi.hoisted(() => ({
   touched: [] as string[],
@@ -62,7 +61,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../packages/api/src/email/template-store",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/email/template-store")
+    >()),
     listEmailTemplates: h.listEmailTemplates,
   }),
 );
@@ -70,7 +71,9 @@ vi.mock(
 vi.mock(
   "../../../../packages/api/src/pdf-templates/store",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/pdf-templates/store")
+    >()),
     listPdfTemplates: h.listPdfTemplates,
   }),
 );
@@ -78,7 +81,9 @@ vi.mock(
 vi.mock(
   "../../../../packages/api/src/admin/mission-control-automations/store",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/admin/mission-control-automations/store")
+    >()),
     loadMissionControlAutomationDashboard: h.loadAutomations,
   }),
 );
@@ -101,7 +106,7 @@ function recordingClient(label: string) {
     const rows = Promise.resolve({ data: [], error: null, count: 0 });
     const emptyRow = () => Promise.resolve({ data: null, error: null });
 
-    const chain: object = new Proxy(
+    const chain = new Proxy(
       {},
       {
         get: (_target, prop) => {
@@ -124,12 +129,12 @@ function recordingClient(label: string) {
   return new Proxy(
     { from: query, rpc: query },
     {
-      get(target, property) {
+      get(target: { [key: PropertyKey]: typeof query | undefined }, property) {
         if (property !== "then") {
           h.touched.push(`${label}.${String(property)}`);
         }
 
-        return Reflect.get(target, property);
+        return target[property];
       },
     },
   );
@@ -149,7 +154,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
-function staffContext(isTenantAdmin: boolean): AuthContext {
+function staffContext(isTenantAdmin: boolean): AuthModule.AuthContext {
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: "staff@example.test",
@@ -263,13 +268,13 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
   });
 });
 
-type Membership = AuthContext["memberships"][number];
+type Membership = AuthModule.AuthContext["memberships"][number];
 
 function member(
   role: Membership["role"],
   staffRole: Membership["staffRole"] = null,
   isTenantAdmin = false,
-): AuthContext {
+): AuthModule.AuthContext {
   // D-18: the fixture now supplies the selected assignment carried by a resolved session.
   // Each case keeps its original membership class and administrator flag, so the route permission assertions are unchanged.
   const userId = "00000000-0000-4000-8000-0000000000b2";
@@ -315,8 +320,8 @@ type Family = [
   family: string,
   gate: string,
   call: () => Promise<Response>,
-  without: AuthContext,
-  holder: AuthContext,
+  without: AuthModule.AuthContext,
+  holder: AuthModule.AuthContext,
   expectedStatus: number,
 ];
 
@@ -482,6 +487,11 @@ const FAMILIES: Family[] = [
 ];
 
 describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () => {
+  function expectPostedGiftSession() {
+    expect(h.getAdminClient).not.toHaveBeenCalled();
+    expect(h.touched).toContain("server.rpc");
+  }
+
   it.each(FAMILIES)(
     "%s: refused with 403 naming the gate (%s), before any data access",
     async (_family, gate, call, without) => {
@@ -504,8 +514,7 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
       ).toContainEqual(expect.stringMatching(/^query /));
 
       if (family.startsWith("posted gift")) {
-        expect(h.getAdminClient).not.toHaveBeenCalled();
-        expect(h.touched).toContain("server.rpc");
+        expectPostedGiftSession();
       }
 
       expect(response.status, `admitted ${family} response`).toBe(

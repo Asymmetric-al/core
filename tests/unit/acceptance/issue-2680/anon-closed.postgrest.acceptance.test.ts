@@ -1,3 +1,4 @@
+import { readText } from "../../../fixtures/pg-results";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +32,7 @@ describe.skipIf(!required && !(url && anon))(
 
     describe.each(keys)("with %s", (_name, key) => {
       const client = () =>
-        createClient(url!, key!, {
+        createClient(readText(url), readText(key), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 

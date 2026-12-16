@@ -68,12 +68,14 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRow = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return readRow(
+        (
+          await db.query(
+            "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     const auditCount = async (tenantId: string) => {
@@ -94,14 +96,16 @@ describe.skipIf(!ADMIN_URL)(
     const parkedTaskText = async (caseId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT t.description FROM public.mission_control_tasks AS t
+      return readRow(
+        (
+          await db.query(
+            `SELECT t.description FROM public.mission_control_tasks AS t
              JOIN public.mission_control_task_links AS l ON l.task_id = t.id AND l.tenant_id = t.tenant_id
             WHERE l.record_type = 'payment_repair_case' AND l.record_id = $1`,
-          [caseId],
-        )
-      ).rows[0]?.description as string;
+            [caseId],
+          )
+        ).rows[0],
+      ).description;
     };
 
     it("F1.1 (guard): transition 11 with an intake that already names another object is 23514 intake_names_another_object, leaving the request sending with its lease, the intake on its reference and no audit row; an intake that already names the same object links and its row is not written again", () =>
@@ -356,7 +360,9 @@ describe.skipIf(!ADMIN_URL)(
           label: string,
           operationId: string,
           attemptNumber: number,
-          result: object,
+          result:
+            | ReturnType<typeof succeeded | typeof notPerformed>
+            | { result: "refused" },
         ) => {
           const before = await rowOf(db, operationId);
           const r = await tryReport(db, operationId, attemptNumber, result);
@@ -455,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
         const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${parked.case_id} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
+            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${readText(parked.case_id)} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
           ),
         );
         expect(text).not.toContain("can only be");
@@ -472,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(attempts_exhausted\\); repair case ${parked.case_id} needs a decision before the send deadline .+\\.$`,
+            `\\(attempts_exhausted\\); repair case ${readText(parked.case_id)} needs a decision before the send deadline .+\\.$`,
           ),
         );
       }));

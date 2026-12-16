@@ -6,10 +6,14 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { ROOT, Replay } from "../issue-2674/privileges-harness";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -31,6 +35,22 @@ function checkBlockOf(text: string) {
     .trim();
 }
 
+async function migrationResult(query: Promise<unknown>) {
+  try {
+    await query;
+
+    return { ok: true, code: null, message: "" };
+  } catch (error) {
+    const failure = pgError(error);
+
+    return {
+      ok: false,
+      code: failure.code ?? null,
+      message: failure.message ?? String(error),
+    };
+  }
+}
+
 function rollbackFilePath() {
   const migDir = path.join(ROOT, "supabase/migrations");
 
@@ -43,7 +63,7 @@ function rollbackFilePath() {
     "expected one standalone rollback_<version>_wp7_3_publish.sql file",
   ).toHaveLength(1);
 
-  return path.join(migDir, found[0]!);
+  return path.join(migDir, readText(found[0]));
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -62,8 +82,8 @@ describe.skipIf(!ADMIN_URL)(
       commandsFile = migration("_wp7_3_publish_commands");
       tablesSql = readFileSync(tablesFile, "utf-8");
       commandsSql = readFileSync(commandsFile, "utf-8");
-      tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
-      commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
+      tablesVersion = readText(/(\d{14})_/.exec(tablesFile)?.[1]);
+      commandsVersion = readText(/(\d{14})_/.exec(commandsFile)?.[1]);
       replay = new Replay(ADMIN_URL, false);
       await replay.build((file) => file >= tablesVersion);
     }, 600_000);
@@ -218,7 +238,11 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const preDeleteMediaState = (
-        await observer.query(
+        await observer.query<{
+          definition: string;
+          owner: string;
+          acl: string[];
+        }>(
           `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                   pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                   ARRAY(
@@ -230,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_catalog.pg_proc AS p
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
-      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      ).rows[0];
 
       expect(preDeleteMediaState).toBeTruthy();
 
@@ -268,18 +292,7 @@ describe.skipIf(!ADMIN_URL)(
             .rows[0],
         ).pid;
 
-        const migratingT = s2.query(tablesSql).then(
-          () => ({
-            ok: true as const,
-            code: null as string | null,
-            message: "",
-          }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code ?? null,
-            message: error.message ?? String(error),
-          }),
-        );
+        const migratingT = migrationResult(s2.query(tablesSql));
 
         const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
         expect(observedT).toBe(true);
@@ -324,18 +337,7 @@ describe.skipIf(!ADMIN_URL)(
             .rows[0],
         ).pid;
 
-        const migratingC = c2.query(commandsSql).then(
-          () => ({
-            ok: true as const,
-            code: null as string | null,
-            message: "",
-          }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code ?? null,
-            message: error.message ?? String(error),
-          }),
-        );
+        const migratingC = migrationResult(c2.query(commandsSql));
 
         const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
         expect(observedC).toBe(true);
@@ -605,7 +607,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(remainingLedger).toEqual([]);
 
       const postDeleteMediaState = (
-        await observer.query(
+        await observer.query<{
+          definition: string;
+          owner: string;
+          acl: string[];
+        }>(
           `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                   pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                   ARRAY(
@@ -617,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_catalog.pg_proc AS p
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
-      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      ).rows[0];
 
       expect(postDeleteMediaState).toEqual(preDeleteMediaState);
 

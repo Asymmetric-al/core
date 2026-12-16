@@ -75,10 +75,7 @@ const ASSIGNMENTS: {
 ];
 
 /** Plan 5.4: each new capability and its default holders. */
-const NEW_CAPABILITIES: Record<
-  string,
-  (assignment: (typeof ASSIGNMENTS)[number]) => boolean
-> = {
+const NEW_CAPABILITIES = {
   "people.manage_members": (s) => s.isTenantAdmin,
   "people.erase": (s) => s.isTenantAdmin,
   "sites.manage": (s) => s.isTenantAdmin,
@@ -90,7 +87,10 @@ const NEW_CAPABILITIES: Record<
   "care.access": (s) => s.staffRole === "member_care",
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
-};
+} satisfies Record<
+  string,
+  (assignment: (typeof ASSIGNMENTS)[number]) => boolean
+>;
 
 const registryFor = (
   assignment: (typeof ASSIGNMENTS)[number],
@@ -218,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
             assignment.label,
           ).toBe(expected);
           expect(
-            registryFor(assignment, tenant).includes(capability),
+            registryFor(assignment, tenant).some((key) => key === capability),
             assignment.label,
           ).toBe(expected);
         }

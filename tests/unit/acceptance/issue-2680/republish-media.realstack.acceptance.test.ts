@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(request.code, request.message).toBeNull();
-      const intent = (request.rows[0]!.res as { intent_id: string }).intent_id;
+      const intent = readText(readColumn(request.rows[0], "res", "intent_id"));
 
       const fulfil = await writeAs(
         "service_role",
@@ -113,14 +113,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(fulfil.code, fulfil.message).toBeNull();
 
-      const out = fulfil.rows[0]!.res as {
-        page_release_id: string;
-        already_fulfilled: boolean;
-      };
+      const out = readColumn(fulfil.rows[0], "res");
 
-      expect(out.already_fulfilled).toBe(false);
+      expect(readColumn(out, "already_fulfilled")).toBe(false);
 
-      return out.page_release_id;
+      return readText(readColumn(out, "page_release_id"));
     };
 
     const admitted = async (asset: string) => {
@@ -137,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const headOf = async (doc: string) =>
       (
-        await db.query(
+        await db.query<{ status: string; release_id: string | null }>(
           `select status, release_id::text from public.site_release_heads
             where tenant_id = $1 and site_id = $2 and doc_id = $3`,
           [id.TA, site, doc],

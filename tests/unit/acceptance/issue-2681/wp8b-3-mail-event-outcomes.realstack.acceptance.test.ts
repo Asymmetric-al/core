@@ -1,7 +1,16 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
@@ -68,7 +77,7 @@ function outcomeFixtures(db: Client, url: string) {
       mail: mailDeps(url, p.send),
     });
 
-  const apply = async (event: Record<string, unknown>, connection = db) => {
+  const apply = async (event: JsonObject, connection = db) => {
     const answer = await connection.query(
       "SELECT public.mail_delivery_apply_event($1::jsonb) AS result",
       [JSON.stringify(event)],
@@ -81,7 +90,7 @@ function outcomeFixtures(db: Client, url: string) {
     type: string,
     message: string,
     second: number,
-    fields: Record<string, unknown> = {},
+    fields: JsonObject = {},
   ) => ({
     event_id: randomUUID(),
     type,
@@ -279,7 +288,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     await apply(failure);
     await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: successor!.id,
+      receipt_send_log_id: readRow(successor).id,
     });
   });
 
@@ -289,9 +298,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const retry = provider();
     await send(s, retry);
 
-    const successor = (await recordsOf(db, s.tenant)).find(
-      (row) => row.resend_of === id,
-    )!;
+    const successor = readRow(
+      (await recordsOf(db, s.tenant)).find((row) => row.resend_of === id),
+    );
 
     await apply(
       event("email.failed", String(successor.resend_message_id), 2, {
@@ -329,7 +338,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ];
 
       for (const index of order) {
-        await apply(events[index]!);
+        const notification = events[index];
+        assert.isDefined(notification);
+        await apply(notification);
       }
 
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
@@ -518,14 +529,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       });
       const transport = provider();
 
-      if (path === "open") {
-        await send(s, transport);
-      } else {
-        await db.query(
-          "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
-          [s.tenant, s.gift],
-        );
-      }
+      await (path === "open"
+        ? send(s, transport)
+        : db.query(
+            "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
+            [s.tenant, s.gift],
+          ));
 
       expect(transport.calls).toHaveLength(0);
       await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
@@ -821,16 +830,16 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       let blocked = false;
       let done = false;
 
-      void storing.then(
-        () => {
-          done = true;
-        },
-        () => {
-          done = true;
-        },
-      );
+      storing = storing.finally(() => {
+        done = true;
+      });
+      storing.catch(() => undefined);
 
-      for (let i = 0; i < 100 && !done; i++) {
+      for (let i = 0; i < 100; i++) {
+        if (done) {
+          break;
+        }
+
         blocked = readBoolean(
           readRow(
             (
@@ -890,12 +899,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const ack = accepted();
     const message = String(ack.messageId);
 
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
 
     const p = provider([
       async () => {
-        entered.resolve();
+        entered.resolve(undefined);
         await release.promise;
 
         return ack;
@@ -907,7 +916,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
     const notification = event("email.delivered", message, 1);
     let sending: ReturnType<typeof send> | undefined;
-    let attaching: Promise<Record<string, unknown>> | undefined;
+    let attaching: ReturnType<typeof apply> | undefined;
 
     try {
       await a.connect();
@@ -932,7 +941,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await expect(apply(notification, a)).resolves.toMatchObject({
         held: true,
       });
-      release.resolve();
+      release.resolve(undefined);
       await sending;
       let finished = false;
       attaching = apply(notification, b).finally(() => {
@@ -941,7 +950,11 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       attaching.catch(() => undefined);
       let blocked = false;
 
-      for (let i = 0; i < 120 && !finished; i++) {
+      for (let i = 0; i < 120; i++) {
+        if (finished) {
+          break;
+        }
+
         const r = await db.query(
           "SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked",
           [aPid, bPid],
@@ -1000,7 +1013,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ).toHaveLength(1);
       expect(blocked).toBe(true);
     } finally {
-      release.resolve();
+      release.resolve(undefined);
       await a.query("ROLLBACK").catch(() => undefined);
       await Promise.allSettled([sending, attaching]);
       await a.end();
@@ -1035,12 +1048,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
     try {
       await history.connect();
-      const { receipt, apply, event } = outcomeFixtures(history, replay.url);
 
-      const failed = await receipt();
-      const delivered = await receipt();
-      const bounced = await receipt();
-      const orphan = await receipt();
+      const {
+        receipt: historicalReceipt,
+        apply: applyHistory,
+        event: historyEvent,
+      } = outcomeFixtures(history, replay.url);
+
+      const failed = await historicalReceipt();
+      const delivered = await historicalReceipt();
+      const bounced = await historicalReceipt();
+      const orphan = await historicalReceipt();
 
       const attempts = [failed, delivered, bounced, orphan];
 
@@ -1067,7 +1085,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         );
       }
 
-      await apply(event("email.delivered", delivered.message, 20));
+      await applyHistory(
+        historyEvent("email.delivered", delivered.message, 20),
+      );
       await history.query(
         "INSERT INTO public.email_events(tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.bounced','2026-01-01 00:00:20Z')",
         [bounced.s.tenant, randomUUID(), bounced.message],
@@ -1126,9 +1146,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await history.query(
         "DROP TRIGGER observe_history_limit ON public.email_send_logs",
       );
-      const live = await receipt();
-      await apply(event("email.failed", live.message, 0));
-      await apply(event("email.bounced", live.message, 20));
+      const live = await historicalReceipt();
+      await applyHistory(historyEvent("email.failed", live.message, 0));
+      await applyHistory(historyEvent("email.bounced", live.message, 20));
       expect((await recordsOf(history, failed.s.tenant))[0]).toMatchObject({
         status: "failed",
         error_code: "email.failed",

@@ -1,3 +1,5 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn } from "../../../fixtures/pg-results";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -271,14 +273,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const audits = (
-          await db.query(
-            `SELECT action, resource_id, details FROM public.audit_logs
+        const audits = readRows(
+          (
+            await db.query(
+              `SELECT action, resource_id, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2
               ORDER BY action`,
-            [fx.A.tenant, fundId],
-          )
-        ).rows;
+              [fx.A.tenant, fundId],
+            )
+          ).rows,
+        );
 
         expect(audits.map((a) => a.action)).toEqual([
           "organization_fund_created",
@@ -288,11 +292,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const updatedNotes = audits
           .filter((a) => a.action === "organization_fund_updated")
-          .map(
-            (a) =>
-              (a.details as { after?: { public_note?: string } }).after
-                ?.public_note,
-          )
+          .map((a) => readText(readColumn(a.details, "after", "public_note")))
           .sort();
 
         expect(updatedNotes).toEqual([
@@ -309,7 +309,11 @@ describe.skipIf(!ADMIN_URL)(
             [fundId, fx.A.otherEntity],
           );
         } catch (error) {
-          entityChangeCode = (error as { code?: string }).code ?? "";
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          entityChangeCode = readText(error.code ?? "");
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT entity_lock");
         }
@@ -322,7 +326,11 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await db.query("DELETE FROM public.funds WHERE id = $1", [fundId]);
         } catch (error) {
-          deleteHistoryCode = (error as { code?: string }).code ?? "";
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          deleteHistoryCode = readText(error.code ?? "");
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT delete_history");
         }
@@ -534,7 +542,18 @@ describe.skipIf(!ADMIN_URL)(
               params,
             );
           } catch (error) {
-            err = error as { code?: string; message?: string; hint?: string };
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            err = {
+              code: error.code === undefined ? undefined : readText(error.code),
+              message:
+                error.message === undefined
+                  ? undefined
+                  : readText(error.message),
+              hint: error.hint === undefined ? undefined : readText(error.hint),
+            };
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT a4_probe");
             await role(db, null);

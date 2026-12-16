@@ -1,6 +1,7 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -14,7 +15,10 @@ import {
 } from "./wp8a-rest2a-harness";
 import { readInteger, readRow, readText } from "./postgres-result";
 
-const MIGRATIONS = join(__dirname, "../../../../supabase/migrations");
+const MIGRATIONS = path.join(
+  import.meta.dirname,
+  "../../../../supabase/migrations",
+);
 
 function gateStatements() {
   const name = readdirSync(MIGRATIONS).find((f) =>
@@ -25,7 +29,7 @@ function gateStatements() {
     throw new Error("the tenant NOT NULL migration is missing");
   }
 
-  const text = readFileSync(join(MIGRATIONS, name), "utf-8");
+  const text = readFileSync(path.join(MIGRATIONS, name), "utf-8");
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
 
@@ -167,7 +171,13 @@ describe.skipIf(!ADMIN_URL)(
         const detail = await db
           .query(gateStatements())
           .then(() => null)
-          .catch((error: { detail?: string }) => error.detail ?? null);
+          .catch((error: unknown) => {
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            return error.detail ?? null;
+          });
 
         await db.query("ROLLBACK TO SAVEPOINT gate_detail");
         expect(detail).toBe(

@@ -1,3 +1,8 @@
+import {
+  readBoolean,
+  readColumn,
+  readText,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -133,6 +138,10 @@ const PROFILES = [
 
 type UseKey = PostKey | (typeof RELEASES)[number] | (typeof PROFILES)[number];
 
+function isPostKey(key: string): key is PostKey {
+  return Object.hasOwn(POSTS, key);
+}
+
 const POST_KEYS = Object.keys(POSTS) as PostKey[];
 const ALL_KEYS: UseKey[] = [...RELEASES, ...POST_KEYS, ...PROFILES];
 
@@ -151,11 +160,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const asset = Object.fromEntries(
       ALL_KEYS.map((key) => [key, randomUUID()]),
-    ) as Record<UseKey, string>;
+    );
 
     const post = Object.fromEntries(
       POST_KEYS.map((key) => [key, randomUUID()]),
-    ) as Record<PostKey, string>;
+    );
 
     const webStudioEditor = who(id, "U_finance", "m_finance", "TA");
     const reviewer = who(id, "UST", "mST", "TA");
@@ -328,25 +337,25 @@ describe.skipIf(!ADMIN_URL)(
 
     const flag = async (caller: Who | null, sql: string) => {
       const r = caller
-        ? await queryAs("authenticated", caller as never, sql)
+        ? await queryAs("authenticated", caller, sql)
         : await queryAs("anon", {}, sql);
 
       expect(r.code, `${sql}: ${r.message}`).toBeNull();
 
-      return r.rows[0]!.v as boolean;
+      return readBoolean(readColumn(r.rows[0], "v"));
     };
 
     const publiclyAdmitted = (key: UseKey) =>
       flag(
         null,
-        `select exists(select 1 from public.admit_public_media(${lit(host)}, ${lit(asset[key])}::uuid)) as v`,
+        `select exists(select 1 from public.admit_public_media(${lit(host)}, ${lit(readText(asset[key]))}::uuid)) as v`,
       );
 
     const deleteRefusedAsLive = async (key: UseKey) => {
       const r = await queryAs(
         "authenticated",
-        webStudioEditor as never,
-        `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset[key])})`,
+        webStudioEditor,
+        `select public.delete_media_asset(${lit(id.TA)}, ${lit(readText(asset[key]))})`,
       );
 
       if (r.code === "55006") {
@@ -361,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
     const liveForSignedIn = (key: PostKey) =>
       flag(
         reviewer,
-        `select authz.media_use_is_live(${lit(id.TA)}, ${lit(post[key])}, ${POSTS[key].useVersion}) as v`,
+        `select authz.media_use_is_live(${lit(id.TA)}, ${lit(readText(post[key]))}, ${POSTS[key].useVersion}) as v`,
       );
 
     it("admits publicly only what deletion keeps as live, deletion and the signed-in read differ only on a withheld worker, and the public read matches deletion for every release and profile use on the Site", async () => {
@@ -386,9 +395,9 @@ describe.skipIf(!ADMIN_URL)(
           disagreements.push(`${key}: public read admits, deletion allows`);
         }
 
-        if (key in POSTS) {
-          const state = POSTS[key as PostKey];
-          const p3 = await liveForSignedIn(key as PostKey);
+        if (isPostKey(key)) {
+          const state = POSTS[key];
+          const p3 = await liveForSignedIn(key);
 
           if (p3) {
             signedIn.push(key);
@@ -434,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("gives a signed-in caller the same partners-only answer from the posts policy, the image helper and the commenter-name helper (staff without updates.review are left out: the policy's staff read has no counterpart in the audience)", async () => {
-      const callers: Record<string, { as: Who; everyState: boolean }> = {
+      const callers = {
         follower: { as: who(id, "UDA", "mDA", "TA"), everyState: true },
         pendingFollower: { as: who(id, "UDC", "mDC", "TA"), everyState: true },
         nonFollower: { as: who(id, "UD2", "mD2", "TA"), everyState: true },
@@ -471,17 +480,17 @@ describe.skipIf(!ADMIN_URL)(
 
           const policy = await flag(
             caller.as,
-            `select exists(select 1 from public.posts where id = ${lit(post[key])}) as v`,
+            `select exists(select 1 from public.posts where id = ${lit(readText(post[key]))}) as v`,
           );
 
           const image = await flag(
             caller.as,
-            `select exists(select 1 from authz.media_asset_candidates(${lit(asset[key])}) where post_id = ${lit(post[key])}) as v`,
+            `select exists(select 1 from authz.media_asset_candidates(${lit(readText(asset[key]))}) where post_id = ${lit(readText(post[key]))}) as v`,
           );
 
           const names = await flag(
             caller.as,
-            `select exists(select 1 from authz.post_comment_author_names(${lit(post[key])})) as v`,
+            `select exists(select 1 from authz.post_comment_author_names(${lit(readText(post[key]))})) as v`,
           );
 
           if (policy) {

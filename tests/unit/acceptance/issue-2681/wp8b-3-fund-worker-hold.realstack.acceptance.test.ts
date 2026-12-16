@@ -192,10 +192,13 @@ describe.skipIf(!ADMIN_URL)(
           review_reason: "held",
         });
 
+        const heldMessage: unknown =
+          expect.stringContaining("staged_gift_held");
+
         await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
-          message: expect.stringContaining("staged_gift_held"),
+          message: heldMessage,
         });
         await expect(postedOf(id)).resolves.toEqual([]);
       }));

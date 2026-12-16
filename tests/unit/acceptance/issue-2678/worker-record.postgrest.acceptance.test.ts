@@ -1,3 +1,5 @@
+import type { Database } from "@asym/database/types";
+import type { WorkersRpcClient } from "../../../../packages/api/src/admin/workers/contract";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -14,7 +16,14 @@ import {
 
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
-import { downSql, migration } from "./harness";
+import {
+  downSql,
+  migration,
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
 import {
   absent,
   anon,
@@ -44,7 +53,7 @@ import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getDonorPortal } from "../../../../packages/api/src/donor-portal";
 import * as partners from "../../../../packages/api/src/missionary-portal/donors";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
-import type { PostCommentView } from "../../../../packages/api/src/posts/comments";
+
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 
@@ -60,6 +69,7 @@ import {
   readRowId,
   readRows,
   readText,
+  readRequiredRow,
 } from "../../../fixtures/pg-results";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
@@ -158,7 +168,7 @@ function request(
 const seen: unknown[] = [];
 
 async function answer(response: Response, status: number) {
-  const body = (await response.json()) as Record<string, unknown>;
+  const body = readResponse(await response.json());
   expect(response.status, JSON.stringify(body)).toBe(status);
   expect(response.headers.get("cache-control")).toBe("no-store");
 
@@ -174,6 +184,14 @@ const params = (assignmentId: string) => ({
   params: Promise.resolve({ assignmentId }),
 });
 
+function giftWorkerName(donations: unknown) {
+  const gift = readResponseRows(donations ?? []).find((d) => d.id === id.gD);
+
+  return gift === undefined
+    ? undefined
+    : readResponse(gift.missionary).worker_public_name;
+}
+
 async function directory(who: Person) {
   const { GET } = await routes.list();
 
@@ -185,8 +203,8 @@ async function directory(who: Person) {
   seen.push(body);
 
   return Object.fromEntries(
-    (body.workers as Record<string, unknown>[]).map((w) => [
-      w.assignmentId as string,
+    readResponseRows(body.workers).map((w) => [
+      readResponseText(w, "assignmentId"),
       w,
     ]),
   );
@@ -253,7 +271,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const parties = async () =>
       (
-        await db.query(
+        await db.query<{
+          id: string;
+          security_level: string | null;
+          security_level_source: string | null;
+          public_alias: string | null;
+          do_not_publish: boolean;
+        }>(
           "select id, security_level, security_level_source, public_alias, do_not_publish from public.parties where tenant_id = any($1::uuid[]) order by id",
           [[TA, TB]],
         )
@@ -261,11 +285,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const reveals = async (party: string) =>
       (
-        await db.query(
+        await db.query<{ details: unknown }>(
           "select details from public.audit_logs where action = 'worker_identity_revealed' and resource_id = $1",
           [party],
         )
-      ).rows as { details: Record<string, unknown> }[];
+      ).rows;
 
     beforeAll(async () => {
       db = await provisionWorkerRecordStack();
@@ -396,7 +420,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       const k = await answer(await record(who, id.wK), 200);
-      expect((k.worker as Record<string, unknown>).hasLegalIdentity).toBeNull();
+      expect(readResponse(k.worker).hasLegalIdentity).toBeNull();
       await expect(count(who)).resolves.toBeTypeOf("number");
       const state = await parties();
       const revealedBefore = (await reveals(id.pK)).length;
@@ -556,12 +580,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const forbidden = ["Profile Rowan", "Party Rowan", "Donor Rowan"];
       as("D");
 
-      const feedBefore = (await (
-        await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
-      ).json()) as { posts?: Record<string, unknown>[] };
+      const feedBefore = readResponse(
+        await (
+          await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
+        ).json(),
+      );
 
       expect(
-        (feedBefore.posts ?? []).some((p) => p.id === id.postR),
+        readResponseRows(feedBefore.posts ?? []).some((p) => p.id === id.postR),
         "the update is in the feed before the restriction",
       ).toBe(true);
 
@@ -572,19 +598,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(before.status).toBe(200);
 
-      const commentsBefore = (await before.json()) as {
-        comments: PostCommentView[];
-      };
+      const commentsBefore = readResponse(await before.json());
+      const priorComments = readResponseRows(commentsBefore.comments);
 
       expect(
-        commentsBefore.comments.map((c) => c.content).sort(),
+        priorComments.map((c) => readResponseText(c, "content")).sort(),
         "both seeded comments are read before the restriction",
       ).toEqual(["r2b1 D", "r2b1 R"]);
 
-      for (const comment of commentsBefore.comments) {
+      for (const comment of priorComments) {
         expect(comment).not.toHaveProperty("user_id");
-        expect(comment.user.id).toBeNull();
-        expect(comment.user.first_name).toMatch(/\S/);
+        expect(readResponse(comment.user).id).toBeNull();
+        expect(readResponse(comment.user).first_name).toMatch(/\S/);
       }
 
       absent(commentsBefore, [user.D, user.R]);
@@ -606,9 +631,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       as("D");
 
-      const portal = (await (
+      const portal: unknown = await (
         await getDonorPortal(request("D", "GET", "/api/donor-portal"))
-      ).json()) as Record<string, unknown>;
+      ).json();
 
       expect(JSON.stringify(portal)).toContain("Wren");
       absent(portal, forbidden);
@@ -617,13 +642,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         request("D", "GET", `/api/posts?id=${id.postR}`),
       );
 
-      const feedBody = (await feed.json()) as {
-        posts?: Record<string, unknown>[];
-      };
+      const feedBody = readResponse(await feed.json());
 
       expect(feed.status, JSON.stringify(feedBody)).toBe(200);
       expect(
-        (feedBody.posts ?? []).find((p) => p.id === id.postR),
+        readResponseRows(feedBody.posts ?? []).find((p) => p.id === id.postR),
       ).toBeUndefined();
       absent(feedBody, forbidden);
 
@@ -632,7 +655,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         { params: Promise.resolve({ postId: id.postR }) },
       );
 
-      const commentsBody = await comments.json();
+      const commentsBody: unknown = await comments.json();
       expect(comments.status, JSON.stringify(commentsBody)).toBe(404);
       expect(commentsBody).toEqual({ error: "Post not found" });
       absent(commentsBody, forbidden);
@@ -641,28 +664,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         request("D", "GET", "/api/donations"),
       );
 
-      const donationsBody = (await donations.json()) as {
-        donations?: {
-          id: string;
-          missionary: { worker_public_name: string | null };
-        }[];
-      };
+      const donationsBody = readResponse(await donations.json());
 
       expect(donations.status, JSON.stringify(donationsBody)).toBe(200);
-      expect(
-        (donationsBody.donations ?? []).find((d) => d.id === id.gD)?.missionary
-          .worker_public_name,
-      ).toBe("Wren");
+      expect(giftWorkerName(donationsBody.donations)).toBe("Wren");
       absent(donationsBody, forbidden);
 
       as("C");
 
-      const partnersBody = (await (
-        await partners.GET(request("C", "GET", "/api/missionary/donors"))
-      ).json()) as { donors?: Record<string, unknown>[] };
+      const partnersBody = readResponse(
+        await (
+          await partners.GET(request("C", "GET", "/api/missionary/donors"))
+        ).json(),
+      );
 
       expect(
-        (partnersBody.donors ?? []).find((d) => d.id === id.dR),
+        readResponseRows(partnersBody.donors ?? []).find((d) => d.id === id.dR),
       ).toMatchObject({ name: "Anonymous partner", is_anonymous: true });
       absent(partnersBody, forbidden);
     });
@@ -677,26 +694,33 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const publicName = async () => {
         as("D");
 
-        const donations = (await (
-          await getDonations(request("D", "GET", "/api/donations"))
-        ).json()) as {
-          donations?: {
-            id: string;
-            missionary: { worker_public_name: string | null };
-          }[];
-        };
+        const donations = readResponse(
+          await (
+            await getDonations(request("D", "GET", "/api/donations"))
+          ).json(),
+        );
 
-        const feed = (await (
-          await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
-        ).json()) as { posts?: Record<string, unknown>[] };
+        const feed = readResponse(
+          await (
+            await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
+          ).json(),
+        );
 
         absent([donations, feed], forbidden);
-        const post = (feed.posts ?? []).find((p) => p.id === id.postR);
+
+        const post = readResponseRows(feed.posts ?? []).find(
+          (p) => p.id === id.postR,
+        );
 
         return [
-          (donations.donations ?? []).find((d) => d.id === id.gD)?.missionary
-            .worker_public_name,
-          post && postAuthorName(post as never),
+          giftWorkerName(donations.donations),
+          post &&
+            postAuthorName({
+              post_author_public_name:
+                post.post_author_public_name === null
+                  ? null
+                  : readResponseText(post, "post_author_public_name"),
+            }),
         ];
       };
 
@@ -884,22 +908,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("B1 (bot round): worker_records, as granted, accepts the directory's ordered and ranged pages through PostgREST; in pages of two it gives the organization's workers, each once, as one unpaged read does", async () => {
-      const client = createClient(url!, anon!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: {
-          headers: {
-            Authorization: `Bearer ${token.A}`,
-            "x-asym-tenant": TA,
-            "x-asym-assignment": id.mA,
+      const client = createClient<Database>(
+        fixtureSetting(url),
+        fixtureSetting(anon),
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.A}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": id.mA,
+            },
           },
         },
-      });
+      );
 
       const ranges: [number, number][] = [];
       const workers = rpcClient(client);
 
-      const paged = {
-        rpc: (fn: string, args: Record<string, unknown>) => {
+      const paged: WorkersRpcClient = {
+        rpc: (fn, args) => {
           const query = client.rpc(fn, args);
           const range = query.range.bind(query);
 
@@ -946,13 +974,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const workers = async () =>
         (
-          await db.query(
+          await db.query<{ workers: number; parties: number; audits: number }>(
             `select (select count(*) from public.missionaries where tenant_id = $1)::int as workers,
                     (select count(*) from public.parties where tenant_id = $1)::int as parties,
                     (select count(*) from public.audit_logs where tenant_id = $1)::int as audits`,
             [TA],
           )
-        ).rows[0] as Record<string, number>;
+        ).rows[0];
 
       const before = await workers();
 
@@ -1010,12 +1038,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     async function invited(assignmentId: string, email: string) {
       const response = await invite(assignmentId, email);
-      const body = (await response.json()) as Record<string, unknown>;
+      const body = readResponse(await response.json());
       expect(response.status, JSON.stringify(body)).toBe(201);
       expect(body.delivery, "the invitation is mailed").toBe("mailed");
       const sent = mailed.filter((one) => one.email === email);
       expect(sent, "one invitation mailed to the address").toHaveLength(1);
-      const { selector, verifier } = sent[0]!.invitation;
+      const { selector, verifier } = readRequiredRow(sent[0]).invitation;
 
       return { body, link: { selector, verifier } };
     }
@@ -1043,7 +1071,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     async function ties(party: string, login: string) {
       const rows = async (text: string, values: unknown[]) =>
-        (await db.query(text, values)).rows;
+        readRows((await db.query(text, values)).rows);
 
       return {
         invitations: (
@@ -1052,7 +1080,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [TA, party],
           )
         )
-          .map((r) => r.status as string)
+          .map((r) => readText(r.status))
           .sort(),
         worker: await rows(
           "select (select case when count(*) = 1 then (array_agg(al.user_id))[1] end from public.account_links al where al.tenant_id = m.tenant_id and al.party_id = m.party_id) as login from public.missionaries m where m.tenant_id = $1 and m.party_id = $2",
@@ -1067,7 +1095,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "select role::text from authz.memberships where tenant_id = $1 and user_id = $2 order by role",
             [TA, login],
           )
-        ).map((r) => r.role as string),
+        ).map((r) => readText(r.role)),
       };
     }
 
@@ -1096,7 +1124,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         const refused = await invite(w.worker, email);
         expect(refused.status).toBe(403);
-        expect.soft((await refused.json()).code).toBe("FRESH_PROOF_REQUIRED");
+        expect
+          .soft(readResponse(await refused.json()).code)
+          .toBe("FRESH_PROOF_REQUIRED");
         expect.soft(refused.headers.get("x-asym-fresh-proof")).toBe("required");
         expect.soft(refused.headers.get("cache-control")).toContain("no-store");
         await expect(issued()).resolves.toBe(0);
@@ -1112,7 +1142,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const w = await newWorker("Worker Ibis");
       const email = `r2b1-ibis-${randomUUID()}@example.test`;
       const response = await invite(w.worker, email);
-      const body = (await response.json()) as Record<string, unknown>;
+      const body = readResponse(await response.json());
       expect(response.status, JSON.stringify(body)).toBe(201);
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("referrer-policy")).toBe("no-referrer");
@@ -1164,7 +1194,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const one = await invited(w.worker, first.email);
       const two = await invited(w.worker, second.email);
       const accepted = await accept(first.bearer, one.link);
-      const acceptedBody = (await accepted.json()) as Record<string, unknown>;
+      const acceptedBody = readResponse(await accepted.json());
       expect(accepted.status, JSON.stringify(acceptedBody)).toBe(200);
       expect(acceptedBody).toMatchObject({
         user_id: first.userId,
@@ -1281,7 +1311,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           relforcerowsecurity: true,
           policies: ["{tenant_guard}"],
         });
-        const changed = await db.query(statement!);
+        const changed = await db.query(readText(statement));
         expect(changed.rowCount).toBeGreaterThanOrEqual(1);
         await expect(status()).resolves.toEqual(["revoked"]);
       } finally {

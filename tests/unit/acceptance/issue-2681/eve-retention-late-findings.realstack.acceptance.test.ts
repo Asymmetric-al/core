@@ -24,7 +24,13 @@ import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { readBoolean, readInteger, readRow } from "./postgres-result";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -69,7 +75,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.error).toBeNull();
 
-      return answer.rows[0]?.res as Record<string, unknown>;
+      return readRow(answer.rows[0]?.res);
     };
 
     const enqueueOf = (findingId: string, seed: string) =>
@@ -191,21 +197,24 @@ describe.skipIf(!ADMIN_URL)(
       artifacts: string[],
       storage: ReturnType<typeof storageDouble>,
     ) => {
-      const service = serviceClient(ADMIN_URL);
+      const client = serviceClient(ADMIN_URL);
 
       return expireEveReplayArtifacts({
         limit: 10,
         supabaseAdmin: {
-          ...service,
-          rpc: async (name: string, params?: Record<string, unknown>) => {
-            const answer = await service.rpc(name, params);
+          ...client,
+          rpc: async (
+            name: string,
+            params?: Parameters<typeof client.rpc>[1],
+          ) => {
+            const answer = await client.rpc(name, params);
 
             return name === "expired_eve_replay_artifacts" &&
               Array.isArray(answer.data)
               ? {
                   ...answer,
-                  data: (answer.data as { id: string }[]).filter((row) =>
-                    artifacts.includes(row.id),
+                  data: readRows(answer.data).filter((row) =>
+                    artifacts.includes(readText(row.id)),
                   ),
                 }
               : answer;
@@ -361,7 +370,9 @@ describe.skipIf(!ADMIN_URL)(
       });
       const held = await legalHold("artifact", artifact);
       expect(held).toMatchObject({ ok: true });
-      expect(held.rows[0]?.r).toMatchObject({ holdId: expect.any(String) });
+      const holdId: unknown = expect.any(String);
+
+      expect(held.rows[0]?.r).toMatchObject({ holdId });
     });
 
     it.each(["run_summary", "category"] as const)(
@@ -445,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.error).toBeNull();
 
-        return answer.rows[0]?.res as Record<string, unknown>;
+        return readRow(answer.rows[0]?.res);
       };
 
       const startIs = async (start: string | null) =>
@@ -461,10 +472,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       const first = await claim(artifact);
+      const startTime: unknown = expect.any(String);
+
       expect(first).toMatchObject({
         tenant_id: a.tenant,
         claimed: true,
-        deletion_started_at: expect.any(String),
+        deletion_started_at: startTime,
       });
       const firstStart = String(first.deletion_started_at);
       await expect(startIs(firstStart)).resolves.toBe(true);
@@ -520,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.error).toBeNull();
 
-        return answer.rows[0]?.res as Record<string, unknown>;
+        return readRow(answer.rows[0]?.res);
       };
 
       const kept = await replayArtifact(db, a);
@@ -673,13 +686,16 @@ describe.skipIf(!ADMIN_URL)(
             name,
             waited: false,
           });
-          expect(
-            (answer as { error: unknown; rows: { res: unknown }[] }).error,
-          ).toBeNull();
-          expect(
-            (answer as { error: unknown; rows: { res: unknown }[] }).rows[0]
-              ?.res,
-          ).toMatchObject({ tenant_id: a.tenant, finding_id: foundA.finding });
+
+          if (answer === "waited") {
+            throw new Error("Unexpected wait");
+          }
+
+          expect(answer.error).toBeNull();
+          expect(answer.rows[0]?.res).toMatchObject({
+            tenant_id: a.tenant,
+            finding_id: foundA.finding,
+          });
         }
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);

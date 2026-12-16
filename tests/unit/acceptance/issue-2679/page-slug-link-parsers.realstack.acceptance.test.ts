@@ -57,7 +57,7 @@ describe.skipIf(!ADMIN_URL)(
       await s?.cleanup();
     }, 120_000);
 
-    const asA = (extra: Record<string, unknown> = {}) => ({
+    const asA = <T extends object>(extra: T) => ({
       overrideAccess: false,
       user: editor,
       ...extra,

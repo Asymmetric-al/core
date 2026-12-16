@@ -1,3 +1,4 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -5,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { CORE_LINK_CASES } from "./core-link-cases";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -17,7 +19,11 @@ import {
   createProviderSession,
   fixtureSessionId,
 } from "../shared/provider-session";
-import { readColumn } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -38,7 +44,7 @@ type Outcome = {
   code: string | null;
   hint: string | null;
   message: string;
-  row: Record<string, unknown> | undefined;
+  row: { res?: JsonBodyObject | null; hold?: string | null } | undefined;
 };
 
 type PageInput = {
@@ -47,7 +53,7 @@ type PageInput = {
   kind?: "standard" | "missionary" | "project";
   missionary?: string | null;
   fund?: string | null;
-  body?: Record<string, unknown>;
+  body?: JsonBodyObject;
   paths?: string[];
   workers?: string[];
   funds?: string[];
@@ -55,7 +61,7 @@ type PageInput = {
 
 type NavInput = {
   doc?: string;
-  body: Record<string, unknown>;
+  body: JsonBodyObject;
   paths?: string[];
   workers?: string[];
   funds?: string[];
@@ -121,10 +127,7 @@ const FULFIL_SQL = `select public.fulfil_site_publish(
   p_navigation_referenced_page_paths => $15::text[]
 ) as res`;
 
-function pageBody(
-  slug: string,
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+function pageBody(slug: string, extra: JsonBodyObject = {}) {
   return {
     schemaVersion: 1,
     family: "standard",
@@ -149,7 +152,7 @@ function navBody(items: { label: string; href: string }[]) {
   };
 }
 
-function richText(children: Record<string, unknown>[]) {
+function richText(children: JsonBodyObject[]) {
   return {
     blockType: "rich-text",
     heading: "Stories",
@@ -177,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
     const admin = who(id, "US", "mS", "TA");
 
     const fail = (error: unknown): Outcome => {
-      const err = error as { code?: string; hint?: string; message?: string };
+      const err = pgError(error);
 
       return {
         ok: false,
@@ -196,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await client.query("begin");
-      const user = id[person.sub as keyof Ids];
+      const user = id[person.sub];
 
       const sessionId = await fixtureSessionId(
         client,
@@ -227,14 +230,17 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[],
     ): Promise<Outcome> => {
       try {
-        const res = await client.query(sql, params);
+        const res = await client.query<{
+          res?: JsonBodyObject | null;
+          hold?: string | null;
+        }>(sql, params);
 
         return {
           ok: true,
           code: null,
           hint: null,
           message: "",
-          row: res.rows[0] as Record<string, unknown> | undefined,
+          row: res.rows[0],
         };
       } catch (error) {
         return fail(error);
@@ -258,8 +264,7 @@ describe.skipIf(!ADMIN_URL)(
       return await finish(client, await attempt(client, sql, params));
     };
 
-    const resOf = (outcome: Outcome) =>
-      (outcome.row?.res ?? {}) as Record<string, unknown>;
+    const resOf = (outcome: Outcome) => outcome.row?.res ?? {};
 
     const request = async (input: PublishInput): Promise<Requested> => {
       const page = input.page;
@@ -294,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         outcome,
-        intentId: outcome.ok ? String(resOf(outcome).intent_id) : null,
+        intentId: outcome.ok ? readText(resOf(outcome).intent_id) : null,
         pageDoc,
         pageVersion,
         navDoc,
@@ -339,23 +344,22 @@ describe.skipIf(!ADMIN_URL)(
       return { ...req, stage: "fulfil" as const, result };
     };
 
+    const readReleaseId = (value: unknown) =>
+      value === undefined || value === null ? null : readText(value);
+
     const published = async (input: PublishInput) => {
       const res = await publish(input);
       expect(res.result.ok, `${res.stage}: ${res.result.message}`).toBe(true);
 
       return {
-        pageDoc: res.pageDoc!,
-        navDoc: res.navDoc!,
-        pageReleaseId: (resOf(res.result).page_release_id ?? null) as
-          | string
-          | null,
-        navReleaseId: (resOf(res.result).navigation_release_id ?? null) as
-          | string
-          | null,
+        pageDoc: res.pageDoc,
+        navDoc: res.navDoc,
+        pageReleaseId: readReleaseId(resOf(res.result).page_release_id),
+        navReleaseId: readReleaseId(resOf(res.result).navigation_release_id),
       };
     };
 
-    const headOf = async (docId: string) =>
+    const headOf = async (docId: string | null) =>
       (
         await db.query<{
           status: string;
@@ -369,7 +373,8 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    const statusOf = async (docId: string) => (await headOf(docId))?.status;
+    const statusOf = async (docId: string | null) =>
+      (await headOf(docId))?.status;
 
     const newSite = async (label: string) => {
       const site = randomUUID();
@@ -480,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (Number(r.rows[0]?.n ?? 0) > 0) {
+        if ((r.rows[0]?.n ?? 0) > 0) {
           return "blocked";
         }
 
@@ -514,7 +519,9 @@ describe.skipIf(!ADMIN_URL)(
 
     const word = () =>
       Array.from({ length: 7 }, (_, index) => {
-        const letter = String.fromCharCode(97 + Math.floor(Math.random() * 26));
+        const letter = String.fromCodePoint(
+          97 + Math.floor(Math.random() * 26),
+        );
 
         return index === 0 ? letter.toUpperCase() : letter;
       }).join("");
@@ -609,7 +616,12 @@ describe.skipIf(!ADMIN_URL)(
       const out = await runAs(admin, INVITE_SQL, [id.TA, email, party]);
       expect(out.ok, out.message).toBe(true);
 
-      return resOf(out) as { selector: string; verifier: string };
+      const result = resOf(out);
+
+      return {
+        selector: readText(result.selector),
+        verifier: readText(result.verifier),
+      };
     };
 
     beforeAll(async () => {
@@ -820,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      const page = (prefix: string, children: Record<string, unknown>[]) => {
+      const page = (prefix: string, children: JsonBodyObject[]) => {
         const slug = `${prefix}-${randomUUID().slice(0, 8)}`;
 
         return { slug, body: pageBody(slug, { blocks: [richText(children)] }) };
@@ -900,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.message).toMatch(/page summary/);
           expect(outcome.message).not.toMatch(/tamsin|rook|corin|hale/i);
         });
-        await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
+        await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
       });
 
       it("the publish commits first: the rename waits for it and withdraws the head before it commits (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
@@ -946,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
           await sessB.query("commit");
         });
 
-        const head = await headOf(req.pageDoc!);
+        const head = await headOf(req.pageDoc);
         expect(head?.status).toBe("withdrawn");
         expect(head?.withdrawal_cause).toBe("worker_restriction");
       });
@@ -1017,7 +1029,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       });
 
-      const linkTo = (prefix: string, target: string) => {
+      const linkPage = (prefix: string, target: string) => {
         const slug = `${prefix}-${randomUUID().slice(0, 8)}`;
 
         return {
@@ -1039,19 +1051,19 @@ describe.skipIf(!ADMIN_URL)(
 
       const stale = await published({
         site,
-        page: linkTo("i5b-stale", oldPath),
+        page: linkPage("i5b-stale", oldPath),
       });
 
       await published({ site, page: kellPage(newPath) });
 
       const before = await published({
         site,
-        page: linkTo("i5b-before", newPath),
+        page: linkPage("i5b-before", newPath),
       });
 
       const later = await published({
         site,
-        page: linkTo("i5b-later", laterPath),
+        page: linkPage("i5b-later", laterPath),
       });
 
       const otherDoc = randomUUID();
@@ -1195,7 +1207,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.ok, "the resumed publish must be refused").toBe(false);
         expect(outcome.hint).toBe("intent_expired");
       });
-      await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
+      await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
     }, 90_000);
 
     it("item 9: the release text extractor is SECURITY INVOKER and extracts through the publishing role", async () => {
@@ -1400,7 +1412,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, c.href],
           );
 
-          const row = res.rows[0]!;
+          const row = readRequiredRow(res.rows[0]);
           expect(
             {
               href: c.href,
@@ -1489,8 +1501,8 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(secondOutcome.hint).toBe("worker_listed_restricted");
           });
-          const firstDoc = first.pageDoc ?? first.navDoc!;
-          const secondDoc = second.pageDoc ?? second.navDoc!;
+          const firstDoc = first.pageDoc ?? first.navDoc;
+          const secondDoc = second.pageDoc ?? second.navDoc;
           await expect(statusOf(firstDoc)).resolves.toBe("live");
           await expect(statusOf(secondDoc)).resolves.toBeUndefined();
         },
@@ -1542,7 +1554,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(pair.result.ok, `${pair.stage}: ${pair.result.message}`).toBe(
         true,
       );
-      await expect(statusOf(pair.pageDoc!)).resolves.toBe("live");
+      await expect(statusOf(pair.pageDoc)).resolves.toBe("live");
       const newMenuRelease = resOf(pair.result).navigation_release_id;
       expect(newMenuRelease).toBeTruthy();
       expect(newMenuRelease).not.toBe(oldMenu.navReleaseId);
@@ -1563,7 +1575,7 @@ describe.skipIf(!ADMIN_URL)(
         site,
         reach: "link_only",
         page: {
-          doc: pair.pageDoc!,
+          doc: readText(pair.pageDoc),
           slug,
           kind: "missionary",
           missionary: moss.worker,
@@ -1646,7 +1658,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(fulfilled.ok, href).toBe(false);
           expect(fulfilled.hint, href).toBe("link_unreadable");
           expect(fulfilled.message, href).toContain(href);
-          await expect(statusOf(clean.pageDoc!)).resolves.toBeUndefined();
+          await expect(statusOf(clean.pageDoc)).resolves.toBeUndefined();
 
           const cleanMenu = await request({
             site,
@@ -1670,7 +1682,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(menuFulfilled.ok, href).toBe(false);
           expect(menuFulfilled.hint, href).toBe("link_unreadable");
           expect(menuFulfilled.message, href).toContain(href);
-          await expect(statusOf(cleanMenu.navDoc!)).resolves.toBeUndefined();
+          await expect(statusOf(cleanMenu.navDoc)).resolves.toBeUndefined();
         }
       });
 
@@ -1694,8 +1706,8 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           docs.push(
-            [`page ${href}`, page.pageDoc],
-            [`menu ${href}`, menu.navDoc],
+            [`page ${href}`, readText(page.pageDoc)],
+            [`menu ${href}`, readText(menu.navDoc)],
           );
         }
 
@@ -1799,7 +1811,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.ok, outcome.message).toBe(true);
           });
 
-          const head = await headOf(req.pageDoc!);
+          const head = await headOf(req.pageDoc);
           expect(head?.status).toBe("withdrawn");
           expect(head?.withdrawal_cause).toBe("worker_restriction");
         },
@@ -1846,7 +1858,7 @@ describe.skipIf(!ADMIN_URL)(
             first.toLowerCase(),
           );
         });
-        await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
+        await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
       });
     });
 
@@ -1903,7 +1915,7 @@ describe.skipIf(!ADMIN_URL)(
           const accepted = await finish(sessA, await accept.promise);
           expect(accepted.ok, accepted.message).toBe(true);
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
 
       it("the acceptance commits first: the rename waits for it, finds the new link and withdraws the page", async () => {
@@ -1928,7 +1940,7 @@ describe.skipIf(!ADMIN_URL)(
           await renaming.promise;
           await sessB.query("commit");
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
 
       it("the rename commits first: a claim of the worker's Party waits for it, reads the new name and withdraws the page", async () => {
@@ -1968,7 +1980,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(redeemed.ok, redeemed.message).toBe(true);
           expect(resOf(redeemed).status).not.toBe("refused");
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
     });
 
@@ -2073,7 +2085,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(res.result.ok, `${item.label}: ${res.result.message}`).toBe(
             true,
           );
-          docs.push([item.label, (res.pageDoc ?? res.navDoc)!]);
+          docs.push([item.label, readText(res.pageDoc ?? res.navDoc)]);
         }
 
         await restrict(first.party);
@@ -2146,8 +2158,8 @@ describe.skipIf(!ADMIN_URL)(
         const secondOutcome = await finish(sessB, await second.promise);
         expect(secondOutcome.ok, secondOutcome.message).toBe(true);
       });
-      await expect(statusOf(firstReq.pageDoc!)).resolves.toBe("live");
-      await expect(statusOf(secondReq.pageDoc!)).resolves.toBe("live");
+      await expect(statusOf(firstReq.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(secondReq.pageDoc)).resolves.toBe("live");
     });
 
     it("fix round item 10: a list change that judged a head before a manual withdrawal of it committed leaves that withdrawal as it is", async () => {

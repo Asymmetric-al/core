@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import {
@@ -44,7 +44,13 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import type { Side } from "./wp8a-rest1-harness";
-import { readCommand, readRow, readRowId, readRows } from "./postgres-result";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -324,12 +330,14 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL ROLE tenant_guard");
           await db.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          const replay = (
-            await db.query(
-              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-              [event.id],
-            )
-          ).rows[0].r;
+          const replay = readCommand(
+            (
+              await db.query(
+                "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+                [event.id],
+              )
+            ).rows[0],
+          );
 
           await role(db, null);
           expect(replay).toMatchObject({
@@ -348,8 +356,9 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, intake.donationId, paymentIntent());
           await ageIntake(db, intake.donationId, 8);
 
-          const op = (await sweep(intake.donationId))
-            .cancel_operation_id as string;
+          const op = readText(
+            (await sweep(intake.donationId)).cancel_operation_id,
+          );
 
           let claimed = await claim(db, op);
           expect(claimed).toMatchObject({
@@ -452,14 +461,17 @@ describe.skipIf(!ADMIN_URL)(
             reason: "no_operation",
           });
           await expect(eventCases(fx.A.tenant)).resolves.toEqual([]);
+
+          const unmatched: unknown = expect.objectContaining({
+            outcome: "unmatched",
+            reason: "no_operation",
+            attempt: 1,
+          });
+
           await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "failed",
             lease_expires_at: null,
-            processing_outcome: expect.objectContaining({
-              outcome: "unmatched",
-              reason: "no_operation",
-              attempt: 1,
-            }),
+            processing_outcome: unmatched,
           });
           await expect(syncLease(db, fx.A)).resolves.toBeNull();
           await expect(claimEvent(db, event.id)).resolves.toMatchObject({
@@ -500,12 +512,14 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
+          const parkedOutcome: unknown = expect.objectContaining({
+            outcome: "parked",
+            attempt: 2,
+          });
+
           expect(row).toMatchObject({
             processing_status: "processed",
-            processing_outcome: expect.objectContaining({
-              outcome: "parked",
-              attempt: 2,
-            }),
+            processing_outcome: parkedOutcome,
           });
           await expect(apply(db, event.id, 2)).resolves.toMatchObject({
             outcome: "parked",
@@ -601,16 +615,17 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          expect(new Set(links.rows.map((r) => r.issue_type))).toEqual(
+          const linkRows = readRows(links.rows);
+          expect(new Set(linkRows.map((r) => r.issue_type))).toEqual(
             new Set(["payment_account_disconnected"]),
           );
           expect(
-            links.rows
+            linkRows
               .filter(
                 (r) =>
                   r.relationship === "provider_request_parked_disconnected",
               )
-              .map((r) => r.record_id)
+              .map((r) => readText(r.record_id))
               .sort(),
           ).toEqual([queuedOp, knownOp].sort());
           await expect(claim(db, queuedOp)).resolves.toMatchObject({
@@ -790,18 +805,19 @@ describe.skipIf(!ADMIN_URL)(
 
           assert.isDefined(name);
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
+          const text = readFileSync(path.join(MIGRATIONS, name), "utf-8");
 
           const preflight = /\nDO \$\$\nBEGIN\n[\s\S]*?\nEND\n\$\$;\n/.exec(
             text,
           )?.[0];
 
           expect(preflight).toBeDefined();
+          assert.isDefined(preflight);
           await role(db, null);
           await db.query(
             "ALTER FUNCTION private.refuse_sealed_truncate() RENAME TO refuse_sealed_truncate_moved",
           );
-          const missing = await attempt(db, preflight!);
+          const missing = await attempt(db, preflight);
           expect([missing.code, missing.message]).toEqual([
             "55000",
             "m1_preflight_sealed_truncate_missing",
@@ -811,7 +827,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await giftIntake(db, fx.A);
           await role(db, null);
-          const present = await attempt(db, preflight!);
+          const present = await attempt(db, preflight);
           expect([present.code, present.message]).toEqual([
             "55000",
             "m1_preflight_line_based_donation_exists",
@@ -850,12 +866,14 @@ describe.skipIf(!ADMIN_URL)(
 
           assert.isDefined(name);
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
+          const text = readFileSync(path.join(MIGRATIONS, name), "utf-8");
 
           const check =
-            /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n    \) NOT VALID/.exec(
+            /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n {4}\) NOT VALID/.exec(
               text,
-            )![1]!;
+            )?.[1];
+
+          assert.isDefined(check);
 
           const backfill =
             /\nALTER TABLE public\.donation_saga_outbox DISABLE TRIGGER donation_saga_outbox_provider_rules;[\s\S]*?ENABLE TRIGGER donation_saga_outbox_provider_rules;\n/.exec(

@@ -4,7 +4,13 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  pgError,
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOn,
+} from "./harness";
 import { readRowId, readRows } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -33,15 +39,17 @@ type Fixture = {
   donorAssignment: string;
 };
 
-const outcome = (call: Promise<unknown>) =>
-  call.then(
-    () => "done",
-    (error) => {
-      const err = error as { code?: string; message?: string };
+async function outcome(call: Promise<unknown>) {
+  try {
+    await call;
 
-      return `${err.code ?? "?"} ${err.message ?? ""}`;
-    },
-  );
+    return "done";
+  } catch (error) {
+    const err = pgError(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
 
 async function signIn(
   client: Client,
@@ -221,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const submission = submitter
           .query(SUBMIT, [f.tenant])
-          .then((r) => r.rows[0].id as string);
+          .then((r) => readRowId(r.rows[0]));
 
         submission.catch(() => undefined);
         await waitsOn(observer, submitterPid, restrictorPid);

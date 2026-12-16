@@ -5,13 +5,20 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
 import {
   checkSql,
   downSql,
   settlesWithoutWaiting,
 } from "../issue-2678/harness";
-import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
+import {
+  readBoolean,
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -46,15 +53,17 @@ type Fixture = {
   ministry: string;
 };
 
-const outcome = (call: Promise<unknown>) =>
-  call.then(
-    () => "done",
-    (error) => {
-      const err = error as { code?: string; message?: string };
+async function outcome(call: Promise<unknown>) {
+  try {
+    await call;
 
-      return `${err.code ?? "?"} ${err.message ?? ""}`;
-    },
-  );
+    return "done";
+  } catch (error) {
+    const err = pgError(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
@@ -80,9 +89,11 @@ async function waitedOn(
     }
 
     if (
-      readColumn(
-        (await observer.query(BLOCKED, [waiter, holder])).rows[0],
-        "blocked",
+      readBoolean(
+        readColumn(
+          (await observer.query(BLOCKED, [waiter, holder])).rows[0],
+          "blocked",
+        ),
       )
     ) {
       return true;
@@ -221,12 +232,12 @@ describe.skipIf(!ADMIN_URL)(
               [f.tenant, f.author],
             );
 
-        expect(inserted.rows[0].ministry_assignment_id).toBe(
+        expect(readColumn(inserted.rows[0], "ministry_assignment_id")).toBe(
           linked ? f.ministry : null,
         );
         await first.connect();
         await second.connect();
-        await run(f, inserted.rows[0].id as string, [first, second, admin]);
+        await run(f, readRowId(inserted.rows[0]), [first, second, admin]);
       } finally {
         await first.end().catch(() => undefined);
         await second.end().catch(() => undefined);
@@ -326,15 +337,13 @@ describe.skipIf(!ADMIN_URL)(
     async function invitation(client: Client, f: Fixture) {
       await signIn(client, f.admin, f.tenant, f.adminAssignment);
 
-      const { rows } = await client.query(INVITE, [
-        f.tenant,
-        `acc2680-key-${f.author}@example.test`,
-        f.party,
-      ]);
+      const { rows } = await client.query<{
+        r: { selector: string; verifier: string };
+      }>(INVITE, [f.tenant, `acc2680-key-${f.author}@example.test`, f.party]);
 
       await client.query("commit");
 
-      return rows[0].r as { selector: string; verifier: string };
+      return readRequiredRow(rows[0]).r;
     }
 
     async function asInvited(client: Client, f: Fixture) {
@@ -494,12 +503,12 @@ describe.skipIf(!ADMIN_URL)(
           .query(
             "select prosrc from pg_catalog.pg_proc where oid = 'private.posts_review_on_write()'::pg_catalog.regprocedure",
           )
-          .then((r) => r.rows[0].prosrc as string);
+          .then((r) => readText(readColumn(r.rows[0], "prosrc")));
 
       const committed = () =>
         client
           .query(checkSql(FILE))
-          .then((r) => r.rows[0].committed as boolean);
+          .then((r) => readBoolean(readColumn(r.rows[0], "committed")));
 
       try {
         await client.query("begin");

@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -678,13 +679,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const projSnapshot = (
-          await db.query(
-            "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-            [projPosted.receipt_fact_id],
-          )
-        ).rows[0].lines_snapshot as Record<string, unknown>[];
+        const projectLines = readRow(
+          (
+            await db.query(
+              "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+              [projPosted.receipt_fact_id],
+            )
+          ).rows[0],
+        ).lines_snapshot;
 
+        if (!Array.isArray(projectLines)) {
+          throw new TypeError("Expected receipt lines");
+        }
+
+        const projSnapshot = readRows(projectLines);
         expect(projSnapshot).toHaveLength(2);
 
         for (const entry of projSnapshot) {
@@ -784,9 +792,15 @@ describe.skipIf(!ADMIN_URL)(
 
             return { ok: true as const, r: readRow(res.rows[0]).r };
           } catch (error) {
-            const err = error as { code?: string; message?: string };
+            if (!isRecord(error)) {
+              throw error;
+            }
 
-            return { ok: false as const, code: err.code, message: err.message };
+            return {
+              ok: false as const,
+              code: error.code,
+              message: error.message,
+            };
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT repeat_check");
             await role(db, null);
@@ -1194,7 +1208,19 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
           } catch (error) {
-            err = error as { code?: string; message?: string; detail?: string };
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            err = {
+              code: error.code === undefined ? undefined : readText(error.code),
+              message:
+                error.message === undefined
+                  ? undefined
+                  : readText(error.message),
+              detail:
+                error.detail === undefined ? undefined : readText(error.detail),
+            };
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT a3_probe");
             await role(db, null);

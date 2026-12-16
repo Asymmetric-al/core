@@ -24,6 +24,10 @@ type Kind = "refund" | "dispute";
 
 type Delivery = { id: string; kind: Kind; objectId: string; task: string };
 
+function isTaskId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
 export function deferredFixtures(db: pg.Client) {
   async function service(c: pg.Client, sql: string, args: unknown[]) {
     await role(c, null);
@@ -46,13 +50,10 @@ export function deferredFixtures(db: pg.Client) {
       amount = kind === "refund" ? 4000 : 1327,
     }: { status?: string; objectId?: string; amount?: number } = {},
   ): Promise<Delivery> {
+    const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+
     const { id } = await storeEvent(db, side, {
-      type:
-        kind === "refund"
-          ? status === "failed"
-            ? "refund.failed"
-            : "refund.updated"
-          : "charge.dispute.updated",
+      type: kind === "refund" ? refundType : "charge.dispute.updated",
       payload: (base) => ({
         ...base,
         data: {
@@ -79,7 +80,7 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id) {
+    if (!isTaskId(result.task_id)) {
       throw new Error("Missing task ID after payment deferral");
     }
 
@@ -140,7 +141,7 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id) {
+    if (!isTaskId(result.task_id)) {
       throw new Error("Missing task ID after charge deferral");
     }
 

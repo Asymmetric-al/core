@@ -1,3 +1,4 @@
+import { readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -102,8 +103,8 @@ test.skipIf(!ADMIN_URL)(
       const under = (row: string, tenant: string) => ({
         sub: "U",
         headers: {
-          "x-asym-tenant": id[tenant]!,
-          "x-asym-assignment": id[row]!,
+          "x-asym-tenant": readText(id[tenant]),
+          "x-asym-assignment": readText(id[row]),
         },
       });
 

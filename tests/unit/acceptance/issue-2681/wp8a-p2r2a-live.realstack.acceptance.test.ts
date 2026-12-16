@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -27,7 +28,7 @@ import {
 import { attempt, refusal } from "./wp8a-p2r1a-harness";
 
 import type * as AuthContext from "@asym/auth/context";
-import { readRows } from "./postgres-result";
+import { readRow, readRows } from "./postgres-result";
 
 vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: vi.fn() }));
 
@@ -81,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     const one = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows[0] as Record<string, unknown>;
+      readRow((await db.query(sql, params)).rows[0]);
 
     it("E1 (guard): each live statement of index section 2 that meets a new object runs once, unchanged, is not refused and changes the row it names: fund writers and readers, the legacy staging writers on a legacy gift stored as its owner (D-18, AL-2681 WP8b: service_role's legacy intake and staging inserts are refused, 23514, and the three-argument replace is dropped, 42883), part 1's event store; service_role, anon and authenticated hold nothing on the two new tables, on the table or on any column", () =>
       inTx(db, async () => {
@@ -188,11 +189,14 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, donation.id],
             ),
           )
-          .then(
-            () => "ok",
-            (error: { code?: string; constraint?: string }) =>
-              `${error.code} ${error.constraint}`,
-          );
+          .then(() => "ok")
+          .catch((error: unknown) => {
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            return `${String(error.code)} ${String(error.constraint)}`;
+          });
 
         await db.query("ROLLBACK TO SAVEPOINT dup");
         expect(duplicate).toBe("23505 staged_gifts_donation_unique");
@@ -220,7 +224,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const rowsOf = async (sql: string, params: unknown[]) =>
-          (await db.query(sql, params)).rows;
+          readRows((await db.query(sql, params)).rows);
 
         await expect(
           rowsOf(

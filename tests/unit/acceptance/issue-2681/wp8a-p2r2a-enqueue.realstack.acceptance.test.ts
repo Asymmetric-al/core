@@ -1,3 +1,4 @@
+import type { Method } from "./wp8a-p2r2a-harness";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -68,16 +69,18 @@ describe.skipIf(!ADMIN_URL)(
     const stored = async (id: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT kind, tenant_id, donation_id, donor_id, fund_id, missionary_id, amount, currency,
+      return readRow(
+        (
+          await db.query(
+            `SELECT kind, tenant_id, donation_id, donor_id, fund_id, missionary_id, amount, currency,
                   idempotency_key, status, attempt_count, max_attempts, request_kind, provider_account_ref,
                   livemode, request_params, request_digest, request_params::text AS params_text,
                   next_attempt_at <= clock_timestamp() AS due, first_sent_at, outcome_unknown
              FROM public.donation_saga_outbox WHERE id = $1`,
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [id],
+          )
+        ).rows[0],
+      );
     };
 
     it("B1: the signature is (p_donation_id uuid) only; the stored row is index section 5's (amount, currency, account and mode of the intake, metadata of ids and cents, the method's key, the digest of the stored parameters) and passes R1a's checks", () =>
@@ -101,7 +104,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
-        const rows: Record<string, unknown>[] = [];
+
+        type StoredRequest = Awaited<ReturnType<typeof stored>> & {
+          method: Method | null;
+          id: string;
+          intake: string;
+        };
+
+        const rows: StoredRequest[] = [];
 
         for (const [method, lines] of [
           [null, [{ amount: 10_000 }, { fund: fee, fee: true, amount: 300 }]],
@@ -127,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const expectedParams = (
-          r: Record<string, unknown>,
+          r: StoredRequest,
           amount: number,
           donor: number,
           cover: number,
@@ -140,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
             gift_amount_cents: String(donor),
             cover_fees: cover > 0 ? "true" : "false",
             cover_amount_cents: String(cover),
-            ...(r.method ? { payment_method: r.method } : {}),
+            ...(r.method === null ? undefined : { payment_method: r.method }),
           },
           ...(r.method === null
             ? { automatic_payment_methods: { enabled: true } }
@@ -322,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
             payment_method: "card",
           },
         });
-        expect(Object.keys(request.body.metadata as object).sort()).toEqual([
+        expect(Object.keys(readRow(request.body.metadata)).sort()).toEqual([
           "asym_intake",
           "asym_operation",
           "cover_amount_cents",

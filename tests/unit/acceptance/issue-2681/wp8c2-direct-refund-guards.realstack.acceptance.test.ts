@@ -1,3 +1,4 @@
+import { readStrings, readColumn } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -113,28 +114,34 @@ describe.skipIf(!ADMIN_URL)(
     async function capabilities(who: Staff) {
       await role(db, null);
 
-      return (
-        await db.query("SELECT authz.assignment_capabilities($1) AS caps", [
-          who.assignment,
-        ])
-      ).rows[0].caps as string[];
+      return readStrings(
+        readRow(
+          (
+            await db.query("SELECT authz.assignment_capabilities($1) AS caps", [
+              who.assignment,
+            ])
+          ).rows[0],
+        ).caps,
+      );
     }
 
     async function refundWrites(f: Posted) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT
+      return readRow(
+        (
+          await db.query(
+            `SELECT
              (SELECT count(*)::int FROM private.posted_refund_reservations
                WHERE tenant_id=$1 AND posted_gift_id=$2) AS reserved,
              (SELECT count(*)::int FROM public.donation_saga_outbox
                WHERE tenant_id=$1 AND donation_id=$3 AND request_kind='refund') AS queued,
              (SELECT count(*)::int FROM private.posted_item_commands
                WHERE tenant_id=$1 AND posted_gift_id=$2) AS items`,
-          [f.A.tenant, f.gift, f.intake.donationId],
-        )
-      ).rows[0] as { reserved: number; queued: number; items: number };
+            [f.A.tenant, f.gift, f.intake.donationId],
+          )
+        ).rows[0],
+      );
     }
 
     const nothingWritten = { reserved: 0, queued: 0, items: 0 };
@@ -156,12 +163,14 @@ describe.skipIf(!ADMIN_URL)(
     async function applyRefundItem(who: Staff, f: Posted, cents: number) {
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT revision FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
-          [f.A.tenant, f.gift],
-        )
-      ).rows[0]?.revision as number;
+      const revision = readRow(
+        (
+          await db.query(
+            "SELECT revision FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
+            [f.A.tenant, f.gift],
+          )
+        ).rows[0],
+      ).revision;
 
       expect(revision).toEqual(expect.any(Number));
 
@@ -367,10 +376,9 @@ describe.skipIf(!ADMIN_URL)(
     let finance: Staff;
     let admin: Staff;
 
-    const ids = {} as Record<
-      "planted" | "afterAbandon" | "staged" | "posted",
-      string
-    >;
+    const ids: Partial<
+      Record<"planted" | "afterAbandon" | "staged" | "posted", string>
+    > = {};
 
     async function moneyDigest(tenant: string) {
       await role(db, null);
@@ -539,10 +547,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           const made = {
             tenants: [fx.A.tenant, fx.B.tenant],
-            users: [finance, admin].filter(Boolean).map((s) => s.user),
+            users: [finance, admin].flatMap((person) =>
+              person === undefined ? [] : [person.user],
+            ),
           };
 
           await removeTenantsAndLogins(db, made);
@@ -566,7 +576,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(before[runs]).toMatch(/^0:/);
         const page = await readPageSignedIn(finance, session);
         expect(page.ok, page.message).toBe(true);
-        const unstaged = [ids.planted, ids.afterAbandon].sort();
+
+        const unstaged = [
+          readText(ids.planted),
+          readText(ids.afterAbandon),
+        ].sort();
+
         const checkedCounts = { intakes: 4, paid: 4, staged: 2, posted: 1 };
         expect(readRow(page.rows[0]).page).toMatchObject({
           status: "failed",
@@ -588,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(recorded.rows).toEqual([
           {
-            id: (page.rows[0]!.page as { runId: string }).runId,
+            id: readColumn(page.rows[0], "page", "runId"),
             status: "failed",
             checked_counts: checkedCounts,
           },

@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -100,14 +101,12 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     paid_at: created,
   });
 
-  const plan = z
-    .object({
-      ticket: z.guid(),
-      account: z.string(),
-      created_gte: z.number(),
-      expires_at: z.string().refine((v) => Number.isFinite(Date.parse(v))),
-    })
-    .passthrough();
+  const plan = z.looseObject({
+    ticket: z.guid(),
+    account: z.string(),
+    created_gte: z.number(),
+    expires_at: z.string().refine((v) => Number.isFinite(Date.parse(v))),
+  });
 
   const readPlan = async (side: Side) => plan.parse(await tail(side));
 
@@ -440,13 +439,16 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           ).rows[0],
         );
 
-        const reconcile = (reading: Record<string, unknown>) =>
+        const reconcile = (reading: JsonObject) =>
           rpc("select public.reconcile_payment_account($1,$2) r", [
             anchor,
             JSON.stringify({ id: A.account, livemode: false, ...reading }),
           ]);
 
-        const drift = await reconcile({ card_payments_status: "inactive" });
+        const drift = readRow(
+          await reconcile({ card_payments_status: "inactive" }),
+        );
+
         expect(drift).toMatchObject({ outcome: "drift_flagged" });
         await expect(reconcile(loss)).resolves.toMatchObject({
           outcome: "already_flagged",
@@ -607,11 +609,15 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [ended.binding],
       );
 
-      const orderOf = () =>
-        rpc(
-          "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
-          [[activeA, activeB, ended.binding]],
-        ) as Promise<{ kind: string; id: string }[]>;
+      const orderOf = async () =>
+        z
+          .array(z.looseObject({ kind: z.string(), id: z.string() }))
+          .parse(
+            await rpc(
+              "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
+              [[activeA, activeB, ended.binding]],
+            ),
+          );
 
       const withNullCursor = await orderOf();
       expect(withNullCursor).toHaveLength(3);
@@ -874,12 +880,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       expect(readRow(parked.rows[0]).r).toMatchObject({ outcome: "parked" });
       const caseId = readText(readCommand(parked.rows[0]).case_id);
 
-      const metadata = (
-        await db.query(
-          "select request_params->'metadata' m from public.donation_saga_outbox where id=$1",
-          [opId],
-        )
-      ).rows[0].m;
+      const metadata = readRow(
+        (
+          await db.query(
+            "select request_params->'metadata' m from public.donation_saga_outbox where id=$1",
+            [opId],
+          )
+        ).rows[0],
+      ).m;
 
       const pi = paymentIntent();
 

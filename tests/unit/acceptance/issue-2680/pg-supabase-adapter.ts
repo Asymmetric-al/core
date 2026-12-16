@@ -1,12 +1,8 @@
+import { readRows } from "../../../fixtures/pg-results";
+import { pgError } from "./harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { Client } from "pg";
-
-type PgErrorLike = {
-  code?: string;
-  message?: string;
-  detail?: string;
-  details?: string;
-  hint?: string;
-};
 
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
@@ -38,21 +34,18 @@ function parseSelectColumns(selectExpr: string): string[] {
     .map((col) => assertIdent(col));
 }
 
-function toRpcError(error: unknown): {
-  code?: string;
-  message: string;
-  details?: string;
-  detail?: string;
-  hint?: string;
-} {
-  const err = error as PgErrorLike;
+function toRpcError(error: unknown) {
+  const err = pgError(error);
+  const fields = isRecord(error) ? error : undefined;
+  const detail = fields?.detail ?? fields?.details;
+  const details = isString(detail) ? detail : undefined;
 
   return {
-    code: err?.code,
-    message: err?.message ?? String(error),
-    details: err?.detail ?? err?.details,
-    detail: err?.detail ?? err?.details,
-    hint: err?.hint,
+    code: err.code,
+    message: err.message ?? String(error),
+    details,
+    detail: details,
+    hint: err.hint,
   };
 }
 
@@ -163,17 +156,16 @@ export function createRealPgSupabaseClient(
                 ? ` where ${whereClauses.join(" and ")}`
                 : "";
 
+            const implicitLimit =
+              singleMode === "maybeSingle" ? " limit 2" : "";
+
             const limitSql =
-              limitCount === null
-                ? singleMode === "maybeSingle"
-                  ? " limit 2"
-                  : ""
-                : ` limit ${limitCount}`;
+              limitCount === null ? implicitLimit : ` limit ${limitCount}`;
 
             const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
             const res = await pgClient.query(sql, values);
 
-            return res.rows as Record<string, unknown>[];
+            return readRows(res.rows);
           });
 
           if (singleMode === "maybeSingle") {
@@ -241,10 +233,10 @@ export function createRealPgSupabaseClient(
               values,
             );
 
-            return queryRes.rows;
+            return readRows(queryRes.rows);
           }
 
-          const queryRes = await pgClient.query(
+          const queryRes = await pgClient.query<{ res: unknown }>(
             `select public.${safeName}(${argsSql}) as res`,
             values,
           );

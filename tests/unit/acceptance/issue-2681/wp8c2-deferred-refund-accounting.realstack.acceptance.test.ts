@@ -182,11 +182,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         )
       ).rows;
 
+      const summary: unknown = expect.stringMatching(
+        /automatic checks ended.*confirmed refund/i,
+      );
+
       expect(row).toEqual([
         {
-          summary: expect.stringMatching(
-            /automatic checks ended.*confirmed refund/i,
-          ),
+          summary,
         },
       ]);
     }));
@@ -329,9 +331,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await expect(fields(failure)).resolves.toMatchObject({
           outcome: "applied",
         });
+        const confirmation: unknown = expect.stringMatching(/confirm.*7000/i);
+
         await expect(fields(success)).resolves.toMatchObject({
           outcome: first === "success" ? "awaiting_staff_posting" : "applied",
-          description: expect.stringMatching(/confirm.*7000/i),
+          description: confirmation,
         });
         await expect(openTasks(A)).resolves.toHaveLength(1);
         await expect(due(ids)).resolves.toEqual([]);
@@ -549,9 +553,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         posted: null,
         entries: [],
       });
+      const reinstatement: unknown = expect.stringMatching(/reinstat.*4000/i);
+
       await expect(fields(failure)).resolves.toMatchObject({
         issue_type: "payment_event_deferred",
-        description: expect.stringMatching(/reinstat.*4000/i),
+        description: reinstatement,
       });
       await expect(post(stage)).resolves.toMatchObject({
         waiting_on: "deferred_event",

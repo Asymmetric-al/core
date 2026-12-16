@@ -258,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows;
 
         expect(audits).toHaveLength(1);
-        expect(JSON.stringify(audits[0]!)).not.toContain("98-7654321");
+        expect(JSON.stringify(audits[0])).not.toContain("98-7654321");
       }));
 
     it("manages auto-posting setting (default OFF, monotonic version, contributions.manage_settings, digest-only log)", () =>
@@ -461,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Object.keys(readRow(readRow(reviewLogs[0]).command_payload)),
         ).toEqual(["sha256"]);
-        expect(JSON.stringify(reviewLogs[0]!)).not.toContain(
+        expect(JSON.stringify(reviewLogs[0])).not.toContain(
           "Private review memo",
         );
 
@@ -932,7 +932,10 @@ describe.skipIf(!ADMIN_URL)(
           ).unlisted_source_code,
         ).toBe(unlistedCode);
         await pay(db, unlistedIntake);
-        const unlistedGift = (await giftOf(db, unlistedIntake.donationId))!;
+
+        const unlistedGift = readStagedGift(
+          await giftOf(db, unlistedIntake.donationId),
+        );
 
         const postedUnlisted = outcomeOf(
           await asCaller(
@@ -942,7 +945,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               unlistedGift.id,
-              await stagedUpdatedAt(readStagedGift(unlistedGift).id),
+              await stagedUpdatedAt(unlistedGift.id),
               randomUUID(),
               "Eligible gift with unlisted code",
             ],
@@ -995,7 +998,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeNoTax);
-        const giftNoTax = (await giftOf(db, intakeNoTax.donationId))!;
+
+        const giftNoTax = readStagedGift(
+          await giftOf(db, intakeNoTax.donationId),
+        );
 
         const postedNoTax = outcomeOf(
           await asCaller(
@@ -1005,7 +1011,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNoTax.id,
-              await stagedUpdatedAt(readStagedGift(giftNoTax).id),
+              await stagedUpdatedAt(giftNoTax.id),
               randomUUID(),
               "Posting without issuer tax id",
             ],
@@ -1042,10 +1048,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, intakeNullSurface);
 
-        const giftNullSurface = (await giftOf(
-          db,
-          intakeNullSurface.donationId,
-        ))!;
+        const giftNullSurface = readStagedGift(
+          await giftOf(db, intakeNullSurface.donationId),
+        );
 
         const postedNullSurface = outcomeOf(
           await asCaller(
@@ -1055,7 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNullSurface.id,
-              await stagedUpdatedAt(readStagedGift(giftNullSurface).id),
+              await stagedUpdatedAt(giftNullSurface.id),
               randomUUID(),
               "Posting null surface gift",
             ],
@@ -1138,7 +1143,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeGb);
-        const giftGb = (await giftOf(db, intakeGb.donationId))!;
+        const giftGb = readStagedGift(await giftOf(db, intakeGb.donationId));
 
         const postedGb = outcomeOf(
           await asCaller(
@@ -1148,7 +1153,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftGb.id,
-              await stagedUpdatedAt(readStagedGift(giftGb).id),
+              await stagedUpdatedAt(giftGb.id),
               randomUUID(),
               "Posting non-US entity gift",
             ],
@@ -1173,7 +1178,11 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await pay(db, intakeNoName);
-          const giftNoName = (await giftOf(db, intakeNoName.donationId))!;
+
+          const giftNoName = readStagedGift(
+            await giftOf(db, intakeNoName.donationId),
+          );
+
           await role(db, null);
           await db.query("UPDATE public.donors SET name = $1 WHERE id = $2", [
             missingName,
@@ -1188,7 +1197,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 fx.A.tenant,
                 giftNoName.id,
-                await stagedUpdatedAt(readStagedGift(giftNoName).id),
+                await stagedUpdatedAt(giftNoName.id),
                 randomUUID(),
                 "Posting gift whose donor has no legal name (R5)",
               ],
@@ -1235,7 +1244,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, reservedIntake);
-        const reservedGift = (await giftOf(db, reservedIntake.donationId))!;
+
+        const reservedGift = readStagedGift(
+          await giftOf(db, reservedIntake.donationId),
+        );
+
         await role(db, null);
         await db.query(
           `INSERT INTO public.contribution_refund_attempts (tenant_id, donation_id, idempotency_key, requested_amount, state)
@@ -1250,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             reservedGift.id,
-            await stagedUpdatedAt(readStagedGift(reservedGift).id),
+            await stagedUpdatedAt(reservedGift.id),
             randomUUID(),
             "Should refuse open refund reservation",
           ],
@@ -1264,7 +1277,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, refundedIntake);
-        const refundedGift = (await giftOf(db, refundedIntake.donationId))!;
+
+        const refundedGift = readStagedGift(
+          await giftOf(db, refundedIntake.donationId),
+        );
+
         await role(db, null);
         await db.query(
           "UPDATE public.donations SET refund_amount = 2200 WHERE id = $1",
@@ -1278,7 +1295,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             refundedGift.id,
-            await stagedUpdatedAt(readStagedGift(refundedGift).id),
+            await stagedUpdatedAt(refundedGift.id),
             randomUUID(),
             "Should refuse refunded gift",
           ],
@@ -1292,7 +1309,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const deferredPaid = await pay(db, deferredIntake);
-        const deferredGift = (await giftOf(db, deferredIntake.donationId))!;
+
+        const deferredGift = readStagedGift(
+          await giftOf(db, deferredIntake.donationId),
+        );
 
         const refundEv = await storeEvent(db, fx.A, {
           type: "charge.dispute.created",
@@ -1326,7 +1346,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             deferredGift.id,
-            await stagedUpdatedAt(readStagedGift(deferredGift).id),
+            await stagedUpdatedAt(deferredGift.id),
             randomUUID(),
             "Should refuse deferred dispute",
           ],
@@ -1401,7 +1421,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         const posted = outcomeOf(
           await asCaller(
@@ -1411,7 +1431,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(readStagedGift(gift).id),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               "Posting eligible gift for R2 check",
             ],
@@ -1717,7 +1737,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         await role(db, null);
         await grant(db, [
@@ -1750,7 +1770,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(readStagedGift(gift).id),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               "Posting line-based gift through the one approve path (R7)",
             ],
@@ -1799,7 +1819,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const paid = await pay(db, intake);
-          const gift = (await giftOf(db, intake.donationId))!;
+          const gift = readStagedGift(await giftOf(db, intake.donationId));
 
           const ev = await storeEvent(db, fx.A, {
             type: eventType,
@@ -1844,7 +1864,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(readStagedGift(gift).id),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               `Should refuse stored ${status} ${eventType}`,
             ],
@@ -1862,7 +1882,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const ignoredPaid = await pay(db, ignoredIntake);
-        const ignoredGift = (await giftOf(db, ignoredIntake.donationId))!;
+
+        const ignoredGift = readStagedGift(
+          await giftOf(db, ignoredIntake.donationId),
+        );
 
         const ignoredEv = await storeEvent(db, fx.A, {
           type: "charge.refunded",
@@ -1896,7 +1919,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               ignoredGift.id,
-              await stagedUpdatedAt(readStagedGift(ignoredGift).id),
+              await stagedUpdatedAt(ignoredGift.id),
               randomUUID(),
               "Ignored reversing event does not block posting",
             ],

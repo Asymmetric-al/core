@@ -1,3 +1,4 @@
+import { readRows } from "../../../fixtures/pg-results";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -6,6 +7,7 @@ import {
   admissionIds,
   insertRelease,
   seedAdmission,
+  releaseFor,
 } from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
@@ -86,14 +88,14 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("set local role anon");
 
-        return (await db.query(sql, params)).rows;
+        return readRows((await db.query(sql, params)).rows);
       } finally {
         await db.query("rollback to savepoint read");
       }
     }
 
     async function answers(host: string | null): Promise<Answers> {
-      const release = seeded.releases[PATH]!;
+      const release = releaseFor(seeded.releases, PATH);
 
       return {
         verified: await asAnon(
@@ -175,12 +177,12 @@ describe.skipIf(!ADMIN_URL)(
               ]
             : [];
 
-        const page =
-          path === null
-            ? standing
-            : listed === null
-              ? []
-              : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+        const admitted =
+          listed === null
+            ? []
+            : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+
+        const page = path === null ? standing : admitted;
 
         const legacy = "select * from public.admit_public_request($1, $2)";
         await expect(asAnon(legacy, [host, null])).resolves.toEqual(standing);

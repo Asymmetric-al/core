@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -24,7 +32,14 @@ import {
   seedTwoTenants,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
-import { readInteger, readRow, readRowId, readText } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -106,12 +121,14 @@ describe.skipIf(!ADMIN_URL)(
     async function publishedName(side: Side, worker: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
-          [side.tenant, worker],
-        )
-      ).rows[0].name as string | null;
+      return readRow(
+        (
+          await db.query(
+            "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
+            [side.tenant, worker],
+          )
+        ).rows[0],
+      ).name;
     }
 
     const nameFor = async (
@@ -121,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
       const rows = await configRead(db, host, targets);
       expect(rows).toHaveLength(1);
 
-      return rows[0]!.recipient_name as string | null;
+      return readRow(rows[0]).recipient_name;
     };
 
     it("answers exactly the account, the way back and the recipient's name, and nothing else", () =>
@@ -363,7 +380,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(times).toHaveLength(2);
-        expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+        const [first, second] = times;
+        assert.isDefined(first);
+        assert.isDefined(second);
+        expect(second - first).toBeGreaterThanOrEqual(40);
 
         const fallback = readText(
           readRow(
@@ -416,15 +436,17 @@ describe.skipIf(!ADMIN_URL)(
     const linksOf = async (tenant: string, operation: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT l.task_id AS task, t.issue_type, l.relationship
+      return readRows(
+        (
+          await db.query(
+            `SELECT l.task_id AS task, t.issue_type, l.relationship
              FROM public.mission_control_task_links AS l
              JOIN public.mission_control_tasks AS t ON t.id = l.task_id AND t.tenant_id = l.tenant_id
             WHERE l.tenant_id = $1 AND l.record_id = $2`,
-          [tenant, operation],
-        )
-      ).rows;
+            [tenant, operation],
+          )
+        ).rows,
+      );
     };
 
     it("a first send claimed, the disconnect links it while sending, then its result comes back unknown: it stays linked to that task, its outcome unknown, and it is never sent again", () =>
@@ -446,10 +468,9 @@ describe.skipIf(!ADMIN_URL)(
         const eventId = await accountClosedEvent(db, fx.A);
         await role(db, "service_role");
 
-        const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
-          task_id: string;
-          status: string;
-        };
+        const applied = readCommand(
+          (await db.query(APPLY_SQL, [eventId])).rows[0],
+        );
 
         await role(db, null);
         expect(applied.status).toBe("disconnected");

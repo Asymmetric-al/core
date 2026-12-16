@@ -1,3 +1,6 @@
+import type { Outcome } from "../issue-2674/harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -12,6 +15,8 @@ import {
   readColumn,
   readInteger,
   readOptionalColumn,
+  readRow,
+  readRowId,
   readStrings,
   readText,
 } from "../../../fixtures/pg-results";
@@ -28,7 +33,7 @@ type Caller = {
 };
 
 type QueryOutcome = {
-  rows: Record<string, unknown>[];
+  rows: Outcome["rows"];
   code: string | null;
   message: string;
 };
@@ -241,21 +246,21 @@ describe.skipIf(!ADMIN_URL)(
                 set_config('request.headers', $2, true)`,
           [claims, caller.headers ? JSON.stringify(caller.headers) : ""],
         );
-        const res = await db.query(sql, params);
+        const res = await db.query<QueryOutcome["rows"][number]>(sql, params);
         succeeded = true;
 
         return {
-          rows: res.rows as Record<string, unknown>[],
+          rows: res.rows,
           code: null,
           message: "",
         };
       } catch (error) {
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
           rows: [],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          code: isString(err?.code) ? err.code : "?",
+          message: isString(err?.message) ? err.message : String(error),
         };
       } finally {
         if (succeeded && options.keepWrite) {
@@ -436,17 +441,22 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      const manifest = loadManifest();
+      const records = readRow(readColumn(loadManifest(), "record_types"));
 
-      const mediaColumns = Object.keys(
-        manifest.record_types.media_assets ?? {},
-      );
+      const mediaColumns = Object.keys(readRow(records.media_assets ?? {}));
 
       expect(mediaColumns).toHaveLength(25);
       expect(mediaColumns).toContain("care_purpose");
-      expect(manifest.record_types.media_purge_claims).toBeDefined();
+      expect(records.media_purge_claims).toBeDefined();
 
-      const policyRows = await db.query(
+      const policyRows = await db.query<{
+        field_key: string;
+        surface: string;
+        visible: boolean;
+        editable: boolean;
+        exportable: boolean;
+        sensitivity_category: string;
+      }>(
         `select field_key, surface, visible, editable, exportable, sensitivity_category
          from public.field_policies
         where record_type = 'media_assets' and tenant_id is null
@@ -490,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(claimPolicyRows.rows).toHaveLength(
-        Object.keys(manifest.record_types.media_purge_claims ?? {}).length * 5,
+        Object.keys(readRow(records.media_purge_claims ?? {})).length * 5,
       );
 
       await inTx(async () => {
@@ -625,7 +635,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const migrationSql = readFileSync(
         path.resolve(
-          __dirname,
+          import.meta.dirname,
           "../../../../supabase/migrations/20261123020000_media_custody.sql",
         ),
         "utf-8",
@@ -633,7 +643,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const doBlockMatch = /DO \$\$[\s\S]*?END \$\$;/m.exec(migrationSql);
       expect(doBlockMatch).not.toBeNull();
-      const postAssertBlock = doBlockMatch![0];
+      const postAssertBlock = readText(doBlockMatch?.[0]);
 
       const effectivePolicies = await db.query(
         `select policyname
@@ -693,9 +703,10 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect(caught, label).not.toBeNull();
-          expect(String((caught as Error).message), label).toMatch(
-            /cms-media|storage\.objects/i,
-          );
+          expect(
+            String(isRecord(caught) ? caught.message : undefined),
+            label,
+          ).toMatch(/cms-media|storage\.objects/i);
         } finally {
           await db.query("rollback");
         }
@@ -726,7 +737,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(readA.code, readA.message).toBeNull();
-        expect(readA.rows.map((r) => r.id).sort()).toEqual(
+        expect(readA.rows.map(readRowId).sort()).toEqual(
           [
             id.assetReadyA,
             id.assetUploadingA,
@@ -816,12 +827,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(ok.code, ok.message).toBeNull();
-        const payload = ok.rows[0]!.res as Record<string, unknown>;
+        const payload = readRow(readColumn(ok.rows[0], "res"));
         expect(payload.tenant_id).toBe(id.TA);
         expect(payload.status).toBe("uploading");
         expect(payload.declared_byte_size).toBe(1024);
         expect(payload.declared_mime_type).toBe("image/webp");
-        expect(payload.staging_key).toBe(`tmp/${id.TA}/${payload.asset_id}`);
+        expect(payload.staging_key).toBe(
+          `tmp/${id.TA}/${readText(payload.asset_id)}`,
+        );
 
         const stored = await db.query(
           `select status, created_by, content_hash, master_key, variants, byte_size, width, height
@@ -998,10 +1011,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstDelete.code, firstDelete.message).toBeNull();
 
-        const firstPayload = firstDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const firstPayload = readRow(readColumn(firstDelete.rows[0], "res"));
 
         expect(firstPayload.status).toBe("deleted");
         expect(firstPayload.already_deleted).toBe(false);
@@ -1032,10 +1042,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(secondDelete.code, secondDelete.message).toBeNull();
 
-        const secondPayload = secondDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const secondPayload = readRow(readColumn(secondDelete.rows[0], "res"));
 
         expect(secondPayload.already_deleted).toBe(true);
         expect(secondPayload.deleted_at).toBe(firstPayload.deleted_at);
@@ -1051,10 +1058,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(uploadDelete.code, uploadDelete.message).toBeNull();
 
-        const uploadPayload = uploadDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const uploadPayload = readRow(readColumn(uploadDelete.rows[0], "res"));
 
         expect(uploadPayload.status).toBe("deleted");
         expect(uploadPayload.already_deleted).toBe(false);
@@ -1270,29 +1274,31 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             let settled = false;
+            const isSettled = () => settled;
 
-            const commandPromise = caller
-              .query(params.commandSql, params.commandArgs)
-              .then(
-                () => {
-                  settled = true;
+            const commandPromise = (async () => {
+              try {
+                await caller.query(params.commandSql, params.commandArgs);
 
-                  return { code: null as string | null, message: "" };
-                },
-                (error: { code?: string; message?: string }) => {
-                  settled = true;
+                return { code: null, message: "" };
+              } catch (error) {
+                const failure = isRecord(error) ? error : undefined;
 
-                  return {
-                    code: error.code ?? "?",
-                    message: error.message ?? String(error),
-                  };
-                },
-              );
+                return {
+                  code: isString(failure?.code) ? failure.code : "?",
+                  message: isString(failure?.message)
+                    ? failure.message
+                    : String(error),
+                };
+              } finally {
+                settled = true;
+              }
+            })();
 
             let waitedOnLock = false;
             const deadline = Date.now() + 1500;
 
-            while (!settled && Date.now() < deadline) {
+            while (!isSettled() && Date.now() < deadline) {
               const waitRes = await db.query(
                 `select wait_event_type from pg_stat_activity where pid = $1`,
                 [callerPid],
@@ -1316,11 +1322,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const outcome = await commandPromise;
 
-            if (outcome.code === null) {
-              await caller.query("commit");
-            } else {
-              await caller.query("rollback");
-            }
+            await caller.query(outcome.code === null ? "commit" : "rollback");
 
             return { waitedOnLock, ...outcome };
           } finally {

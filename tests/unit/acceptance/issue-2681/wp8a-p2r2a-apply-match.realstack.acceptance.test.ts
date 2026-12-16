@@ -35,14 +35,14 @@ import {
   tryClaim,
   work,
 } from "./wp8a-p2r2a-harness";
-import type { Outcome, Side } from "./wp8a-p2r2a-harness";
+import type { Outcome, PaymentEvent, Side } from "./wp8a-p2r2a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   createStripeProviderFake,
   loseAfterActing,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
-import { readRowId } from "./postgres-result";
+import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -103,12 +103,14 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRef = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT stripe_payment_intent_id, status FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as { stripe_payment_intent_id: string | null; status: string };
+      return readRow(
+        (
+          await db.query(
+            "SELECT stripe_payment_intent_id, status FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     it("C5 (rebase 10.3 row 11; ruling Q-B): a crash between the provider's answer and the report: the success event names the request, the apply records the reference and makes one gift, and the withheld report then links; in a second run the worker instead reclaims, the fake replays and the request links, and the event then applies; either way one object and one gift", () =>
@@ -195,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(replaying.objects()).toHaveLength(1);
         const rows = await moneyRows(db, fx.A.tenant);
-        expect(rows.gifts.map((g) => g.donation_id).sort()).toEqual(
+        expect(rows.gifts.map((g) => readText(g.donation_id)).sort()).toEqual(
           [first.intake.donationId, second.intake.donationId].sort(),
         );
         expect(rows.observations).toHaveLength(2);
@@ -208,7 +210,7 @@ describe.skipIf(!ADMIN_URL)(
         const other = await requested(fx.B);
         const pi = paymentIntent();
 
-        const cases: [string, Record<string, unknown>, string][] = [
+        const cases: [string, { asym_operation?: string }, string][] = [
           ["none", {}, "no_operation"],
           [
             "upper-case",
@@ -239,14 +241,17 @@ describe.skipIf(!ADMIN_URL)(
             reason,
           ]);
           expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(before);
+
+          const unmatched: unknown = expect.objectContaining({
+            outcome: "unmatched",
+            reason,
+            attempt: 1,
+          });
+
           await expect(eventRow(db, e.id)).resolves.toMatchObject({
             processing_status: "failed",
             lease_expires_at: null,
-            processing_outcome: expect.objectContaining({
-              outcome: "unmatched",
-              reason,
-              attempt: 1,
-            }),
+            processing_outcome: unmatched,
           });
           await expect(syncLease(db, fx.A)).resolves.toBeNull();
           await expect(claimEvent(db, e.id)).resolves.toMatchObject({
@@ -343,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "contradiction",
             reason,
           });
-          got.push(`${label}: ${r.outcome} ${r.reason}`);
+          got.push(`${label}: ${readText(r.outcome)} ${readText(r.reason)}`);
         };
 
         const sent = async (status = "sending") => {
@@ -359,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
         const byMatch =
           (
             q: Awaited<ReturnType<typeof requested>>,
-            event: Record<string, unknown> = {},
+            event: PaymentEvent = {},
             metadata = metadataOf(q.operationId, q.intake.donationId),
           ) =>
           async () => ({
@@ -580,8 +585,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, q.operationId);
 
-        const parked = (await tryClaim(db, q.operationId)).rows[0]!
-          .r as Outcome;
+        const parked = readCommand((await tryClaim(db, q.operationId)).rows[0]);
 
         expect(parked).toMatchObject({ outcome: "parked" });
         const before = await moneyRows(db, fx.A.tenant);

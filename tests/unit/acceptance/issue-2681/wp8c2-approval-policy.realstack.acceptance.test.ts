@@ -24,6 +24,7 @@ import {
   readRowId,
   readRows,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 const requestSql =
@@ -41,12 +42,7 @@ const readSql =
 function answer(result: Attempt) {
   expect(result.ok, result.message).toBe(true);
 
-  return result.rows[0]!.answer as {
-    id: string;
-    status: string;
-    reason?: string;
-    requests: { id: string; canDecide: boolean }[];
-  };
+  return readRow(readRow(result.rows[0]).answer);
 }
 
 async function post(db: Client, side: Side, actor: Staff) {
@@ -75,7 +71,7 @@ async function post(db: Client, side: Side, actor: Staff) {
   expect(result.ok, result.message).toBe(true);
 
   return {
-    id: (result.rows[0]!.posted as { posted_gift_id: string }).posted_gift_id,
+    id: readText(readRow(readRow(result.rows[0]).posted).posted_gift_id),
     intake: intake.donationId,
   };
 }
@@ -280,7 +276,9 @@ describe.skipIf(!ADMIN_URL)(
         const r = answer(await request(admin));
 
         for (const verdict of ["approve", "reject"]) {
-          expect((await decision(admin, r.id, verdict)).code).toBe("42501");
+          expect((await decision(admin, readText(r.id), verdict)).code).toBe(
+            "42501",
+          );
         }
       }));
 
@@ -296,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
           [admin.assignment],
         );
-        expect((await decision(second, r.id)).code).toBe("42501");
+        expect((await decision(second, readText(r.id))).code).toBe("42501");
       }));
 
     it("refuses an approver who lost the capability after the request", () =>
@@ -306,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
           [second.assignment],
         );
-        expect((await decision(second, r.id)).code).toBe("42501");
+        expect((await decision(second, readText(r.id))).code).toBe("42501");
       }));
 
     it("requires explicit confirmation on each command", () =>
@@ -324,8 +322,15 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("22023");
         expect(
-          (await decision(admin, r.id, "approve", "Checked request", false))
-            .code,
+          (
+            await decision(
+              admin,
+              readText(r.id),
+              "approve",
+              "Checked request",
+              false,
+            )
+          ).code,
         ).toBe("22023");
         expect((await policy(admin, "one_approver", [], [], false)).code).toBe(
           "22023",
@@ -399,10 +404,10 @@ describe.skipIf(!ADMIN_URL)(
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
-        const foreignDecision = await decision(admin, b.id);
+        const foreignDecision = await decision(admin, readText(b.id));
         const absentDecision = await decision(admin, randomUUID());
         expect(foreignDecision).toEqual(absentDecision);
-        expect((await decision(admin, b.id)).code).toBe("P0002");
+        expect((await decision(admin, readText(b.id))).code).toBe("P0002");
         const foreignRequest = await request(admin, foreign.id);
         const absentRequest = await request(admin, randomUUID());
         expect(foreignRequest).toEqual(absentRequest);
@@ -463,11 +468,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        await expect(decision(second, r.id)).resolves.toMatchObject({
+        await expect(decision(second, readText(r.id))).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
-        expect(answer(await decision(second, r.id, "reject"))).toMatchObject({
+        expect(
+          answer(await decision(second, readText(r.id), "reject")),
+        ).toMatchObject({
           id: r.id,
           status: "refused",
         });
@@ -616,11 +623,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer(read).requests).toEqual([
           expect.objectContaining({ id: r.id, canDecide: true }),
         ]);
-        await expect(decision(admin, r.id)).resolves.toMatchObject({
+        await expect(decision(admin, readText(r.id))).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
-        expect(answer(await decision(admin, r.id, "reject"))).toMatchObject({
+        expect(
+          answer(await decision(admin, readText(r.id), "reject")),
+        ).toMatchObject({
           status: "refused",
         });
       }));
@@ -774,7 +783,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await counts();
         await db.query("BEGIN");
-        const first = answer(await decision(admin, r.id));
+        const first = answer(await decision(admin, readText(r.id)));
         expect(first.status).toBe("approved");
         await right.query("BEGIN");
         const rivalPid = await pidOf(right);
@@ -795,7 +804,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(Number(after.entries)).toBe(Number(before.entries) + 1);
         expect(after.operations).toBe(before.operations);
         await db.query("BEGIN");
-        expect(answer(await decision(admin, r.id)).status).toBe("approved");
+        expect(answer(await decision(admin, readText(r.id))).status).toBe(
+          "approved",
+        );
         await expect(counts()).resolves.toEqual(after);
         expect(
           (

@@ -547,17 +547,11 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         await pay(db, gift, pi);
         const e = early ?? (await defer(A, pi, "refund"));
+        const offset = timing === "wrong generation" ? "1 second" : "-1 second";
         await db.query(
           `update public.staged_gifts set created_at=now()-interval '3 minutes' + $2::interval
             where donation_id=$1`,
-          [
-            gift.donationId,
-            timing === "equal"
-              ? "0 seconds"
-              : timing === "wrong generation"
-                ? "1 second"
-                : "-1 second",
-          ],
+          [gift.donationId, timing === "equal" ? "0 seconds" : offset],
         );
         await db.query(
           `update public.stripe_connect_events e set processed_at=s.created_at
@@ -721,10 +715,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         );
 
         if (when === "after") {
+          const resolutionTime: unknown = expect.any(Date);
+
           await expect(cases(A)).resolves.toMatchObject([
             {
               status: "completed",
-              resolved_at: expect.any(Date),
+              resolved_at: resolutionTime,
               resolved_by: null,
             },
           ]);

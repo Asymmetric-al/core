@@ -160,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       return as(
         role,
-        { sub: who, aal, ...(headers ? { headers } : {}) },
+        headers ? { sub: who, aal, headers } : { sub: who, aal },
         `select public.tenant_operators('${id[tenant] ?? tenant}') as r`,
       );
     }
@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       return as(
         role,
-        { sub: who, aal, ...(headers ? { headers } : {}) },
+        headers ? { sub: who, aal, headers } : { sub: who, aal },
         `select public.platform_eve_history(${limit}) as r`,
       );
     }

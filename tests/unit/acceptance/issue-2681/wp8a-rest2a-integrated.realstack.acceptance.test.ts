@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -52,7 +53,14 @@ import {
   loseAfterActing,
 } from "../../../fixtures/stripe-provider-fake";
 import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
-import { readCommand, readInteger, readRow, readRows } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 function autocommitWorker(
   client: Client,
@@ -65,11 +73,16 @@ function autocommitWorker(
 
       return { data: readRow(res.rows[0]).r, error: null };
     } catch (error) {
-      const err = error as { code?: string; message?: string };
+      if (!isRecord(error)) {
+        throw error;
+      }
 
       return {
         data: null,
-        error: { code: err.code, message: err.message ?? "" },
+        error: {
+          code: error.code === undefined ? undefined : readText(error.code),
+          message: readText(error.message ?? ""),
+        },
       };
     }
   };
@@ -79,22 +92,23 @@ function autocommitWorker(
     args:
       | ProviderOperationRpcArgs["claim_provider_operation"]
       | ProviderOperationRpcArgs["record_provider_operation_result"],
-  ) =>
-    fn === "claim_provider_operation" && "p_lease_seconds" in args
-      ? call(
-          "SELECT public.claim_provider_operation($1::uuid, $2::integer) AS r",
-          [args.p_operation_id, args.p_lease_seconds],
-        )
-      : fn === "record_provider_operation_result" && "p_result" in args
-        ? call(
-            "SELECT public.record_provider_operation_result($1::uuid, $2::integer, $3::jsonb) AS r",
-            [
-              args.p_operation_id,
-              args.p_attempt,
-              JSON.stringify(args.p_result),
-            ],
-          )
-        : Promise.reject(new Error(`unexpected RPC ${fn}`));
+  ) => {
+    if (fn === "claim_provider_operation" && "p_lease_seconds" in args) {
+      return call(
+        "SELECT public.claim_provider_operation($1::uuid, $2::integer) AS r",
+        [args.p_operation_id, args.p_lease_seconds],
+      );
+    }
+
+    if (fn === "record_provider_operation_result" && "p_result" in args) {
+      return call(
+        "SELECT public.record_provider_operation_result($1::uuid, $2::integer, $3::jsonb) AS r",
+        [args.p_operation_id, args.p_attempt, JSON.stringify(args.p_result)],
+      );
+    }
+
+    return Promise.reject(new Error(`unexpected RPC ${fn}`));
+  };
 
   return runProviderOperation({
     rpc,
@@ -188,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(legacyFirst).toBeDefined();
 
-        const request: GiftRequest = {
+        const request = {
           host: hosts.site,
           key: randomUUID(),
           lines: [{ fund: fx.A.fund, amount: 5000 }],
@@ -229,7 +243,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect("report" in recorded && recorded.report.error).toBeNull();
         expect(fake.objects()).toHaveLength(1);
-        const pi = fake.objects()[0]!.id;
+        const [object] = fake.objects();
+        assert.isDefined(object);
+        const pi = object.id;
 
         const sentCreates = fake
           .requests()
@@ -306,12 +322,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await expect(
-          effects(
-            db,
-            fx.A.tenant,
-            first.donation_id,
-            String(request.contact!.email),
-          ),
+          effects(db, fx.A.tenant, first.donation_id, request.contact.email),
         ).resolves.toEqual({
           intakes: 1,
           creates: 1,
@@ -323,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "completed",
         });
         const legacy = await legacyRows(db, fx.A.tenant);
-        expect(legacy.map((r) => r.id).sort()).toEqual(
+        expect(legacy.map(readRowId).sort()).toEqual(
           [legacyBefore.donation_id, legacyBetween.donation_id].sort(),
         );
         expect(legacy).toEqual(legacyWritten);
@@ -358,9 +369,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(begun(await begin(db, request)).outcome).toBe("created");
         expect(begun(await begin(db, request)).outcome).toBe("replayed");
         await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
-          intakes: before.intakes! + 1,
-          requests: before.requests! + 1,
-          keys: before.keys! + 1,
+          intakes: readInteger(before.intakes) + 1,
+          requests: readInteger(before.requests) + 1,
+          keys: readInteger(before.keys) + 1,
         });
       }));
 
@@ -422,7 +433,9 @@ describe.skipIf(!ADMIN_URL)(
           expect("report" in done && done.report.error).toBeNull();
           expect(fake.objects()).toHaveLength(1);
 
-          const pi = fake.objects()[0]!.id;
+          const [object] = fake.objects();
+          assert.isDefined(object);
+          const pi = object.id;
           await db.query("BEGIN");
 
           const event = await storeEvent(db, fx.A, {

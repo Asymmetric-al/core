@@ -391,6 +391,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(factsOf(id)).resolves.toHaveLength(1);
         await expect(stateOf(id)).resolves.toMatchObject({ status: "posted" });
+
+        const postingDetails: unknown = expect.objectContaining({
+          posted_by_mode: "auto",
+          auto_posting_policy_version: 2,
+          staged_gift_id: id,
+        });
+
         expect(
           (
             await db.query(
@@ -402,11 +409,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([
           {
             user_id: null,
-            details: expect.objectContaining({
-              posted_by_mode: "auto",
-              auto_posting_policy_version: 2,
-              staged_gift_id: id,
-            }),
+            details: postingDetails,
           },
         ]);
 
@@ -622,7 +625,7 @@ describe.skipIf(!ADMIN_URL)(
           resolved_at: null,
         });
         expect(reasons(await holdsOf(db, large.id))).toEqual(["large_gift"]);
-        expect((await holdsOf(db, large.id))[0]!.details).toEqual({
+        expect(readRow((await holdsOf(db, large.id))[0]).details).toEqual({
           amount: 9000,
           currency: "usd",
           threshold_cents: 5000,
@@ -959,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(due(2)).resolves.toEqual([gifts[0], gifts[1]]);
 
-        for (const id of [gifts[0]!, gifts[1]!]) {
+        for (const id of [readText(gifts[0]), readText(gifts[1])]) {
           await expect(outcome(id)).resolves.toMatchObject({
             outcome: "posted",
           });
@@ -969,7 +972,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(second[0]).toBe(gifts[2]);
         expect(second).not.toContain(gifts[0]);
         expect(second).not.toContain(gifts[1]);
-        await expect(outcome(gifts[2]!)).resolves.toMatchObject({
+        await expect(outcome(readText(gifts[2]))).resolves.toMatchObject({
           outcome: "posted",
         });
         await expect(due(2)).resolves.not.toContain(gifts[2]);

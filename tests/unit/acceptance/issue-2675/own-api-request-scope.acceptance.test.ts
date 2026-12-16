@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
+  e2eAuthCookieNamesToRead,
 } from "../../../../packages/auth/e2e-auth";
 import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
@@ -33,7 +33,9 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@supabase/ssr")>()),
+  ...(await importOriginal<
+    typeof import("../../../../packages/auth/node_modules/@supabase/ssr")
+  >()),
   // No Supabase session: the signed fixture identity is the caller.
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: null }, error: null }) },
@@ -59,49 +61,30 @@ const IN_SECOND: E2EAuthMembership = {
   tenantId: SECOND,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 let cookie = "";
 
 beforeEach(async () => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "request-scope-acceptance-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
-  cookie = `${E2E_AUTH_COOKIE_NAME}=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: DEMO,
-    memberships: [IN_DEMO, IN_SECOND],
-  })}`;
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "request-scope-acceptance-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+  cookie = `${e2eAuthCookieNamesToRead(null)[0]}=${await createE2EAuthCookieValue(
+    {
+      userId: USER,
+      role: "staff",
+      tenantId: DEMO,
+      memberships: [IN_DEMO, IN_SECOND],
+    },
+  )}`;
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = savedEnv[key];
-    }
-  }
+  vi.unstubAllEnvs();
 });
 
 /** The admin app's API, as the proxy hands it a request: role class set. */
@@ -176,7 +159,9 @@ describe("a person in two organizations calls the app's own API", () => {
       assignmentId: row.id,
     });
 
-    const resolved = await (await ownApiFetch("/api/admin/funds")).json();
+    const resolved: unknown = await (
+      await ownApiFetch("/api/admin/funds")
+    ).json();
 
     expect(resolved).toEqual({
       isAuthenticated: true,
@@ -189,7 +174,9 @@ describe("a person in two organizations calls the app's own API", () => {
   it("is refused from a document with no scope, because the resolver never guesses", async () => {
     const { ownApiFetch } = await loadDocument(null);
 
-    const resolved = await (await ownApiFetch("/api/admin/funds")).json();
+    const resolved: unknown = await (
+      await ownApiFetch("/api/admin/funds")
+    ).json();
 
     expect(resolved).toMatchObject({
       isAuthenticated: false,

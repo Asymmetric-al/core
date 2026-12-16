@@ -1,7 +1,10 @@
+import { z } from "zod";
+import { readRows } from "./postgres-result";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import path, { resolve } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -35,8 +38,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 
 const MIGRATION = "20270212010000_al2681_receipt_file_claim_order.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
-const MIGRATION_PATH = resolve("supabase/migrations", MIGRATION);
-const ROLLBACK_PATH = resolve("supabase/migrations", ROLLBACK);
+const MIGRATION_PATH = path.resolve("supabase/migrations", MIGRATION);
+const ROLLBACK_PATH = path.resolve("supabase/migrations", ROLLBACK);
 const HASH = "d".repeat(64);
 
 const INSPECTED_ROLES = [
@@ -52,18 +55,20 @@ const INSPECTED_ROLES = [
   "tenant_guard",
 ] as const;
 
-type Claimed = {
-  id: string;
-  tenant_id: string;
-  template_version: number;
-  storage_key: string;
-  claim_token: string;
-  attempt: number;
-  stored: boolean;
-  replaces_prior?: boolean;
-  facts: Record<string, unknown>;
-  lines: Record<string, unknown>[];
-};
+const claimSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  template_version: z.number().int(),
+  storage_key: z.string(),
+  claim_token: z.string(),
+  attempt: z.number().int(),
+  stored: z.boolean(),
+  replaces_prior: z.boolean().optional(),
+  facts: z.looseObject({}),
+  lines: z.array(z.looseObject({})),
+});
+
+type Claimed = z.infer<typeof claimSchema>;
 
 type CatalogRow = {
   sig: string;
@@ -80,16 +85,16 @@ type CatalogRow = {
 
 type CatalogMarks = Omit<CatalogRow, "def">;
 
-const asClaimed = (value: unknown): Claimed[] =>
-  (value as { rows: Claimed[] }).rows;
-
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+function record(value: unknown) {
+  if (!isRecord(value)) {
     throw new Error("Expected a JSON object");
   }
 
-  return Object.fromEntries(Object.entries(value));
+  return { ...value };
 }
+
+const readClaims = (value: unknown) =>
+  z.array(claimSchema).parse(record(value).rows);
 
 function at<T>(items: readonly T[], index: number): T {
   const item = items.at(index);
@@ -110,7 +115,7 @@ function must<T>(value: T | undefined | null): T {
 }
 
 function transactionBody(file: string) {
-  const sql = readFileSync(resolve("supabase/migrations", file), "utf-8");
+  const sql = readFileSync(path.resolve("supabase/migrations", file), "utf-8");
   const body = /^BEGIN;\r?\n([\s\S]+)^COMMIT;\s*$/m.exec(sql);
 
   if (!body) {
@@ -125,7 +130,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     throw new Error("A local database is required for migration replay");
   }
 
-  const directory = resolve("supabase/migrations");
+  const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
@@ -189,8 +194,8 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     runScript(
       [
         "SET synchronous_commit = off;",
-        include(resolve("scripts/sql/supabase-compat-bootstrap.sql")),
-        include(resolve("scripts/sql/hosted-default-privileges.sql")),
+        include(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
+        include(path.resolve("scripts/sql/hosted-default-privileges.sql")),
         ...files
           .slice(0, foundation)
           .map((file) => include(path.join(directory, file))),
@@ -401,7 +406,7 @@ function kit(c: Client) {
   type Gift = Awaited<ReturnType<typeof postGift>>;
 
   const claim = async (limit: number, max = 2) =>
-    asClaimed(
+    readClaims(
       await rpc("select public.gift_receipt_file_claim($1,$2) r", [limit, max]),
     );
 
@@ -479,11 +484,13 @@ function kit(c: Client) {
       outcome: "pending",
       reason: "awaiting_render",
     });
+    const nextAttempt: unknown = expect.any(String);
+
     await expect(fileState(g.fileId)).resolves.toMatchObject({
       status: "pending",
       pending_reason: "awaiting_render",
       attempts: 1,
-      next_attempt_at: expect.any(String),
+      next_attempt_at: nextAttempt,
     });
     await c.query(
       `update public.gift_receipt_files
@@ -510,11 +517,13 @@ function kit(c: Client) {
     );
     await expect(decision(g)).resolves.toBe("inconsistent");
     await expect(claim(1, 2)).resolves.toEqual([]);
+    const nextAttempt: unknown = expect.any(String);
+
     await expect(fileState(g.fileId)).resolves.toMatchObject({
       status: "pending",
       pending_reason: "awaiting_render",
       attempts: 0,
-      next_attempt_at: expect.any(String),
+      next_attempt_at: nextAttempt,
     });
     await replica(
       c,
@@ -547,15 +556,17 @@ function kit(c: Client) {
   }
 
   async function tenantSnapshot(tenant: string) {
-    return (
-      await c.query(
-        `select id, status, pending_reason, attempts, sha256, next_attempt_at::text
+    return readRows(
+      (
+        await c.query(
+          `select id, status, pending_reason, attempts, sha256, next_attempt_at::text
            from public.gift_receipt_files
           where tenant_id = $1
           order by id`,
-        [tenant],
-      )
-    ).rows;
+          [tenant],
+        )
+      ).rows,
+    );
   }
 
   async function mailCount(tenant: string) {
@@ -762,7 +773,7 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        const opened = await openReplay(String(ADMIN_URL), MIGRATION);
+        const opened = await openReplay(ADMIN_URL, MIGRATION);
         const c = new Client({ connectionString: opened.url });
 
         try {

@@ -40,10 +40,16 @@ const ORGANIZATIONS = {
 
 type TenantId = keyof typeof ORGANIZATIONS;
 
+function isTenant(value: string): value is TenantId {
+  return Object.hasOwn(ORGANIZATIONS, value);
+}
+
 function missionControlApi(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  const tenant = headers.get("x-asym-tenant") as TenantId | null;
-  const organization = tenant ? ORGANIZATIONS[tenant] : undefined;
+  const tenant = headers.get("x-asym-tenant");
+
+  const organization =
+    tenant && isTenant(tenant) ? ORGANIZATIONS[tenant] : undefined;
 
   if (
     !organization ||
@@ -118,16 +124,20 @@ afterEach(() => {
 describe("Web Studio's pickers and labels for a person in two organizations", () => {
   it.each([
     [
-      "00000000-0000-0000-0000-000000000001" as TenantId,
+      "00000000-0000-0000-0000-000000000001",
       { missionary: "Ada Demo", fund: "Demo Wells" },
       { missionary: "Ben Second", fund: "Harbor Fund" },
     ],
     [
-      "00000000-0000-0000-0000-000000000002" as TenantId,
+      "00000000-0000-0000-0000-000000000002",
       { missionary: "Ben Second", fund: "Harbor Fund" },
       { missionary: "Ada Demo", fund: "Demo Wells" },
     ],
-  ])(
+  ] satisfies [
+    TenantId,
+    { missionary: string; fund: string },
+    { missionary: string; fund: string },
+  ][])(
     "show only the selected organization's records (%s)",
     async (tenant, shown, other) => {
       const studio = await loadStudioDocument(tenant);

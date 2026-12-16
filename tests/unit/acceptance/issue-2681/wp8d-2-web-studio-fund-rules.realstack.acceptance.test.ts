@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
 import { Client } from "pg";
 import {
@@ -26,16 +27,31 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
-import { readRowId } from "./postgres-result";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+function refusal(error: unknown): Refusal {
+  if (!isRecord(error)) {
+    throw error;
+  }
+
+  return {
+    ok: false,
+    rows: [],
+    code: error.code === undefined ? undefined : readText(error.code),
+    message: error.message === undefined ? undefined : readText(error.message),
+    hint: error.hint === undefined ? undefined : readText(error.hint),
+    detail: error.detail === undefined ? undefined : readText(error.detail),
+  };
+}
+
 type Refusal = {
   ok: boolean;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
   code?: string;
   message?: string;
   hint?: string;
@@ -60,20 +76,12 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           ok: true,
-          rows: result.rows as Record<string, unknown>[],
+          rows: readRows(result.rows),
         };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8d_2_studio");
-        const e = error as Refusal;
 
-        return {
-          ok: false,
-          rows: [],
-          code: e.code,
-          message: e.message,
-          hint: e.hint,
-          detail: e.detail,
-        };
+        return refusal(error);
       }
     }
 
@@ -85,14 +93,16 @@ describe.skipIf(!ADMIN_URL)(
       visibility: "listed" | "direct_link_only" | "hidden",
       note: string | null,
     ) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', $4, $5) AS r",
-          [tenant, entity, name, visibility, note],
-        ),
-      ).id as string;
+      return readText(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', $4, $5) AS r",
+            [tenant, entity, name, visibility, note],
+          ),
+        ).id,
+      );
     }
 
     async function world() {
@@ -294,25 +304,18 @@ describe.skipIf(!ADMIN_URL)(
       hide: "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hidden while a page was being published') AS r",
     } as const;
 
-    function send(
+    async function send(
       client: Client,
       sql: string,
       params: unknown[],
     ): Promise<Refusal> {
-      return client.query(sql, params).then(
-        (res) => ({
-          ok: true,
-          rows: res.rows as Record<string, unknown>[],
-        }),
-        (error: Refusal) => ({
-          ok: false,
-          rows: [],
-          code: error.code,
-          message: error.message,
-          hint: error.hint,
-          detail: error.detail,
-        }),
-      );
+      try {
+        const result = await client.query(sql, params);
+
+        return { ok: true, rows: readRows(result.rows) };
+      } catch (error) {
+        return refusal(error);
+      }
     }
 
     async function beginAs(client: Client, who: Staff | null) {
@@ -370,12 +373,14 @@ describe.skipIf(!ADMIN_URL)(
     async function fundState(fund: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
-          [fund],
-        )
-      ).rows[0];
+      return readRow(
+        (
+          await db.query(
+            "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
+            [fund],
+          )
+        ).rows[0],
+      );
     }
 
     describe.each(["close", "hide"] as const)("%s", (change) => {

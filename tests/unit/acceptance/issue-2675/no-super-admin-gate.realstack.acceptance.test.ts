@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -31,9 +32,21 @@ function shim(sql: string) {
   return f;
 }
 
-type Failure = { code: string; table?: string; function?: string };
+const gateResult = z.looseObject({
+  ok: z.boolean().optional(),
+  failures: z
+    .array(
+      z.looseObject({
+        code: z.string(),
+        table: z.string().optional(),
+        function: z.string().optional(),
+      }),
+    )
+    .optional(),
+  thrown: z.string().optional(),
+});
 
-type Result = { ok?: boolean; failures?: Failure[]; thrown?: string };
+type Result = z.infer<typeof gateResult>;
 
 function gate(sql: string): Result {
   const url = pathToFileURL(path.join(process.cwd(), CATALOG)).href;
@@ -47,10 +60,12 @@ catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: shim(sql) },
   });
 
-  return JSON.parse(
-    r.stdout.trim().split("\n").pop() ||
-      `{"thrown":${JSON.stringify(r.stderr)}}`,
-  ) as Result;
+  return gateResult.parse(
+    JSON.parse(
+      r.stdout.trim().split("\n").pop() ||
+        `{"thrown":${JSON.stringify(r.stderr)}}`,
+    ),
+  );
 }
 
 const named = (r: Result) =>

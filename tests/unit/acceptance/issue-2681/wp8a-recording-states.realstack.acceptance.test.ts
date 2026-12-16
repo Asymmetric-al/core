@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -38,8 +39,14 @@ import {
   twoSessions,
   work,
 } from "./wp8a-rest2a-harness";
-import type { GiftRequest, Outcome, Side } from "./wp8a-rest2a-harness";
-import { readCommand, readRow, readRowId, readText } from "./postgres-result";
+import type { GiftRequest, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the recording states database",
@@ -99,17 +106,15 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, first.donation_id, pi);
           await role(db, null);
 
-          if (state === "suspended organization") {
-            await db.query(
-              "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
-              [w.A.tenant],
-            );
-          } else {
-            await db.query(
-              "UPDATE public.payment_account_bindings SET status = 'restricted' WHERE id = $1",
-              [w.A.binding],
-            );
-          }
+          await (state === "suspended organization"
+            ? db.query(
+                "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+                [w.A.tenant],
+              )
+            : db.query(
+                "UPDATE public.payment_account_bindings SET status = 'restricted' WHERE id = $1",
+                [w.A.binding],
+              ));
 
           const before = await intakeCounts(db, w.A.tenant);
           expect(refusal(await begin(db, guest(w.hostsA.site, w.A)))).toBe(
@@ -272,15 +277,18 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SAVEPOINT dispatch_call");
 
           try {
-            const value = (await db.query(sql, params)).rows[0].r as Outcome;
+            const value = readCommand((await db.query(sql, params)).rows[0]);
             await db.query("RELEASE SAVEPOINT dispatch_call");
 
             return { ok: true as const, value };
           } catch (error) {
             await db.query("ROLLBACK TO SAVEPOINT dispatch_call");
-            const e = error as { code?: string };
 
-            return { ok: false as const, code: e.code };
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            return { ok: false as const, code: error.code };
           } finally {
             await role(db, null);
           }
@@ -315,12 +323,14 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const row = async () =>
-          (
-            await db.query(
-              "SELECT status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE id = $1",
-              [id],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE id = $1",
+                [id],
+              )
+            ).rows,
+          );
 
         await expect(row()).resolves.toEqual([
           { status: "processing", dispatch_attempts: 2 },

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
-export const OVERRIDES: Record<string, Record<string, string>> = {
+export const OVERRIDES = {
   donations: { intake_format: "'legacy_header'" },
   funds: { fund_kind: "'other'" },
   crm_notes: { visibility: "'standard'", title: "'t'", body: "'b'" },
@@ -15,7 +15,7 @@ export const OVERRIDES: Record<string, Record<string, string>> = {
   },
   support_agents: { email: "'agent@example.org'" },
   support_saved_views: { scope: "'personal'", filter: "'{}'::jsonb" },
-};
+} satisfies Record<string, Record<string, string>>;
 
 export function requiredColumn(
   value: unknown,
@@ -75,19 +75,19 @@ export async function insertRow(
     )
   ).rows;
 
-  const values: Record<string, string> = {
+  const values = {
     ...Object.fromEntries(
       cols.map((c: unknown) =>
         requiredColumn(c, () => `'acc2675b-${randomUUID()}'`),
       ),
     ),
-    ...OVERRIDES[table],
+    ...Object.entries(OVERRIDES).find(([name]) => name === table)?.[1],
     ...given,
   };
 
   const names = Object.keys(values);
   await db.query(
-    `insert into public.${table} (${names.map((n) => `"${n}"`).join(", ")}) values (${names.map((n) => values[n]).join(", ")})`,
+    `insert into public.${table} (${names.map((n) => `"${n}"`).join(", ")}) values (${Object.values(values).join(", ")})`,
   );
 }
 

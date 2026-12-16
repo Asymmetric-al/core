@@ -1,3 +1,5 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readOptionalColumn } from "../../../fixtures/pg-results";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -58,6 +60,29 @@ describe.skipIf(!ADMIN_URL)(
 
     type Settled = { value: Outcome } | { error: unknown };
 
+    function observe(work: Promise<Outcome>) {
+      let settled: Settled | undefined;
+
+      async function capture(): Promise<Settled> {
+        try {
+          settled = { value: await work };
+        } catch (error) {
+          settled = { error };
+        }
+
+        return settled;
+      }
+
+      return {
+        early: {
+          get settled() {
+            return settled;
+          },
+        },
+        pending: capture(),
+      };
+    }
+
     async function heldOnLock(
       watcher: Client,
       pid: number,
@@ -75,12 +100,12 @@ describe.skipIf(!ADMIN_URL)(
           [pid, blocker],
         );
 
-        if (r.rows[0]?.held === true) {
+        if (readOptionalColumn(r.rows[0], "held") === true) {
           return true;
         }
 
-        await new Promise((done) => {
-          setTimeout(done, 25);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
         });
       }
 
@@ -88,31 +113,22 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     function directCore(s: Client, tenant: string, eventId: string) {
-      const early: { settled?: Settled } = {};
+      return observe(
+        (async () => {
+          await s.query("BEGIN");
+          await s.query("SET LOCAL ROLE tenant_guard");
+          await s.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-      const pending: Promise<Settled> = (async () => {
-        await s.query("BEGIN");
-        await s.query("SET LOCAL ROLE tenant_guard");
-        await s.query("SELECT tenant_guard.enter($1)", [tenant]);
-
-        return readCommand(
-          (
-            await s.query(
-              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-              [eventId],
-            )
-          ).rows[0],
-        );
-      })().then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
+          return readCommand(
+            (
+              await s.query(
+                "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+                [eventId],
+              )
+            ).rows[0],
+          );
+        })(),
       );
-
-      void pending.then((settled) => {
-        early.settled = settled;
-      });
-
-      return { early, pending };
     }
 
     async function nothingApplied(
@@ -122,18 +138,20 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT (SELECT count(*) FROM public.payment_observations WHERE event_id = $3)::int AS observations,
+      return readRow(
+        (
+          await db.query(
+            `SELECT (SELECT count(*) FROM public.payment_observations WHERE event_id = $3)::int AS observations,
                   (SELECT count(*) FROM public.staged_gifts WHERE donation_id = $2)::int AS gifts,
                   (SELECT count(*) FROM public.staged_gift_allocations WHERE tenant_id = $1)::int AS allocations,
                   (SELECT status FROM public.donations WHERE id = $2) AS status,
                   (SELECT count(*) FROM public.audit_logs WHERE tenant_id = $1 AND action = 'payment_applied')::int AS audit,
                   (SELECT count(*) FROM public.mission_control_task_links
                     WHERE record_id = $3::text AND relationship = 'payment_contradiction')::int AS links`,
-          [tenant, donationId, eventId],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [tenant, donationId, eventId],
+          )
+        ).rows[0],
+      );
     }
 
     it("C7 (a): while event 1 holds the account's sync lease, event 2's claim answers account_busy; after event 1 completes, event 2 claims and applies as no_change", () =>
@@ -223,16 +241,11 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const first = readCommand((await coreIn(s1, e1.id)).rows[0]);
-        const early: { settled?: { value: Outcome } | { error: unknown } } = {};
 
-        const pending = coreIn(s2, e2.id).then(
-          (r) => ({ value: readCommand(r.rows[0]) }),
-          (error: unknown) => ({ error }),
+        const { early, pending } = observe(
+          coreIn(s2, e2.id).then((result) => readCommand(result.rows[0])),
         );
 
-        void pending.then((settled) => {
-          early.settled = settled;
-        });
         await expect(heldOnLock(watcher, pid2, early, pid1)).resolves.toBe(
           true,
         );
@@ -553,29 +566,24 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
           [fx.A.binding],
         );
-        const early: { settled?: Settled } = {};
 
-        const pending: Promise<Settled> = (async () => {
-          await caller.query("BEGIN");
-          await caller.query("SET LOCAL ROLE tenant_guard");
-          await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+        const { early, pending } = observe(
+          (async () => {
+            await caller.query("BEGIN");
+            await caller.query("SET LOCAL ROLE tenant_guard");
+            await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return readCommand(
-            (
-              await caller.query(
-                "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
-                [intake.donationId],
-              )
-            ).rows[0],
-          );
-        })().then(
-          (value) => ({ value }),
-          (error: unknown) => ({ error }),
+            return readCommand(
+              (
+                await caller.query(
+                  "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
+                  [intake.donationId],
+                )
+              ).rows[0],
+            );
+          })(),
         );
 
-        void pending.then((settled) => {
-          early.settled = settled;
-        });
         await expect(heldOnLock(watcher, pid, early, holderPid)).resolves.toBe(
           true,
         );
@@ -584,8 +592,11 @@ describe.skipIf(!ADMIN_URL)(
         await caller.query("ROLLBACK");
         expect("error" in settled).toBe(true);
 
-        const e = (settled as { error: { code?: string; message?: string } })
-          .error;
+        if (!("error" in settled) || !isRecord(settled.error)) {
+          throw new TypeError("Expected a PostgreSQL refusal");
+        }
+
+        const e = settled.error;
 
         expect([e.code, e.message]).toEqual(["55000", "binding_inactive"]);
         await role(db, null);

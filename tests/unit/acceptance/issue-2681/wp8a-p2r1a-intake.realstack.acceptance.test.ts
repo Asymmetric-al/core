@@ -317,11 +317,13 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows;
 
+      const superuserFlag: unknown = expect.any(Boolean);
+
       expect(members).toEqual([
         {
           rolname: "postgres",
           rolcanlogin: true,
-          rolsuper: expect.any(Boolean),
+          rolsuper: superuserFlag,
         },
       ]);
 
@@ -688,11 +690,9 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const as = async (who: string) => {
-          if (who === "tenant_guard") {
-            await enterAs(db, "tenant_guard", fx.A.tenant);
-          } else {
-            await role(db, who === "postgres" ? null : who);
-          }
+          await (who === "tenant_guard"
+            ? enterAs(db, "tenant_guard", fx.A.tenant)
+            : role(db, who === "postgres" ? null : who));
         };
 
         const got: string[] = [];

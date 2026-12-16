@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,52 +50,31 @@ const DONOR_IN_SECOND: E2EAuthMembership = {
   tenantId: SECOND,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 beforeEach(() => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "donor-two-memberships-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "donor-two-memberships-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
 });
 
 afterEach(() => {
   vi.resetModules();
 
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = savedEnv[key];
-    }
-  }
+  vi.unstubAllEnvs();
 });
 
 /** The donor portal's read, as the donor proxy hands it this person's request. */
 async function portal(
-  memberships: E2EAuthMembership[],
-  scopeHeaders: Record<string, string>,
+  memberships: [E2EAuthMembership, ...E2EAuthMembership[]],
+  scopeHeaders: { "x-asym-tenant"?: string; "x-asym-assignment"?: string },
 ) {
   const cookie = `${E2E_AUTH_COOKIE_NAMES.donor}=${await createE2EAuthCookieValue(
     {
       userId: USER,
       role: "donor",
-      tenantId: memberships[0]!.tenantId,
+      tenantId: memberships[0].tenantId,
       memberships,
     },
   )}`;
@@ -107,7 +87,11 @@ async function portal(
     }),
   );
 
-  const body = (await response.json()) as { portal?: unknown };
+  const body: unknown = await response.json();
+
+  if (!isRecord(body)) {
+    throw new TypeError("Expected a donor portal response");
+  }
 
   return { status: response.status, hasPortal: body.portal !== undefined };
 }

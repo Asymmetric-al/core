@@ -36,6 +36,7 @@ import {
   readInteger,
   readRow,
   readRows,
+  readText,
 } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
@@ -106,7 +107,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       );
 
       for (const [key, [role, tenant, staff]] of Object.entries(fixture)) {
-        const id = people[key as Person];
+        const id = readText(readRow(people)[key]);
         await db.query(
           "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
           [id, `${key}-${id}@example.invalid`, tenant ?? TA],
@@ -164,7 +165,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       await db.query("rollback to savepoint call");
       await db.query("reset role");
 
-      return (error as { message?: string }).message ?? String(error);
+      return readText(readRow(error).message ?? String(error));
     }
   }
 
@@ -241,7 +242,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           }),
           JSON.stringify({
             "x-asym-tenant": tenant,
-            ...(staffRow ? { "x-asym-assignment": staffRow } : {}),
+            "x-asym-assignment": staffRow || undefined,
           }),
         ],
       );
@@ -257,7 +258,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       await db.query("rollback to savepoint call");
       await db.query("reset role");
 
-      return (error as { code?: string }).code ?? String(error);
+      return readText(readRow(error).code ?? String(error));
     }
   }
 
@@ -365,20 +366,29 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
 
         for (const mode of ["disable"] as const) {
           const before = await state();
+
+          const operatorMessage: unknown = expect.stringContaining(
+            "not a platform operator",
+          );
+
           await expect(
             session("superAdminFlagged", "aal2"),
           ).rejects.toMatchObject({
             code: "42501",
-            message: expect.stringContaining("not a platform operator"),
+            message: operatorMessage,
           });
           await expect(
             safetyControl("superAdminFlagged", TA, "super_admin", mode),
           ).resolves.toMatch(/eve_launch_profile_tenant_mismatch/);
+
+          const factorMessage: unknown =
+            expect.stringContaining("second factor");
+
           await expect(
             session("staffProfileFlagged", "aal1"),
           ).rejects.toMatchObject({
             code: "42501",
-            message: expect.stringContaining("second factor"),
+            message: factorMessage,
           });
           await expect(
             safetyControl("staffProfileFlagged", TA, "admin", mode),
@@ -525,7 +535,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       } catch (error) {
         await db.query("rollback to savepoint own");
 
-        return (error as { message?: string }).message ?? String(error);
+        return readText(readRow(error).message ?? String(error));
       }
     }
 
@@ -598,7 +608,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       } catch (error) {
         await db.query("rollback to savepoint w");
 
-        return (error as { message?: string }).message ?? String(error);
+        return readText(readRow(error).message ?? String(error));
       }
     }
 
@@ -929,7 +939,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       } catch (error) {
         await db.query("rollback to savepoint launch_profile");
 
-        return (error as { message?: string }).message ?? String(error);
+        return readText(readRow(error).message ?? String(error));
       }
     }
 

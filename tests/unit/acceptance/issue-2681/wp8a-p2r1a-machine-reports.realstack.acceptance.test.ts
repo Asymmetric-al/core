@@ -26,7 +26,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Intake } from "./wp8a-p2r1a-harness";
-import { readRow } from "./postgres-result";
+import { readCommand, readRow, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -58,7 +58,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function retried(
       intake: Intake,
-      outcome: object,
+      outcome: ReturnType<typeof unknown | typeof notPerformed>,
       attemptNumber: number,
     ) {
       await expect(
@@ -82,12 +82,14 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const intakes = async () =>
-          (
-            await db.query(
-              "SELECT * FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
-              [[plain.donationId, wasUnknown.donationId]],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT * FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
+                [[plain.donationId, wasUnknown.donationId]],
+              )
+            ).rows,
+          );
 
         const before = await intakes();
         await expect(
@@ -226,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           got.push(
-            `${to}: ${r.ok ? `ok ${(await rowOf(db, i.operationId)).status}` : refusal(r)}`,
+            `${to}: ${r.ok ? `ok ${readText((await rowOf(db, i.operationId)).status)}` : refusal(r)}`,
           );
         }
 
@@ -244,7 +246,6 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const base = ["operation_id", "outcome", "tenant_id"];
         const keys: Record<string, string[]> = {};
-        const types: Record<string, unknown> = {};
 
         const a = await guardIntake(db, fx.A);
         const claimed = await claim(db, a.operationId, 90);
@@ -260,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-        types.claimed = [
+        const claimTypes = [
           typeof claimed.lease_expires_at,
           typeof claimed.send_deadline,
           claimed.livemode,
@@ -271,6 +272,7 @@ describe.skipIf(!ADMIN_URL)(
           claimed.request_digest === stored.request_digest,
           claimed.idempotency_key,
         ];
+
         keys.held = keysOf(await claim(db, a.operationId));
         const object = paymentIntent();
         keys.linked = keysOf(
@@ -285,7 +287,12 @@ describe.skipIf(!ADMIN_URL)(
         await claim(db, b.operationId);
         const scheduled = await report(db, b.operationId, 1, unknown());
         keys.retry_scheduled = keysOf(scheduled);
-        types.retry_scheduled = typeof scheduled.next_attempt_at;
+
+        const types = {
+          claimed: claimTypes,
+          retry_scheduled: typeof scheduled.next_attempt_at,
+        };
+
         keys.not_due = keysOf(await claim(db, b.operationId));
 
         const c = await guardIntake(db, fx.A);
@@ -325,12 +332,14 @@ describe.skipIf(!ADMIN_URL)(
         keys.unknown_anchor = keysOf(unknownAnchor);
         await role(db, "service_role");
         keys.report_unknown_anchor = keysOf(
-          (
-            await db.query(
-              'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
-              [randomUUID()],
-            )
-          ).rows[0].r,
+          readCommand(
+            (
+              await db.query(
+                'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
+                [randomUUID()],
+              )
+            ).rows[0],
+          ),
         );
         await role(db, null);
 

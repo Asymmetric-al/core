@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
@@ -14,7 +15,12 @@ import {
 } from "./harness";
 
 import type { Ids, Who } from "./harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -66,15 +72,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const act = (caller: Who, sql: string) =>
-      writeAs("authenticated", caller as never, sql);
+      writeAs("authenticated", caller, sql);
 
     const stored = async (post: string) =>
-      (
-        await db.query(
-          "select title, status, to_jsonb(updated_at) #>> '{}' as revision from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0] as { title: string; status: string; revision: string };
+      readRequiredRow(
+        (
+          await db.query<{ title: string; status: string; revision: string }>(
+            "select title, status, to_jsonb(updated_at) #>> '{}' as revision from public.posts where id = $1",
+            [post],
+          )
+        ).rows[0],
+      );
 
     const audits = async (post: string) =>
       Number(
@@ -93,7 +101,12 @@ describe.skipIf(!ADMIN_URL)(
       const r = await act(caller, sql);
       expect(r.code, r.message).toBeNull();
 
-      return r.rows[0]!.answer as { id: string; revision: string };
+      const answer = readColumn(r.rows[0], "answer");
+
+      return {
+        id: readRowId(answer),
+        revision: readText(readColumn(answer, "revision")),
+      };
     };
 
     const moveRevision = (post: string) =>
@@ -202,10 +215,8 @@ describe.skipIf(!ADMIN_URL)(
         .query("update public.posts set updated_at = null where id = $1", [
           (await save(saveSql(id.TA, null, "Never null"))).id,
         ])
-        .then(
-          () => null,
-          (error: { code?: string }) => error.code ?? "?",
-        );
+        .then(() => null)
+        .catch((error: unknown) => pgError(error).code ?? "?");
 
       await db.query("rollback to savepoint null_revision");
       expect(refused).toBe("23502");
@@ -214,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
     it("submit_ministry_update, which release 8's pages call, still answers the bare id and keeps its preconditions", async () => {
       const r = await act(missionary, submitSql(id.TA, null, "Release 8"));
       expect(r.code, r.message).toBeNull();
-      const post = r.rows[0]!.id as string;
+      const post = readRowId(r.rows[0]);
       expect(post).toBeTypeOf("string");
       const revision = (await stored(post)).revision;
       await moveRevision(post);

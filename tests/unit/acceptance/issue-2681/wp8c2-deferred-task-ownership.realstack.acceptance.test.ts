@@ -30,7 +30,12 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
-import { readRows, readStagedGift } from "./postgres-result";
+import {
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -99,11 +104,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         [id],
       );
 
-      const pending = service(
-        worker,
-        "select public.defer_payment_event($1,$2) r",
-        [id, next.attempt],
-      ).catch((error: unknown) => error);
+      const pending = Promise.allSettled([
+        service(worker, "select public.defer_payment_event($1,$2) r", [
+          id,
+          next.attempt,
+        ]),
+      ]);
 
       const waiting = await blockedBy(db, pid);
       await db.query(
@@ -111,7 +117,11 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         [id],
       );
       await locker.query("commit");
-      const result = await pending;
+      const [settled] = await pending;
+
+      const result: unknown =
+        settled.status === "rejected" ? settled.reason : settled.value;
+
       await worker.query("commit");
       expect(waiting).toBe(true);
       expect(result).toBeInstanceOf(Error);
@@ -278,6 +288,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await expect(attention()).resolves.toEqual([
           { task_id: current, status: "open" },
         ]);
+        const dismissedAt: unknown = expect.any(Date);
+
         expect(
           (
             await db.query(
@@ -285,7 +297,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
               [first.task],
             )
           ).rows,
-        ).toEqual([{ status: "dismissed", dismissed_at: expect.any(Date) }]);
+        ).toEqual([{ status: "dismissed", dismissed_at: dismissedAt }]);
       }),
   );
 
@@ -419,8 +431,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           )
         ).rows,
       ).toEqual([{ status: "lost", cents: 1327 }]);
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
-        { status: "completed", resolved_at: expect.any(Date) },
+        { status: "completed", resolved_at: resolvedAt },
       ]);
       await expect(cases(B)).resolves.toEqual([two]);
       await expect(due([a.id, b.id])).resolves.toEqual([]);
@@ -487,8 +501,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await fields(repeat)).task).toBe(a.task);
         expect(a.description).toMatch(/dispute open.*1,327.*reserved 1,327/i);
         expect(b.description).toMatch(/dispute won.*2,456.*reserved 0/i);
-        expect((await openTasks(A)).map((t) => t.id).sort()).toEqual(
-          [a.task, b.task].sort(),
+        expect((await openTasks(A)).map(readRowId).sort()).toEqual(
+          [readText(a.task), readText(b.task)].sort(),
         );
 
         const links = (
@@ -635,10 +649,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         outcome: "applied",
       });
       await expect(due([loss.id, win.id])).resolves.toEqual([]);
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
         {
           status: "completed",
-          resolved_at: expect.any(Date),
+          resolved_at: resolvedAt,
           resolution: "matched",
         },
       ]);
@@ -702,8 +718,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         posted: 10_000,
         entries: ["refund_reversal:-4000", "refund_reversal:-4000"],
       });
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
-        { status: "completed", resolved_at: expect.any(Date) },
+        { status: "completed", resolved_at: resolvedAt },
       ]);
       await expect(due([first.id, second.id])).resolves.toEqual([]);
     }));

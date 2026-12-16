@@ -184,9 +184,13 @@ describe.skipIf(!ADMIN_URL)(
         return { rows: readRows(r.rows), code: null, message: "" };
       } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
+        return {
+          rows: [],
+          code: readText(err.code ?? "?"),
+          message: readText(err.message ?? ""),
+        };
       }
     }
 
@@ -299,10 +303,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(changed.code, changed.message).toBeNull();
         const revoked = await revoke("UADM", "mDev");
         expect(revoked.code, revoked.message).toBeNull();
-        expect((await audits()).map((row) => row.action).sort()).toEqual([
-          "membership_revoked",
-          "membership_role_changed",
-        ]);
+        expect(
+          (await audits()).map((row) => readText(row.action)).sort(),
+        ).toEqual(["membership_revoked", "membership_role_changed"]);
       }));
 
     describe("a tenant administrator", () => {
@@ -1287,17 +1290,22 @@ describe.skipIf(!ADMIN_URL)(
         readRow((await two.query("select pg_backend_pid() as p")).rows[0]).p,
       );
 
-      const second = two
-        .query(
-          `select public.change_membership_role('${t}', '${m1}', 'staff', 'development', false, 'race', ${tokenOf(m1)}) as r`,
-        )
-        .then(
-          () => ({ code: null as string | null, message: "" }),
-          (error: { code?: string; message?: string }) => ({
-            code: error.code ?? "?",
-            message: error.message ?? "",
-          }),
-        );
+      const second = (async () => {
+        try {
+          await two.query(
+            `select public.change_membership_role('${t}', '${m1}', 'staff', 'development', false, 'race', ${tokenOf(m1)}) as r`,
+          );
+
+          return { code: null, message: "" };
+        } catch (error) {
+          const err = readRow(error);
+
+          return {
+            code: readText(err.code ?? "?"),
+            message: readText(err.message ?? ""),
+          };
+        }
+      })();
 
       // The second command waits on the first one's row locks.
       let waiting = false;

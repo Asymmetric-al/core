@@ -1,5 +1,13 @@
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -28,6 +36,7 @@ import {
 import type { Side } from "./wp8a-rest1-harness";
 import { TABLE_RULES } from "../../packages/api/admin/contribution-receipt-stub";
 import {
+  readBoolean,
   readCommand,
   readRow,
   readRowId,
@@ -332,22 +341,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const flags = (
-          await db.query(
-            `SELECT f.field_key, f.surface, f.visible,
+        const flags = readRows(
+          (
+            await db.query(
+              `SELECT f.field_key, f.surface, f.visible,
                     has_column_privilege('authenticated', 'public.donations', f.field_key, 'SELECT') AS granted
                FROM public.field_policies AS f
               WHERE f.record_type = 'donations'
                 AND f.field_key IN ('is_anonymous', 'abandoned_by')
                 AND f.surface IN ('donor', 'missionary')
               ORDER BY f.field_key, f.surface`,
-          )
-        ).rows as {
-          field_key: string;
-          surface: string;
-          visible: boolean;
-          granted: boolean;
-        }[];
+            )
+          ).rows,
+        );
 
         expect(flags).toHaveLength(4);
 
@@ -385,23 +391,25 @@ describe.skipIf(!ADMIN_URL)(
 
     it("each table the stub writes has exactly the stub's NOT NULL columns, those of them without a default, and its unique keys; the send log's status is NOT NULL, so the stub's neq is the database's <> (D-18, AL-2671: send logs and staged gifts also key tenant_id and id for notification and batch references)", async () => {
       for (const [table, rules] of Object.entries(TABLE_RULES)) {
-        const columns = (
-          await db.query(
-            `SELECT column_name AS name,
+        const columns = readRows(
+          (
+            await db.query(
+              `SELECT column_name AS name,
                     (column_default IS NOT NULL OR is_identity = 'YES' OR is_generated = 'ALWAYS') AS defaulted
                FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = $1 AND is_nullable = 'NO'`,
-            [table],
-          )
-        ).rows as { name: string; defaulted: boolean }[];
+              [table],
+            )
+          ).rows,
+        );
 
-        expect(columns.map((c) => c.name).sort(), table).toEqual(
+        expect(columns.map((c) => readText(c.name)).sort(), table).toEqual(
           [...rules.notNull].sort(),
         );
         expect(
           columns
-            .filter((c) => !c.defaulted)
-            .map((c) => c.name)
+            .filter((c) => !readBoolean(c.defaulted))
+            .map((c) => readText(c.name))
             .sort(),
           table,
         ).toEqual([...rules.required].sort());
@@ -426,7 +434,8 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      expect(TABLE_RULES.email_send_logs!.notNull).toContain("status");
+      assert.isDefined(TABLE_RULES.email_send_logs);
+      expect(TABLE_RULES.email_send_logs.notNull).toContain("status");
     });
   },
 );

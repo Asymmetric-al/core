@@ -1,3 +1,4 @@
+import { readBoolean, readRow, readRows } from "./postgres-result";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -84,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function give(side: Side, books: Books, gifts: Gift[]) {
-      const rows = gifts.map((g) => ({ ...g, id: randomUUID() }));
+      const giftRows = gifts.map((g) => ({ ...g, id: randomUUID() }));
       await db.query(
         `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
            amount,fee_cover_amount_cents,currency,gift_date,is_anonymous,recorded_outside_asym,import_batch_id,
@@ -92,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
          SELECT g.id,$1,g.id::text,'manual',g.donor,$2,g.amount,0,$3,g.day,false,false,NULL,
                 'issuer_tax_id_missing','issuer_tax_id_missing','human'
            FROM jsonb_to_recordset($4::jsonb) AS g(id uuid,donor uuid,amount bigint,day date)`,
-        [side.tenant, books.entity, books.currency, JSON.stringify(rows)],
+        [side.tenant, books.entity, books.currency, JSON.stringify(giftRows)],
       );
       await db.query(
         `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
@@ -104,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
           books.entity,
           books.currency,
           books.fund,
-          JSON.stringify(rows),
+          JSON.stringify(giftRows),
         ],
       );
       await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
@@ -151,24 +152,26 @@ describe.skipIf(!ADMIN_URL)(
     async function rows(tenant: string) {
       await role(db, null);
 
-      return (await db.query(ROWS, [tenant])).rows as Record<string, unknown>[];
+      return readRows((await db.query(ROWS, [tenant])).rows);
     }
 
-    const figures = (list: Record<string, unknown>[]) =>
+    const figures = (list: Awaited<ReturnType<typeof rows>>) =>
       list.map(({ at: _at, ...rest }) => rest);
 
     async function coverage(tenant: string) {
       await role(db, null);
 
-      const row = (
-        await db.query(
-          "SELECT * FROM private.check_giving_month_coverage($1)",
-          [tenant],
-        )
-      ).rows[0];
+      const row = readRow(
+        (
+          await db.query(
+            "SELECT * FROM private.check_giving_month_coverage($1)",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
       return {
-        complete: row.complete as boolean,
+        complete: readBoolean(row.complete),
         expected: Number(row.expected_buckets),
         missing: Number(row.missing_buckets),
       };

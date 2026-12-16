@@ -1,3 +1,4 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -14,7 +15,10 @@ import type { RealPgSessionSpec } from "./pg-supabase-adapter";
 import {
   readColumn,
   readOptionalColumn,
+  readRequiredRow,
+  readRow,
   readRowId,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
@@ -220,7 +224,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
 
       const versionId = readRowId(versions.rows[0]);
-      const navUpdatedAt = String(nav.updatedAt);
+      const navUpdatedAt = readText(nav.updatedAt);
 
       const postPublish = async () => {
         const req = Object.assign(
@@ -274,19 +278,13 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       const retryRes = await postPublish();
       expect(retryRes.status).toBe(200);
 
-      const retryBody = (await retryRes.json()) as {
-        intentId: string;
-        pageReleaseId: string | null;
-        navigationReleaseId: string | null;
-        reach: string;
-        path: string | null;
-      };
+      const retryBody = readRow(await retryRes.json());
 
       expect(retryBody.intentId).not.toBe(failedIntentId);
       expect(retryBody.pageReleaseId).toBeTruthy();
       expect(retryBody.navigationReleaseId).toBeTruthy();
       expect(retryBody.reach).toBe("listed");
-      expect(retryBody.path).toBe(`/${String(page.slug)}`);
+      expect(retryBody.path).toBe(`/${readText(page.slug)}`);
 
       const liveHeads = await s.admin.query(
         "select doc_kind, status, release_id from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3) order by doc_kind",
@@ -318,7 +316,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         p_intent_id: failedIntentId,
         p_page_doc_id: page.id,
         p_page_version_id: versionId,
-        p_page_slug: String(page.slug),
+        p_page_slug: readText(page.slug),
         p_page_body: { title: "Expired" },
         p_page_media_asset_ids: [],
         p_page_referenced_worker_ids: [],
@@ -376,7 +374,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ).rows[0],
       );
 
-      const callPublish = (payloadBody: Record<string, unknown>) => {
+      const callPublish = (payloadBody: JsonBodyObject) => {
         const req = Object.assign(
           new Request(
             "https://admin.example.org/web-studio/api/web-studio/publish",
@@ -408,7 +406,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       expect(pubAbout.status).toBe(200);
 
-      await s.service.serviceUpdate(s.payload as never, {
+      await s.service.serviceUpdate(s.payload, {
         collection: "pages",
         id: aboutPage.id,
         data: { slug: renamedSlug },
@@ -423,16 +421,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         siteId: siteB1,
         navigation: {
           docId: navLiveTarget.id,
-          updatedAt: String(navLiveTarget.updatedAt),
+          updatedAt: readText(navLiveTarget.updatedAt),
         },
         reach: "listed",
       });
 
       expect(pubNavLive.status).toBe(200);
 
-      const navLiveJson = (await pubNavLive.json()) as {
-        navigationReleaseId: string;
-      };
+      const navLiveJson = readRow(await pubNavLive.json());
 
       const navRelease = await s.admin.query(
         "select body from public.site_releases where id = $1",
@@ -455,13 +451,13 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         siteId: siteB1,
         navigation: {
           docId: navDraftTarget.id,
-          updatedAt: String(navDraftTarget.updatedAt),
+          updatedAt: readText(navDraftTarget.updatedAt),
         },
         reach: "listed",
       });
 
       expect(pubNavDraft.status).toBe(400);
-      const draftErr = (await pubNavDraft.json()) as { error: string };
+      const draftErr = readRow(await pubNavDraft.json());
       expect(draftErr.error).toContain('Navigation item "Unpublished Item"');
     });
 
@@ -537,7 +533,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
           const caller = createRealPgSupabaseClient(ADMIN_URL, {
             role: "authenticated",
-            session: SESSION_SPECS.get("pub-a")!,
+            session: readRequiredRow(SESSION_SPECS.get("pub-a")),
           });
 
           const wd = await caller.rpc("withdraw_site_release", {
@@ -608,7 +604,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
           const caller = createRealPgSupabaseClient(ADMIN_URL, {
             role: "authenticated",
-            session: SESSION_SPECS.get("pub-a")!,
+            session: readRequiredRow(SESSION_SPECS.get("pub-a")),
           });
 
           const wd = await caller.rpc("withdraw_site_release", {

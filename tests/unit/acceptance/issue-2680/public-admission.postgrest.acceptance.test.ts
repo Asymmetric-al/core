@@ -1,3 +1,4 @@
+import { readInteger, readText } from "../../../fixtures/pg-results";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -66,8 +67,8 @@ describe.skipIf(!required && !(url && anon && database))(
           rows.map((row) => [row.host, Number(row.generation)]),
         );
 
-        hostAGeneration = byHost.get(id.hosts.a)!;
-        hostA3Generation = byHost.get(id.hosts.a3)!;
+        hostAGeneration = readInteger(byHost.get(id.hosts.a));
+        hostA3Generation = readInteger(byHost.get(id.hosts.a3));
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -113,7 +114,7 @@ describe.skipIf(!required && !(url && anon && database))(
       ["the legacy anon key", () => anon],
     ] as const)("with %s", (_name, key) => {
       const client = () =>
-        createClient(url!, key()!, {
+        createClient(readText(url), readText(key()), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 

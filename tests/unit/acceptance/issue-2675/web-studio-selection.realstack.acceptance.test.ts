@@ -22,6 +22,8 @@
  * in one transaction that is always rolled back, over fixture rows with fresh
  * ids, so it holds no state another run could see.
  */
+import { isAssignmentRow } from "../../../../packages/auth/principal/reader";
+import { readText, readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -112,14 +114,20 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(r.message);
         }
 
-        return r.rows as never;
+        const assignments: unknown[] = r.rows;
+
+        if (!assignments.every(isAssignmentRow)) {
+          throw new TypeError("Expected active assignment rows");
+        }
+
+        return assignments;
       },
     };
 
     /** A signed Web Studio cookie value naming a fixture tenant and row. */
     function cookie(tenant: string, row: string, secret = SECRET) {
       return signWebStudioSelection(
-        { tenantId: id[tenant]!, assignmentId: id[row]! },
+        { tenantId: readText(id[tenant]), assignmentId: readText(id[row]) },
         secret,
       );
     }
@@ -156,22 +164,26 @@ describe.skipIf(!ADMIN_URL)(
         readWebStudioCookie(value, SECRET),
     });
 
-    const store = new Map<string, Record<string, unknown>>();
+    const store = new Map<string, { collection?: string; id?: number }>();
 
     const payload = {
       find: async (options: {
         collection: string;
         where?: Record<string, { equals?: unknown }>;
       }) => {
-        const [[field, condition]] = Object.entries(options.where ?? {}) as [
-          [string, { equals?: unknown }],
-        ];
+        const [filter] = Object.entries(options.where ?? {});
+
+        if (!filter) {
+          throw new TypeError("Expected a principal link filter");
+        }
+
+        const [field, condition] = filter;
 
         return {
           docs: [...store.values()].filter(
             (doc) =>
               doc.collection === options.collection &&
-              doc[field] === condition?.equals,
+              readRow(doc)[field] === condition?.equals,
           ),
         };
       },
@@ -188,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
       },
       update: async (options: {
         collection: string;
-        id: unknown;
+        id: string | number;
         data: object;
       }) => {
         const key = `${options.collection}:${options.id}`;
@@ -201,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
 
     /** Who Payload's strategy signs in for this cookie, or why it refuses. */
     async function signIn(value: string | null) {
-      const req = { method: "GET", context: {} as Record<string, unknown> };
+      const req = { method: "GET", context: {} };
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -212,13 +224,13 @@ describe.skipIf(!ADMIN_URL)(
       } as never);
 
       return user
-        ? keyOf((user as { tenantId?: string }).tenantId)
+        ? keyOf(readRow(user).tenantId)
         : `refused: ${readWebStudioRefusal(req)}`;
     }
 
     /** What the admin proxy and the Web Studio layout decide for this cookie. */
     async function decide(value: string | null) {
-      const read = await readActiveAssignments(id.UWS!, reader);
+      const read = await readActiveAssignments(readText(id.UWS), reader);
 
       if (!read.ok) {
         throw new Error("rows unreadable");
