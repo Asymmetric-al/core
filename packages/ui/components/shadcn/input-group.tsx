@@ -1,5 +1,6 @@
 "use client";
 
+import { mergeProps } from "@base-ui/react/merge-props";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
@@ -61,25 +62,44 @@ const inputGroupAddonVariants = cva(
   },
 );
 
+function focusGroupInput(event: React.MouseEvent<HTMLDivElement>) {
+  if (event.target instanceof Element && event.target.closest("button")) {
+    return;
+  }
+
+  event.currentTarget.parentElement?.querySelector("input")?.focus();
+}
+
 function InputGroupAddon({
   className,
   align = "inline-start",
+  onClick = focusGroupInput,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
+  const addonProps = mergeProps<"div">(
+    {
+      onClick,
+      onKeyDown(event) {
+        if (
+          !event.defaultPrevented &&
+          event.target === event.currentTarget &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      },
+    },
+    props,
+  );
+
   return (
     <div
       role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={(e) => {
-        if (e.target instanceof Element && e.target.closest("button")) {
-          return;
-        }
-
-        e.currentTarget.parentElement?.querySelector("input")?.focus();
-      }}
-      {...props}
+      {...addonProps}
     />
   );
 }

@@ -256,7 +256,7 @@ function serializePublicLayout(
 
 export function serializePublishedPageLike(
   doc: WebStudioPreviewDocument | JsonBodyObject,
-): PublicCmsPage {
+): PublicCmsPage & { layout: ReturnType<typeof serializePublicLayout> } {
   const pageType = resolveCtaPageType(doc.family);
   const missionaryId = isString(doc.missionaryId) ? doc.missionaryId : null;
   const fundId = isString(doc.fundId) ? doc.fundId : null;

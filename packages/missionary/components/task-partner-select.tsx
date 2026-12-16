@@ -23,7 +23,7 @@ import { useId, useMemo, useRef } from "react";
 
 export interface TaskPartner {
   avatar_url?: string | null;
-  email?: string;
+  email?: string | null;
   id: string;
   name: string;
 }

@@ -43,6 +43,7 @@ import Image from "next/image";
 import { useId, useState } from "react";
 
 import {
+  isStringValue,
   normalizeVisibility,
   postTypeLabel,
   VISIBILITY_LABELS,
@@ -55,13 +56,17 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = {
   year: "numeric",
 };
 
+function postDate(value: Post["created_at"]) {
+  return isStringValue(value) ? value : Number(value);
+}
+
 // Names a card's controls so each one says which update it acts on.
 function usePostName(post: Post) {
   const { formatDate } = useLocaleFormat();
 
   return (
     post.title?.trim() ||
-    `${postTypeLabel(post.post_type)} from ${formatDate(post.created_at, SHORT_DATE)}`
+    `${postTypeLabel(post.post_type)} from ${formatDate(postDate(post.created_at), SHORT_DATE)}`
   );
 }
 
@@ -230,7 +235,9 @@ export function PublishedPostCard({
               <ReviewMark post={post} />
             </div>
             <p className="text-sm text-muted-foreground">
-              <span id={dateId}>{formatDate(post.created_at, SHORT_DATE)}</span>{" "}
+              <span id={dateId}>
+                {formatDate(postDate(post.created_at), SHORT_DATE)}
+              </span>{" "}
               · {VISIBILITY_LABELS[visibility]}
             </p>
           </div>
@@ -262,7 +269,9 @@ export function PublishedPostCard({
           </h2>
         ) : null}
         <PostMedia post={post} name={name} />
-        <PostContent value={post.content} />
+        {isStringValue(post.content) ? (
+          <PostContent value={post.content} />
+        ) : null}
         {post.review_reason &&
         (post.review_state === "rejected" ||
           post.review_state === "withdrawn") ? (
@@ -306,7 +315,7 @@ export function DraftPostCard({
         </CardTitle>
         <CardDescription>
           {postTypeLabel(post.post_type)} · Saved{" "}
-          {formatDate(post.created_at, SHORT_DATE)}
+          {formatDate(postDate(post.created_at), SHORT_DATE)}
         </CardDescription>
         <CardAction>
           <PostMenu
@@ -319,7 +328,9 @@ export function DraftPostCard({
       </CardHeader>
       <CardContent>
         <div className="line-clamp-3 text-sm text-muted-foreground">
-          <PostContent value={post.content} />
+          {isStringValue(post.content) ? (
+            <PostContent value={post.content} />
+          ) : null}
         </div>
       </CardContent>
       <CardFooter>

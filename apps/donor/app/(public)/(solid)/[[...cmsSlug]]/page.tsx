@@ -8,6 +8,7 @@ import {
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
+  isLexicalObject,
   renderPublicCmsPageContent,
   renderReleaseImage,
 } from "@asym/lib/cms/public-page-renderer";
@@ -236,7 +237,12 @@ export default async function PublicReleasePageView({ params }: PageProps) {
     surface: releaseSurface,
   });
 
-  const content = renderPublicCmsPageContent(page.content, "release-content");
+  const pageContent = page.content;
+
+  const content = isLexicalObject(pageContent)
+    ? renderPublicCmsPageContent(pageContent, "release-content")
+    : null;
+
   const frameProps = { host, path, releaseId, pageTitle: page.title };
 
   let Frame: typeof WorkerFrame | typeof ProjectFrame | null = null;

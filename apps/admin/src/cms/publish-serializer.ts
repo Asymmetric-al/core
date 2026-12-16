@@ -688,7 +688,7 @@ export type SerializedPagePublish = {
   subjectKind: "standard" | "missionary" | "project";
   ministryAssignmentId: string | null;
   fundId: string | null;
-  body: JsonBodyObject;
+  body: JsonBodyObject & { content: JsonBodyObject | null };
   mediaAssetIds: string[];
   referencedWorkerIds: string[];
   referencedFundIds: string[];

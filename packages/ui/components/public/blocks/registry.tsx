@@ -21,6 +21,7 @@ import {
 import type { PublicBlockSectionProps } from "./block-sections";
 
 import type { PublicBlockSurface } from "./surface";
+import type { PublicCmsField } from "@asym/lib/cms/public-page";
 import type { ComponentType, ReactNode } from "react";
 
 /**
@@ -85,7 +86,7 @@ export const PUBLIC_BLOCK_TYPES = Object.freeze(
  * that there is nothing to show.
  */
 export function renderPublicBlocks(
-  layout: unknown,
+  layout: readonly unknown[] | PublicCmsField,
   options: { keyPrefix: string; surface: PublicBlockSurface },
 ): ReactNode[] {
   if (!Array.isArray(layout)) {
@@ -93,8 +94,9 @@ export function renderPublicBlocks(
   }
 
   const rendered: ReactNode[] = [];
+  const entries: readonly unknown[] = layout;
 
-  for (const entry of layout) {
+  for (const entry of entries) {
     if (!isRawBlock(entry) || !isPublicBlockType(entry.blockType)) {
       continue;
     }

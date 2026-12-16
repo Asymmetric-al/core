@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import {
-  Children,
+  Fragment,
   isValidElement,
   useId,
   useLayoutEffect,
@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "./data-grid-row-keyboard";
+import { useFlatReactNodes } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 import { Toolbar, ToolbarButton } from "../shadcn/toolbar";
 
@@ -128,7 +129,7 @@ export function SelectionBarToolbar(
 }
 
 function isActionButton(
-  child: ReturnType<typeof Children.toArray>[number],
+  child: ReactNode,
 ): child is ReactElement<ComponentProps<typeof Button>> {
   return isValidElement(child) && child.type === Button;
 }
@@ -138,7 +139,21 @@ function SelectionBarActions({
   children,
 }: Pick<DataGridSelectionBarProps, "onClear" | "children">) {
   const focusReturn = useSelectionBarFocusReturn();
-  const content = Children.toArray(children);
+  const content = useFlatReactNodes(children);
+  const otherContent: ReactNode[] = [];
+
+  const actionButtons: {
+    key: string;
+    element: ReactElement<ComponentProps<typeof Button>>;
+  }[] = [];
+
+  for (const item of content) {
+    if (isActionButton(item.node)) {
+      actionButtons.push({ key: item.key, element: item.node });
+    } else {
+      otherContent.push(<Fragment key={item.key}>{item.node}</Fragment>);
+    }
+  }
 
   return (
     <div
@@ -148,17 +163,19 @@ function SelectionBarActions({
       {/* React bubbles events from a portal to its parents, so content that
           may open a dialog stays outside the toolbar's key and focus
           handlers, which would otherwise act on the dialog's fields. */}
-      {content.filter((child) => !isActionButton(child))}
+      {otherContent}
       {/* Only the bar's own actions form the toolbar. Other content, such as
           Web Studio's Payload actions, keeps its own Tab stops beside it. */}
       <Toolbar aria-label="Selected record actions">
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {content.filter(isActionButton).map((child) => (
+          {actionButtons.map(({ key, element }) => (
             <ToolbarButton
-              key={child.key}
-              disabled={child.props.disabled}
-              focusableWhenDisabled={child.props.focusableWhenDisabled ?? false}
-              render={child}
+              key={key}
+              disabled={element.props.disabled}
+              focusableWhenDisabled={
+                element.props.focusableWhenDisabled ?? false
+              }
+              render={element}
             />
           ))}
           {/* Phones keep the X (named for assistive tech) so the bar stays

@@ -68,7 +68,7 @@ const projectRow = z.object({
 
 const imageAttrsSchema = z.object({
   src: z.string(),
-  alt: z.unknown().optional(),
+  alt: text.catch(null),
 });
 
 const richTextNodeSchema = z.object({
