@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
@@ -9,10 +9,27 @@ const fixture = vi.hoisted(() => ({
   expected: 141_334,
 }));
 
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: async () =>
+    Response.json({
+      support: [
+        {
+          donor_id: null,
+          amount_cents: 5000,
+          currency: "usd",
+          status: "stop_pending",
+          next_date: null,
+          invoice_status: "paid",
+        },
+      ],
+    }),
+}));
+
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     donors: {
       selected: {
+        id: "monthly-partner",
         recurring_donations: [
           {
             id: "commitment",
@@ -33,6 +50,10 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
 }));
 
 import { DonorsPageDetailRecurring } from "../../../../apps/missionary/app/donors/donors-page-detail-recurring";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -55,6 +76,18 @@ afterEach(() => {
 });
 
 describe("recurring gift currency", () => {
+  it("shows last confirmed support without promising payments have stopped", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DonorsPageDetailRecurring />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(await screen.findByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(screen.queryByText("No upcoming gift")).toBeNull();
+  });
+
   it.each([
     ["USD", 70_667, "$706.67"],
     ["JPY", 1000, "¥1,000"],
