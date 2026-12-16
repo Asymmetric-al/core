@@ -54,6 +54,7 @@ const DEAD_CONTRACT_DROP_INSERTERS = new Set([
 ]);
 
 const LIVE_KEYED_INSERTERS = [
+  "private.import_create_person_or_fund(p_tenant_id uuid, p_batch_id uuid, p_row_no bigint)",
   "public.missionary_workspace_task_write(p_tenant_id uuid, p_assignment_id uuid, p_operation text, p_id uuid, p_patch jsonb)",
   "tenant_guard.add_partner(p_tenant_id uuid, p_idempotency_key uuid, p_name text, p_phone text, p_type text, p_frequency text, p_location text, p_request_id uuid)",
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)",
