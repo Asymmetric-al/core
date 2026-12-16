@@ -168,13 +168,19 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     );
   }
 
-  it.each(["first send", "not sent", "unknown", "lost lease"])(
+  it.each(["first send", "not sent", "unknown", "lost lease", "disconnected"])(
     "only closes a refused subscription with no unresolved earlier send (%s)",
     (prior) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const site = await website(db, A, true);
         const key = randomUUID();
+
+        const disconnect = () =>
+          db.query(
+            "UPDATE public.payment_account_bindings SET status='disconnected',disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, A.binding],
+          );
 
         const checkout = async (amountCents = 2500) => {
           const command = recurringCommand(
@@ -229,7 +235,9 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           errorCode: "stripe_card_error",
         } as const;
 
-        if (prior !== "first send") {
+        if (prior === "disconnected") {
+          await disconnect();
+        } else if (prior !== "first send") {
           if (prior === "lost lease") {
             await db.query(
               "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
@@ -299,6 +307,18 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         expect(await claim(op)).toMatchObject({
           outcome: uncertain ? "claimed" : "not_due",
         });
+
+        if (prior !== "disconnected") {
+          await disconnect();
+          expect(await checkout()).toMatchObject(
+            uncertain
+              ? { code: "55000", message: "binding_unavailable" }
+              : {
+                  ok: true,
+                  rows: [{ gift: { status: "not_started", op_id: op } }],
+                },
+          );
+        }
       }),
   );
 
@@ -496,6 +516,46 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         });
       }),
   );
+
+  it("holds a clamped 31st renewal across midnight using the term date and the exact leg's invoice", () =>
+    inTx(db, async () => {
+      const { A, group, cohort, op, success, lines, queue } = await fixture();
+      await claim(op);
+      await report(op, 1, success);
+      await db.query(
+        `INSERT INTO public.recurring_schedule_epochs
+          (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+         VALUES ($1,$2,1,'monthly','UTC','2024-01-31',31,'2024-01-31')`,
+        [A.tenant, cohort],
+      );
+      await db.query(
+        `INSERT INTO public.recurring_line_terms
+          (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
+         VALUES ($1,$2,$3,2,2,$4,false,4000,'2024-03-31','donor')`,
+        [A.tenant, group, lines[0], A.fund],
+      );
+
+      const change = await queue(2, "update_item_amount", { term_rev: 2 });
+
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET created_at='2024-02-29 00:01Z' WHERE id=$1",
+        [change],
+      );
+      expect(await claim(change)).toMatchObject({ outcome: "blocked" });
+      await db.query(
+        `INSERT INTO public.recurring_invoices
+          (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,reason,period_start,period_end,due_cents,paid_cents,currency,status)
+         SELECT tenant_id,$2,id,provider_account_id,false,'in_leap','subscription_cycle',
+                '2024-02-29 12:00Z','2024-03-31 12:00Z',5000,0,'usd','draft'
+           FROM public.recurring_execution_legs WHERE tenant_id=$1 AND cohort_id=$3`,
+        [A.tenant, group, cohort],
+      );
+      await makeDue(change);
+      expect(await claim(change)).toMatchObject({
+        outcome: "claimed",
+        attempt: 1,
+      });
+    }));
 
   it.each(["void", "paid", "zero_due"])(
     "retires only settled, known retry suppression at tenant closure (%s)",
