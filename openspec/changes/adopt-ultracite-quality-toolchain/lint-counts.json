@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "2bb6ec446134c644c03b1565c678e889a27934a5",
+  "revision": "52ff32d9a743c75c64ac669b32c663eb4adce8b3",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -78,7 +78,7 @@
       "rule": "anti-slop/no-module-mocking",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2562
+      "count": 2563
     },
     {
       "rule": "anti-slop/no-object-parameters",
@@ -324,7 +324,7 @@
       "rule": "eslint/no-nested-ternary",
       "workspace": "tests",
       "scope": "tests",
-      "count": 252
+      "count": 251
     },
     {
       "rule": "eslint/no-new-func",
@@ -402,7 +402,7 @@
       "rule": "eslint/no-template-curly-in-string",
       "workspace": "tests",
       "scope": "tests",
-      "count": 418
+      "count": 419
     },
     {
       "rule": "eslint/no-throw-literal",
@@ -510,7 +510,7 @@
       "rule": "import/first",
       "workspace": "tests",
       "scope": "tests",
-      "count": 658
+      "count": 659
     },
     {
       "rule": "import/namespace",
@@ -558,7 +558,7 @@
       "rule": "jsdoc/check-tag-names",
       "workspace": "tests",
       "scope": "tests",
-      "count": 305
+      "count": 306
     },
     {
       "rule": "jsx-a11y/alt-text",
@@ -571,30 +571,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-element-interactions",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-element-interactions",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-tabindex",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-tabindex",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 2
     },
     {
       "rule": "node/callback-return",
@@ -667,12 +643,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 193
-    },
-    {
-      "rule": "react/exhaustive-effect-dependencies",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 5
     },
     {
       "rule": "react/hooks",
@@ -846,7 +816,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8457
+      "count": 8459
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -916,12 +886,6 @@
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unnecessary-type-parameters",
       "workspace": "packages/api",
       "scope": "product",
       "count": 1
@@ -942,7 +906,7 @@
       "rule": "typescript/no-unsafe-argument",
       "workspace": "tests",
       "scope": "tests",
-      "count": 688
+      "count": 689
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -960,7 +924,7 @@
       "rule": "typescript/no-unsafe-call",
       "workspace": "tests",
       "scope": "tests",
-      "count": 710
+      "count": 711
     },
     {
       "rule": "typescript/no-unsafe-member-access",
@@ -991,12 +955,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 921
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 4
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -1152,7 +1110,7 @@
       "rule": "typescript/strict-void-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1370
+      "count": 1369
     },
     {
       "rule": "typescript/switch-exhaustiveness-check",
@@ -1518,7 +1476,7 @@
       "rule": "vitest/prefer-expect-resolves",
       "workspace": "tests",
       "scope": "tests",
-      "count": 500
+      "count": 501
     },
     {
       "rule": "vitest/prefer-expect-type-of",
