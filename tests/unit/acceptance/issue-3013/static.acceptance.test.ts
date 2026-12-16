@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ const migration = () => {
 
   return {
     names,
-    text: readFileSync(join(MIGRATIONS, names[0] ?? ""), "utf-8"),
+    text: readFileSync(path.join(MIGRATIONS, names[0] ?? ""), "utf-8"),
   };
 };
 

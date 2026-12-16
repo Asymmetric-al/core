@@ -1,3 +1,4 @@
+import { readOptionalColumn } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -128,7 +129,7 @@ export function moneyFixture() {
         [w.A.tenant, entity, name, visibility, worker, purpose],
       );
 
-      return z.guid().parse(result.rows[0]?.id);
+      return z.guid().parse(readOptionalColumn(result.rows[0], "id"));
     };
 
     const secondFee = await insertFund(

@@ -12,7 +12,15 @@ import * as R from "../../../../packages/api/src/admin/crm/table-preferences/rou
 
 const m = vi.hoisted(() => ({
   admin: { rpc: vi.fn(), from: vi.fn() },
-  session: { rpc: vi.fn(), from: vi.fn() },
+  session: {
+    rpc: vi.fn<
+      (
+        name: string,
+        params: { p_tenant_id: string },
+      ) => Promise<{ data: unknown; error: unknown }>
+    >(),
+    from: vi.fn(),
+  },
   auth: {
     isAuthenticated: true,
     userId: "user",
@@ -116,21 +124,29 @@ const names = [
 ];
 
 function run(i: number, body: unknown = { name: "View" }, bearer = true) {
+  const writeMethod = i === 2 ? "POST" : "PUT";
+
   const request = new NextRequest(
     "http://localhost/api/admin/crm/table-preferences",
     {
-      method: i === 4 ? "DELETE" : i === 2 ? "POST" : "PUT",
+      method: i === 4 ? "DELETE" : writeMethod,
       headers: {
         "content-type": "application/json",
         ...(bearer
           ? { authorization: "Bearer acceptance-token" }
           : { cookie: "sb-127-auth-token=session" }),
       },
-      ...(i === 4 ? {} : { body: JSON.stringify(body) }),
+      ...(i === 4 ? undefined : { body: JSON.stringify(body) }),
     },
   );
 
-  return routes[i]!(request, { params: Promise.resolve({ viewId }) });
+  const handler = routes[i];
+
+  if (handler === undefined) {
+    throw new TypeError("Missing handler");
+  }
+
+  return handler(request, { params: Promise.resolve({ viewId }) });
 }
 
 test.each(names)("13: session-only %s; no actor arguments", async (name) => {
@@ -138,7 +154,13 @@ test.each(names)("13: session-only %s; no actor arguments", async (name) => {
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
   expect(m.session.rpc).toHaveBeenCalledOnce();
-  const [fn, params] = m.session.rpc.mock.calls[0]!;
+  const call = m.session.rpc.mock.calls[0];
+
+  if (call === undefined) {
+    throw new TypeError("Missing call");
+  }
+
+  const [fn, params] = call;
   expect(fn).toBe(name);
   expect(params.p_tenant_id).toBe(m.auth.tenantId);
   expect(

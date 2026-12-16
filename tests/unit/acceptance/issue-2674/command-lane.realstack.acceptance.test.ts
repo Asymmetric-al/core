@@ -22,6 +22,16 @@
  * Each derived list must be non-empty where WP1 ships an entry, and every
  * other function in the schema must refuse a signed-in caller, as before.
  */
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
@@ -48,16 +58,18 @@ import {
   postAssert,
 } from "./harness";
 
-type LaneRow = {
-  fn: string;
-  signature: string;
-  owner: string;
-  definer: boolean;
-  language: string;
-  body: string;
-  authenticated: boolean;
-  service_role: boolean;
-};
+const laneSchema = z.object({
+  fn: z.string(),
+  signature: z.string(),
+  owner: z.string(),
+  definer: z.boolean(),
+  language: z.string(),
+  body: z.string(),
+  authenticated: z.boolean(),
+  service_role: z.boolean(),
+});
+
+type LaneRow = z.infer<typeof laneSchema>;
 
 /** Every function in a command schema, with what the lane rules read. */
 async function laneRows(db: Client, schema: "tenant_guard" | "platform") {
@@ -73,7 +85,7 @@ async function laneRows(db: Client, schema: "tenant_guard" | "platform") {
     [schema],
   );
 
-  return r.rows as LaneRow[];
+  return z.array(laneSchema).parse(r.rows);
 }
 
 /**
@@ -116,7 +128,7 @@ function byConvention(rows: LaneRow[], schema: "tenant_guard" | "platform") {
 }
 
 const signedIn = (rows: LaneRow[]) =>
-  rows.filter((row) => row.authenticated).map((row) => row.fn);
+  rows.flatMap((row) => (row.authenticated ? [row.fn] : []));
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -147,13 +159,13 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
   }
 
   const one = async (sql: string, params: unknown[] = []) =>
-    (await db.query(sql, params)).rows[0] as Record<string, unknown>;
+    readRow((await db.query(sql, params)).rows[0]);
 
   const RESOLVE = (t: string) =>
     `select public.resolve_command_assignment('${id[t]}') r`;
 
   const header = (m: string) => ({
-    "x-asym-tenant": id.TA!,
+    "x-asym-tenant": id.TA,
     "x-asym-assignment": id[m] ?? m,
   });
 
@@ -162,12 +174,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       tx(async () => {
         const r = await as(
           "authenticated",
-          { sub: "U1", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "U1", headers: { "x-asym-tenant": id.TA } },
           RESOLVE("TA"),
         );
 
         expect(r.code, r.message).toBeNull();
-        const out = r.rows[0]!.r as Record<string, unknown>;
+        const out = readRow(readRequiredRow(r.rows[0]).r);
         expect({
           ...out,
           actor_id: keyOf(out.actor_id),
@@ -183,12 +195,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
         const direct = await as(
           "authenticated",
-          { sub: "U1", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "U1", headers: { "x-asym-tenant": id.TA } },
           `select tenant_guard.resolve_command_assignment('${id.TA}') r`,
         );
 
         expect(direct.code, direct.message).toBeNull();
-        expect(direct.rows[0]!.r).toEqual(out);
+        expect(readRequiredRow(direct.rows[0]).r).toEqual(out);
       }));
 
     it("is a SECURITY DEFINER owned by tenant_guard with an empty search path, reached through an invoker wrapper", () =>
@@ -233,7 +245,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           "authenticated",
           {
             sub: "U2",
-            headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": " " },
+            headers: { "x-asym-tenant": id.TA, "x-asym-assignment": " " },
           },
           RESOLVE("TA"),
         );
@@ -251,7 +263,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           );
 
           expect(r.code, r.message).toBeNull();
-          const out = r.rows[0]!.r as Record<string, unknown>;
+          const out = readRow(readRequiredRow(r.rows[0]).r);
           expect([keyOf(out.assignment_id), keyOf(out.tenant_id)]).toEqual([
             m,
             "TA",
@@ -332,7 +344,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       await tx(async () => {
         const r = await as(
           "authenticated",
-          { sub: "U1", headers: { "x-asym-tenant": id.TA! } },
+          { sub: "U1", headers: { "x-asym-tenant": id.TA } },
           RESOLVE("TA"),
         );
 
@@ -400,10 +412,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
      * call named only in a comment.
      */
     async function publicWorkers() {
-      const humans = byConvention(
-        await laneRows(db, "tenant_guard"),
-        "tenant_guard",
-      ).map((fn) => fn.slice(0, fn.indexOf("(")));
+      const humans = new Set(
+        byConvention(await laneRows(db, "tenant_guard"), "tenant_guard").map(
+          (fn) => fn.slice(0, fn.indexOf("(")),
+        ),
+      );
 
       const r = await db.query(
         `select 'public.' || regexp_replace(p.oid::regprocedure::text, '^public\\.', '') fn,
@@ -414,13 +427,13 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           order by 1`,
       );
 
-      return (r.rows as { fn: string; body: string }[])
+      return readRows(r.rows)
         .filter((row) =>
-          callsIntoCommandSchemas(row.body).some(
-            (t: string) => t.startsWith("tenant_guard.") && !humans.includes(t),
+          callsIntoCommandSchemas(readText(row.body)).some(
+            (t: string) => t.startsWith("tenant_guard.") && !humans.has(t),
           ),
         )
-        .map((row) => row.fn);
+        .map((row) => readText(row.fn));
     }
 
     it("a public function whose comment names a worker is not a worker wrapper; one that calls it still is", () =>
@@ -467,12 +480,14 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       grant execute on function platform.acc2674_probe(text) to authenticated;`;
 
     const commands = async () =>
-      (
-        await db.query(
-          `select p.oid::regprocedure::text fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      readRows(
+        (
+          await db.query(
+            `select p.oid::regprocedure::text fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'platform' and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`,
-        )
-      ).rows.map((x) => x.fn as string);
+          )
+        ).rows,
+      ).map((x) => readText(x.fn));
 
     /** Calls every platform command as a signed-in non-operator, with and without a second factor. */
     async function everyCommandRefuses() {
@@ -523,7 +538,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             where n.nspname = 'platform' order by 1`,
         );
 
-        for (const { fn } of all.rows as { fn: string }[]) {
+        for (const row of readRows(all.rows)) {
+          const fn = readText(row.fn);
+
           if (platformCommands.includes(fn)) {
             continue;
           }
@@ -622,7 +639,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         );
 
         expect(aal2.code, aal2.message).toBeNull();
-        expect(keyOf((aal2.rows[0]!.r as { operator: string }).operator)).toBe(
+        expect(keyOf(readRow(readRequiredRow(aal2.rows[0]).r).operator)).toBe(
           "U1",
         );
       }));
@@ -635,7 +652,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       tx(async () => {
         const r = await as("service_role", { sub: null }, HEALTH);
         expect(r.code, r.message).toBeNull();
-        const h = r.rows[0]!.h as Record<string, unknown>;
+        const h = readRow(readRequiredRow(r.rows[0]).h);
         expect(Object.keys(h).sort()).toEqual([
           "applied_heads",
           "checked_at",
@@ -644,7 +661,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         ]);
         expect(h.environment).toBe("disposable");
         expect(h.expected_heads).toEqual({});
-        expect(Object.keys(h.applied_heads as object)).toEqual(["supabase"]);
+        expect(Object.keys(readRow(h.applied_heads))).toEqual(["supabase"]);
 
         for (const role of ["authenticated", "anon"]) {
           const denied = await as(role, { sub: "U1" }, HEALTH);
@@ -669,9 +686,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           "select platform.record_migration_head('payload', '20261022_002412_payload_v4_public_beta_metadata')",
         );
         const r = await as("service_role", { sub: null }, HEALTH);
-        expect(
-          (r.rows[0]!.h as { expected_heads: unknown }).expected_heads,
-        ).toEqual({
+        expect(readRow(readRequiredRow(r.rows[0]).h).expected_heads).toEqual({
           supabase: "20261117034708",
           payload: "20261022_002412_payload_v4_public_beta_metadata",
         });
@@ -971,7 +986,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
         expect(own.code, own.message).toBeNull();
         expect(
-          ((own.rows[0]!.ids as string[]) ?? []).map(keyOf).sort(),
+          readStrings(readRequiredRow(own.rows[0]).ids ?? [])
+            .map(keyOf)
+            .sort(),
         ).toEqual(["m2a", "m2b", "m2c", "m2d"]);
 
         const none = await as(
@@ -980,7 +997,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           "select count(*)::int n from authz.memberships",
         );
 
-        expect(none.rows[0]!.n).toBe(0);
+        expect(readInteger(readColumn(none.rows[0], "n"))).toBe(0);
 
         const role = await one(
           "select rolcanlogin, rolsuper, rolbypassrls, rolinherit from pg_roles where rolname = 'tenant_guard'",
@@ -1008,7 +1025,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       await db.query("savepoint acc2674_claims");
 
       try {
-        return { value: (await db.query(sql)).rows[0].v ?? null };
+        return {
+          value: readRow((await db.query(sql)).rows[0]).v ?? null,
+        };
       } catch (error) {
         return { code: (error as { code?: string }).code };
       } finally {
@@ -1102,8 +1121,8 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
     it("a human command resolves the subject from either setting without a grant on auth (D-18: AL-2676: commands require x-asym-tenant; N6 part 2 companion, 3 December 2026: staff authority also requires that person's current session_id)", () =>
       tx(async () => {
-        const staff = id.U1!;
-        const donor = id.U3!;
+        const staff = id.U1;
+        const donor = id.U3;
         const session = await createProviderSession(db, staff);
         const donorSession = await createProviderSession(db, donor);
 
@@ -1147,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             [tenant],
           );
 
-          expect(result.rows[0].r.actor_id).toBe(person);
+          expect(readColumn(result.rows[0], "r", "actor_id")).toBe(person);
           await db.query("rollback to savepoint subject_source");
         }
 

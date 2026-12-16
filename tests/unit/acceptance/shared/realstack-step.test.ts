@@ -3,6 +3,7 @@
  * past as the exact `run:` strings it replaced: a required real-database step
  * cannot be skipped, made non-blocking, or made to pass while its tests fail.
  */
+import { isRecord } from "./workflow-triggers";
 import {
   existsSync,
   mkdtempSync,
@@ -41,7 +42,7 @@ const RUN = `bun x vitest run ${F2250} ${F2364}`;
 const stepsWith = (
   run: string,
   extra: Partial<WorkflowStep> = {},
-): WorkflowStep[] => [
+): [WorkflowStep, WorkflowStep, WorkflowStep] => [
   { name: "Reject fork pull requests", run: "exit 1" },
   {
     name: "Apply migrations",
@@ -95,11 +96,11 @@ describe("realstackStepProblems (fixtures)", () => {
     it("rejects a step before Apply migrations or a weakened Apply migrations step", () => {
       const [fork, apply, step] = stepsWith(RUN);
       expect(
-        realstackStepProblems([fork!, step!, apply!], STEP, [F2364], ENV),
+        realstackStepProblems([fork, step, apply], STEP, [F2364], ENV),
       ).toEqual([expect.stringMatching(/before Apply migrations/)]);
       expect(
         realstackStepProblems(
-          [fork!, { ...apply, run: "echo skipped" }, step!],
+          [fork, { ...apply, run: "echo skipped" }, step],
           STEP,
           [F2364],
           ENV,
@@ -107,7 +108,7 @@ describe("realstackStepProblems (fixtures)", () => {
       ).toEqual([expect.stringMatching(/Apply migrations: does not run/)]);
       expect(
         realstackStepProblems(
-          [fork!, { ...apply, "continue-on-error": true }, step!],
+          [fork, { ...apply, "continue-on-error": true }, step],
           STEP,
           [F2364],
           ENV,
@@ -120,7 +121,7 @@ describe("realstackStepProblems (fixtures)", () => {
     it("rejects a duplicated or missing step", () => {
       const steps = stepsWith(RUN);
       expect(
-        realstackStepProblems([...steps, steps[2]!], STEP, [F2364]),
+        realstackStepProblems([...steps, steps[2]], STEP, [F2364]),
       ).toEqual([expect.stringMatching(/exactly one/)]);
       expect(realstackStepProblems(steps, "Verify nothing", [F2364])).toEqual([
         expect.stringMatching(/exactly one/),
@@ -343,11 +344,16 @@ test("includes a new real-database file on disk even when no step claims it", ()
     writeFileSync(path.join(directory, "new-unwired.realstack.test.ts"), "");
     const [orphan] = discovered(directory);
     expect(orphan).toBe("tests/unit/new-unwired.realstack.test.ts");
-    expect(requiredDatabaseFiles([...discovered(), orphan!])).toContain(orphan);
+
+    if (orphan === undefined) {
+      throw new TypeError("Missing orphan");
+    }
+
+    expect(requiredDatabaseFiles([...discovered(), orphan])).toContain(orphan);
     expect(
       migrationJobs()
         .flatMap((job) => job.steps ?? [])
-        .filter((step) => stepTestPaths(step).includes(orphan!)),
+        .filter((step) => stepTestPaths(step).includes(orphan)),
     ).toHaveLength(0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -431,8 +437,8 @@ const readDatabaseUrlVariables = (
 
 const databaseUrlVariables = (file: string): string[] => [
   ...new Set(
-    withLocalImports(file).flatMap(({ file, text }) =>
-      readDatabaseUrlVariables(text, file),
+    withLocalImports(file).flatMap(({ file: sourceFile, text }) =>
+      readDatabaseUrlVariables(text, sourceFile),
     ),
   ),
 ];
@@ -497,7 +503,13 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
       matches.map(({ step }) => step.name),
       "database steps that run it",
     ).toHaveLength(1);
-    const { job, step, serial } = matches[0]!;
+    const proof = matches[0];
+
+    if (proof === undefined) {
+      throw new TypeError("Missing proof");
+    }
+
+    const { job, step, serial } = proof;
     const variables = databaseUrlVariables(file);
     expect(variables, "the database URL variables it reads").not.toHaveLength(
       0,
@@ -511,15 +523,20 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
         .map((variable) => [variable, `\${{ env.DATABASE_URL }}`]),
     );
 
+    if (!job.steps || step.name === undefined) {
+      throw new TypeError("Missing scheduled step");
+    }
+
     expect(
-      realstackStepProblems(job.steps!, step.name!, [file], env, {
+      realstackStepProblems(job.steps, step.name, [file], env, {
         oneFileAtATime: serial,
       }),
     ).toEqual([]);
-    const jobEnv = job.env as Record<string, unknown> | undefined;
-    expect(jobEnv?.DATABASE_URL, "migrate job sets DATABASE_URL").toEqual(
-      expect.stringMatching(/\S/),
-    );
+    const jobEnv = job.env;
+    expect(
+      isRecord(jobEnv) ? jobEnv.DATABASE_URL : undefined,
+      "migrate job sets DATABASE_URL",
+    ).toEqual(expect.stringMatching(/\S/));
   });
 });
 
@@ -554,8 +571,13 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
       );
 
       expect(runs).toHaveLength(1);
-      expect(runs![0]!.if).toBe(SETUP_READY);
-      expect(runs![0]).not.toHaveProperty("continue-on-error");
+
+      if (!runs || runs[0] === undefined) {
+        throw new TypeError("Missing run");
+      }
+
+      expect(runs[0].if).toBe(SETUP_READY);
+      expect(runs[0]).not.toHaveProperty("continue-on-error");
     },
   );
 });

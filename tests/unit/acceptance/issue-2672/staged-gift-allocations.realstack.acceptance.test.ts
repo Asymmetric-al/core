@@ -12,6 +12,14 @@
  * with fresh IDs. The single-session checks run in one transaction each,
  * rolled back; the race check commits its fixtures and deletes them after.
  */
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -34,6 +42,10 @@ interface Fixture {
   tenantId: string;
   donationId: string;
   giftId: string;
+}
+
+function refusalCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "unknown") : "unknown";
 }
 
 const ORIGINAL_SPLIT = [{ amount: 10_000, memo: "original" }];
@@ -92,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
         [giftId],
       );
 
-      return rows;
+      return readRows(rows);
     }
 
     /** One check = one transaction, always rolled back. */
@@ -140,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint call");
         await db.query("reset role");
 
-        return (error as { code?: string }).code ?? "unknown";
+        return refusalCode(error);
       }
     }
 
@@ -183,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
           "select to_regprocedure('public.replace_staged_gift_allocations(uuid, uuid, jsonb)') as fn",
         );
 
-        expect(rows[0]?.fn).toBeNull();
+        expect(readOptionalColumn(rows[0], "fn")).toBeNull();
         await db.query("savepoint dropped");
 
         const code = await db
@@ -191,10 +203,7 @@ describe.skipIf(!ADMIN_URL)(
             `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
             [fixture.tenantId, fixture.giftId, JSON.stringify(NEW_SPLIT)],
           )
-          .then(
-            () => "ok",
-            (error: { code?: string }) => error.code ?? "unknown",
-          );
+          .then(() => "ok", refusalCode);
 
         await db.query("rollback to savepoint dropped");
         expect(code).toBe("42883");
@@ -267,21 +276,21 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(NEW_SPLIT),
             "needs_review",
           ])
-          .then(
-            () => null,
-            (error: { code?: string }) => error.code ?? "unknown",
-          );
+          .then(() => null, refusalCode);
 
         // The call waits on the refund's row lock.
         await expect
           .poll(
             async () =>
-              (
-                await other.query(
-                  "select wait_event_type from pg_stat_activity where pid = $1",
-                  [pidRows[0].pid],
-                )
-              ).rows[0]?.wait_event_type,
+              readOptionalColumn(
+                (
+                  await other.query(
+                    "select wait_event_type from pg_stat_activity where pid = $1",
+                    [readInteger(readColumn(pidRows[0], "pid"))],
+                  )
+                ).rows[0],
+                "wait_event_type",
+              ),
             { timeout: 10_000 },
           )
           .toBe("Lock");

@@ -1,3 +1,5 @@
+import { readColumn } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
@@ -6,6 +8,14 @@ import {
   isLoopbackDatabaseUrl,
   spawnPsql,
 } from "../../../../scripts/lib/psql.mjs";
+
+const reachSchema = z.array(
+  z.looseObject({
+    leaf: z.boolean(),
+    volatility: z.string(),
+    parallel: z.string(),
+  }),
+);
 
 const GRID = "tests/integration/supabase/staff-session-markings.sql";
 
@@ -40,11 +50,11 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
 
       try {
-        const { rows } = await db.query<{
-          reach: { leaf: boolean; volatility: string; parallel: string }[];
-        }>(`select ${STAFF_SESSION_REACH_SQL} as reach`);
+        const { rows } = await db.query(
+          `select ${STAFF_SESSION_REACH_SQL} as reach`,
+        );
 
-        const reach = rows[0]!.reach;
+        const reach = reachSchema.parse(readColumn(rows[0], "reach"));
         expect(reach.length).toBeGreaterThan(3);
         expect(reach.find((f) => f.leaf)).toMatchObject({
           volatility: "s",
@@ -70,11 +80,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`create function authz.current_tenant_id(p uuid) returns uuid language sql stable set search_path = '' as $f$ select p $f$;
           create function private.acc2671_with_argument() returns boolean language sql stable parallel safe set search_path = '' as $f$ select private.staff_session_is_current(null, null) and authz.current_tenant_id(null::uuid) is null $f$;`);
 
-        const { rows } = await db.query<{
-          reach: { leaf: boolean; volatility: string; parallel: string }[];
-        }>(`select ${STAFF_SESSION_REACH_SQL} as reach`);
+        const { rows } = await db.query(
+          `select ${STAFF_SESSION_REACH_SQL} as reach`,
+        );
 
-        expect(staffSessionMarkingProblems(rows[0]!.reach)).toEqual([
+        expect(
+          staffSessionMarkingProblems(
+            reachSchema.parse(readColumn(rows[0], "reach")),
+          ),
+        ).toEqual([
           {
             code: "STAFF_SESSION_PARALLEL_SAFER",
             function: "private.acc2671_with_argument()",

@@ -4,6 +4,13 @@
  * template0), never DDL on the CI database, lock/statement timeouts so a lock
  * wait fails fast (the 40P01 lesson from #2256/#2260), DROP ... WITH (FORCE).
  */
+import {
+  readColumn,
+  readInteger,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -62,13 +69,15 @@ export const migrated = () =>
     `${FORWARD} missing: #2406 not implemented on this tree`,
   ).toBe(true);
 
-type Row = Record<string, unknown>;
+type Row = ReturnType<typeof readRows>[number];
+
+export type Policy = Awaited<ReturnType<Stack["policies"]>>[number];
 
 export type Result = { code: string | null; rows: Row[]; count: number };
 
 export type Role = "anon" | "authenticated";
 
-export type Snapshot = { policies: Row[]; buckets: Row[] };
+export type Snapshot = { policies: Policy[]; buckets: Row[] };
 
 /** Actors: tenants T/T2; U donor and M missionary in T; X in T2; S super
  * admin without tenant; S2 super admin in T; N has auth.users but no profile;
@@ -83,6 +92,7 @@ export class Stack {
   readonly profiles: Record<string, string> = Object.fromEntries(
     ACTORS.map((k) => [k, randomUUID()]),
   );
+  readonly hosted: boolean;
   readonly admin: pg.Client;
   readonly db: pg.Client;
   readonly url: URL;
@@ -93,17 +103,15 @@ export class Stack {
   closed = false;
   /** hosted=false: storage table grants only, enough for RLS to decide.
    * hosted=true: criterion 8's hosted grants and private default privileges. */
-  constructor(
-    url: string,
-    readonly hosted: boolean,
-  ) {
+  constructor(url: string, hosted: boolean) {
+    this.hosted = hosted;
     this.admin = new pg.Client({ connectionString: url });
     this.url = new URL(url);
     this.url.pathname = `/${this.database}`;
     this.db = new pg.Client({ connectionString: this.url.toString() });
   }
   async rows(sql: string, params: unknown[] = []) {
-    return (await this.db.query(sql, params)).rows as Row[];
+    return readRows((await this.db.query(sql, params)).rows);
   }
   /** psql with the DB connection as its first argument (never PGDATABASE). */
   psql(file: string) {
@@ -133,8 +141,12 @@ export class Stack {
     await this.admin.connect();
 
     try {
-      const adminDb = (await this.admin.query("select current_database() as d"))
-        .rows[0].d as string;
+      const adminDb = readText(
+        readColumn(
+          (await this.admin.query("select current_database() as d")).rows[0],
+          "d",
+        ),
+      );
 
       expect(adminDb, "throwaway name must differ from the CI DB").not.toBe(
         this.database,
@@ -192,7 +204,7 @@ export class Stack {
       "set lock_timeout = '10s'; set statement_timeout = '60s'",
     );
     const [self] = await this.rows("select current_database() as d");
-    expect(self!.d).toBe(this.database);
+    expect(readText(readColumn(self, "d"))).toBe(this.database);
     await this.db
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
@@ -208,7 +220,7 @@ export class Stack {
        and table_name='buckets' and column_name in ('file_size_limit','allowed_mime_types')`,
     );
 
-    if (cols!.n === 2) {
+    if (readInteger(readColumn(cols, "n")) === 2) {
       await this.db.query(
         "update storage.buckets set file_size_limit=$1, allowed_mime_types=$2 where id='profiles'",
         [PRIOR.size, PRIOR.types],
@@ -241,9 +253,20 @@ export class Stack {
       }
     }
   }
-  policies() {
-    return this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
+  async policies() {
+    const rows =
+      await this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
       from pg_policies where schemaname='storage' and tablename='objects' order by policyname`);
+
+    return rows.map((row) => ({
+      ...row,
+      qual: row.qual === null ? null : readText(row.qual),
+      with_check: row.with_check === null ? null : readText(row.with_check),
+      permissive: readText(row.permissive),
+      policyname: readText(row.policyname),
+      cmd: readText(row.cmd),
+      roles: readStrings(row.roles),
+    }));
   }
   buckets() {
     return this.rows(
@@ -256,13 +279,18 @@ export class Stack {
       from storage.buckets where id='profiles'`);
 
     return {
-      size: (r?.size ?? null) as string | null,
-      types: r?.types ? [...(r.types as string[])].sort() : null,
+      size: r?.size === undefined || r.size === null ? null : readText(r.size),
+      types:
+        r?.types === undefined || r.types === null
+          ? null
+          : [...readStrings(r.types)].sort(),
     };
   }
   async regclass(name: string) {
-    return (await this.rows("select to_regclass($1)::text as r", [name]))[0]!
-      .r as string | null;
+    return readColumn(
+      (await this.rows("select to_regclass($1)::text as r", [name]))[0],
+      "r",
+    );
   }
   async privileges(table: string) {
     return await this.rows(
@@ -280,10 +308,9 @@ export class Stack {
     const id = this.ids;
     const p = this.profiles;
 
-    const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
-      id[k],
-      p[k],
-    ]);
+    const users = ACTORS.flatMap((k) =>
+      k.startsWith("T") ? [] : [id[k], p[k]],
+    );
 
     await this.db.query(
       `insert into public.tenants(id,name,slug)
@@ -359,9 +386,10 @@ export class Stack {
         [sub, role, JSON.stringify({ sub: sub || null, role })],
       );
       const r = await this.db.query(sql, params);
+      const rows = readRows(r.rows);
       await this.db.query("reset role; release savepoint actor");
 
-      return { code: null, rows: r.rows as Row[], count: r.rowCount ?? 0 };
+      return { code: null, rows, count: r.rowCount ?? 0 };
     } catch (error) {
       await this.db.query(
         "rollback to savepoint actor; release savepoint actor",
@@ -379,7 +407,7 @@ export class Stack {
       "select count(*)::int as n from storage.objects where bucket_id='profiles'",
     );
 
-    return r!.n as number;
+    return readInteger(readColumn(r, "n"));
   }
   insert(role: Role, actor: string | null, name: string, returning = false) {
     const owner = actor ? (this.ids[actor] ?? actor) : null;

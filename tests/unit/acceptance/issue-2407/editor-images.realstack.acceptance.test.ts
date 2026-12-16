@@ -5,6 +5,7 @@
  * round trips and the mutant probes run on the first stack only, last.
  * Mutants: M1-M4 c3, M5 c4, M6 c2, M7 c5/c10, M18 c11, M19 c2/c11.
  */
+import { readBoolean, readColumn } from "../../../fixtures/pg-results";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
@@ -119,16 +120,13 @@ async function reads(s: H.Stack) {
   return issues;
 }
 
-const bucketPolicy = (p: H.Row) =>
+const bucketPolicy = (p: H.Policy) =>
   `${p.qual} ${p.with_check}`.includes(`'${H.BUCKET}'`);
 
-const rest = (rows: H.Row[]) => rows.filter((p) => !bucketPolicy(p));
+const rest = (rows: H.Policy[]) => rows.filter((p) => !bucketPolicy(p));
 
-const names = (rows: H.Row[]) =>
-  rows
-    .filter(bucketPolicy)
-    .map((p) => p.policyname)
-    .sort();
+const names = (rows: H.Policy[]) =>
+  rows.flatMap((p) => (bucketPolicy(p) ? [p.policyname] : [])).sort();
 
 const EXPECTED = [...H.NEW_POLICIES, H.DELETE_POLICY].sort();
 const NEW_LIMITS = { size: String(H.LIMIT), types: H.TYPES };
@@ -169,7 +167,7 @@ function criteria(hosted: boolean) {
           [H.BUCKET],
         );
 
-        expect(b!.public).toBe(true);
+        expect(readBoolean(readColumn(b, "public"))).toBe(true);
         await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
         const others = (rows: H.Row[]) => rows.filter((r) => r.id !== H.BUCKET);
         // (b) relaxes this for its care bucket; (a) adds no bucket.
@@ -211,7 +209,7 @@ function criteria(hosted: boolean) {
       async () => {
         await expect(reads(s)).resolves.toEqual([]);
 
-        const del = (rows: H.Row[]) =>
+        const del = (rows: H.Policy[]) =>
           rows.find((p) => p.policyname === H.DELETE_POLICY);
 
         expect(del(s.pre.policies)).toBeDefined();
@@ -228,14 +226,14 @@ function criteria(hosted: boolean) {
           expect(now.map((p) => p.policyname)).not.toContain(old);
         }
 
-        const shape = Object.fromEntries(
+        const policyCommands = Object.fromEntries(
           now.map((p) => [p.policyname, [p.cmd, p.roles]]),
         );
 
-        expect(shape).toMatchObject({
-          [H.NEW_POLICIES[0]!]: ["INSERT", ["authenticated"]],
-          [H.NEW_POLICIES[1]!]: ["UPDATE", ["authenticated"]],
-          [H.NEW_POLICIES[2]!]: ["SELECT", ["authenticated"]],
+        expect(policyCommands).toMatchObject({
+          [H.NEW_POLICIES[0]]: ["INSERT", ["authenticated"]],
+          [H.NEW_POLICIES[1]]: ["UPDATE", ["authenticated"]],
+          [H.NEW_POLICIES[2]]: ["SELECT", ["authenticated"]],
         });
         expect(rest(now)).toEqual(rest(s.pre.policies));
         expect(rest(now).map((p) => p.policyname)).toContain(

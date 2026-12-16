@@ -14,6 +14,12 @@
  * manages defaults (c10 restated); a caller with two staff rows is refused
  * until it names one.
  */
+import {
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
@@ -48,13 +54,13 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     s.as("authenticated", actor, H.call(i, a), undefined, String(a[0]));
 
   const input = (i: number, view?: string, patch?: unknown) =>
-    H.args(i, s.ids.A!, view, patch);
+    H.args(i, s.ids.A, view, patch);
 
   async function ok(i: number, actor = "staff", a = input(i)) {
     const r = await invoke(i, actor, a);
     expect(r.code).toBeNull();
 
-    return r.value as Record<string, unknown>;
+    return readRow(r.value);
   }
 
   async function denied(
@@ -101,7 +107,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       expect(p.prosecdef).toBe(true);
       expect(p.proconfig).toContain('search_path=""');
       expect(p.args).not.toMatch(/p_(profile|actor|user)|can_manage/i);
-      expect(String(p.args).match(/uuid/g)).toHaveLength(1);
+      expect(p.args.match(/uuid/g)).toHaveLength(1);
     }
   });
   check("2/2a M1/M3: remove hosted grants by name", async () => {
@@ -130,7 +136,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
     for (let i = 0; i < 5; i++) {
       for (const role of ["anon", "service_role"] as const) {
-        await denied(role, "staff", i, s.ids.A!);
+        await denied(role, "staff", i, s.ids.A);
       }
     }
   });
@@ -141,8 +147,8 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       expect(p).toBeDefined();
 
       // Typed NULLs reach the original signature; permission must fail before its body runs.
-      const types = String(p!.args)
-        .split(",")
+      const types = readRequiredRow(p)
+        .args.split(",")
         .map((a) => a.trim().replace(/^\w+\s+/, ""));
 
       for (const role of ["anon", "authenticated", "service_role"] as const) {
@@ -190,7 +196,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     ] as const)(
       `6/7/8 (M2): ${H.FNS[i]} denies %s / %s / tenant %s without writes`,
       (role, actor, tenant, expectedMessage) =>
-        tx(() => denied(role, actor, i, s.ids[tenant]!, expectedMessage)),
+        tx(() => denied(role, actor, i, s.ids[tenant], expectedMessage)),
     );
   });
 
@@ -209,7 +215,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   check(
     "8 OQ2 (AL-2675): a super_admin profile with no membership has no authority in any tenant",
     async () => {
-      for (const tenant of [s.ids.A!, s.ids.B!, s.ids.missing!]) {
+      for (const tenant of [s.ids.A, s.ids.B, s.ids.missing]) {
         for (let i = 0; i < 5; i++) {
           await denied("authenticated", "super", i, tenant, CRM_ROLE_MSG);
         }
@@ -224,13 +230,11 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         "multi",
         H.call(0, input(0)),
         s.assignments.multiHr,
-        s.ids.A!,
+        s.ids.A,
       );
 
       expect(created.code).toBeNull();
-      expect((created.value as { profile_id: string }).profile_id).toBe(
-        s.profiles.multi,
-      );
+      expect(readRow(created.value).profile_id).toBe(s.profiles.multi);
       const before = await s.snapshot();
 
       const foreign = await s.as(
@@ -238,7 +242,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         "multi",
         H.call(0, input(0)),
         s.assignments.admin,
-        s.ids.A!,
+        s.ids.A,
       );
 
       expect(foreign.code).toBe("42501");
@@ -253,7 +257,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         "multi",
         H.call(0, input(0)),
         s.assignments.multiHr,
-        s.ids.A!,
+        s.ids.A,
       );
 
       expect(revoked.code).toBe("42501");
@@ -269,14 +273,14 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         "update authz.memberships set is_active = false where id = $1",
         [s.assignments.admin],
       );
-      await denied("authenticated", "admin", 4, s.ids.A!, CRM_ROLE_MSG);
+      await denied("authenticated", "admin", 4, s.ids.A, CRM_ROLE_MSG);
     },
   );
   check("9: other users' views are unchanged/not found", async () => {
     const foreign = await ok(0, "admin");
     const before = await s.snapshot();
 
-    for (const view of [String(foreign.id), s.ids.missing!]) {
+    for (const view of [String(foreign.id), s.ids.missing]) {
       expect((await invoke(1, "staff", input(1, view))).value).toBeNull();
       expect((await invoke(2, "staff", input(2, view))).value).toEqual({
         deleted: false,
@@ -305,7 +309,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     expect(
       (await ok(4, "admin", input(4, undefined, delegates))).updated_by,
     ).toBe(s.profiles.admin);
-    await denied("authenticated", "donor", 4, s.ids.A!, CRM_ROLE_MSG);
+    await denied("authenticated", "donor", 4, s.ids.A, CRM_ROLE_MSG);
     expect((await ok(4)).updated_by).toBe(s.profiles.staff);
 
     for (const patch of [
@@ -332,7 +336,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       "authenticated",
       "member",
       4,
-      s.ids.A!,
+      s.ids.A,
       "Forbidden: requires crm.gift_history.manage_view_defaults",
     );
 
@@ -341,9 +345,11 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       [s.ids.A],
     );
 
-    expect(audit.rows.map((r) => r.actor_profile_id).sort()).toEqual(
-      [s.profiles.staff, s.profiles.admin].sort(),
-    );
+    expect(
+      readRows(audit.rows)
+        .map((r) => readText(r.actor_profile_id))
+        .sort(),
+    ).toEqual([s.profiles.staff, s.profiles.admin].sort());
     await ok(
       4,
       "admin",
@@ -355,7 +361,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       "authenticated",
       "staff",
       4,
-      s.ids.A!,
+      s.ids.A,
       "Forbidden: requires crm.gift_history.manage_view_defaults",
     );
     expect((await ok(4, "member")).updated_by).toBe(s.profiles.member);
@@ -393,17 +399,17 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
           expect(r.code).toBeNull();
         }
 
-        return r.value as Record<string, unknown>;
+        return r.value;
       }
 
       const first = await run(0);
-      views.push(String(first.id));
+      views.push(String(readRow(first).id));
       const a = input(0);
       a[2] = "Second";
       a[3] = true;
-      views.push(String((await run(0, a)).id));
+      views.push(String(readRow(await run(0, a)).id));
 
-      const update = H.args(1, s.ids.A!, views[0], {
+      const update = H.args(1, s.ids.A, views[0], {
         columns: { designation: false },
       });
 
@@ -418,7 +424,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       await run(3, input(3, undefined, { activeViewId: views[0] }));
       values.push(await s.snapshot());
       const del = input(2, views[0]);
-      del[3] = views[1]!;
+      del[3] = views[1];
       await run(2, del);
       values.push(await s.snapshot());
       await run(2, input(2, views[1]));
@@ -429,7 +435,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         [s.ids.missing, "P0002"],
       ]) {
         await run(3, input(3, undefined, { activeViewId }));
-        expect((values.at(-1) as { code: string }).code).toBe(state);
+        expect(readRow(values.at(-1)).code).toBe(state);
       }
 
       await run(3, input(3, undefined, { activeViewId: null, columns: null }));
@@ -440,7 +446,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       await run(3, preference);
       values.push(await s.snapshot());
 
-      return JSON.parse(
+      const snapshot: unknown = JSON.parse(
         JSON.stringify(values, (key, value: unknown) =>
           ["id", "created_at", "updated_at"].includes(key) ? undefined : value,
         ).replaceAll(
@@ -448,6 +454,8 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
           (m) => `view${views.indexOf(m)}`,
         ),
       );
+
+      return snapshot;
     }
 
     expect(H.read(H.ROLLBACK)).not.toBe("");
@@ -463,7 +471,10 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   check("12: unchanged current_user_memberships grants", async () => {
     const rows = await s.catalog("public", ["current_user_memberships"]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.grantees).toEqual(["authenticated", "postgres"]);
+    expect(readRequiredRow(rows[0]).grantees).toEqual([
+      "authenticated",
+      "postgres",
+    ]);
     expect(
       (
         await s.as(

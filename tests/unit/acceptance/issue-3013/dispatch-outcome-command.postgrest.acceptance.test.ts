@@ -1,3 +1,5 @@
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -7,16 +9,44 @@ import {
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
 } from "../../../../packages/api/src/workflows/ledger";
-import type {
-  RequestWorkflowDispatchDeps,
-  WorkflowDispatchRequestRow,
-} from "../../../../packages/api/src/workflows/ledger";
+import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   removeTwoTenants,
   seedTwoTenants,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
+
+const requestSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.int(),
+  status: z.enum([
+    "pending",
+    "processing",
+    "dispatched",
+    "failed",
+    "dead_letter",
+  ]),
+  dispatch_attempts: z.int(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z.array(z.string()),
+  context: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -74,46 +104,59 @@ describe.skipIf(!ready)(
     };
 
     async function stored(id: string) {
-      return (
-        await db.query(
-          `SELECT to_jsonb(r) AS row FROM public.${TABLE} AS r WHERE id = $1`,
-          [id],
-        )
-      ).rows[0].row as WorkflowDispatchRequestRow;
+      return requestSchema.parse(
+        readColumn(
+          (
+            await db.query(
+              `SELECT to_jsonb(r) AS row FROM public.${TABLE} AS r WHERE id = $1`,
+              [id],
+            )
+          ).rows[0],
+          "row",
+        ),
+      );
     }
 
     async function seedRequest(status = "pending", attempts = 0) {
       const { tenantId, productArea, workflowName, subject, idempotencyKey } =
         input();
 
-      const id = (
-        await db.query(
-          `INSERT INTO public.${TABLE}
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.${TABLE}
              (tenant_id, product_area, workflow_name, subject_type, subject_id,
               idempotency_key, status, dispatch_attempts)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING id`,
-          [
-            tenantId,
-            productArea,
-            workflowName,
-            subject.type,
-            subject.id,
-            idempotencyKey,
-            status,
-            attempts,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              tenantId,
+              productArea,
+              workflowName,
+              subject.type,
+              subject.id,
+              idempotencyKey,
+              status,
+              attempts,
+            ],
+          )
+        ).rows[0],
+      );
 
       return mapWorkflowDispatchRequestRow(await stored(id));
     }
 
     const databaseClock = async () =>
       Date.parse(
-        (
-          await db.query("SELECT clock_timestamp() AS at")
-        ).rows[0].at.toISOString(),
+        z
+          .date()
+          .parse(
+            readColumn(
+              (await db.query("SELECT clock_timestamp() AS at")).rows[0],
+              "at",
+            ),
+          )
+          .toISOString(),
       );
 
     beforeAll(async () => {

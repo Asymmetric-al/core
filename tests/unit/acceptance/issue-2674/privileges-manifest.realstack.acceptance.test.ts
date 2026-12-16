@@ -18,6 +18,15 @@
  * real-stack suites; without it the block skips, except in the CI `migrate`
  * job, where it fails. Never changes the database the URL names.
  */
+import {
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString } from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -277,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
          from storage.buckets order by id`,
           );
 
-          const by = Object.fromEntries(rows.map((b) => [b.id, b]));
+          const by = Object.fromEntries(rows.map((b) => [readRowId(b), b]));
 
           for (const [id, isPublic] of [
             ["document-uploads", false],
@@ -288,9 +297,10 @@ describe.skipIf(!ADMIN_URL)(
               public: isPublic,
               size: H.IMAGE_LIMIT,
             });
-            expect([...((by[id].types as string[]) ?? [])].sort(), id).toEqual(
-              H.IMAGE_TYPES,
-            );
+            expect(
+              [...readStrings(readRequiredRow(by[id]).types ?? [])].sort(),
+              id,
+            ).toEqual(H.IMAGE_TYPES);
           }
 
           expect(by["eve-replay-artifacts"]).toMatchObject({ public: false });
@@ -367,7 +377,10 @@ describe.skipIf(!ADMIN_URL)(
             ["profiles owner folder insert", "INSERT", ["authenticated"]],
             ["profiles owner folder update", "UPDATE", ["authenticated"]],
           ]);
-          const by = Object.fromEntries(rows.map((p) => [p.policyname, p]));
+
+          const by = Object.fromEntries(
+            rows.map((p) => [readText(p.policyname), p]),
+          );
 
           for (const [bucket, prefix] of [
             ["document-uploads", "editor images owner folder"],
@@ -375,9 +388,9 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             const bucketIs = `(bucket_id = '${bucket}'::text)`;
             const ownerIs = "(owner = ( SELECT auth.uid() AS uid))";
-            const insert = by[`${prefix} insert`];
-            const update = by[`${prefix} update`];
-            const remove = by[`Owner delete ${bucket}`];
+            const insert = readRequiredRow(by[`${prefix} insert`]);
+            const update = readRequiredRow(by[`${prefix} update`]);
+            const remove = readRequiredRow(by[`Owner delete ${bucket}`]);
 
             const inCallersFolder = [
               PATH_SEGMENT(bucket),
@@ -386,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
               FILE_IS_NAMED,
             ];
 
-            expect(collapse(insert.checks), `${bucket} insert`).toBe(
+            expect(collapse(readText(insert.checks)), `${bucket} insert`).toBe(
               `(${[bucketIs, ...inCallersFolder].join(" AND ")})`,
             );
             expect(insert.qual).toBe("");
@@ -394,13 +407,16 @@ describe.skipIf(!ADMIN_URL)(
             // D-18): a replace tests the caller's folder and its tenant on the
             // object as it stands (USING) too, not the bucket and owner alone,
             // so it holds however the Storage server phrases its statement.
-            expect(collapse(update.qual), `${bucket} update using`).toBe(
+            expect(
+              collapse(readText(update.qual)),
+              `${bucket} update using`,
+            ).toBe(
               `(${[bucketIs, ownerIs, ...inCallersFolder].join(" AND ")})`,
             );
-            expect(collapse(update.checks), `${bucket} update`).toBe(
+            expect(collapse(readText(update.checks)), `${bucket} update`).toBe(
               `(${[bucketIs, ownerIs, ...inCallersFolder].join(" AND ")})`,
             );
-            expect(collapse(remove.qual), `${bucket} delete`).toBe(
+            expect(collapse(readText(remove.qual)), `${bucket} delete`).toBe(
               `(${[bucketIs, ownerIs, PATH_SEGMENT(bucket), FOLDER_IS_CALLERS_TENANT].join(" AND ")})`,
             );
           }
@@ -500,9 +516,15 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(down);
-          const back = (await db.query(labels, [H.TWENTY_TYPES])).rows;
+
+          const back = readRows(
+            (await db.query(labels, [H.TWENTY_TYPES])).rows,
+          );
+
           expect(
-            Object.fromEntries(back.map((row) => [row.name, row.labels])),
+            Object.fromEntries(
+              back.map((row) => [readText(row.name), readStrings(row.labels)]),
+            ),
           ).toEqual(H.TWENTY_TYPE_LABELS);
 
           await db.query("savepoint named_in_a_body");
@@ -521,8 +543,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(body);
           expect((await db.query(labels, [H.TWENTY_TYPES])).rows).toEqual([]);
           expect(
-            (await db.query(labels, [H.KEPT_CRM_TYPES])).rows.map(
-              (row) => row.name,
+            readRows((await db.query(labels, [H.KEPT_CRM_TYPES])).rows).map(
+              (row) => readText(row.name),
             ),
           ).toEqual([...H.KEPT_CRM_TYPES].sort());
         } finally {
@@ -539,7 +561,10 @@ describe.skipIf(!ADMIN_URL)(
          where has_table_privilege(r, 'public.crm_record_links', p) order by 1, 2`,
           );
 
-          const held = rows.map((x) => `${x.role} ${x.privilege}`);
+          const held = rows.map(
+            (x) => `${readText(x.role)} ${readText(x.privilege)}`,
+          );
+
           expect(held.filter((g) => !g.startsWith("service_role "))).toEqual([
             "authenticated SELECT",
           ]);
@@ -567,12 +592,30 @@ describe.skipIf(!ADMIN_URL)(
         await copy?.close();
       });
 
-      /** The gate from a copy of the repository files it reads, with an edited manifest. */
-      type ManifestFile = {
-        record_types: Record<string, Record<string, unknown>>;
-      };
+      function readManifest(file: string) {
+        const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
 
-      function gate(editManifest?: (m: ManifestFile) => void) {
+        if (
+          !isRecord(value) ||
+          !isRecord(value.record_types) ||
+          !isRecord(value.record_types.donors) ||
+          !Array.isArray(value.processor_identifiers) ||
+          !value.processor_identifiers.every(isString)
+        ) {
+          throw new TypeError("Malformed field policy manifest");
+        }
+
+        return {
+          value,
+          donors: value.record_types.donors,
+          processorIdentifiers: value.processor_identifiers,
+        };
+      }
+      /** The gate from a copy of the repository files it reads, with an edited manifest. */
+
+      function gate(
+        editManifest?: (m: ReturnType<typeof readManifest>) => void,
+      ) {
         let root = H.ROOT;
 
         if (editManifest) {
@@ -597,9 +640,9 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const file = path.join(root, H.MANIFEST);
-          const manifest = JSON.parse(readFileSync(file, "utf-8"));
+          const manifest = readManifest(file);
           editManifest(manifest);
-          writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+          writeFileSync(file, `${JSON.stringify(manifest.value, null, 2)}\n`);
         }
 
         return spawnSync(process.execPath, [path.join(root, H.GATE)], {
@@ -640,7 +683,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const classified = gate((m) => {
-            m.record_types.donors!.acc2674_probe = {
+            m.donors.acc2674_probe = {
               type: "text",
               nullable: true,
               category: "internal",
@@ -663,25 +706,26 @@ describe.skipIf(!ADMIN_URL)(
         // Any classified column will do. Council round 1 (F1): the case picks
         // a donors column nothing depends on, so a package that drops the one
         // it used to name (website) touches no test.
-        const manifest = JSON.parse(
-          readFileSync(path.join(H.ROOT, H.MANIFEST), "utf-8"),
-        ) as {
-          processor_identifiers: string[];
-          record_types: Record<string, Record<string, unknown>>;
-        };
+        const manifest = readManifest(path.join(H.ROOT, H.MANIFEST));
 
-        const [{ name: column }] = (await copy.rows(
-          `select a.attname as name from pg_attribute a
+        const column = readText(
+          readRequiredRow(
+            (
+              await copy.rows(
+                `select a.attname as name from pg_attribute a
             where a.attrelid = 'public.donors'::regclass and a.attnum > 0 and not a.attisdropped
               and a.attname = any($1)
               and not exists (select 1 from pg_depend d where d.refobjid = a.attrelid and d.refobjsubid = a.attnum)
             order by a.attnum desc limit 1`,
-          [
-            Object.keys(manifest.record_types.donors!).filter(
-              (n) => !manifest.processor_identifiers.includes(n),
-            ),
-          ],
-        )) as { name: string }[];
+                [
+                  Object.keys(manifest.donors).filter(
+                    (n) => !manifest.processorIdentifiers.includes(n),
+                  ),
+                ],
+              )
+            )[0],
+          ).name,
+        );
 
         expect(column).toBeTruthy();
         await sql(`alter table public.donors drop column ${column};
@@ -691,7 +735,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stale.stderr).toContain(`STALE donors.${column}`);
 
         const dropped = gate((m) => {
-          delete m.record_types.donors![column!];
+          delete m.donors[column];
         });
 
         expect(dropped.status, dropped.stderr).toBe(0);

@@ -1,3 +1,4 @@
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 import { randomInt, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -157,7 +158,7 @@ describe.skipIf(!READY)(
         [userId],
       );
 
-      return rows[0].n as number;
+      return readInteger(readColumn(rows[0], "n"));
     }
 
     it("keys an account by the installed provider's own normalisation: it folds ASCII case, and it refuses an address with a non-ASCII capital, which then answers as an unknown one", async () => {

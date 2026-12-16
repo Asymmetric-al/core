@@ -1,3 +1,11 @@
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -114,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const rows: Record<string, string> = {};
 
-    const callerOf = (person: Person, tenant = TA): Caller => ({
+    const callerOf = (person: Person, tenant: string = TA): Caller => ({
       user: people[person],
       tenant,
       assignment: rows[`${person}:${tenant}`]!,
@@ -141,12 +149,14 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const tenant of [TA, TB]) {
-            rows[`${key}:${tenant}`] = (
-              await db.query(
-                "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
-                [id, tenant],
-              )
-            ).rows[0].id;
+            rows[`${key}:${tenant}`] = readRowId(
+              (
+                await db.query(
+                  "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
+                  [id, tenant],
+                )
+              ).rows[0],
+            );
           }
         }
 
@@ -170,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService<T>(sql: string, params: unknown[]) {
+    async function asService(sql: string, params: unknown[]) {
       await db.query("savepoint call");
 
       try {
@@ -179,33 +189,42 @@ describe.skipIf(!ADMIN_URL)(
           `select set_config('request.jwt.claims', '{"role":"service_role"}', true),
                 set_config('request.jwt.claim.role', 'service_role', true)`,
         );
-        const { rows } = await db.query(sql, params);
+        const result = await db.query(sql, params);
+        const granted = readRows(result.rows);
         await db.query("reset role");
         await db.query("release savepoint call");
 
-        return { rows: rows as T[], error: null };
+        return { rows: granted, error: null };
       } catch (error) {
         await db.query("rollback to savepoint call");
         await db.query("reset role");
 
         return {
-          rows: [] as T[],
+          rows: [],
           error: (error as { message?: string }).message ?? String(error),
         };
       }
     }
 
     const count = async (sql: string, params: unknown[]) =>
-      Number((await db.query(sql, params)).rows[0].count);
+      readInteger(
+        Number(
+          z
+            .union([z.int(), z.string().regex(/^\d+$/)])
+            .parse(readColumn((await db.query(sql, params)).rows[0], "count")),
+        ),
+      );
 
     async function waitingOn(pid: number) {
       for (let tries = 0; tries < 200; tries += 1) {
-        const waits = (
-          await db.query<{ locktype: string }>(
-            "select locktype from pg_locks where pid = $1 and not granted",
-            [pid],
-          )
-        ).rows.map((row) => row.locktype);
+        const waits = readRows(
+          (
+            await db.query(
+              "select locktype from pg_locks where pid = $1 and not granted",
+              [pid],
+            )
+          ).rows,
+        ).map((row) => readText(row.locktype));
 
         if (waits.length) {
           return waits;
@@ -316,12 +335,14 @@ describe.skipIf(!ADMIN_URL)(
               [user, `at-once-${user}@example.invalid`, tenant],
             );
 
-            const row = (
-              await db.query(
-                "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
-                [user, tenant],
-              )
-            ).rows[0].id as string;
+            const row = readRowId(
+              (
+                await db.query(
+                  "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
+                  [user, tenant],
+                )
+              ).rows[0],
+            );
 
             if (user === actor) {
               assignment = row;
@@ -350,14 +371,20 @@ describe.skipIf(!ADMIN_URL)(
             sessions.push(session);
           }
 
-          const [first, second] = sessions as [Client, Client];
+          const [first, second] = sessions;
+
+          if (!first || !second) {
+            throw new TypeError("Missing grant session");
+          }
+
           const params = [id, 1, expiresAt, "One-hour emergency allowance."];
 
-          const secondPid = (
-            await second.query<{ pid: number }>(
-              "select pg_backend_pid() as pid",
-            )
-          ).rows[0]!.pid;
+          const secondPid = readInteger(
+            readColumn(
+              (await second.query("select pg_backend_pid() as pid")).rows[0],
+              "pid",
+            ),
+          );
 
           await first.query("begin");
           const firstAnswer = await asHumanInTx(first, ctx, GRANT, params);
@@ -443,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         const person = people[contents.person ?? "actor"];
 
-        return asService<{ granted: string | null }>(
+        return asService(
           `select public.apply_eve_model_budget_override(
            $1, $2, 'role', 'agent', 1000000, 0, 0, $3, $4::timestamptz, $5,
            gen_random_uuid(), 'admin:' || $6::text, $6::uuid, 'admin', $7::uuid, 'admin_user', $6::text
@@ -590,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("BEGIN");
 
           try {
-            const retired = await db.query<{ id: string }>(
+            const retired = await db.query(
               "update public.eve_model_policies set status='retired' where scope_type='platform' and tenant_id is null and status='active' returning id",
             );
 
@@ -601,7 +628,7 @@ describe.skipIf(!ADMIN_URL)(
               [policy, actor],
             );
             await db.query("COMMIT");
-            restorePolicies = retired.rows.map((row) => row.id);
+            restorePolicies = readRows(retired.rows).map(readRowId);
           } catch (error) {
             await db.query("ROLLBACK");
             throw error;
@@ -618,10 +645,14 @@ describe.skipIf(!ADMIN_URL)(
             await session.query("set role service_role");
           }
 
-          const [first, second] = sessions as [Client, Client];
+          const [first, second] = sessions;
+
+          if (!first || !second) {
+            throw new TypeError("Missing grant session");
+          }
 
           const send = (session: Client) =>
-            session.query<{ granted: string | null }>(
+            session.query(
               `select public.apply_eve_model_budget_override(
                  $1, $2, 'role', 'agent', 1000000, 0, 0, 10, $3::timestamptz, 'Emergency allowance.',
                  gen_random_uuid(), 'admin:' || $4::text, $4::uuid, 'admin', $5::uuid, 'admin_user', $4::text
@@ -629,11 +660,12 @@ describe.skipIf(!ADMIN_URL)(
               [id, policy, expiresAt, actor, tenant],
             );
 
-          const secondPid = (
-            await second.query<{ pid: number }>(
-              "select pg_backend_pid() as pid",
-            )
-          ).rows[0]!.pid;
+          const secondPid = readInteger(
+            readColumn(
+              (await second.query("select pg_backend_pid() as pid")).rows[0],
+              "pid",
+            ),
+          );
 
           await first.query("begin");
           const firstAnswer = await send(first);

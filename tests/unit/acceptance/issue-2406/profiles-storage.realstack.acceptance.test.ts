@@ -9,6 +9,11 @@
  * row, M16 c2/c8 privileges, M17 c5 "S2 into demo". Addendum 1 criterion 5:
  * Z (donor, NULL tenant) has no folder at all, not even the demo one.
  */
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -179,7 +184,7 @@ async function zUpdate(s: H.Stack) {
     [legacy, s.ids.Z],
   );
 
-  if (kept!.n !== 1 || (await s.objects()) !== 6) {
+  if (readInteger(readColumn(kept, "n")) !== 1 || (await s.objects()) !== 6) {
     issues.push("Z legacy changed");
   }
 
@@ -267,7 +272,7 @@ async function reads(s: H.Stack) {
   return issues;
 }
 
-const profilesPolicy = (p: Record<string, unknown>) =>
+const profilesPolicy = (p: H.Policy) =>
   `${p.qual} ${p.with_check}`.includes("'profiles'");
 
 function criteria(hosted: boolean) {
@@ -305,13 +310,13 @@ function criteria(hosted: boolean) {
           "select public from storage.buckets where id='profiles'",
         );
 
-        expect(b!.public).toBe(true);
+        expect(readBoolean(readColumn(b, "public"))).toBe(true);
         await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
 
-        const others = (rows: Record<string, unknown>[]) =>
+        const others = (rows: H.Snapshot["buckets"]) =>
           rows.filter((r) => r.id !== "profiles");
 
         expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
@@ -359,7 +364,7 @@ function criteria(hosted: boolean) {
       async () => {
         await expect(reads(s)).resolves.toEqual([]);
 
-        const del = (rows: Record<string, unknown>[]) =>
+        const del = (rows: H.Policy[]) =>
           rows.find((p) => p.policyname === H.DELETE_POLICY);
 
         expect(del(await s.policies())).toEqual(del(s.pre.policies));
@@ -380,17 +385,17 @@ function criteria(hosted: boolean) {
           "Public read profiles",
         );
 
-        const shape = Object.fromEntries(
+        const policyCommands = Object.fromEntries(
           now.map((p) => [p.policyname, [p.cmd, p.roles]]),
         );
 
-        expect(shape).toMatchObject({
+        expect(policyCommands).toMatchObject({
           "profiles owner folder insert": ["INSERT", ["authenticated"]],
           "profiles owner folder update": ["UPDATE", ["authenticated"]],
           "profiles owner select": ["SELECT", ["authenticated"]],
         });
 
-        const rest = (rows: Record<string, unknown>[]) =>
+        const rest = (rows: H.Policy[]) =>
           rows.filter((p) => !profilesPolicy(p));
 
         expect(rest(now)).toEqual(rest(s.pre.policies));

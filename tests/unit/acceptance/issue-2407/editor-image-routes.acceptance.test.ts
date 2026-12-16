@@ -17,8 +17,8 @@
  * Fix round 1, R2: a request carries what a browser now sends, the
  * session cookie alone; a bearer is sent only where a case names one.
  */
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,10 +31,21 @@ import type * as AuthModule from "@asym/auth/context";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
-  auth: vi.fn(),
+  auth: vi.fn<(req: Request) => Promise<AuthModule.AuthContext>>(),
   client: vi.fn(),
   from: vi.fn(),
-  upload: vi.fn(),
+  upload:
+    vi.fn<
+      (
+        path: string,
+        token: string,
+        file: File,
+        options: { contentType: string; upsert?: boolean },
+      ) => Promise<
+        | { data: { path: string }; error: null }
+        | { data: null; error: { message: string } }
+      >
+    >(),
   publicUrl: vi.fn(),
 }));
 
@@ -54,7 +65,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.client,
   }),
 );
@@ -63,11 +76,22 @@ const MOUNTS = ["admin"] as const;
 
 type Mount = (typeof MOUNTS)[number];
 
+const routeModules = {
+  admin: () =>
+    import("../../../../apps/admin/app/api/upload/editor-image/route"),
+};
+
 const route = (mount: Mount) =>
   `apps/${mount}/app/api/upload/editor-image/route.ts`;
 
 const TOKEN = "acceptance-caller-token";
-const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+if (projectUrl === undefined) {
+  throw new TypeError("Missing projectUrl");
+}
+
+const BROWSER_SESSION = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const ASSET = "44444444-4444-4444-8444-444444444444";
@@ -113,7 +137,7 @@ const STAFFISH: Actor[] = [
 
 /** AuthContext per actor; ctx.tenantId is the demo tenant for S (context.ts:281-300). */
 function ctxFor(actor: Actor): AuthModule.AuthContext {
-  const role = actor.startsWith("super_admin") ? "super_admin" : actor;
+  const role = actor === "super_admin (no tenant)" ? "super_admin" : actor;
   const staff = actor === "staff";
   const tenantId = actor === "super_admin (no tenant)" ? DEMO : TENANT;
 
@@ -141,11 +165,17 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
 }
 
 function request({
-  file = image() as File | null,
-  purpose = "care-thread" as string | null,
-  token = null as string | null,
+  file = image(),
+  purpose = "care-thread",
+  token = null,
   cookie = BROWSER_SESSION,
-  length = undefined as string | undefined,
+  length,
+}: {
+  file?: File | null;
+  purpose?: string | null;
+  token?: string | null;
+  cookie?: string;
+  length?: string;
 } = {}) {
   const form = new FormData();
 
@@ -191,13 +221,9 @@ async function post(mount: Mount, req: Request) {
     `${route(mount)} missing: #2407a upload route not implemented`,
   ).toBe(true);
 
-  const mod = await import(
-    /* @vite-ignore */ fileURLToPath(
-      new URL(`../../../../${route(mount)}`, import.meta.url),
-    )
-  );
+  const mod = await routeModules[mount]();
 
-  return await (mod as { POST: (r: Request) => Promise<Response> }).POST(req);
+  return await mod.POST(req);
 }
 
 async function rejected(mount: Mount, req: Request, status: number) {
@@ -207,12 +233,22 @@ async function rejected(mount: Mount, req: Request, status: number) {
   expect(h.upload).not.toHaveBeenCalled();
 }
 
+async function firstActor() {
+  const result = h.auth.mock.results[0];
+
+  if (!result || result.type !== "return") {
+    throw new TypeError("Missing auth result");
+  }
+
+  return await result.value;
+}
+
 async function stored(mount: Mount, req: Request, ext = "webp") {
   const response = await post(mount, req);
   expect(response.status).toBe(201);
   const path = `/api/media/${ASSET}`;
   await expect(response.json()).resolves.toEqual({ path, url: path });
-  const ctx = (await h.auth.mock.results[0]!.value) as AuthModule.AuthContext;
+  const ctx = await firstActor();
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
   expect(h.rpc).toHaveBeenCalledWith(
     "start_care_media_upload",
@@ -235,7 +271,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   h.auth.mockImplementation(async () => ctxFor("staff"));
   h.rpc.mockImplementation(async () => {
-    const actor = await h.auth.mock.results[0]!.value;
+    const actor = await firstActor();
 
     return actor.role === "staff"
       ? { data: ASSET, error: null }
@@ -348,7 +384,9 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     const body = new ReadableStream<Uint8Array>({
       pull(c) {
         if (sent >= bytes.length) {
-          return c.close();
+          c.close();
+
+          return;
         }
 
         c.enqueue(bytes.subarray(sent, (sent += 16 * 1024)));
@@ -361,12 +399,17 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       "content-length": "1000",
     });
 
-    const req = new Request("http://localhost:4000/api/upload/editor-image", {
+    const init = {
       method: "POST",
       headers,
       body,
       duplex: "half",
-    } as RequestInit);
+    } satisfies RequestInit & { duplex: "half" };
+
+    const req = new Request(
+      "http://localhost:4000/api/upload/editor-image",
+      init,
+    );
 
     await rejected(mount, req, 413);
     expect(h.from).not.toHaveBeenCalled();
@@ -383,7 +426,13 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       const req = request({ file });
       await stored(mount, req, ext);
       expect(h.auth).toHaveBeenCalledWith(req);
-      const uploaded = h.upload.mock.calls[0]![2];
+      const call = h.upload.mock.calls[0];
+
+      if (call === undefined) {
+        throw new TypeError("Missing call");
+      }
+
+      const uploaded = call[2];
       await expect(new Response(uploaded).arrayBuffer()).resolves.toEqual(
         await file.arrayBuffer(),
       );
@@ -401,7 +450,12 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     });
     const response = await post(mount, request());
     expect(response.status).toBe(502);
-    const body = await response.json();
+    const body: unknown = await response.json();
+
+    if (!isRecord(body)) {
+      throw new TypeError("Expected an error response");
+    }
+
     expect(body).toEqual({ error: expect.any(String) });
     expect(body.error).not.toContain("private detail");
     expect(h.upload).toHaveBeenCalledOnce();

@@ -412,8 +412,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const serviceClient = admin();
       const userId = readResponseText(user, who);
 
+      const resolver = await findOwnDonor(serviceClient, {
+        userId,
+        tenantId: tenant,
+      });
+
       type Reads = {
-        resolver?: Awaited<ReturnType<typeof findOwnDonor>>;
+        resolver: typeof resolver;
         snapshot?: unknown;
         statements?: string[];
         portal?: number;
@@ -422,11 +427,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         feed?: string | number;
       };
 
-      const out: Reads = {};
-      out.resolver = await findOwnDonor(serviceClient, {
-        userId,
-        tenantId: tenant,
-      });
+      const out: Reads = { resolver };
 
       try {
         const userSession = asUser(who, tenant);

@@ -7,6 +7,13 @@
  * fixture gives "admin" a flagged staff row (the tenant administrator), adds
  * "multi" with two staff rows, and calls can carry the assignment header.
  */
+import {
+  readBoolean,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isBoolean, isNumber, isObject } from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -47,12 +54,19 @@ export const code = (s: string) =>
 export const batch = (p: string) =>
   read(p).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 
-export const literal = (v: unknown): string =>
-  v === null
-    ? "NULL"
-    : typeof v === "boolean" || typeof v === "number"
-      ? String(v)
-      : `'${(typeof v === "object" ? JSON.stringify(v) : String(v)).replaceAll("'", "''")}'`;
+export function literal(v: unknown): string {
+  if (v === null) {
+    return "NULL";
+  }
+
+  if (isBoolean(v) || isNumber(v)) {
+    return String(v);
+  }
+
+  const text = isObject(v) ? JSON.stringify(v) : String(v);
+
+  return `'${text.replaceAll("'", "''")}'`;
+}
 
 // Positional RPC matrix: create, update, delete, user preference, tenant default.
 // prettier-ignore
@@ -80,11 +94,23 @@ export function call(i: number, values: unknown[], profile?: string) {
 
 export class Stack {
   readonly database = `acc2402_${randomUUID().replaceAll("-", "")}`;
-  readonly ids = Object.fromEntries(
-    "A B staff admin super donor member inactive other missing multi"
-      .split(" ")
-      .map((k) => [k, randomUUID()]),
-  );
+  readonly ids: Record<string, string> & {
+    A: string;
+    B: string;
+    missing: string;
+  } = {
+    A: randomUUID(),
+    B: randomUUID(),
+    staff: randomUUID(),
+    admin: randomUUID(),
+    super: randomUUID(),
+    donor: randomUUID(),
+    member: randomUUID(),
+    inactive: randomUUID(),
+    other: randomUUID(),
+    missing: randomUUID(),
+    multi: randomUUID(),
+  };
   readonly profiles = Object.fromEntries(
     Object.keys(this.ids).map((k) => [k, randomUUID()]),
   );
@@ -97,7 +123,7 @@ export class Stack {
   readonly admin: pg.Client;
   readonly db: pg.Client;
   readonly url: URL;
-  original: Record<string, unknown>[] = [];
+  original: Awaited<ReturnType<Stack["catalog"]>> = [];
   created = false;
   closed = false;
   constructor(url: string) {
@@ -107,10 +133,10 @@ export class Stack {
     this.db = new pg.Client({ connectionString: this.url.toString() });
   }
   async rows(sql: string, params: unknown[] = []) {
-    return (await this.db.query(sql, params)).rows as Record<string, unknown>[];
+    return readRows((await this.db.query(sql, params)).rows);
   }
   async catalog(schema = "public", names = FNS) {
-    return await this.rows(
+    const rows = await this.rows(
       `select p.proname, pg_get_function_identity_arguments(p.oid) as args,
       pg_get_functiondef(p.oid) as definition, p.prosecdef, p.proowner::regrole::text as owner, p.proconfig,
       array(select distinct case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -120,6 +146,17 @@ export class Stack {
       where n.nspname=$1 and p.proname=any($2) order by p.proname`,
       [schema, names],
     );
+
+    return rows.map((row) => ({
+      ...row,
+      proname: readText(row.proname),
+      owner: readText(row.owner),
+      grantees: readStrings(row.grantees),
+      prosecdef: readBoolean(row.prosecdef),
+      proconfig: row.proconfig === null ? null : readStrings(row.proconfig),
+      args: readText(row.args),
+      definition: readText(row.definition),
+    }));
   }
   async open() {
     await this.admin.connect();
@@ -216,7 +253,7 @@ export class Stack {
       alter table public.profiles drop constraint if exists profiles_user_id_matches_id;
       delete from authz.memberships where user_id=any(array[${Object.values(id).map(q)}]::uuid[]);`);
 
-    const roles: Record<string, string> = {
+    const roles = {
       staff: "staff",
       admin: "admin",
       super: "super_admin",
@@ -290,12 +327,13 @@ export class Stack {
         set_config('request.jwt.claims',${literal({ session_id: sessionId, sub: sub || null, role })},true),
         set_config('request.headers',${literal(headers)},true)`);
       const result = await this.db.query(sql);
+      const value = readRows(result.rows)[0]?.value;
       await this.db.query("reset role; release savepoint actor");
 
       return {
         code: null,
         message: "",
-        value: result.rows[0]?.value as unknown,
+        value,
       };
     } catch (error) {
       await this.db.query(

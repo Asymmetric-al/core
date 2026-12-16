@@ -5,6 +5,13 @@
  * timeouts (40P01 lesson, #2256/#2260), DROP ... WITH (FORCE). Adapted from
  * acceptance/2406 (not on develop; nothing is imported from issue-2406).
  */
+import {
+  readColumn,
+  readInteger,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -39,7 +46,7 @@ export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 export const PRIOR = { size: "2097152", types: ["image/png"] };
 
 /** N1, N2, N3 (§2.1); P2, P3, P1 (init_schema.sql:473-505); P4 untouched. */
-export const NEW_POLICIES = [
+export const NEW_POLICIES: [string, string, string] = [
   "editor images owner folder insert",
   "editor images owner folder update",
   "editor images owner select",
@@ -106,18 +113,22 @@ export const table = (
     .trim()
     .split("\n")
     .map((line) => {
-      const [label, role, actor, name] = line.split("|") as [
-        string,
-        Role,
-        string,
-        string,
-      ];
+      const [label, role, actor, name] = line.split("|");
+
+      if (
+        label === undefined ||
+        (role !== "anon" && role !== "authenticated") ||
+        name === undefined
+      ) {
+        throw new TypeError("Invalid editor image case");
+      }
 
       const resolved = name
         .replaceAll("{demo}", DEMO)
-        .replaceAll(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
-        .replaceAll(/\{([\w-]+):([\w-]+):([\w-]+)\}/g, (_, p, t, u) =>
-          s.path(p, t, u),
+        .replaceAll(/\{id:(\w+)\}/g, (_, k: string) => String(s.ids[k]))
+        .replaceAll(
+          /\{([\w-]+):([\w-]+):([\w-]+)\}/g,
+          (_, p: string, t: string, u: string) => s.path(p, t, u),
         )
         .replaceAll("{file}", file());
 
@@ -129,7 +140,11 @@ export const migrated = () =>
     true,
   );
 
-export type Row = Record<string, unknown>;
+export type Row = ReturnType<typeof readRows>[number];
+
+export type Policy = Awaited<ReturnType<Stack["policies"]>>[number];
+
+type Snapshot = { policies: Policy[]; buckets: Row[] };
 
 export type Result = { code: string | null; rows: Row[]; count: number };
 
@@ -153,27 +168,26 @@ export class Stack {
   readonly profiles: Record<string, string> = Object.fromEntries(
     ACTORS.map((k) => [k, randomUUID()]),
   );
+  readonly hosted: boolean;
   readonly admin: pg.Client;
   readonly db: pg.Client;
   readonly url: URL;
-  pre = { policies: [] as Row[], buckets: [] as Row[] };
+  pre: Snapshot = { policies: [], buckets: [] };
   priorApplied = false;
   created = false;
   connected = false;
   closed = false;
   /** hosted=false: storage table grants only, enough for RLS to decide.
    * hosted=true: criterion 9's hosted grants and private default privileges. */
-  constructor(
-    url: string,
-    readonly hosted: boolean,
-  ) {
+  constructor(url: string, hosted: boolean) {
+    this.hosted = hosted;
     this.admin = new pg.Client({ connectionString: url });
     this.url = new URL(url);
     this.url.pathname = `/${this.database}`;
     this.db = new pg.Client({ connectionString: this.url.toString() });
   }
   async rows(sql: string, params: unknown[] = []) {
-    return (await this.db.query(sql, params)).rows as Row[];
+    return readRows((await this.db.query(sql, params)).rows);
   }
   /** psql with the DB connection as its first argument (never PGDATABASE). */
   psql(file: string) {
@@ -198,8 +212,12 @@ export class Stack {
     await this.admin.connect();
 
     try {
-      const [{ d }] = (await this.admin.query("select current_database() as d"))
-        .rows;
+      const d = readText(
+        readColumn(
+          (await this.admin.query("select current_database() as d")).rows[0],
+          "d",
+        ),
+      );
 
       expect(d, "throwaway name must differ from the CI DB").not.toBe(
         this.database,
@@ -255,7 +273,7 @@ export class Stack {
       "set lock_timeout = '10s'; set statement_timeout = '60s'",
     );
     const [self] = await this.rows("select current_database() as d");
-    expect(self!.d).toBe(this.database);
+    expect(readText(readColumn(self, "d"))).toBe(this.database);
     await this.db
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
@@ -271,7 +289,7 @@ export class Stack {
        and table_name='buckets' and column_name in ('file_size_limit','allowed_mime_types')`,
     );
 
-    if (cols!.n === 2) {
+    if (readInteger(readColumn(cols, "n")) === 2) {
       await this.db.query(
         "update storage.buckets set file_size_limit=$1, allowed_mime_types=$2 where id=$3",
         [PRIOR.size, PRIOR.types, BUCKET],
@@ -304,9 +322,20 @@ export class Stack {
       }
     }
   }
-  policies() {
-    return this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
+  async policies() {
+    const rows =
+      await this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
       from pg_policies where schemaname='storage' and tablename='objects' order by policyname`);
+
+    return rows.map((row) => ({
+      ...row,
+      qual: row.qual === null ? null : readText(row.qual),
+      with_check: row.with_check === null ? null : readText(row.with_check),
+      permissive: readText(row.permissive),
+      policyname: readText(row.policyname),
+      cmd: readText(row.cmd),
+      roles: readStrings(row.roles),
+    }));
   }
   buckets() {
     return this.rows(
@@ -320,8 +349,11 @@ export class Stack {
     );
 
     return {
-      size: (r?.size ?? null) as string | null,
-      types: r?.types ? [...(r.types as string[])].sort() : null,
+      size: r?.size === undefined || r.size === null ? null : readText(r.size),
+      types:
+        r?.types === undefined || r.types === null
+          ? null
+          : [...readStrings(r.types)].sort(),
     };
   }
   /** Object name prefix from actor keys: path("editor", "T", "A") + "/x.webp". */
@@ -333,10 +365,9 @@ export class Stack {
   async fixture() {
     const id = this.ids;
 
-    const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
-      id[k],
-      this.profiles[k],
-    ]);
+    const users = ACTORS.flatMap((k) =>
+      k.startsWith("T") ? [] : [id[k], this.profiles[k]],
+    );
 
     await this.db.query(
       `insert into public.tenants(id,name,slug) values ($1::uuid,'acc2407a T',$1::text),($2::uuid,'acc2407a T2',$2::text)`,
@@ -351,12 +382,16 @@ export class Stack {
       await this.db.query(sql, [users]);
     }
 
-    for (const [actor, tenant, role] of PROFILES.split(" ").map((p) =>
-      p.split(":"),
-    )) {
+    for (const profile of PROFILES.split(" ")) {
+      const [actor, tenant, role] = profile.split(":");
+
+      if (actor === undefined || tenant === undefined || role === undefined) {
+        throw new TypeError("Malformed profile fixture");
+      }
+
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,$4)",
-        [this.profiles[actor!], id[actor!], tenant ? id[tenant] : null, role],
+        [this.profiles[actor], id[actor], tenant ? id[tenant] : null, role],
       );
     }
 
@@ -407,9 +442,10 @@ export class Stack {
         [sub, role, JSON.stringify({ sub: sub || null, role })],
       );
       const r = await this.db.query(sql, params);
+      const rows = readRows(r.rows);
       await this.db.query("reset role; release savepoint actor");
 
-      return { code: null, rows: r.rows as Row[], count: r.rowCount ?? 0 };
+      return { code: null, rows, count: r.rowCount ?? 0 };
     } catch (error) {
       await this.db.query(
         "rollback to savepoint actor; release savepoint actor",
@@ -428,7 +464,7 @@ export class Stack {
       [BUCKET],
     );
 
-    return r!.n as number;
+    return readInteger(readColumn(r, "n"));
   }
   insert(role: Role, actor: string | null, name: string, returning = false) {
     const owner = actor ? (this.ids[actor] ?? actor) : null;
