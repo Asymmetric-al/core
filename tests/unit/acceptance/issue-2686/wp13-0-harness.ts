@@ -513,8 +513,8 @@ export async function reverseImportRpc(
   const res = await callAsActor<{ r: unknown }>(
     db,
     actor,
-    "SELECT public.reverse_import(p_batch_id => $1, p_reason => $2) AS r",
-    [built.p_batch_id, built.p_reason],
+    "SELECT public.reverse_import(p_batch_id => $1, p_action => $2, p_reason => $3) AS r",
+    [built.p_batch_id, built.p_action, built.p_reason],
     headers,
   );
 

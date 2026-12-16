@@ -92,3 +92,42 @@ it("never signs on an RPC refusal and returns the same safe response for foreign
 
   expect(sign).not.toHaveBeenCalled();
 });
+
+function requestAction(p_action: string | undefined) {
+  const args = { p_batch_id: batch_id, p_action, p_reason: "Wrong file" };
+
+  return new NextRequest(url, {
+    method: "POST",
+    body: JSON.stringify({ method: "reverse_import", args }),
+  });
+}
+
+it.each(["stop", "reverse"])(
+  "passes %s to the command and reports a stale decision as a conflict",
+  async (p_action) => {
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "55000", message: "private" },
+    });
+
+    const result = await POST(requestAction(p_action));
+
+    expect(rpc).toHaveBeenCalledWith("reverse_import", {
+      p_batch_id: batch_id,
+      p_action,
+      p_reason: "Wrong file",
+    });
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({ error: "Import request refused." });
+  },
+);
+
+it.each([undefined, "undo"])(
+  "refuses an absent or unknown import action (%s) before the RPC",
+  async (p_action) => {
+    const result = await POST(requestAction(p_action));
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(result.status).toBe(400);
+  },
+);

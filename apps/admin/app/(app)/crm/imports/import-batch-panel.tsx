@@ -345,6 +345,7 @@ function BatchActions({ status }: { status: Status }) {
             run={(reason) =>
               importApi.reverse_import({
                 p_batch_id: batchId,
+                p_action: "stop",
                 p_reason: reason,
               })
             }
@@ -362,7 +363,11 @@ function BatchActions({ status }: { status: Status }) {
         description={`Archives only the people records nothing else has touched since. Gifts and funds stay. Possible until ${new Date(status.reverse_until).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
         action="Reverse this import"
         run={(reason) =>
-          importApi.reverse_import({ p_batch_id: batchId, p_reason: reason })
+          importApi.reverse_import({
+            p_batch_id: batchId,
+            p_action: "reverse",
+            p_reason: reason,
+          })
         }
       />
     );

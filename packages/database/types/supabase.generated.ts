@@ -19298,7 +19298,7 @@ export type Database = {
         Returns: Json;
       };
       reverse_import: {
-        Args: { p_batch_id: string; p_reason: string };
+        Args: { p_action: string; p_batch_id: string; p_reason: string };
         Returns: Json;
       };
       reverse_import_chunk: {

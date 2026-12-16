@@ -527,10 +527,12 @@ describe.skipIf(!ADMIN_URL)(
         [
           await reverseImportRpc(db, w.B.admin, {
             p_batch_id: upload.batch_id,
+            p_action: "reverse",
             p_reason: "undo",
           }),
           await reverseImportRpc(db, w.B.admin, {
             p_batch_id: unknownId,
+            p_action: "reverse",
             p_reason: "undo",
           }),
         ],
@@ -1307,6 +1309,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const reversedStart = await reverseImportRpc(db, w.A.admin, {
           p_batch_id: batchId,
+          p_action: "reverse",
           p_reason: "Reverse mistaken batch",
         });
 
@@ -1323,6 +1326,21 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE private.import_batches SET reverse_until = clock_timestamp() - INTERVAL '1 day' WHERE id = $1",
           [batchId],
         );
+
+        expect(
+          await reverseImportRpc(db, w.A.admin, {
+            p_batch_id: batchId,
+            p_action: "reverse",
+            p_reason: "Reverse mistaken batch",
+          }),
+        ).toMatchObject({ ok: true, value: { state: "reversing" } });
+        expect(
+          await reverseImportRpc(db, w.A.admin, {
+            p_batch_id: batchId,
+            p_action: "stop",
+            p_reason: "Stop a paused import",
+          }),
+        ).toMatchObject({ ok: false, code: "55000" });
 
         const revClaim = await claimImportChunkRpc(db, { p_phase: "reverse" });
 
@@ -1342,6 +1360,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const reverseTwice = await reverseImportRpc(db, w.A.admin, {
           p_batch_id: batchId,
+          p_action: "reverse",
           p_reason: "Second reverse attempt",
         });
 

@@ -304,11 +304,50 @@ describe("AL-2686 the import screen", () => {
           method: "POST",
           body: {
             method: "reverse_import",
-            args: { p_batch_id: BATCH_ID, p_reason: "The fund was closed" },
+            args: {
+              p_batch_id: BATCH_ID,
+              p_action: "stop",
+              p_reason: "The fund was closed",
+            },
           },
         },
       ]);
     });
+  });
+
+  it("refreshes a refused Stop and waits for a separate Reverse decision", async () => {
+    let current = status({ state: "paused", phase: "apply", cursor: 0 });
+
+    const calls = serve(
+      () => current,
+      () => {
+        current = status({
+          state: "committed",
+          actual: SUMMARY,
+          reverse_until: "2099-01-01T00:00:00Z",
+        });
+
+        return answer({ error: "Import request refused." }, 409);
+      },
+    );
+
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Reason for stopping"), {
+      target: { value: "Stop before applying" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+
+    expect(await screen.findByLabelText("Reason for reversing")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.queryByLabelText("Reason for stopping")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
   it("offers no stop for a batch paused while checking", async () => {

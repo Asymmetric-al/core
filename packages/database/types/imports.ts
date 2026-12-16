@@ -171,6 +171,7 @@ export interface CommitImportArgs {
 
 export interface ReverseImportArgs {
   p_batch_id: string;
+  p_action: "stop" | "reverse";
   p_reason: string;
 }
 

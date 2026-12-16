@@ -18,8 +18,9 @@
 --    read_import_batch, commit_import, reverse_import, resume_import) and the
 --    four worker RPCs (claim_import_chunk, stage_import_chunk,
 --    apply_import_chunk, reverse_import_chunk) in tenant_guard + public.
---    reverse_import also stops a batch paused in apply, whatever the cause:
---    it reverses what the batch applied through the same reversal chunks,
+--    reverse_import checks the requested action under the batch lock. Only a
+--    committed batch can be reversed. Stopping a batch paused in apply
+--    reverses what the batch applied through the same reversal chunks,
 --    frees the organization's commit and reverse slot, and the batch ends
 --    'stopped', which nothing resumes, commits or reverses. Each reversal
 --    records reversed_at when it ends.
@@ -50,7 +51,7 @@
 --    AND to_regprocedure('public.start_import_dry_run(uuid)') IS NOT NULL
 --    AND to_regprocedure('public.read_import_batch(uuid,bigint)') IS NOT NULL
 --    AND to_regprocedure('public.commit_import(uuid,text,jsonb,text)') IS NOT NULL
---    AND to_regprocedure('public.reverse_import(uuid,text)') IS NOT NULL
+--    AND to_regprocedure('public.reverse_import(uuid,text,text)') IS NOT NULL
 --    AND to_regprocedure('public.resume_import(uuid,text,text)') IS NOT NULL
 --    AND to_regprocedure('public.claim_import_chunk(text)') IS NOT NULL
 --    AND to_regprocedure('public.stage_import_chunk(uuid,bigint,bigint,bigint,jsonb,boolean)') IS NOT NULL
@@ -88,7 +89,7 @@
 -- DROP FUNCTION IF EXISTS public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean);
 -- DROP FUNCTION IF EXISTS public.claim_import_chunk(text);
 -- DROP FUNCTION IF EXISTS public.resume_import(uuid, text, text);
--- DROP FUNCTION IF EXISTS public.reverse_import(uuid, text);
+-- DROP FUNCTION IF EXISTS public.reverse_import(uuid, text, text);
 -- DROP FUNCTION IF EXISTS public.commit_import(uuid, text, jsonb, text);
 -- DROP FUNCTION IF EXISTS public.read_import_batch(uuid, bigint);
 -- DROP FUNCTION IF EXISTS public.start_import_dry_run(uuid);
@@ -99,7 +100,7 @@
 -- DROP FUNCTION IF EXISTS tenant_guard.stage_import_chunk(uuid, uuid, bigint, bigint, bigint, jsonb, boolean);
 -- DROP FUNCTION IF EXISTS tenant_guard.claim_import_chunk(uuid, text, uuid);
 -- DROP FUNCTION IF EXISTS tenant_guard.resume_import(uuid, uuid, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.reverse_import(uuid, uuid, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.reverse_import(uuid, uuid, text, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.commit_import(uuid, uuid, text, jsonb, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.read_import_batch(uuid, uuid, bigint);
 -- DROP FUNCTION IF EXISTS tenant_guard.start_import_dry_run(uuid, uuid);
@@ -1442,6 +1443,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.commit_import(UUID, UUID, TEXT, JSONB, TE
 CREATE FUNCTION tenant_guard.reverse_import(
   p_tenant_id UUID,
   p_batch_id UUID,
+  p_action TEXT,
   p_reason TEXT
 )
 RETURNS JSONB
@@ -1489,14 +1491,24 @@ BEGIN
     RAISE EXCEPTION 'Import batch not found' USING ERRCODE = 'P0002';
   END IF;
 
-  IF v_batch.state = 'reversing' AND v_batch.phase = 'reverse' THEN
+  IF p_action IS NULL OR p_action NOT IN ('stop', 'reverse') THEN
+    RAISE EXCEPTION 'Invalid import action' USING ERRCODE = '22023';
+  END IF;
+
+  v_stop := p_action = 'stop';
+  IF v_batch.state = 'reversing' AND v_batch.phase = 'reverse'
+     AND v_stop = (v_batch.committed_at IS NULL) THEN
     RETURN tenant_guard.import_batch_status(v_ctx.tenant_id, p_batch_id, 0);
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
-  v_stop := v_batch.state = 'paused' AND v_batch.phase = 'apply';
 
-  IF NOT v_stop THEN
+  IF v_stop THEN
+    IF v_batch.state <> 'paused' OR v_batch.phase IS DISTINCT FROM 'apply' THEN
+      RAISE EXCEPTION 'Import batch is not paused in apply'
+        USING ERRCODE = '55000';
+    END IF;
+  ELSE
     IF v_batch.state <> 'committed' OR v_batch.reverse_started_at IS NOT NULL THEN
       RAISE EXCEPTION 'Import batch cannot be reversed from current state'
         USING ERRCODE = '55000';
@@ -1552,9 +1564,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.reverse_import(UUID, UUID, TEXT)
+REVOKE ALL ON FUNCTION tenant_guard.reverse_import(UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION tenant_guard.reverse_import(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.reverse_import(UUID, UUID, TEXT, TEXT) TO authenticated;
 
 CREATE FUNCTION tenant_guard.resume_import(
   p_tenant_id UUID,
@@ -2951,6 +2963,7 @@ GRANT EXECUTE ON FUNCTION public.commit_import(UUID, TEXT, JSONB, TEXT) TO authe
 
 CREATE FUNCTION public.reverse_import(
   p_batch_id UUID,
+  p_action TEXT,
   p_reason TEXT
 )
 RETURNS JSONB
@@ -2974,14 +2987,14 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  RETURN tenant_guard.reverse_import(v_tenant_id, p_batch_id, p_reason);
+  RETURN tenant_guard.reverse_import(v_tenant_id, p_batch_id, p_action, p_reason);
 END;
 $$;
 
-ALTER FUNCTION public.reverse_import(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.reverse_import(UUID, TEXT)
+ALTER FUNCTION public.reverse_import(UUID, TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.reverse_import(UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION public.reverse_import(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.reverse_import(UUID, TEXT, TEXT) TO authenticated;
 
 CREATE FUNCTION public.resume_import(
   p_batch_id UUID,

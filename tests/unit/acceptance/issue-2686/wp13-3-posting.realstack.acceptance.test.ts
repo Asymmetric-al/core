@@ -881,6 +881,7 @@ describe.skipIf(!ADMIN_URL)(
       ok(
         await reverseImportRpc(db, w.A.admin, {
           p_batch_id: reversed.batchId,
+          p_action: "reverse",
           p_reason: "Wrong file",
         }),
       );
@@ -1187,6 +1188,7 @@ describe.skipIf(!ADMIN_URL)(
       const stopping = ok(
         await reverseImportRpc(db, w.A.admin, {
           p_batch_id: stuck.batchId,
+          p_action: "stop",
           p_reason: "The fund was closed",
         }),
       );
@@ -1215,6 +1217,7 @@ describe.skipIf(!ADMIN_URL)(
         await commitSealed(db, w.A.admin, stuck),
         await reverseImportRpc(db, w.A.admin, {
           p_batch_id: stuck.batchId,
+          p_action: "stop",
           p_reason: "Again",
         }),
       ];

@@ -83,6 +83,7 @@ export const importArgs = {
   reverse_import(args: ReverseImportArgs) {
     return rpcArgs("reverse_import", {
       p_batch_id: args.p_batch_id,
+      p_action: args.p_action,
       p_reason: args.p_reason,
     });
   },
