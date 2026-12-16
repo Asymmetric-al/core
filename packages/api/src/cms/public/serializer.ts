@@ -27,7 +27,8 @@ import type {
  * `apps/admin` (the parity baseline the proof-slice test guards).
  */
 
-type UnknownRecord = Record<string, unknown>;
+// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The #522 public CMS serializers accept unvalidated documents, including private keys the output allowlist omits (AL-2728).
+type SourceDocument = Record<string, unknown>;
 
 type PageCtaContext = {
   pageType: string | null;
@@ -350,7 +351,7 @@ function serializePublicLayout(
  */
 export function serializePublicPage(
   _context: PublicRequestContext,
-  doc: UnknownRecord,
+  doc: SourceDocument,
 ): SerializedPublicPage {
   const parsed = publicPageDocSchema.parse(doc);
 
@@ -386,7 +387,7 @@ export function serializePublicPage(
  */
 export function serializePublicNavigation(
   _context: PublicRequestContext,
-  doc: UnknownRecord,
+  doc: SourceDocument,
 ): SerializedPublicNavigation {
   const parsed = publicNavigationDocSchema.parse(doc);
 
@@ -409,7 +410,7 @@ export function serializePublicNavigation(
  */
 export function serializePublicUpdate(
   _context: PublicRequestContext,
-  doc: UnknownRecord,
+  doc: SourceDocument,
 ): SerializedPublicUpdate {
   const parsed = publicUpdateDocSchema.parse(doc);
 
