@@ -106,6 +106,7 @@ BEGIN
 
   SELECT g.id,g.req_digest,g.status,g.provider_account_id,g.currency,c.id AS cohort_id,
          c.ctrl_state,l.sub_id,e.giving_tz,e.anchor_date,o.expected_cents,op.id AS op_id,
+         o.status = 'paid' AS first_invoice_paid,
          op.res_payload->>'latest_invoice_id' AS invoice
     INTO v_existing
     FROM public.recurring_groups g
@@ -125,7 +126,8 @@ BEGIN
     RETURN jsonb_build_object('outcome','replayed','group_id',v_existing.id,'cohort_id',v_existing.cohort_id,
       'op_id',v_existing.op_id,'amount_cents',v_existing.expected_cents,'currency',v_existing.currency,
       'giving_tz',v_existing.giving_tz,'anchor_date',v_existing.anchor_date,'provider_account_id',v_existing.provider_account_id,
-      'sub_id',v_existing.sub_id,'latest_invoice_id',v_existing.invoice,'status',v_existing.status);
+      'sub_id',v_existing.sub_id,'latest_invoice_id',v_existing.invoice,'status',v_existing.status,
+      'first_invoice_paid',v_existing.first_invoice_paid);
   END IF;
 
   IF (p_pm='card' AND p_cadence='monthly' AND p_anon IS NOT NULL
@@ -242,7 +244,7 @@ BEGIN
           encode(sha256(convert_to(v_params::text,'UTF8')),'hex'),'queued',0,5,now(),false);
   RETURN jsonb_build_object('outcome','created','group_id',v_group,'cohort_id',v_cohort,
     'op_id',v_op,'amount_cents',v_total,'currency','usd','giving_tz','UTC','anchor_date',v_anchor,
-    'provider_account_id',v_binding.account,'sub_id',NULL,'latest_invoice_id',NULL,'status','pending');
+    'provider_account_id',v_binding.account,'sub_id',NULL,'latest_invoice_id',NULL,'status','pending','first_invoice_paid',false);
 END;
 
 $$;

@@ -99,6 +99,7 @@ const intake = z.object({
     .string()
     .regex(/^in_[a-zA-Z0-9]+$/)
     .nullable(),
+  first_invoice_paid: z.boolean().default(false),
   status: z.enum([
     "pending",
     "not_started",
@@ -343,16 +344,19 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
       const first = intake.parse(answer.data);
 
-      if (first.status !== "pending") {
-        return failure(
-          409,
-          first.status === "not_started"
-            ? "gift_closed"
-            : "gift_already_completed",
-        );
+      if (first.amount_cents !== gift.amount) {
+        return unknown();
       }
 
-      if (first.amount_cents !== gift.amount) {
+      if (first.first_invoice_paid) {
+        return failure(409, "gift_already_completed");
+      }
+
+      if (first.status === "not_started") {
+        return failure(409, "gift_closed");
+      }
+
+      if (first.status !== "pending") {
         return unknown();
       }
 
@@ -370,6 +374,7 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
       }
 
       if (
+        linked.first_invoice_paid ||
         linked.status !== "pending" ||
         linked.group_id !== first.group_id ||
         linked.op_id !== first.op_id ||

@@ -318,7 +318,7 @@ export function createStripeRecurringAdapter({
           return unverified;
         }
 
-        throw error;
+        return { result: "not_performed", errorCode: "setup_unavailable" };
       }
 
       const method = setup.payment_method;
