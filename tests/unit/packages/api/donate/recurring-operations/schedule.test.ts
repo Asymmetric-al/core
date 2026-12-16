@@ -303,7 +303,7 @@ it("settles both event streams without competing for the same connected account 
       busy = false;
     }
 
-    return t.rpc(fn, args, options);
+    return await t.rpc(fn, args, options);
   };
 
   const pending = runMoneySchedule({ ...t.deps, rpc });
@@ -339,7 +339,7 @@ it("keeps legacy events moving after a failed renewal releases its account lease
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
-    return t.rpc(fn, args, options);
+    return await t.rpc(fn, args, options);
   };
 
   const pending = runMoneySchedule({ ...t.deps, rpc });

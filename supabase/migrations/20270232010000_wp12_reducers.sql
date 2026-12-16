@@ -1508,12 +1508,29 @@ BEGIN
     -- The immutable intake stores destinations and amounts, not recurring
     -- line ids. Compare their multisets, retaining the fee flag and duplicates.
     RETURN (
-      WITH recorded AS (
-        SELECT d.line_number, d.amount, d.fund_id, d.missionary_id, d.is_fee_cover,
-               pg_catalog.jsonb_build_array(d.fund_id, d.missionary_id, d.is_fee_cover, d.amount) AS allocation
-          FROM public.donation_intake_lines AS d
-         WHERE d.tenant_id = p_tenant AND d.donation_id = k.adopted_id
-      ), submitted AS (
+      SELECT v_gift || CASE
+        WHEN pg_catalog.count(*) = pg_catalog.count(DISTINCT s.id)
+         AND pg_catalog.jsonb_agg(s.allocation ORDER BY s.allocation) = (
+           SELECT pg_catalog.jsonb_agg(r.allocation ORDER BY r.allocation)
+             FROM (
+               SELECT pg_catalog.jsonb_build_array(d.fund_id, d.missionary_id, d.is_fee_cover, d.amount) AS allocation
+                 FROM public.donation_intake_lines AS d
+                WHERE d.tenant_id = p_tenant AND d.donation_id = k.adopted_id
+             ) AS r)
+        THEN pg_catalog.jsonb_build_object('outcome', 'already_adopted')
+        ELSE pg_catalog.jsonb_build_object('outcome', 'allocation_conflict', 'recorded_lines', (
+          SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'line_id', (SELECT l.id FROM public.recurring_lines AS l
+                         WHERE l.tenant_id = p_tenant AND l.group_id = g.id
+                           AND l.fund_id IS NOT DISTINCT FROM d.fund_id
+                           AND l.missionary_id IS NOT DISTINCT FROM d.missionary_id
+                           AND l.is_fee_cover = d.is_fee_cover
+                         ORDER BY l.line_num LIMIT 1),
+            'amount_cents', d.amount) ORDER BY d.line_number)
+            FROM public.donation_intake_lines AS d
+           WHERE d.tenant_id = p_tenant AND d.donation_id = k.adopted_id))
+      END
+      FROM (
         SELECT l.id,
                pg_catalog.jsonb_build_array(l.fund_id, l.missionary_id, l.is_fee_cover, x.value -> 'amount_cents') AS allocation
           FROM pg_catalog.jsonb_array_elements(
@@ -1522,23 +1539,7 @@ BEGIN
           LEFT JOIN public.recurring_lines AS l
             ON l.tenant_id = p_tenant AND l.group_id = g.id
            AND l.id::text = pg_catalog.lower(x.value ->> 'line_id')
-      )
-      SELECT v_gift || CASE
-        WHEN pg_catalog.count(*) = pg_catalog.count(DISTINCT s.id)
-         AND pg_catalog.jsonb_agg(s.allocation ORDER BY s.allocation)
-             = (SELECT pg_catalog.jsonb_agg(r.allocation ORDER BY r.allocation) FROM recorded AS r)
-        THEN pg_catalog.jsonb_build_object('outcome', 'already_adopted')
-        ELSE pg_catalog.jsonb_build_object('outcome', 'allocation_conflict', 'recorded_lines', (
-          SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-            'line_id', (SELECT l.id FROM public.recurring_lines AS l
-                         WHERE l.tenant_id = p_tenant AND l.group_id = g.id
-                           AND l.fund_id IS NOT DISTINCT FROM r.fund_id
-                           AND l.missionary_id IS NOT DISTINCT FROM r.missionary_id
-                           AND l.is_fee_cover = r.is_fee_cover
-                         ORDER BY l.line_num LIMIT 1),
-            'amount_cents', r.amount) ORDER BY r.line_number)
-          FROM recorded AS r))
-      END FROM submitted AS s
+      ) AS s
     );
   END IF;
 
