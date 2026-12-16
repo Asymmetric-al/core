@@ -10,6 +10,7 @@ import {
   existingDonor,
   inTx,
   outcomeOf,
+  person,
   seedTwoTenants,
   staff,
   worker,
@@ -67,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function suppressedReissue() {
+    async function suppressedReissue({ sendFirst = true } = {}) {
       const { A, B } = await commit(() => seedTwoTenants(db));
       const finance = await commit(() => staff(db, A, "finance"));
       const missionary = await commit(() => worker(db, A, "standard"));
@@ -85,10 +86,10 @@ describe.skipIf(!ADMIN_URL)(
           [tenantId, donorId, blocked],
         );
 
-      const read = async () => {
+      const read = async (viewer = finance) => {
         const result = await asCaller(
           db,
-          finance,
+          viewer,
           "select * from public.staff_receipt_delivery_states($1::uuid[],$2)",
           Object.values(
             staffReceiptDeliveryStatesArgs([donationId, control.donationId]),
@@ -140,10 +141,22 @@ describe.skipIf(!ADMIN_URL)(
         gift.key,
         receiptProjectionDigest([[1, "Field partner"]]),
       );
-      const initial = outcomeOf(await commit(() => request(null, 1)));
-      expect(await run(String(initial.dispatch_request_id))).toBe("sent");
+
+      if (sendFirst) {
+        const initial = outcomeOf(await commit(() => request(null, 1)));
+        expect(await run(String(initial.dispatch_request_id))).toBe("sent");
+      }
+
       const [original] = await logs();
-      expect(original).toMatchObject({ status: "sent", recipient_id: donorId });
+
+      if (sendFirst) {
+        expect(original).toMatchObject({
+          status: "sent",
+          recipient_id: donorId,
+        });
+      } else {
+        expect(original).toBeUndefined();
+      }
 
       await commit(async () => {
         const event = await refunds.defer(A, gift.pi, "refund", {
@@ -215,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
       const key = `receipt-reissue/${factsId}`;
       const attempts = await logs();
       expect(attempts).toMatchObject([
-        original,
+        ...(sendFirst ? [original] : []),
         {
           status: "suppressed",
           recipient_id: donorId,
@@ -226,8 +239,8 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { restriction_reissue: factsId },
         },
       ]);
-      expect(transport.calls).toHaveLength(1);
-      const parent = String(attempts[1]!.id);
+      expect(transport.calls).toHaveLength(sendFirst ? 1 : 0);
+      const parent = String(attempts.at(-1)!.id);
 
       const useLegacyLog = async () => {
         await db.query(
@@ -240,6 +253,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         side: A,
         tenantId,
+        stagedGiftId,
         control,
         donorId,
         email,
@@ -258,6 +272,114 @@ describe.skipIf(!ADMIN_URL)(
         useLegacyLog,
       };
     }
+
+    it("allows the verified replacement withheld before the first send only after live contact repair", async () => {
+      const g = await suppressedReissue({ sendFirst: false });
+
+      const stagedStatus = async () =>
+        (
+          await db.query(
+            "select receipt_status from public.staged_gifts where tenant_id=$1 and id=$2",
+            [g.tenantId, g.stagedGiftId],
+          )
+        ).rows[0].receipt_status;
+
+      expect(await stagedStatus()).toBe("suppressed");
+      expect(await inTx(db, g.read)).toMatchObject({
+        state: "withheld",
+        reason: "contact_blocked",
+        receipt_status: "not_sent",
+        facts_version: 3,
+        attempt_id: g.parent,
+        can_retry_suppressed: false,
+      });
+      await g.useLegacyLog();
+      expect(await stagedStatus()).toBe("suppressed");
+      expect(await inTx(db, g.read)).toMatchObject({
+        state: "withheld",
+        reason: "contact_blocked",
+        receipt_status: "not_sent",
+        facts_version: 3,
+        attempt_id: g.parent,
+        can_retry_suppressed: true,
+      });
+
+      await inTx(db, async () => {
+        const viewer = await staff(db, g.side, "development");
+        expect(await g.read(viewer)).toMatchObject({
+          state: "withheld",
+          facts_version: null,
+          receipt_number: null,
+          reason: null,
+          attempted_at: null,
+          attempt_id: null,
+          can_retry_suppressed: null,
+        });
+        await db.query(
+          `insert into public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
+            values ($1,'contributions.approve_corrections')
+            on conflict (tenant_id) do update set pdf_capability=excluded.pdf_capability`,
+          [g.tenantId],
+        );
+        expect(await g.read()).toMatchObject({
+          facts_version: null,
+          attempt_id: null,
+          can_retry_suppressed: null,
+        });
+      });
+
+      await inTx(db, async () => {
+        const login = await person(db, g.side);
+        await db.query(
+          `insert into public.account_links (tenant_id,user_id,party_id,linked_via)
+            select tenant_id,$3,party_id,'account_claim' from public.donors where tenant_id=$1 and id=$2`,
+          [g.tenantId, g.donorId, login.user],
+        );
+
+        const suppress = (address: string, kind: string) =>
+          db.query(
+            "insert into public.email_suppressions (tenant_id,email,suppression_type,source) values ($1,$2,$3,'resend')",
+            [g.tenantId, address, kind],
+          );
+
+        await suppress(g.email.toUpperCase(), "manual");
+        expect((await g.read())?.can_retry_suppressed).toBe(false);
+        await db.query(
+          "update public.donors set email=null,do_not_email=true where tenant_id=$1 and id=$2",
+          [g.tenantId, g.donorId],
+        );
+        await suppress(login.email, "unsubscribe");
+        expect((await g.read())?.can_retry_suppressed).toBe(true);
+        await suppress(login.email, "bounce");
+        expect((await g.read())?.can_retry_suppressed).toBe(false);
+        await db.query(
+          "update public.profiles set email='invalid' where id=$1",
+          [login.user],
+        );
+        expect((await g.read())?.can_retry_suppressed).toBe(false);
+        expect(await g.request(g.parent)).toMatchObject({
+          ok: false,
+          message: "receipt_email_unavailable",
+        });
+      });
+
+      const queued = outcomeOf(await commit(() => g.request(g.parent)));
+      expect(queued.outcome).toBe("queued");
+      expect((await inTx(db, g.read))?.can_retry_suppressed).not.toBe(true);
+      expect(await g.run(String(queued.dispatch_request_id))).toBe("sent");
+      expect(await g.run(String(queued.dispatch_request_id))).toBe(
+        "already_sent",
+      );
+      expect(g.transport.calls).toHaveLength(1);
+      expect(await g.logs()).toMatchObject([
+        { id: g.parent, status: "suppressed" },
+        {
+          resend_of: g.parent,
+          status: "sent",
+          metadata: { receipt_facts_id: g.factsId },
+        },
+      ]);
+    });
 
     it("pins a newly suppressed label attempt without claiming an attachment and checks consent again on retry", async () => {
       const g = await suppressedReissue();
@@ -389,7 +511,9 @@ describe.skipIf(!ADMIN_URL)(
               mismatch.status,
             ],
           );
-          expect((await g.read())?.attempt_id).toBeNull();
+          const current = await g.read();
+          expect(current?.attempt_id).toBeNull();
+          expect(current?.can_retry_suppressed).not.toBe(true);
           expect(await g.request(g.parent)).toMatchObject({ ok: false });
         });
       }

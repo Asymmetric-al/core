@@ -193,21 +193,54 @@ $patch$;
 
 CREATE FUNCTION public.staff_receipt_delivery_states(p_contribution_ids uuid[], p_include_attempts boolean)
 RETURNS TABLE(contribution_id uuid, state text, receipt_status text, facts_version integer, receipt_number bigint,
-              reason text, attempted_at timestamptz, next_attempt_at timestamptz, attempt_id uuid)
+              reason text, attempted_at timestamptz, next_attempt_at timestamptz, attempt_id uuid, can_retry_suppressed boolean)
 LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   tenant uuid := authz.current_tenant_id();
   manages boolean := authz.assignment_holds('contributions.manage_receipts');
 BEGIN
   RETURN QUERY
-    SELECT r.*, CASE WHEN p_include_attempts AND manages AND r.facts_version IS NOT NULL AND r.state <> 'not_due'
-      THEN CASE WHEN r.reason = 'previous_receipt_unresolved'
-        THEN private.unresolved_prior_receipt(tenant,s.id,f.id)
-        ELSE private.receipt_copy_parent(tenant,s.id) END END
+    SELECT r.*, reviewed.id,
+      CASE WHEN reviewed.id IS NOT NULL AND r.state = 'withheld' AND r.reason = 'contact_blocked'
+        AND r.receipt_status = 'not_sent' THEN EXISTS (
+        SELECT 1 FROM public.email_send_logs l
+          JOIN public.donors d ON (d.tenant_id,d.id) = (l.tenant_id,l.recipient_id)
+          CROSS JOIN LATERAL (
+            SELECT public.mail_suppression_key(address.value) AS key
+              FROM (VALUES (1,d.email), (2,(
+                SELECT pg_catalog.max(p.email)
+                  FROM public.account_links a LEFT JOIN public.profiles p ON p.id = a.user_id
+                 WHERE (a.tenant_id,a.party_id) = (d.tenant_id,d.party_id)
+                HAVING pg_catalog.count(*) = 1
+              ))) address(priority,value)
+             WHERE address.value = private.mail_bare_address(address.value)
+               AND address.value = pg_catalog.normalize(address.value,'NFKC')
+             ORDER BY address.priority LIMIT 1
+          ) mailbox
+         WHERE (l.tenant_id,l.id,l.staged_gift_id,l.recipient_id) = (tenant,reviewed.id,s.id,s.donor_id)
+           AND l.status = 'suppressed' AND s.status = 'posted' AND d.do_not_contact IS NOT TRUE
+           AND mailbox.key IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM public.email_suppressions e
+              WHERE (e.tenant_id,e.email) = (tenant,mailbox.key)
+             HAVING pg_catalog.count(*) > 50 OR pg_catalog.bool_or(e.suppression_type IN ('bounce','spam','manual'))
+           )
+           AND EXISTS (
+             SELECT 1 FROM private.current_receipt_source(tenant,g.id) src
+              WHERE src.decision = 'current' AND src.facts_id = f.id
+           )
+      ) END
       FROM public.staff_receipt_delivery_states(p_contribution_ids) r
       LEFT JOIN public.staged_gifts s ON (s.tenant_id,s.donation_id) = (tenant,r.contribution_id)
       LEFT JOIN public.posted_gifts g ON (g.tenant_id,g.staged_gift_id) = (tenant,s.id)
-      LEFT JOIN public.gift_receipt_facts f ON (f.tenant_id,f.posted_gift_id,f.facts_version) = (tenant,g.id,r.facts_version);
+      LEFT JOIN public.gift_receipt_facts f ON (f.tenant_id,f.posted_gift_id,f.facts_version) = (tenant,g.id,r.facts_version)
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN p_include_attempts AND manages AND r.facts_version IS NOT NULL AND r.state <> 'not_due'
+          THEN CASE WHEN r.reason = 'previous_receipt_unresolved'
+            THEN private.unresolved_prior_receipt(tenant,s.id,f.id)
+            ELSE private.receipt_copy_parent(tenant,s.id) END END AS id
+        OFFSET 0
+      ) reviewed;
 END $$;
 ALTER FUNCTION public.staff_receipt_delivery_states(uuid[],boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.staff_receipt_delivery_states(uuid[],boolean) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

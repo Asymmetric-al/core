@@ -13,6 +13,7 @@ import {
 } from "../shared/postgrest-filter-values";
 import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
 import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
+import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
 import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
@@ -46,7 +47,11 @@ function withCurrentReceipt(
 
   return {
     ...row,
-    shared: { ...row.shared, receiptStatus: current.receiptStatus },
+    shared: projectCurrentReceiptFields(
+      row.shared,
+      current.receiptStatus,
+      current.delivery,
+    ),
     receiptStatus: current.receiptStatus,
     receiptSent,
     receiptSentAt: receiptSent

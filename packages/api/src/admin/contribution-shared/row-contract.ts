@@ -9,6 +9,7 @@
  */
 
 import { summarizeContributionDesignationSet } from "./designation-set";
+import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 
 import type {
@@ -115,8 +116,34 @@ export interface SharedContributionRowContract extends SharedContributionRowFiel
 /** True when the gift's receipts are suppressed (the server will not send one). */
 export function isSharedReceiptSuppressed(
   shared: SharedContributionRowFields,
+  delivery?: ReceiptDeliveryState | null,
 ): boolean {
+  if (delivery?.state === "withheld" && delivery.reason === "contact_blocked") {
+    return !(
+      delivery.canRetrySuppressed &&
+      delivery.attemptId &&
+      delivery.factsVersion &&
+      shared.receiptStatus === "not_sent"
+    );
+  }
+
   return "receiptSuppressed" in shared && shared.receiptSuppressed === true;
+}
+
+export function projectCurrentReceiptFields(
+  shared: SharedContributionRowFields,
+  receiptStatus: SharedContributionReceiptStatus,
+  delivery: ReceiptDeliveryState | null,
+): SharedContributionRowFields {
+  const projected = { ...shared, receiptStatus };
+
+  if (isSharedReceiptSuppressed(projected, delivery)) {
+    projected.receiptSuppressed = true;
+  } else {
+    delete projected.receiptSuppressed;
+  }
+
+  return projected;
 }
 
 export const SHARED_GENERAL_FUND_NAME = "General Fund";

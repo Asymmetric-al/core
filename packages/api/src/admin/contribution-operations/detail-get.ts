@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
+import { receiptAvailability } from "./action-availability";
 import type { ContributionDetailAnswer } from "./answers";
+import { receiptStatusForAction } from "./catalog";
 import {
   currentLegacyReceiptEligible,
   loadCorrectionApprovalPolicy,
@@ -14,6 +16,7 @@ import {
   loadStaffReceiptDeliveryStates,
   receiptDeliveryStateForViewer,
 } from "../contribution-shared/receipt-delivery-state";
+import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
 import { readStaffGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import { receiptWithheld } from "../../giving/receipt-withheld";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
@@ -70,13 +73,24 @@ export const GET = withOperation(
         [detail.id],
       );
 
+      const pdfVisible = holdsReceiptSnapshotPdfCapability({
+        policy: receiptContext.policy,
+        viewerCapabilities,
+      });
+
+      const manages = viewerCapabilities.includes(
+        "contributions.manage_receipts",
+      );
+
       const current = receiptStates.get(detail.id);
-      const delivery = current?.delivery;
+
+      const delivery = receiptDeliveryStateForViewer(
+        current?.delivery ?? null,
+        pdfVisible,
+      );
 
       const attempt =
-        detail.stagedGift &&
-        (!delivery || delivery.attemptId) &&
-        viewerCapabilities.includes("contributions.manage_receipts")
+        detail.stagedGift && (!delivery || delivery.attemptId) && manages
           ? await readStaffGiftReceiptAttempt(
               sessionClient,
               auth.tenantId,
@@ -93,14 +107,47 @@ export const GET = withOperation(
           ? attempt.error_code
           : undefined;
 
-      const pdfVisible = holdsReceiptSnapshotPdfCapability({
-        policy: receiptContext.policy,
-        viewerCapabilities,
-      });
+      const matchesSuppression =
+        attempt?.status === "suppressed" &&
+        attempt.purpose === "receipt" &&
+        attempt.id === delivery?.attemptId &&
+        attempt.recipient_id === detail.donor?.id;
 
-      const manages = viewerCapabilities.includes(
-        "contributions.manage_receipts",
-      );
+      const receiptState =
+        delivery?.canRetrySuppressed && !matchesSuppression
+          ? { ...delivery, canRetrySuppressed: undefined }
+          : delivery;
+
+      const shared = current
+        ? projectCurrentReceiptFields(
+            projected.shared,
+            current.receiptStatus,
+            receiptState,
+          )
+        : projected.shared;
+
+      const receiptStatus =
+        receiptState?.state === "withheld" &&
+        (receiptState.reason === "contact_blocked" ||
+          !receiptState.factsVersion)
+          ? receiptStatusForAction(shared, receiptState)
+          : null;
+
+      const actionAvailability = projected.actionAvailability.map((entry) => {
+        if (
+          entry.actionType !== "resend_receipt" ||
+          !detail.stagedGift ||
+          receiptStatus === null
+        ) {
+          return entry;
+        }
+
+        return receiptAvailability(
+          { ...detail.stagedGift, receiptStatus },
+          detail.effective.paymentStatus,
+          detail.isLineBasedGift,
+        );
+      });
 
       const eligible = delivery
         ? delivery.state === "unknown"
@@ -139,9 +186,11 @@ export const GET = withOperation(
 
       const contribution = {
         ...projected,
-        shared: current
-          ? { ...projected.shared, receiptStatus: current.receiptStatus }
-          : projected.shared,
+        shared,
+        receipt: receiptStatus
+          ? { ...projected.receipt, status: receiptStatus }
+          : projected.receipt,
+        actionAvailability,
         canReviewPostedChanges:
           detail.isPostedLineBasedGift &&
           viewerCapabilities.some(
@@ -165,10 +214,7 @@ export const GET = withOperation(
             }
           : null,
         receiptFileVisible: pdfVisible,
-        receiptState: receiptDeliveryStateForViewer(
-          delivery ?? null,
-          pdfVisible,
-        ),
+        receiptState,
       };
 
       return NextResponse.json({
