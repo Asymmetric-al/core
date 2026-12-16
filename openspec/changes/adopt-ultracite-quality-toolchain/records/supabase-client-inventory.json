@@ -2498,19 +2498,37 @@
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 184,
-    "column": 25,
+    "line": 104,
+    "column": 1,
     "kind": "wrapper",
-    "name": "resolveClient",
-    "database": "structural"
+    "name": "requireAdminClient",
+    "database": "generated"
   },
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 189,
-    "column": 19,
+    "line": 105,
+    "column": 17,
     "kind": "call",
     "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/identity/tenant-guard.ts",
+    "scope": "production",
+    "line": 146,
+    "column": 52,
+    "kind": "call",
+    "name": "requireAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/identity/tenant-guard.ts",
+    "scope": "production",
+    "line": 171,
+    "column": 50,
+    "kind": "call",
+    "name": "requireAdminClient",
     "database": "generated"
   },
   {
