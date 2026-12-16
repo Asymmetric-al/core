@@ -576,10 +576,13 @@ async function verify(input) {
       failedCheck = "fixture-cleanup";
       providerErrorCode = undefined;
       realtimeStatus = undefined;
-      throw new Error("Fixture cleanup failed");
     } else {
       step = primaryFailure.step;
     }
+  }
+
+  if (cleanupFailures) {
+    throw new Error("Fixture cleanup failed");
   }
 }
 
