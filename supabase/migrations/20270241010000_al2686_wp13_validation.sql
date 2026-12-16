@@ -2,6 +2,8 @@
 -- locked batch. The caller owns assignment proof, sequencing and sealing.
 -- Expand only. The previous app can run throughout. No activation or writes
 -- to owner records. Only the guard can call this invoker.
+-- A gift and each of its lines hold at most 15 digits of minor units, the
+-- most the commit posts, so the dry run never accepts a row apply refuses.
 --
 -- Locks: the partial indexes take ShareLock on private.import_rows, which
 -- has no producer while imports are disabled. CREATE POLICY briefly takes
@@ -69,7 +71,7 @@ DECLARE
   kinds CONSTANT TEXT[] := ARRAY['worker','fund','donor','gift'];
   slug CONSTANT TEXT := '^[A-Za-z0-9_-]{1,100}$';
   uuid_pattern CONSTANT TEXT := '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$';
-  amount_pattern CONSTANT TEXT := '^[1-9][0-9]{0,18}$';
+  amount_pattern CONSTANT TEXT := '^[1-9][0-9]{0,14}$';
   src TEXT;
   k TEXT := p_input->>'kind';
   ext TEXT := p_input->>'external_id';
@@ -210,8 +212,7 @@ BEGIN
         problem := 'invalid_gift';
         EXIT validate;
       END IF;
-      IF (p_input->>'amount')::numeric > 9223372036854775807
-         OR jsonb_array_length(p_input->'lines') NOT BETWEEN 1 AND 20 THEN
+      IF jsonb_array_length(p_input->'lines') NOT BETWEEN 1 AND 20 THEN
         problem := 'invalid_gift';
         EXIT validate;
       END IF;
