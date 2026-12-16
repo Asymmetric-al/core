@@ -125,7 +125,7 @@ beforeEach(() => {
 });
 
 describe("staff monthly commitments", () => {
-  it("reads the organization's commitments on the caller's session and says which actions the caller holds", async () => {
+  it("reads on the caller's session with one lookahead row and says which actions the caller holds", async () => {
     h.auth.mockResolvedValue(staff("finance"));
     h.rpc.mockResolvedValue({ data: [COMMITMENT], error: null });
 
@@ -144,8 +144,50 @@ describe("staff monthly commitments", () => {
       p_tenant: TENANT,
       p_donor: DONOR,
       p_status: "past_due",
-      p_limit: 50,
+      p_limit: 51,
     });
+  });
+
+  it("continues from the last displayed gift and keeps the donor and status filters", async () => {
+    h.auth.mockResolvedValue(staff("finance"));
+
+    const rows = Array.from({ length: 51 }, (_, index) => ({
+      ...COMMITMENT,
+      group_id: crypto.randomUUID(),
+      needs_proof: false,
+      donor_label: `Giver ${index}`,
+    }));
+
+    h.rpc
+      .mockResolvedValueOnce({ data: rows, error: null })
+      .mockResolvedValueOnce({ data: [rows[50]], error: null });
+    const filter = `?donorId=${DONOR}&status=past_due`;
+    const first = await recurringCommitmentsGET(get(filter));
+    const after = rows[49]!.group_id;
+    expect(await first.json()).toMatchObject({
+      commitments: rows.slice(0, 50),
+      nextCursor: after,
+    });
+    const next = await recurringCommitmentsGET(get(`${filter}&after=${after}`));
+    expect(await next.json()).toEqual({
+      commitments: [rows[50]],
+      canCancel: true,
+      canAdopt: false,
+    });
+    expect(h.rpc).toHaveBeenLastCalledWith("staff_recurring_commitments", {
+      p_tenant: TENANT,
+      p_donor: DONOR,
+      p_status: `past_due@${after}`,
+      p_limit: 51,
+    });
+  });
+
+  it("refuses a malformed continuation before reading any commitments", async () => {
+    h.auth.mockResolvedValue(staff("finance"));
+    expect(
+      (await recurringCommitmentsGET(get("?after=not-a-gift"))).status,
+    ).toBe(400);
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
   it("refuses a missionary before any read", async () => {
@@ -238,6 +280,17 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(dispatch.sendOperation).toHaveBeenCalledOnce();
+    expect(dispatch.sendOperation).toHaveBeenCalledWith(OP);
+    expect(await response.json()).toMatchObject({
+      result: {
+        outcome: "stop_requested",
+        group_id: GROUP,
+        status: "stop_pending",
+        revision: 4,
+        op_id: OP,
+      },
+    });
   });
 
   it("needs a reason of 3 to 500 characters and a request key", async () => {
@@ -339,5 +392,51 @@ describe("adopting an invoice case", () => {
 
     expect(response.status).toBe(403);
     expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("reports a conflicting split with the allocation already recorded", async () => {
+    h.auth.mockResolvedValue(staff(null, true));
+
+    const result = {
+      outcome: "allocation_conflict",
+      case_id: CASE,
+      donation_id: crypto.randomUUID(),
+      staged_gift_id: crypto.randomUUID(),
+      recorded_lines: [{ line_id: crypto.randomUUID(), amount_cents: 4000 }],
+    };
+
+    h.rpc.mockResolvedValue({ data: result, error: null });
+
+    const response = await recurringCaseAdoptPOST(
+      post(path, { lines, reason: "Confirmed by phone" }),
+      caseParams,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      result,
+      error: expect.stringMatching(/already/i),
+    });
+    expect(h.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("never reports an unreadable adoption outcome as success", async () => {
+    h.auth.mockResolvedValue(staff(null, true));
+    h.rpc.mockResolvedValue({
+      data: {
+        outcome: "other",
+        case_id: CASE,
+        donation_id: null,
+        staged_gift_id: null,
+      },
+      error: null,
+    });
+
+    const response = await recurringCaseAdoptPOST(
+      post(path, { lines, reason: "Confirmed by phone" }),
+      caseParams,
+    );
+
+    expect(response.status).toBe(500);
   });
 });

@@ -329,6 +329,7 @@ export default function ContributionsPage({
           >
             <ContributionsMainBody
               data={contributionRows}
+              showMonthlyGifts={!USE_MOCK_CONTRIBUTIONS_UI}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
               loadIssue={loadIssue}

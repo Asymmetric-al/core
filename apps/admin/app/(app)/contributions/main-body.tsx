@@ -1588,6 +1588,7 @@ function ContributionResultsGrid({
 export function ContributionsMainBody({
   data,
   isLoading,
+  showMonthlyGifts = false,
   isLoadingOlder = false,
   loadIssue = null,
   onSelectContribution,
@@ -1602,6 +1603,7 @@ export function ContributionsMainBody({
 }: {
   data: Contribution[];
   isLoading: boolean;
+  showMonthlyGifts?: boolean;
   /**
    * Older pages are still loading behind the rows shown, so the summary
    * labels its totals as covering the gifts loaded so far.
@@ -1993,7 +1995,7 @@ export function ContributionsMainBody({
         onShowInGrid={showNeedsAttentionInGrid}
       />
 
-      <RecurringCommitmentsPanel />
+      {showMonthlyGifts ? <RecurringCommitmentsPanel /> : null}
 
       {/* With no gifts at all the grid's empty state says so once; a
           Summary over nothing would repeat it. Freshness after an action

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -21,7 +22,7 @@ import {
 } from "../../../../packages/api/src/admin/recurring/service";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 
-import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+import type { Attempt, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 
 type Commitment = {
   donor?: string | null;
@@ -131,7 +132,7 @@ async function commitment(db: pg.Client, side: Side, c: Commitment = {}) {
     );
   }
 
-  return { group, line, cohort, sub, invoiceRow };
+  return { group, line, cohort, leg, sub, invoiceRow };
 }
 
 async function visibleDonor(db: pg.Client, side: Side, name: string) {
@@ -205,15 +206,26 @@ const cancelAsStaff = (
   );
 };
 
-function rowsOf(a: {
-  ok: boolean;
-  rows: Record<string, unknown>[];
-  code?: string;
-  message?: string;
-}) {
+function answerOf(a: Attempt) {
   expect(a, `${a.code} ${a.message}`).toMatchObject({ ok: true });
 
-  return a.rows[0]!.r as Record<string, unknown>[];
+  return a.rows[0]?.r;
+}
+
+function rowsOf(a: Attempt) {
+  return z.array(z.record(z.string(), z.unknown())).parse(answerOf(a));
+}
+
+function stopOf(a: Attempt) {
+  return z
+    .object({
+      outcome: z.enum(["stop_requested", "already_stopping"]),
+      group_id: z.uuid(),
+      status: z.literal("stop_pending"),
+      revision: z.int().nonnegative(),
+      op_id: z.uuid(),
+    })
+    .parse(answerOf(a));
 }
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
@@ -230,6 +242,237 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
   afterAll(async () => {
     await db.end();
   });
+
+  it("continues past fifty gifts with tied creation times, without crossing organizations", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const elsewhere = await commitment(db, B);
+      const older = await commitment(db, A, { needsProof: true });
+      await db.query(
+        "UPDATE public.recurring_groups SET created_at = now() - interval '1 year' WHERE tenant_id=$1 AND id=$2",
+        [A.tenant, older.group],
+      );
+      const groups = [];
+
+      for (let i = 0; i < 51; i++) {
+        groups.push((await commitment(db, A, { invoice: null })).group);
+      }
+
+      groups.sort();
+      const first = rowsOf(await readStaff(db, finance));
+      expect(first.map((row) => row.group_id)).toEqual(groups.slice(0, 50));
+
+      const next = rowsOf(
+        await readStaff(
+          db,
+          finance,
+          staffCommitmentsArgs(A.tenant, {
+            after: groups[49]!,
+          }),
+        ),
+      );
+
+      expect(next.map((row) => row.group_id)).toEqual([
+        groups[50],
+        older.group,
+      ]);
+      expect(next[1]).toMatchObject({ needs_proof: true, status: "active" });
+      expect(
+        await readStaff(
+          db,
+          finance,
+          staffCommitmentsArgs(A.tenant, {
+            after: elsewhere.group,
+          }),
+        ),
+      ).toMatchObject({ ok: false, code: "P0002" });
+    }));
+
+  it("names verified donors only when visible and keeps a restricted worker's alias", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const named = await visibleDonor(db, A, "Named giver");
+      const quiet = await existingDonor(db, A, { name: "Quiet giver" });
+      const restricted = await visibleDonor(db, A, "Restricted giver");
+      await db.query(
+        `UPDATE public.parties SET security_level='restricted', security_level_source='manual', public_alias='Private giver'
+         WHERE tenant_id=$1 AND id=(SELECT party_id FROM public.donors WHERE tenant_id=$1 AND id=$2)`,
+        [A.tenant, restricted],
+      );
+      const field = await worker(db, A, "restricted");
+
+      const identified = await commitment(db, A, {
+        donor: named,
+        worker: field,
+      });
+
+      await commitment(db, A, { donor: named, anonymous: true });
+      await commitment(db, A, { donor: named, needsProof: true });
+      await commitment(db, A, { donor: quiet });
+      await commitment(db, A, { donor: restricted });
+      const rows = rowsOf(await readStaff(db, finance));
+      expect(rows).toHaveLength(5);
+      expect(
+        rows.find((row) => row.group_id === identified.group),
+      ).toMatchObject({
+        donor_label: "Named giver",
+        donor_id: named,
+        lines: [expect.objectContaining({ label: "Field partner" })],
+      });
+
+      for (const row of rows.filter(
+        (item) => item.group_id !== identified.group,
+      )) {
+        expect(row).toMatchObject({ donor_id: null, donor_label: null });
+      }
+
+      const filtered = rowsOf(
+        await readStaff(
+          db,
+          finance,
+          staffCommitmentsArgs(A.tenant, { donorId: named }),
+        ),
+      );
+
+      expect(filtered.map((row) => row.group_id)).toEqual([identified.group]);
+    }));
+
+  it("uses billing order for latest status and still flags an earlier unpaid invoice", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const gift = await commitment(db, A);
+      await db.query(
+        `UPDATE public.recurring_invoices SET period_start='2027-02-01', period_end='2027-03-01',
+           created_at='2027-02-02' WHERE tenant_id=$1 AND id=$2`,
+        [A.tenant, gift.invoiceRow],
+      );
+      await db.query(
+        `INSERT INTO public.recurring_invoices
+           (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status,period_start,period_end,created_at)
+         VALUES ($1,$2,$3,$4,false,'in_lateJanuary',2500,0,'usd','payment_failed','2027-01-01','2027-02-01','2027-02-03')`,
+        [A.tenant, gift.group, gift.leg, A.account],
+      );
+      expect(rowsOf(await readStaff(db, finance))).toMatchObject([
+        { invoice_status: "paid", has_failed_invoice: true },
+      ]);
+    }));
+
+  it("replays the same allocation in either order but returns the recorded split for a conflicting adoption", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const admin = await staff(db, A, "admin");
+      const second = await staff(db, A, "admin");
+      const donor = await visibleDonor(db, A, "Confirmed giver");
+
+      const gift = await commitment(db, A, {
+        donor,
+        invoice: "reconciliation_needed",
+      });
+
+      const extra = randomUUID();
+      const field = await worker(db, A, "standard");
+      await db.query(
+        `INSERT INTO public.recurring_lines (tenant_id,id,group_id,legal_entity_id,line_num,missionary_id,is_fee_cover,status)
+         VALUES ($1,$2,$3,$4,2,$5,false,'active')`,
+        [A.tenant, extra, gift.group, A.entity, field],
+      );
+      const pi = `pi_${randomUUID().replaceAll("-", "")}`;
+      const event = await storeEvent(db, A, { pi, amount: 3000 });
+      await role(db, null);
+      await db.query(
+        "UPDATE public.recurring_invoices SET paid_cents=3000, pi_id=$1 WHERE tenant_id=$2 AND id=$3",
+        [pi, A.tenant, gift.invoiceRow],
+      );
+      const caseId = randomUUID();
+      await db.query(
+        `INSERT INTO public.recurring_invoice_cases (tenant_id,id,inv_row_id,event_id,kind,expected_cents,paid_cents,currency)
+         VALUES ($1,$2,$3,$4,'amount_mismatch',2500,3000,'usd')`,
+        [A.tenant, caseId, gift.invoiceRow, event.id],
+      );
+
+      const lines = [
+        { line_id: gift.line, amount_cents: 1800 },
+        { line_id: extra, amount_cents: 1200 },
+      ];
+
+      const adopt = async (who: Staff, split: typeof lines) => {
+        const answer = await asCaller(
+          db,
+          who,
+          "SELECT public.adopt_recurring_invoice_case($1,$2,$3,$4) AS r",
+          [
+            A.tenant,
+            caseId,
+            JSON.stringify(split),
+            "Allocation confirmed by phone",
+          ],
+        );
+
+        expect(answer).toMatchObject({ ok: true });
+
+        return z
+          .looseObject({ donation_id: z.uuid(), staged_gift_id: z.uuid() })
+          .parse(answer.rows[0]?.r);
+      };
+
+      const first = await adopt(admin, lines);
+      expect(first).toMatchObject({ outcome: "adopted" });
+
+      const ids = {
+        donation_id: first.donation_id,
+        staged_gift_id: first.staged_gift_id,
+      };
+
+      expect(
+        await adopt(second, [{ line_id: extra, amount_cents: 3000 }]),
+      ).toMatchObject({
+        ...ids,
+        outcome: "allocation_conflict",
+        recorded_lines: lines,
+      });
+      expect(await adopt(admin, [...lines].reverse())).toMatchObject({
+        ...ids,
+        outcome: "already_adopted",
+      });
+      expect(
+        await adopt(second, [
+          { line_id: extra, amount_cents: 1800 },
+          { line_id: gift.line, amount_cents: 1200 },
+        ]),
+      ).toMatchObject({
+        ...ids,
+        outcome: "allocation_conflict",
+        recorded_lines: lines,
+      });
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.donations WHERE tenant_id=$1 AND stripe_payment_intent_id=$2",
+            [A.tenant, pi],
+          )
+        ).rows,
+      ).toEqual([{ id: first.donation_id }]);
+      expect(
+        (
+          await db.query(
+            "SELECT res_user_id FROM public.recurring_invoice_cases WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, caseId],
+          )
+        ).rows,
+      ).toEqual([{ res_user_id: admin.user }]);
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id=$1 AND action='recurring_invoice_case_adopted' AND resource_id=$2",
+            [A.tenant, caseId],
+          )
+        ).rows,
+      ).toEqual([{ n: 1 }]);
+    }));
 
   it(
     "shows staff every commitment of their organization, email-matched ones and failed invoices included",
@@ -452,8 +695,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           key,
         );
 
-        expect(first).toMatchObject({ ok: true });
-        const answer = first.rows[0]!.r as Record<string, unknown>;
+        const answer = stopOf(first);
 
         expect(answer).toMatchObject({
           outcome: "stop_requested",
@@ -471,7 +713,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           key,
         );
 
-        expect(again.rows[0]!.r).toMatchObject({
+        expect(stopOf(again)).toMatchObject({
           group_id: c.group,
           status: "stop_pending",
           revision: 4,
@@ -544,7 +786,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const ended = await commitment(db, A, { donor, status: "cancelled" });
 
         expect(
-          (
+          answerOf(
             await cancelAsStaff(
               db,
               finance,
@@ -552,8 +794,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               "Donor asked",
               3,
               randomUUID(),
-            )
-          ).rows[0]!.r,
+            ),
+          ),
         ).toMatchObject({
           outcome: "already_ended",
           status: "cancelled",
@@ -618,7 +860,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const donor = await existingDonor(db, A, { name: "Stopping partner" });
         const c = await commitment(db, A, { donor });
 
-        const first = rowsOf(
+        const first = stopOf(
           await cancelAsStaff(
             db,
             finance,
@@ -627,7 +869,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             3,
             randomUUID(),
           ),
-        ) as unknown as Record<string, unknown>;
+        );
 
         const stopAgain = () =>
           cancelAsStaff(
@@ -660,7 +902,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             `UPDATE public.recurring_provider_ops SET ${dead},parked_at=now(),sent_at=now()-interval '1 day',send_deadline=now()-interval '1 hour',next_at=now()+interval '1 day' WHERE id=$1`,
             [first.op_id],
           );
-          expect(rowsOf(await stopAgain())).toMatchObject({
+          expect(stopOf(await stopAgain())).toMatchObject({
             outcome: "already_stopping",
             status: "stop_pending",
             op_id: first.op_id,

@@ -9,6 +9,7 @@ import {
   cancelCommitmentAsStaff,
   COMMITMENT_STATUSES,
   listStaffCommitments,
+  STAFF_COMMITMENT_LIMIT,
 } from "./service";
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
@@ -25,6 +26,7 @@ const reason = z
 const listQuery = z.object({
   donorId: z.uuid().nullable(),
   status: z.enum(COMMITMENT_STATUSES).nullable(),
+  after: z.uuid().nullable(),
 });
 
 const cancelBody = z.object({
@@ -63,6 +65,7 @@ export function recurringRoutes(
       const query = listQuery.safeParse({
         donorId: search.get("donorId"),
         status: search.get("status"),
+        after: search.get("after"),
       });
 
       if (!query.success) {
@@ -73,12 +76,16 @@ export function recurringRoutes(
         const commitments = await listStaffCommitments(
           sessionClient,
           auth.tenantId,
-          query.data,
+          { ...query.data, limit: STAFF_COMMITMENT_LIMIT + 1 },
         );
 
         return NextResponse.json(
           {
-            commitments,
+            commitments: commitments.slice(0, STAFF_COMMITMENT_LIMIT),
+            nextCursor:
+              commitments.length > STAFF_COMMITMENT_LIMIT
+                ? commitments[STAFF_COMMITMENT_LIMIT - 1]?.group_id
+                : undefined,
             canCancel: hasContextCapability(
               auth,
               "contributions.apply_corrections",
@@ -172,6 +179,18 @@ export function recurringRoutes(
           invoiceCase.data,
           body.data,
         );
+
+        if (result.outcome === "allocation_conflict") {
+          return NextResponse.json(
+            {
+              error:
+                "This payment was already adopted with a different allocation.",
+              result,
+              requestId,
+            },
+            { status: 409, headers: SESSION_CACHE_HEADERS },
+          );
+        }
 
         return NextResponse.json(
           { result, requestId },
