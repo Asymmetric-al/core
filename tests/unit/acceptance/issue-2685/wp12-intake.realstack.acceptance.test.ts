@@ -9,8 +9,11 @@ import {
   CORE_DONOR_NAME,
   actorOf,
   attempt,
+  donorAssignment,
+  existingDonor,
   giver,
   inTx,
+  person,
   role,
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
@@ -125,12 +128,12 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       });
     }));
 
-  it("requires the giver's assignment in the first target's organization and binds their identity to the key", () =>
+  it("requires a linked account in the target organization before any signed-in subscription and binds each login to its key", () =>
     inTx(db, async () => {
       const { A, B, workerA } = await world(db);
       const key = randomUUID();
 
-      const begin = (who: Awaited<ReturnType<typeof giver>>) =>
+      const begin = (who: Parameters<typeof actorOf>[0]) =>
         service(
           recurringCommand(
             CORE_DONOR_NAME,
@@ -154,13 +157,39 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
           ),
         );
 
-      expect(await begin(await giver(db, [B]))).toMatchObject({
-        code: "42501",
+      const linked = async (side: typeof A) => {
+        const login = await person(db, side, { link: true });
+        await donorAssignment(db, side.tenant, login.user);
+
+        return { ...login, confirmed: true };
+      };
+
+      const elsewhere = await linked(B);
+      expect(await begin(elsewhere)).toMatchObject({ code: "42501" });
+      await donorAssignment(db, A.tenant, elsewhere.user);
+      expect(await begin(elsewhere)).toMatchObject({ code: "42501" });
+      const unlinked = await giver(db, [A]);
+      expect(await begin(unlinked)).toMatchObject({ code: "42501" });
+      await existingDonor(db, A, {
+        name: "Example Donor",
+        email: unlinked.email,
       });
-      const who = await giver(db, [A]);
+      expect(await begin(unlinked)).toMatchObject({ code: "42501" });
+      expect(
+        (
+          await db.query(
+            `SELECT (SELECT count(*)::int FROM public.recurring_groups WHERE tenant_id=$1) AS gifts,
+                  (SELECT count(*)::int FROM public.recurring_provider_ops WHERE tenant_id=$1) AS sends,
+                  (SELECT count(*)::int FROM public.account_links WHERE tenant_id=$1 AND user_id=$2) AS links`,
+            [A.tenant, unlinked.user],
+          )
+        ).rows,
+      ).toEqual([{ gifts: 0, sends: 0, links: 0 }]);
+
+      const who = await linked(A);
       expect(await begin(who)).toMatchObject({ ok: true });
       expect(await begin(who)).toMatchObject({ ok: true });
-      expect(await begin(await giver(db, [A]))).toMatchObject({ ok: true });
+      expect(await begin(await linked(A))).toMatchObject({ ok: true });
 
       const contacts = await db.query(
         "SELECT actor_user_id FROM public.recurring_intake_contacts WHERE tenant_id=$1",

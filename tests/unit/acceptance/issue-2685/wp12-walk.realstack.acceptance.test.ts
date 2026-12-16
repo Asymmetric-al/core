@@ -17,6 +17,7 @@ import { supportArgs } from "../../../../packages/api/src/missionary-portal/recu
 import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
 import {
   CORE_DONOR_NAME,
+  donorAssignment,
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import {
@@ -259,6 +260,48 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       [args.p_event, args.p_attempt, JSON.stringify(args.p_payments)],
     );
   }
+
+  it("a linked person with no previous donor record can see and stop their first paid monthly gift", () =>
+    inTx(db, async () => {
+      const { A, workerA } = await world(db);
+      const owner = await person(db, A, { link: true });
+
+      const caller = session({
+        user: owner.user,
+        tenant: A.tenant,
+        assignment: await donorAssignment(db, A.tenant, owner.user),
+      });
+
+      const { gift } = await checkout(A, owner, workerA, {
+        customer: sid("cus"),
+        product: sid("prod"),
+      });
+
+      expect(await invoicePaid(A, gift, 0, 2500)).toMatchObject({
+        outcome: "applied",
+      });
+
+      const list = await caller.rpc("donor_recurring_commitments", {
+        p_tenant: A.tenant,
+        p_limit: 50,
+      });
+
+      expect(list).toMatchObject({
+        error: null,
+        data: [{ group_id: gift.group, status: "active", amount_cents: 2500 }],
+      });
+      expect(
+        await caller.rpc("cancel_recurring", {
+          p_tenant: A.tenant,
+          p_group: gift.group,
+          p_rev: list.data[0].revision,
+          p_key: randomUUID(),
+        }),
+      ).toMatchObject({
+        error: null,
+        data: { group_id: gift.group, status: "stop_pending" },
+      });
+    }));
 
   it("a donor starts, pays, changes and stops a monthly gift; staff see, stop and adopt; the missionary sees the support", () =>
     inTx(db, async () => {
