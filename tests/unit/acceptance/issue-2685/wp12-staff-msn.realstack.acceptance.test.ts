@@ -43,7 +43,7 @@ async function commitment(db: pg.Client, side: Side, c: Commitment = {}) {
   const sub = `sub_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
   await db.query(
     `INSERT INTO public.recurring_groups
-      (tenant_id,id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+      (tenant_id,id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
      VALUES ($1,$2,$3,$4,$5,$6,false,'usd','monthly',false,'card',$7,'website',md5($2::uuid::text)||md5($1::uuid::text),repeat('b',64),$8,$9,3)`,
     [
       side.tenant,
@@ -117,7 +117,7 @@ async function commitment(db: pg.Client, side: Side, c: Commitment = {}) {
   if (c.invoice !== null) {
     invoiceRow = randomUUID();
     await db.query(
-      `INSERT INTO public.recurring_invoices (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,status)
+      `INSERT INTO public.recurring_invoices (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
        VALUES ($1,$2,$3,$4,$5,false,$6,2500,0,'usd',$7)`,
       [
         side.tenant,
@@ -500,7 +500,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         ]);
 
         const stored = await db.query(
-          `SELECT status, cancel_kind, cancel_reason, cancel_user_id, cancel_at IS NOT NULL AS stamped FROM public.recurring_groups WHERE id=$1`,
+          `SELECT commitment_status AS status, cancel_kind, cancel_reason, cancel_user_id, cancel_at IS NOT NULL AS stamped FROM public.recurring_groups WHERE id=$1`,
           [c.group],
         );
 
@@ -600,7 +600,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         expect(
           (
             await db.query(
-              "SELECT status FROM public.recurring_groups WHERE id=$1",
+              "SELECT commitment_status AS status FROM public.recurring_groups WHERE id=$1",
               [stale.group],
             )
           ).rows[0],

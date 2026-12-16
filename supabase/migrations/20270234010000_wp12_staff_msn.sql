@@ -97,11 +97,11 @@ BEGIN
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
   WITH "picked" AS (
-    SELECT g.id, g.status, g.revision, g.currency, g.donor_id, g.needs_proof, g.created_at
+    SELECT g.id, g.commitment_status, g.commitment_revision, g.currency, g.donor_id, g.needs_proof, g.created_at
       FROM public.recurring_groups AS g
      WHERE g.tenant_id = v_ctx.tenant_id
        AND (p_donor IS NULL OR g.donor_id = p_donor)
-       AND (p_status IS NULL OR g.status = p_status)
+       AND (p_status IS NULL OR g.commitment_status = p_status)
      ORDER BY g.created_at DESC, g.id
      LIMIT v_limit
   ), "cohort" AS (
@@ -145,7 +145,7 @@ BEGIN
        AND l.status = 'active'
      GROUP BY l.group_id
   ), "invoice" AS (
-    SELECT DISTINCT ON (i.group_id) i.group_id, i.status
+    SELECT DISTINCT ON (i.group_id) i.group_id, i.invoice_status
       FROM public.recurring_invoices AS i
       JOIN "picked" AS p ON p.id = i.group_id
      WHERE i.tenant_id = v_ctx.tenant_id
@@ -168,10 +168,10 @@ BEGIN
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'group_id', p.id,
-           'status', p.status,
-           'revision', p.revision,
+           'status', p.commitment_status,
+           'revision', p.commitment_revision,
            'ctrl_state', c.ctrl_state,
-           'stop_failed', p.status = 'stop_pending' AND EXISTS (
+           'stop_failed', p.commitment_status = 'stop_pending' AND EXISTS (
              SELECT FROM public.recurring_provider_ops AS o
               WHERE o.tenant_id = v_ctx.tenant_id AND o.cohort_id = c.id AND o.request_kind = 'cancel_subscription'
                 AND o.status IN ('dead_letter','refused','abandoned','parked')),
@@ -187,9 +187,9 @@ BEGIN
            'lines', ln.items,
            'giving_tz', e.giving_tz,
            'anchor_date', e.anchor_date,
-           'next_date', CASE WHEN p.status IN ('active', 'past_due')
+           'next_date', CASE WHEN p.commitment_status IN ('active', 'past_due')
                           THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END,
-           'invoice_status', inv.status,
+           'invoice_status', inv.invoice_status,
            'donor_id', p.donor_id,
            'needs_proof', p.needs_proof,
            'cases', COALESCE(oc.items, '[]'::jsonb)
@@ -248,13 +248,13 @@ BEGIN
 
   v_idem := 'rec:' || v_group.id::text || ':cancel';
 
-  IF v_group.status IN ('cancelled', 'not_started') THEN
+  IF v_group.commitment_status IN ('cancelled', 'not_started') THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'already_ended', 'group_id', v_group.id, 'status', v_group.status,
-      'revision', v_group.revision, 'op_id', NULL);
+      'outcome', 'already_ended', 'group_id', v_group.id, 'status', v_group.commitment_status,
+      'revision', v_group.commitment_revision, 'op_id', NULL);
   END IF;
 
-  IF v_group.status = 'stop_pending' THEN
+  IF v_group.commitment_status = 'stop_pending' THEN
     SELECT c.* INTO v_cohort
       FROM public.recurring_cohorts AS c
      WHERE c.tenant_id = v_ctx.tenant_id
@@ -270,11 +270,11 @@ BEGIN
     v_op := private.recurring_resend_cancel(v_ctx.tenant_id, v_cohort.id);
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'already_stopping', 'group_id', v_group.id, 'status', v_group.status,
-      'revision', v_group.revision, 'op_id', v_op);
+      'outcome', 'already_stopping', 'group_id', v_group.id, 'status', v_group.commitment_status,
+      'revision', v_group.commitment_revision, 'op_id', v_op);
   END IF;
 
-  IF v_group.revision <> p_rev THEN
+  IF v_group.commitment_revision <> p_rev THEN
     RAISE EXCEPTION 'stale_recurring_revision' USING ERRCODE = '40001';
   END IF;
 
@@ -340,19 +340,19 @@ BEGIN
         WHERE c.tenant_id = v_ctx.tenant_id AND c.group_id = v_group.id);
 
   UPDATE public.recurring_groups AS g
-     SET status = 'stop_pending',
+     SET commitment_status = 'stop_pending',
          cancel_at = pg_catalog.now(),
          cancel_kind = 'staff',
          cancel_user_id = v_ctx.actor_id,
          cancel_reason = v_reason,
-         revision = g.revision + 1,
+         commitment_revision = g.commitment_revision + 1,
          updated_at = pg_catalog.now()
    WHERE g.tenant_id = v_ctx.tenant_id
      AND g.id = v_group.id;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'stop_requested', 'group_id', v_group.id, 'status', 'stop_pending',
-    'revision', v_group.revision + 1, 'op_id', v_op);
+    'revision', v_group.commitment_revision + 1, 'op_id', v_op);
 END;
 $$;
 
@@ -377,7 +377,7 @@ BEGIN
   WITH "support" AS (
     SELECT g.id AS group_id,
            g.created_at,
-           g.status,
+           g.commitment_status,
            g.currency,
            l.id AS line_id,
            CASE
@@ -413,8 +413,8 @@ BEGIN
            'donor_id', s.donor_id,
            'amount_cents', s.amount_cents,
            'currency', s.currency,
-           'status', s.status,
-           'next_date', CASE WHEN s.status IN ('active', 'past_due') THEN (
+           'status', s.commitment_status,
+           'next_date', CASE WHEN s.commitment_status IN ('active', 'past_due') THEN (
              SELECT private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date)
                FROM public.recurring_cohorts AS c
                JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = c.tenant_id AND e.cohort_id = c.id
@@ -423,7 +423,7 @@ BEGIN
               ORDER BY c.created_at DESC, c.id DESC, e.epoch_num DESC
               LIMIT 1) END,
            'invoice_status', (
-             SELECT i.status
+             SELECT i.invoice_status
                FROM public.recurring_invoices AS i
               WHERE i.tenant_id = v_ctx.tenant_id
                 AND i.group_id = s.group_id

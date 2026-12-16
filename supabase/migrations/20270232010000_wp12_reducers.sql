@@ -182,7 +182,7 @@ BEGIN
        AND l.livemode = p_livemode
        AND l.is_current
        AND l.sub_id IS NULL
-       AND g.status = 'pending'
+       AND g.commitment_status = 'pending'
   ) THEN
     RAISE EXCEPTION 'subscription_not_recorded'
       USING ERRCODE = '40001',
@@ -750,7 +750,7 @@ BEGIN
       pg_catalog.jsonb_build_object('outcome', 'not_recurring', 'invoice_id', v_invoice));
   END IF;
 
-  SELECT x.id, x.status, x.donor_id, x.currency, x.needs_proof
+  SELECT x.id, x.commitment_status, x.donor_id, x.currency, x.needs_proof
     INTO STRICT g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant_id
@@ -786,7 +786,7 @@ BEGIN
     ELSE 'zero_due'
   END;
 
-  SELECT x.id, x.status, x.occurrence_id, x.pi_id, x.donation_id
+  SELECT x.id, x.invoice_status, x.occurrence_id, x.pi_id, x.donation_id
     INTO inv
     FROM public.recurring_invoices AS x
    WHERE x.tenant_id = p_tenant_id
@@ -798,13 +798,13 @@ BEGIN
   IF NOT FOUND THEN
     INSERT INTO public.recurring_invoices
       (tenant_id, group_id, leg_id, provider_account_id, livemode, invoice_id, reason,
-       period_start, period_end, due_cents, paid_cents, currency, status)
+       period_start, period_end, due_cents, paid_cents, currency, invoice_status)
     VALUES
       (p_tenant_id, g.id, v_leg, v_account, v_live, v_invoice, v_reason,
        v_ps, v_pe, v_due, v_paid, v_currency, v_status)
     ON CONFLICT (provider_account_id, livemode, invoice_id) DO NOTHING;
 
-    SELECT x.id, x.status, x.occurrence_id, x.pi_id, x.donation_id
+    SELECT x.id, x.invoice_status, x.occurrence_id, x.pi_id, x.donation_id
       INTO STRICT inv
       FROM public.recurring_invoices AS x
      WHERE x.tenant_id = p_tenant_id
@@ -813,9 +813,9 @@ BEGIN
        AND x.invoice_id = v_invoice
        FOR NO KEY UPDATE;
   ELSIF (CASE v_status WHEN 'draft' THEN 1 WHEN 'open' THEN 2 WHEN 'payment_failed' THEN 3 ELSE 4 END)
-        > (CASE inv.status WHEN 'draft' THEN 1 WHEN 'open' THEN 2 WHEN 'payment_failed' THEN 3 ELSE 4 END) THEN
+        > (CASE inv.invoice_status WHEN 'draft' THEN 1 WHEN 'open' THEN 2 WHEN 'payment_failed' THEN 3 ELSE 4 END) THEN
     UPDATE public.recurring_invoices AS x
-       SET status = v_status,
+       SET invoice_status = v_status,
            due_cents = v_due,
            paid_cents = v_paid,
            reason = COALESCE(x.reason, v_reason),
@@ -974,7 +974,7 @@ BEGIN
 
     IF v_due > 0
        AND v_reason IS DISTINCT FROM 'subscription_create'
-       AND inv.status NOT IN ('paid', 'void', 'zero_due', 'reconciliation_needed') THEN
+       AND inv.invoice_status NOT IN ('paid', 'void', 'zero_due', 'reconciliation_needed') THEN
       INSERT INTO public.recurring_provider_ops
         (tenant_id, group_id, cohort_id, cohort_seq, binding_id, provider_account_id, livemode,
          request_kind, idem_key, req_params, req_digest, status, attempts, max_attempts, next_at, unknown_out)
@@ -1134,7 +1134,7 @@ BEGIN
     IF v_mismatch IS NOT NULL THEN
       v_case := private.recurring_case(p_tenant_id, inv.id, p_event, v_mismatch, occ.expected_cents, v_paid, v_currency);
       UPDATE public.recurring_invoices AS x
-         SET status = 'reconciliation_needed',
+         SET invoice_status = 'reconciliation_needed',
              updated_at = pg_catalog.clock_timestamp()
        WHERE x.tenant_id = p_tenant_id
          AND x.id = inv.id;
@@ -1145,7 +1145,7 @@ BEGIN
 
       UPDATE public.recurring_invoices AS x
          SET donation_id = (v_gift ->> 'donation_id')::uuid,
-             status = 'paid',
+             invoice_status = 'paid',
              updated_at = pg_catalog.clock_timestamp()
        WHERE x.tenant_id = p_tenant_id
          AND x.id = inv.id;
@@ -1168,11 +1168,11 @@ BEGIN
       v_outcome := 'applied';
     END IF;
 
-    v_next := CASE WHEN g.status IN ('pending', 'past_due') THEN 'active' ELSE g.status END;
-    IF v_next <> g.status THEN
+    v_next := CASE WHEN g.commitment_status IN ('pending', 'past_due') THEN 'active' ELSE g.commitment_status END;
+    IF v_next <> g.commitment_status THEN
       UPDATE public.recurring_groups AS x
-         SET status = v_next,
-             revision = x.revision + 1,
+         SET commitment_status = v_next,
+             commitment_revision = x.commitment_revision + 1,
              updated_at = pg_catalog.clock_timestamp()
        WHERE x.tenant_id = p_tenant_id
          AND x.id = g.id;
@@ -1241,7 +1241,7 @@ BEGIN
       pg_catalog.jsonb_build_object('outcome', 'not_recurring'));
   END IF;
 
-  SELECT x.id, x.status, x.cancel_kind
+  SELECT x.id, x.commitment_status, x.cancel_kind
     INTO STRICT g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant_id
@@ -1269,7 +1269,7 @@ BEGIN
 
   IF l.last_event_at > v_at THEN
     RETURN private.recurring_event_close(p_tenant_id, p_event, p_attempt, pg_catalog.jsonb_build_object(
-      'outcome', 'stale', 'group_id', g.id, 'status', g.status, 'p_status', l.p_status));
+      'outcome', 'stale', 'group_id', g.id, 'status', g.commitment_status, 'p_status', l.p_status));
   END IF;
 
   v_ps := CASE WHEN (v_obj #>> '{items,data,0,current_period_start}') ~ '^[0-9]{1,11}$'
@@ -1286,37 +1286,37 @@ BEGIN
    WHERE z.tenant_id = p_tenant_id
      AND z.id = v_leg;
 
-  v_next := g.status;
-  IF v_state = 'active' AND g.status IN ('pending', 'past_due') THEN
+  v_next := g.commitment_status;
+  IF v_state = 'active' AND g.commitment_status IN ('pending', 'past_due') THEN
     v_next := 'active';
-  ELSIF v_state = 'past_due' AND g.status = 'active' THEN
+  ELSIF v_state = 'past_due' AND g.commitment_status = 'active' THEN
     v_next := 'past_due';
-  ELSIF v_state = 'incomplete_expired' AND g.status IN ('pending', 'stop_pending') THEN
+  ELSIF v_state = 'incomplete_expired' AND g.commitment_status IN ('pending', 'stop_pending') THEN
     v_next := 'not_started';
     v_ended := 'first_invoice_expired';
   ELSIF v_state IN ('canceled', 'unpaid') THEN
     v_ended := CASE
-      WHEN g.status = 'stop_pending' AND g.cancel_kind = 'donor' THEN 'donor_cancelled'
-      WHEN g.status = 'stop_pending' AND g.cancel_kind = 'staff' THEN 'staff_cancelled'
+      WHEN g.commitment_status = 'stop_pending' AND g.cancel_kind = 'donor' THEN 'donor_cancelled'
+      WHEN g.commitment_status = 'stop_pending' AND g.cancel_kind = 'staff' THEN 'staff_cancelled'
       WHEN v_state = 'unpaid' OR (v_obj #>> '{cancellation_details,reason}') = 'payment_failed' THEN 'provider_unpaid'
       ELSE 'provider_cancelled'
     END;
     v_next := CASE
-      WHEN g.status = 'pending' THEN 'not_started'
-      WHEN g.status IN ('active', 'past_due', 'stop_pending') THEN 'cancelled'
-      ELSE g.status
+      WHEN g.commitment_status = 'pending' THEN 'not_started'
+      WHEN g.commitment_status IN ('active', 'past_due', 'stop_pending') THEN 'cancelled'
+      ELSE g.commitment_status
     END;
   END IF;
 
-  IF v_next <> g.status THEN
+  IF v_next <> g.commitment_status THEN
     UPDATE public.recurring_groups AS x
-       SET status = v_next,
+       SET commitment_status = v_next,
            ended_at = CASE WHEN v_next IN ('cancelled', 'not_started')
                            THEN COALESCE(x.ended_at, pg_catalog.clock_timestamp()) ELSE x.ended_at END,
            ended_reason = CASE WHEN v_next IN ('cancelled', 'not_started')
                                THEN COALESCE(x.ended_reason, v_ended) ELSE x.ended_reason END,
            cancel_kind = CASE WHEN v_next = 'cancelled' THEN COALESCE(x.cancel_kind, 'provider') ELSE x.cancel_kind END,
-           revision = x.revision + 1,
+           commitment_revision = x.commitment_revision + 1,
            updated_at = pg_catalog.clock_timestamp()
      WHERE x.tenant_id = p_tenant_id
        AND x.id = g.id;
@@ -1485,7 +1485,7 @@ BEGIN
 
   UPDATE public.recurring_invoices AS i
      SET donation_id = (v_gift ->> 'donation_id')::uuid,
-         status = 'paid',
+         invoice_status = 'paid',
          updated_at = pg_catalog.clock_timestamp()
    WHERE i.tenant_id = p_tenant
      AND i.id = inv.id;

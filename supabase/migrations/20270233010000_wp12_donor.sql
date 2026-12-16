@@ -129,13 +129,13 @@ BEGIN
     ELSE
       PERFORM private.recurring_require_sendable(p_tenant,c.id,op.id);
     END IF;
-  ELSIF p_kind='cancel_subscription' AND g.status='stop_pending' THEN
+  ELSIF p_kind='cancel_subscription' AND g.commitment_status='stop_pending' THEN
     v_stop := private.recurring_resend_cancel(p_tenant,c.id);
     SELECT * INTO STRICT op FROM public.recurring_provider_ops
       WHERE tenant_id=p_tenant AND id=v_stop;
-    v_rev := g.revision;
+    v_rev := g.commitment_revision;
   ELSE
-    IF g.revision<>p_rev OR g.status NOT IN ('active','past_due') THEN
+    IF g.commitment_revision<>p_rev OR g.commitment_status NOT IN ('active','past_due') THEN
       RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
     END IF;
     SELECT id,sub_id INTO STRICT v_leg,v_sub FROM public.recurring_execution_legs
@@ -204,14 +204,14 @@ BEGIN
       v_idem := v_idem||':pm:'||v_setup||':set_pm';
       v_request := v_request||p_change||jsonb_build_object('proration_behavior','none');
     ELSIF p_kind='cancel_subscription' THEN
-      UPDATE public.recurring_groups SET cancel_at=now(),cancel_kind='donor',cancel_user_id=p_user_id,status='stop_pending'
+      UPDATE public.recurring_groups SET cancel_at=now(),cancel_kind='donor',cancel_user_id=p_user_id,commitment_status='stop_pending'
         WHERE tenant_id=p_tenant AND id=p_group;
       v_idem := v_idem||':cancel';
       v_request := v_request||jsonb_build_object('invoice_now',false,'prorate',false);
     ELSE
       RAISE EXCEPTION 'Invalid operation' USING ERRCODE='22023';
     END IF;
-    UPDATE public.recurring_groups SET revision=revision+1,updated_at=now() WHERE tenant_id=p_tenant AND id=p_group;
+    UPDATE public.recurring_groups SET commitment_revision=commitment_revision+1,updated_at=now() WHERE tenant_id=p_tenant AND id=p_group;
     UPDATE public.recurring_cohorts SET cohort_rev=cohort_rev+1,updated_at=now() WHERE tenant_id=p_tenant AND id=c.id;
     INSERT INTO public.recurring_provider_ops
       (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,idem_key,key_digest,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
@@ -224,7 +224,7 @@ BEGIN
   IF p_kind='update_item_amount' THEN
     RETURN v_answer||jsonb_build_object('term_rev',op.req_params->'term_rev','effective_date',op.req_params->'effective_date','new_total_cents',op.req_params->'new_total_cents');
   ELSIF p_kind='cancel_subscription' THEN
-    RETURN v_answer||jsonb_build_object('status',CASE WHEN g.status='cancelled' THEN 'cancelled' ELSE 'stop_pending' END);
+    RETURN v_answer||jsonb_build_object('status',CASE WHEN g.commitment_status='cancelled' THEN 'cancelled' ELSE 'stop_pending' END);
   END IF;
   RETURN v_answer;
 END;
@@ -253,8 +253,8 @@ BEGIN
   END IF;
   v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-    'group_id',g.id,'status',g.status,'revision',g.revision,
-    'stop_failed',g.status='stop_pending' AND EXISTS (
+    'group_id',g.id,'status',g.commitment_status,'revision',g.commitment_revision,
+    'stop_failed',g.commitment_status='stop_pending' AND EXISTS (
       SELECT FROM public.recurring_provider_ops o
        WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='cancel_subscription'
          AND o.status IN ('dead_letter','refused','abandoned','parked')),
@@ -268,9 +268,9 @@ BEGIN
     'ctrl_state',CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
     'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
-    'next_date',CASE WHEN g.status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
-    'invoice_status',(SELECT i.status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
-        ORDER BY (i.status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
+    'next_date',CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
+    'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
+        ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
   ) ORDER BY g.created_at DESC,g.id),'[]'::jsonb) INTO result
   FROM (
@@ -349,7 +349,7 @@ BEGIN
   c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,p_group);
   IF c.customer_id IS NOT NULL AND EXISTS (
       SELECT 1 FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group
-        AND revision=p_rev AND status IN ('active','past_due')
+        AND commitment_revision=p_rev AND commitment_status IN ('active','past_due')
   ) THEN
     SELECT id INTO v_setup FROM public.recurring_pm_setups WHERE tenant_id=p_tenant AND cohort_id=c.id
       AND req_user_id=v_scope.user_id AND customer_id=c.customer_id AND status='created'
@@ -455,5 +455,5 @@ UPDATE public.field_policies
    SET visible = true
  WHERE tenant_id IS NULL
    AND surface = 'donor'
-   AND (record_type, field_key) IN (('recurring_groups', 'status'), ('recurring_groups', 'revision'), ('recurring_invoices', 'status'));
+   AND (record_type, field_key) IN (('recurring_groups', 'commitment_status'), ('recurring_groups', 'commitment_revision'), ('recurring_invoices', 'invoice_status'));
 COMMIT;

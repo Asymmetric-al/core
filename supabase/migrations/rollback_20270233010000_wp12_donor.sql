@@ -152,5 +152,5 @@ UPDATE public.field_policies
    SET visible = false
  WHERE tenant_id IS NULL
    AND surface = 'donor'
-   AND (record_type, field_key) IN (('recurring_groups', 'status'), ('recurring_groups', 'revision'), ('recurring_invoices', 'status'));
+   AND (record_type, field_key) IN (('recurring_groups', 'commitment_status'), ('recurring_groups', 'commitment_revision'), ('recurring_invoices', 'invoice_status'));
 COMMIT;

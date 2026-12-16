@@ -144,7 +144,7 @@ describe.skipIf(!ADMIN_URL)(
       await rows(
         `INSERT INTO public.recurring_groups
            (id, tenant_id, legal_entity_id, binding_id, provider_account_id, livemode, currency, cadence,
-            cover_fees, pm_class, is_anonymous, surface, key_digest, req_digest, needs_proof, status, revision)
+            cover_fees, pm_class, is_anonymous, surface, key_digest, req_digest, needs_proof, commitment_status, commitment_revision)
          VALUES ($1, $2, $3, $4, $5, false, 'usd', 'monthly', false, 'card', false, 'donor_account',
                  $6, $7, false, $8, 1)`,
         [
@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
     async function groupOf(c: Commitment) {
       return (
         await rows(
-          `SELECT status, ended_reason, cancel_kind, donor_id, party_id, needs_proof, revision
+          `SELECT commitment_status AS status, ended_reason, cancel_kind, donor_id, party_id, needs_proof, commitment_revision AS revision
              FROM public.recurring_groups WHERE id = $1`,
           [c.group],
         )
@@ -470,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
     async function invoiceRow(side: Side, invoice: string) {
       return (
         await rows(
-          `SELECT status, due_cents, paid_cents, pi_id, donation_id, occurrence_id, term_rev
+          `SELECT invoice_status AS status, due_cents, paid_cents, pi_id, donation_id, occurrence_id, term_rev
              FROM public.recurring_invoices WHERE tenant_id = $1 AND invoice_id = $2`,
           [side.tenant, invoice],
         )
@@ -705,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await rows(
-          "UPDATE public.recurring_groups SET status = 'cancelled' WHERE tenant_id = $1",
+          "UPDATE public.recurring_groups SET commitment_status = 'cancelled' WHERE tenant_id = $1",
           [A.tenant],
         );
         await rows(

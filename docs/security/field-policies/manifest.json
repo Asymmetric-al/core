@@ -559,14 +559,14 @@
         "public": "---",
         "export": "---"
       },
-      "status": {
+      "commitment_status": {
         "type": "text",
         "nullable": false,
-        "category": "care",
+        "category": "financial",
         "semantic_category": "financial",
         "mission_control": "v--",
         "donor": "v--",
-        "missionary": "---",
+        "missionary": "v--",
         "public": "---",
         "export": "---"
       },
@@ -641,10 +641,10 @@
         "public": "---",
         "export": "---"
       },
-      "revision": {
+      "commitment_revision": {
         "type": "integer",
         "nullable": false,
-        "category": "internal",
+        "category": "financial",
         "mission_control": "v--",
         "donor": "v--",
         "missionary": "---",
@@ -1861,14 +1861,14 @@
         "public": "---",
         "export": "---"
       },
-      "status": {
+      "invoice_status": {
         "type": "text",
         "nullable": false,
-        "category": "care",
+        "category": "financial",
         "semantic_category": "financial",
         "mission_control": "v--",
         "donor": "v--",
-        "missionary": "---",
+        "missionary": "v--",
         "public": "---",
         "export": "---"
       },

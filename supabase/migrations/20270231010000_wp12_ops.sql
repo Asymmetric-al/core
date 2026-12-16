@@ -128,7 +128,7 @@ BEGIN
 
   tenant_status := private.share_lock_tenant(p_tenant_id);
   SELECT b.status AS binding_status, c.ctrl_state, c.customer_id, g.currency,
-         g.status AS group_status, a.recurring_product_id
+         g.commitment_status AS group_status, a.recurring_product_id
     INTO ctx
     FROM public.recurring_provider_ops o
     JOIN public.recurring_cohorts c ON c.tenant_id=o.tenant_id AND c.id=o.cohort_id

@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
 
       const result = await db.query(
         `
- SELECT g.id,g.status,g.site_id,g.donor_id,g.provider_account_id,g.livemode,
+ SELECT g.id,g.commitment_status AS status,g.site_id,g.donor_id,g.provider_account_id,g.livemode,
  o.expected_cents::int,o.occ_num,op.id AS op_id,op.idem_key,op.request_kind,op.status AS op_state,
  (SELECT count(*)::int FROM public.recurring_line_terms t WHERE t.tenant_id=g.tenant_id AND t.group_id=g.id AND t.term_rev=1) AS terms
  FROM public.recurring_groups g JOIN public.recurring_provider_ops op ON op.tenant_id=g.tenant_id AND op.group_id=g.id

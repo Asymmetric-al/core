@@ -83,8 +83,8 @@ CREATE TABLE public.recurring_groups (
   key_digest text NOT NULL,
   req_digest text NOT NULL,
   needs_proof boolean NOT NULL,
-  status text NOT NULL
-    CHECK (status IN ('pending', 'active', 'past_due', 'stop_pending', 'cancelled', 'not_started')),
+  commitment_status text NOT NULL
+    CHECK (commitment_status IN ('pending', 'active', 'past_due', 'stop_pending', 'cancelled', 'not_started')),
   cancel_at timestamptz,
   cancel_kind text CHECK (cancel_kind IN ('donor', 'staff', 'provider', 'system')),
   cancel_user_id uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
@@ -93,7 +93,7 @@ CREATE TABLE public.recurring_groups (
   ended_reason text
     CHECK (ended_reason IN ('donor_cancelled', 'staff_cancelled', 'provider_cancelled', 'provider_unpaid', 'first_invoice_expired')),
   pred_group_id uuid,
-  revision integer NOT NULL,
+  commitment_revision integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
@@ -316,8 +316,8 @@ CREATE TABLE public.recurring_invoices (
   due_cents bigint NOT NULL CHECK (due_cents >= 0),
   paid_cents bigint NOT NULL CHECK (paid_cents >= 0),
   currency text NOT NULL,
-  status text NOT NULL
-    CHECK (status IN ('draft', 'open', 'paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed')),
+  invoice_status text NOT NULL
+    CHECK (invoice_status IN ('draft', 'open', 'paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed')),
   donation_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -490,7 +490,7 @@ $policies$;
 
 GRANT SELECT (id, tenant_id, status, next_at, lease_at, send_deadline, request_kind, unknown_out)
   ON public.recurring_provider_ops TO service_role;
-GRANT SELECT (id, tenant_id, status, created_at) ON public.recurring_groups TO service_role;
+GRANT SELECT (id, tenant_id, commitment_status, created_at) ON public.recurring_groups TO service_role;
 GRANT SELECT (tenant_id, resolved_at) ON public.recurring_invoice_cases TO service_role;
 
 -- platform.set_tenant_status already holds this tenant FOR UPDATE and runs
@@ -500,14 +500,14 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
 AS $$
 BEGIN
   IF EXISTS (SELECT FROM public.recurring_groups g
-              WHERE g.tenant_id = NEW.id AND g.status IN ('pending','active','past_due','stop_pending'))
+              WHERE g.tenant_id = NEW.id AND g.commitment_status IN ('pending','active','past_due','stop_pending'))
      OR EXISTS (SELECT FROM public.recurring_provider_ops o
                  WHERE o.tenant_id = NEW.id AND
                    (o.unknown_out OR o.status IN ('queued','sending','retry_wait','parked','dead_letter')))
      OR EXISTS (SELECT FROM public.recurring_invoice_cases c
                  WHERE c.tenant_id = NEW.id AND c.resolved_at IS NULL)
      OR EXISTS (SELECT FROM public.recurring_invoices i
-                 WHERE i.tenant_id = NEW.id AND i.status = 'reconciliation_needed') THEN
+                 WHERE i.tenant_id = NEW.id AND i.invoice_status = 'reconciliation_needed') THEN
     RAISE EXCEPTION 'tenant_has_active_obligations' USING ERRCODE = '40001';
   END IF;
   RETURN NEW;
@@ -534,8 +534,9 @@ FROM (VALUES
   ('recurring_groups', 'internal', '', 'unlisted_code'),
   ('recurring_groups', 'security', '', 'key_digest req_digest cancel_user_id'),
   ('recurring_groups', 'security', 'mission_control', 'needs_proof'),
-  ('recurring_groups', 'care', 'mission_control', 'status'),
-  ('recurring_groups', 'internal', 'mission_control', 'ended_at revision'),
+  ('recurring_groups', 'financial', 'mission_control missionary', 'commitment_status'),
+  ('recurring_groups', 'financial', 'mission_control', 'commitment_revision'),
+  ('recurring_groups', 'internal', 'mission_control', 'ended_at'),
   ('recurring_intake_contacts', 'internal', '', 'group_id tenant_id actor_user_id created_at'),
   ('recurring_intake_contacts', 'contact', '', 'email first_name last_name actor_email'),
   ('recurring_intake_contacts', 'security', '', 'address email_confirmed'),
@@ -568,7 +569,7 @@ FROM (VALUES
   ('recurring_invoices', 'care', 'mission_control', 'reason'),
   ('recurring_invoices', 'financial', 'mission_control donor', 'due_cents paid_cents'),
   ('recurring_invoices', 'financial', 'mission_control donor missionary', 'currency'),
-  ('recurring_invoices', 'care', 'mission_control', 'status'),
+  ('recurring_invoices', 'financial', 'mission_control missionary', 'invoice_status'),
   ('recurring_invoice_effects', 'internal', '', 'id tenant_id inv_row_id event_id livemode effect_kind provider_at created_at'),
   ('recurring_invoice_effects', 'financial', '', 'provider_account_id invoice_id amount_cents'),
   ('recurring_invoice_cases', 'internal', 'mission_control', 'id tenant_id inv_row_id event_id kind res_outcome adopted_id created_at updated_at'),

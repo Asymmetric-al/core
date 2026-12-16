@@ -42,7 +42,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
     await db.query(
       `INSERT INTO public.recurring_groups
-      (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+      (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
       VALUES ($1,$2,$3,$4,$5,false,'usd','monthly',false,'card',false,'website',repeat('a',64),repeat('b',64),false,'pending',1)`,
       [A.tenant, group, A.entity, A.binding, A.account],
     );
@@ -262,7 +262,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         [A.tenant, group, lines[0], A.fund],
       );
       await db.query(
-        `INSERT INTO public.recurring_invoices (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,status)
+        `INSERT INTO public.recurring_invoices (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
          SELECT tenant_id,$2,id,provider_account_id,false,'in_B',5000,0,'usd','payment_failed'
          FROM public.recurring_execution_legs WHERE tenant_id=$1 AND cohort_id=$3`,
         [A.tenant, group, cohort],

@@ -104,7 +104,7 @@ BEGIN
     p_pm,p_anon,v_code,p_contact,p_actor,p_cadence)::text,'UTF8')),'hex');
   PERFORM pg_advisory_xact_lock(hashtextextended('monthly:'||p_tenant_id::text||':'||v_key,0));
 
-  SELECT g.id,g.req_digest,g.status,g.provider_account_id,g.currency,c.id AS cohort_id,
+  SELECT g.id,g.req_digest,g.commitment_status,g.provider_account_id,g.currency,c.id AS cohort_id,
          c.ctrl_state,l.sub_id,e.giving_tz,e.anchor_date,o.expected_cents,op.id AS op_id,
          o.status = 'paid' AS first_invoice_paid,
          op.res_payload->>'latest_invoice_id' AS invoice
@@ -126,7 +126,7 @@ BEGIN
     RETURN jsonb_build_object('outcome','replayed','group_id',v_existing.id,'cohort_id',v_existing.cohort_id,
       'op_id',v_existing.op_id,'amount_cents',v_existing.expected_cents,'currency',v_existing.currency,
       'giving_tz',v_existing.giving_tz,'anchor_date',v_existing.anchor_date,'provider_account_id',v_existing.provider_account_id,
-      'sub_id',v_existing.sub_id,'latest_invoice_id',v_existing.invoice,'status',v_existing.status,
+      'sub_id',v_existing.sub_id,'latest_invoice_id',v_existing.invoice,'status',v_existing.commitment_status,
       'first_invoice_paid',v_existing.first_invoice_paid);
   END IF;
 
@@ -186,7 +186,7 @@ BEGIN
   INSERT INTO public.recurring_groups
     (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,
      cover_fees,pm_class,is_anonymous,site_id,surface,source_code_id,unlisted_code,
-     key_digest,req_digest,needs_proof,status,revision)
+     key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
   VALUES (p_tenant_id,v_group,v_entity,v_binding.id,v_binding.account,false,'usd','monthly',
           p_fee>0,'card',p_anon,v_site,p_surface,v_source,CASE WHEN v_source IS NULL THEN v_code END,
           v_key,v_digest,false,'pending',1);

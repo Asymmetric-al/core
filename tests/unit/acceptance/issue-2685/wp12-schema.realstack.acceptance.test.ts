@@ -76,7 +76,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
 
     await db.query(
       `INSERT INTO public.recurring_groups
-        (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+        (tenant_id,id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
        VALUES ($1,$2,$3,$4,$5,false,'usd','monthly',false,'card',false,'website',$6,repeat('b',64),false,'active',1)`,
       [
         side.tenant,
@@ -190,7 +190,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
         expect(await status("suspended")).toMatchObject({ ok: true });
         expect(await status("closed")).toMatchObject(refused);
         await db.query(
-          "UPDATE public.recurring_groups SET status='cancelled' WHERE tenant_id=$1 AND id=$2",
+          "UPDATE public.recurring_groups SET commitment_status='cancelled' WHERE tenant_id=$1 AND id=$2",
           [A.tenant, group],
         );
         await db.query(
@@ -226,7 +226,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
         );
         await db.query(
           `INSERT INTO public.recurring_invoices
-          (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,status)
+          (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
          VALUES ($1,$2,$3,$4,$5,false,'in_close',500,400,'usd',$6)`,
           [
             A.tenant,
@@ -262,7 +262,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
           );
         } else {
           await db.query(
-            "UPDATE public.recurring_invoices SET status='void' WHERE tenant_id=$1 AND id=$2",
+            "UPDATE public.recurring_invoices SET invoice_status='void' WHERE tenant_id=$1 AND id=$2",
             [A.tenant, invoice],
           );
         }
@@ -347,8 +347,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
             key_digest: "a".repeat(64),
             req_digest: "b".repeat(64),
             needs_proof: false,
-            status: "active",
-            revision: 1,
+            commitment_status: "active",
+            commitment_revision: 1,
           },
           recurring_intake_contacts: {
             group_id: group,
@@ -425,7 +425,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
             due_cents: 500,
             paid_cents: 400,
             currency: "usd",
-            status: "reconciliation_needed",
+            invoice_status: "reconciliation_needed",
           },
           recurring_invoice_effects: {
             inv_row_id: invoice,

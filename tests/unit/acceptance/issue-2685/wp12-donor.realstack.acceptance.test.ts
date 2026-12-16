@@ -115,7 +115,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       const sibling = randomUUID();
       await db.query(
         `insert into public.recurring_groups
-      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
       values ($1,$2,$3,$4,$5,$6,$7,false,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'past_due',1)`,
         [
           A.tenant,
@@ -162,7 +162,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       }
 
       await db.query(
-        `insert into public.recurring_invoices(tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,status)
+        `insert into public.recurring_invoices(tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
       values($1,$2,$3,$4,false,'in_Missed',1000,0,'usd','payment_failed')`,
         [A.tenant, group, leg, A.account],
       );
@@ -314,7 +314,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     const line = randomUUID();
     await db.query(
       `insert into public.recurring_groups
-      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,status,revision)
+      (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
       values ($1,$2,$3,$4,$5,$6,$7,false,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'active',1)`,
       [
         A.tenant,
@@ -395,7 +395,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     const revision = async () =>
       (
         await db.query(
-          "select revision from public.recurring_groups where id=$1",
+          "select commitment_revision as revision from public.recurring_groups where id=$1",
           [group],
         )
       ).rows[0].revision as number;
@@ -818,14 +818,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           await db.query(
             `select record_type, field_key, visible, editable, exportable, sensitivity_category from public.field_policies
               where tenant_id is null and surface = 'donor'
-                and (record_type, field_key) in (('recurring_groups','status'),('recurring_groups','revision'),('recurring_invoices','status'))
+                and (record_type, field_key) in (('recurring_groups','commitment_status'),('recurring_groups','commitment_revision'),('recurring_invoices','invoice_status'))
               order by record_type, field_key`,
           )
         ).rows,
       ).toEqual([
         {
           record_type: "recurring_groups",
-          field_key: "revision",
+          field_key: "commitment_revision",
           visible: true,
           editable: false,
           exportable: false,
@@ -833,7 +833,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         },
         {
           record_type: "recurring_groups",
-          field_key: "status",
+          field_key: "commitment_status",
           visible: true,
           editable: false,
           exportable: false,
@@ -841,7 +841,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         },
         {
           record_type: "recurring_invoices",
-          field_key: "status",
+          field_key: "invoice_status",
           visible: true,
           editable: false,
           exportable: false,
