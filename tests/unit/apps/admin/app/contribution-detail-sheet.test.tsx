@@ -1031,6 +1031,41 @@ describe("ContributionDetailSheet pending action focus", () => {
     }
   });
 
+  it("hides both send actions when the server refuses receipts for an older gift", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...boneyardContributionsFixture[0]!,
+          stagedGiftId: "80000000-0000-4000-8000-000000000003",
+        }}
+        actionAvailability={[
+          {
+            actionType: "resend_receipt",
+            available: false,
+            blockedReason:
+              "Receipts cannot be sent for gifts in the older format.",
+            nextStep:
+              "Check the gift's receipt history before contacting the donor.",
+            riskLevel: "low",
+          },
+        ]}
+        receiptAttempt={{
+          id: "80000000-0000-4000-8000-000000000001",
+          status: "unknown",
+          reconciliation: { kind: "ordinary" },
+        }}
+        linkedResend={{ sourceSurface: "contribution_hub", onQueued: vi.fn() }}
+        onSendReceipt={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(view.queryByRole("button", { name: /send receipt/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Review linked resend" }),
+    ).toBeNull();
+  });
+
   it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response (D-18, AL-2681: the host now hands the sheet its source surface, which the linked send names)", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
