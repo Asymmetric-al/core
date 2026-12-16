@@ -1,6 +1,5 @@
-import { z } from "zod";
-
 import { validateDocumentPurposeCatalog } from "./validation";
+import { isRecord } from "../../shared/json-coerce";
 
 import type {
   DocumentCaseId,
@@ -901,8 +900,6 @@ export const DOCUMENT_PURPOSE_CATALOG = {
   },
 } as const satisfies Record<DocumentPurposeId, DocumentPurposeContract>;
 
-const freezeObjectSchema = z.object({}).loose();
-
 function deepFreeze<T>(value: T): T {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -912,13 +909,11 @@ function deepFreeze<T>(value: T): T {
     return Object.freeze(value);
   }
 
-  const parsed = freezeObjectSchema.safeParse(value);
-
-  if (!parsed.success) {
+  if (!isRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(parsed.data)) {
+  for (const child of Object.values(value)) {
     deepFreeze(child);
   }
 

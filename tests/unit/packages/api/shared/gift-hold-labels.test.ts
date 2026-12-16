@@ -9,11 +9,7 @@ function holdsClient(rows: Record<string, unknown>[]) {
   return createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {
-      fetch: async () =>
-        new Response(JSON.stringify(rows), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
+      fetch: async () => Response.json(rows),
     },
   });
 }

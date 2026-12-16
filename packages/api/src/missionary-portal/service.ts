@@ -534,7 +534,7 @@ export async function getMissionaryPortalSnapshot(
 export async function listMissionaryTasks(
   input: ScopedClient & {
     donorId?: string | null;
-    mapTask?: typeof mapMissionaryTask;
+    mapTask?: typeof mapMissionaryTask<string>;
   },
 ): Promise<MissionaryPortalTask[]> {
   let query = input.sessionClient
@@ -561,7 +561,7 @@ export async function writeMissionaryTask(
   operation: "create" | "update" | "delete",
   id: string | null,
   patch: JsonObject = {},
-): Promise<MissionaryPortalTask | null> {
+): Promise<MissionaryPortalTask<string | null> | null> {
   const args = rpcArgs("write_missionary_task", {
     p_tenant_id: input.tenantId,
     p_operation: operation,
@@ -581,35 +581,17 @@ export async function writeMissionaryTask(
     return null;
   }
 
-  const writeRes = await input.sessionClient
-    .rpc("write_missionary_task", args)
-    .select(
-      "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
-    )
-    .single();
-
-  if (writeRes.error?.code === "PGRST116") {
-    throw new ApiHttpError(
-      404,
-      "Missionary task or donor relationship not found",
-    );
-  }
-
-  if (writeRes.error) {
-    throw toApiHttpError(
-      writeRes.error,
-      "Missionary task or donor relationship not found",
-    );
-  }
-
-  const row = writeRes.data;
-
-  if (Object.is(row, null) || Object.is(row, undefined)) {
-    throw new ApiHttpError(
-      404,
-      "Missionary task or donor relationship not found",
-    );
-  }
+  const row = assertResult<
+    Omit<MissionaryPortalTaskRow<string | null>, "donor">
+  >(
+    await input.sessionClient
+      .rpc("write_missionary_task", args)
+      .select(
+        "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
+      )
+      .single(),
+    "Missionary task or donor relationship not found",
+  );
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
 
@@ -638,12 +620,9 @@ export async function writeMissionaryTask(
     }
   }
 
-  const createdAt = row.created_at ?? new Date(0).toISOString();
-
   return mapMissionaryTask({
     ...row,
-    created_at: createdAt,
-    updated_at: row.updated_at ?? createdAt,
+    updated_at: row.updated_at ?? row.created_at,
     donor,
   });
 }

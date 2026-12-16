@@ -2181,7 +2181,7 @@ describe("lint scopes through the real root config", () => {
           rule: "typescript/no-base-to-string",
           file: "packages/api/label.ts",
           typed: true,
-          fail: "export function label(input: { id: number }) { return `${input}`; }\n",
+          fail: "export function label(input: { id: number }) { return input.toString(); }\n",
           clean:
             "export function label(input: { id: number }) { return input.id.toFixed(0); }\n",
         },

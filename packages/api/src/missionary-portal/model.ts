@@ -85,27 +85,28 @@ export type MissionaryPortalDonorRow = {
   named_to_worker?: boolean | null;
 };
 
-export type MissionaryPortalTaskRow = {
-  id: string;
-  donor_id: string | null;
-  title: string;
-  description: string | null;
-  task_type: string | null;
-  status: string | null;
-  priority: string | null;
-  sort_key: number | null;
-  due_date: string | null;
-  completed_at: string | null;
-  created_at: string;
-  updated_at: string;
-  donor?: {
+export type MissionaryPortalTaskRow<Timestamp extends string | null = string> =
+  {
     id: string;
-    name: string | null;
-    email: string | null;
-    avatar_url: string | null;
-    named_to_worker?: boolean | null;
-  } | null;
-};
+    donor_id: string | null;
+    title: string;
+    description: string | null;
+    task_type: string | null;
+    status: string | null;
+    priority: string | null;
+    sort_key: number | null;
+    due_date: string | null;
+    completed_at: string | null;
+    created_at: Timestamp;
+    updated_at: Timestamp;
+    donor?: {
+      id: string;
+      name: string | null;
+      email: string | null;
+      avatar_url: string | null;
+      named_to_worker?: boolean | null;
+    } | null;
+  };
 
 export type MissionaryPortalPostRow = {
   id: string;
@@ -216,7 +217,7 @@ export type MissionaryPortalGift = {
   date: string;
 };
 
-export type MissionaryPortalTask = {
+export type MissionaryPortalTask<Timestamp extends string | null = string> = {
   id: string;
   donor_id: string | null;
   title: string;
@@ -228,8 +229,8 @@ export type MissionaryPortalTask = {
   due_date: string | null;
   completed_at: string | null;
   is_auto_generated: boolean;
-  created_at: string;
-  updated_at: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   donor: {
     id: string;
     name: string;
@@ -357,9 +358,9 @@ function normalizeTaskPriority(priority: string | null): string {
   return value === "urgent" ? "high" : "none";
 }
 
-export function mapMissionaryTask(
-  row: MissionaryPortalTaskRow,
-): MissionaryPortalTask {
+export function mapMissionaryTask<Timestamp extends string | null>(
+  row: MissionaryPortalTaskRow<Timestamp>,
+): MissionaryPortalTask<Timestamp> {
   return {
     id: row.id,
     donor_id: row.donor_id,

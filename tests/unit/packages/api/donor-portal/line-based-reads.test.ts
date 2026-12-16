@@ -171,8 +171,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       missionary: { id: "m1", name: "Field Partner" },
       fund: null,
     });
-    expect(byId.g2!.status).toBe("Paid");
-    expect(byId.g3!.status).toBe("Failed");
+    expect(byId.g2).toMatchObject({ status: "Paid" });
+    expect(byId.g3).toMatchObject({ status: "Failed" });
     expect(byId.g4).toMatchObject({
       status: "Paid",
       designation: { id: "f1", name: "Building", type: "fund" },
@@ -197,10 +197,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
 
             const fn = url.pathname.replace(/^\/rest\/v1\/rpc\//, "");
 
-            const args =
-              init?.body !== undefined && init.body !== null
-                ? JSON.parse(String(init.body))
-                : undefined;
+            const args: unknown = await new Response(init?.body).json();
 
             rpc(fn, args);
 
@@ -219,10 +216,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
               ranges.push([offset, offset + limit - 1]);
             }
 
-            return new Response(JSON.stringify(pages.shift() ?? []), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            });
+            return Response.json(pages.shift() ?? []);
           },
         },
       },
@@ -338,13 +332,13 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
 
     for (const id of ["declined", "received", "posted"]) {
       expect(byId[id]).toMatchObject({ statementYear: null });
-      expect("receiptUrl" in byId[id]!).toBe(false);
+      expect(byId[id]).not.toHaveProperty("receiptUrl");
     }
 
     expect(byId.legacy).toMatchObject({
       statementYear: 2025,
     });
-    expect("receiptUrl" in byId.legacy!).toBe(false);
+    expect(byId.legacy).not.toHaveProperty("receiptUrl");
   });
 
   it("a paid line-based gift closed by a lost dispute before posting reads Reversed, counts in no paid figure and has no statement year; one closed by refunds alone reads Refunded", () => {
@@ -501,7 +495,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect(built.donations).toMatchObject([
       { id: "bank-import", statementYear: 2024 },
     ]);
-    expect("receiptUrl" in built.donations[0]!).toBe(false);
+    expect(built.donations[0]).not.toHaveProperty("receiptUrl");
     expect(built.summary.statementYears).toEqual([2024]);
   });
 

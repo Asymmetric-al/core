@@ -2787,13 +2787,11 @@ function deepFreeze<T>(value: T): T {
     return Object.freeze(value);
   }
 
-  const parsed = plainObjectSchema.safeParse(value);
-
-  if (!parsed.success) {
+  if (!isQualificationRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(parsed.data)) {
+  for (const child of Object.values(value)) {
     deepFreeze(child);
   }
 

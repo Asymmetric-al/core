@@ -456,11 +456,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
       createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
         auth: { autoRefreshToken: false, persistSession: false },
         global: {
-          fetch: async () =>
-            new Response(JSON.stringify(error), {
-              status: 403,
-              headers: { "content-type": "application/json" },
-            }),
+          fetch: async () => Response.json(error, { status: 403 }),
         },
       });
 
@@ -625,6 +621,61 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("B6: writeMissionaryTask reports a missing task timestamp as missing instead of dating it", async () => {
+    const writtenTask = {
+      id: "task-committed",
+      tenant_id: TENANT,
+      missionary_id: USER,
+      ministry_assignment_id: ASSIGNMENT,
+      donor_id: null,
+      title: "Send thank-you card",
+      description: null,
+      task_type: "note",
+      status: "pending",
+      priority: "medium",
+      sort_key: 1,
+      due_date: null,
+      completed_at: null,
+    };
+
+    const updateTask = async (timestamps: {
+      created_at: string | null;
+      updated_at: string | null;
+    }) =>
+      await writeMissionaryTask(
+        {
+          sessionClient: createClient<Database>(
+            "http://127.0.0.1:54321",
+            "test-anon-key",
+            {
+              auth: { autoRefreshToken: false, persistSession: false },
+              global: {
+                fetch: async () =>
+                  Response.json({ ...writtenTask, ...timestamps }),
+              },
+            },
+          ),
+          tenantId: TENANT,
+          profileId: USER,
+          assignmentId: ASSIGNMENT,
+        },
+        "update",
+        "task-committed",
+        { title: "Send thank-you card" },
+      );
+
+    await expect(
+      updateTask({ created_at: null, updated_at: null }),
+    ).resolves.toMatchObject({ created_at: null, updated_at: null });
+
+    await expect(
+      updateTask({ created_at: "2026-06-01T00:00:00.000Z", updated_at: null }),
+    ).resolves.toMatchObject({
+      created_at: "2026-06-01T00:00:00.000Z",
+      updated_at: "2026-06-01T00:00:00.000Z",
+    });
   });
 
   it("B7: GET /api/posts validates feed_post_authors RPC response with Zod at the boundary", async () => {

@@ -173,6 +173,27 @@ describe("freezeRendererQualificationCharter", () => {
     }).toThrow(TypeError);
   });
 
+  it("freezes a value an accepted charter keeps under an own __proto__ key", () => {
+    const input = structuredClone(buildFixtureContestInput());
+
+    Object.defineProperty(input.roles, "__proto__", {
+      value: { planted: 1 },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+
+    const charter = freezeRendererQualificationCharter(input);
+
+    const kept: unknown = Object.getOwnPropertyDescriptor(
+      charter.roles,
+      "__proto__",
+    )?.value;
+
+    expect(kept).toEqual({ planted: 1 });
+    expect(Object.isFrozen(kept)).toBe(true);
+  });
+
   it("digests identically for reordered order-insensitive collections", () => {
     const base = freezeRendererQualificationCharter(buildFixtureContestInput());
 

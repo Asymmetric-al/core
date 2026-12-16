@@ -9,7 +9,6 @@ import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import {
   getDonorPortalSnapshot,
   readCurrentDonorAvatarState,
-  readCurrentDonorAvatarUrl,
   resolveDonorPortalContext,
 } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
@@ -35,10 +34,6 @@ const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 const PROFILE_NOT_FOUND_ERROR =
   "Your account profile was not found. Nothing was saved.";
 
-function isCallableExport<Fn>(value: Fn): value is Fn {
-  return typeof value === "function";
-}
-
 function isExplicitlyTrue(value: boolean | null | undefined): boolean {
   return value === true;
 }
@@ -56,24 +51,11 @@ async function resolvePatchDonorAvatarState(
     return { state: "none", url: null };
   }
 
-  const lookup = {
+  return await readCurrentDonorAvatarState(sessionClient, {
     tenantId: input.tenantId,
     donorId: input.donorId,
     loginId: input.loginId,
-  };
-
-  if (isCallableExport(readCurrentDonorAvatarState)) {
-    return await readCurrentDonorAvatarState(sessionClient, lookup);
-  }
-
-  if (isCallableExport(readCurrentDonorAvatarUrl)) {
-    return {
-      state: "none",
-      url: await readCurrentDonorAvatarUrl(sessionClient, lookup),
-    };
-  }
-
-  return { state: "none", url: null };
+  });
 }
 
 const getDonorPortal = withOperation(

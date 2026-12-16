@@ -248,15 +248,6 @@ export async function readCurrentDonorAvatarState(
   return { state: "none", url: null };
 }
 
-export async function readCurrentDonorAvatarUrl(
-  sessionClient: Pick<RequestSessionClient, "rpc">,
-  input?: { tenantId?: string; donorId?: string; loginId?: string },
-): Promise<string | null> {
-  const state = await readCurrentDonorAvatarState(sessionClient, input);
-
-  return state.url;
-}
-
 export async function resolveDonorPortalContext(
   client: Pick<RequestSessionClient, "from">,
   profileId: string,

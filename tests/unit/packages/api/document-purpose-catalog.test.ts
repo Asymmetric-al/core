@@ -20,8 +20,7 @@ import {
   assertDocumentPurposeContract,
   getDocumentPurposeContract,
   validateDocumentPurposeCatalog,
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The published purpose-catalog entry point must keep its original validator export for existing consumers (AL-2728).
-  validateDocumentPurposeContractShape as validateDocumentPurposeContract,
+  validateDocumentPurposeContract,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
 
 import type { DocumentPurposeContract } from "../../../../packages/api/src/generated-documents/purpose-catalog";
@@ -495,6 +494,20 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
         "pledge.statement@1",
         stringRegistry as never,
       ).map((item) => item.code),
+    ).toContain("invalid_field_shape");
+  });
+
+  it("stops at the structure gate when the contract is a list that carries every field", () => {
+    const listContract = Object.assign(
+      [],
+      cloneContract("pledge.statement@1"),
+      { launch: "supported_after_gates" },
+    );
+
+    expect(
+      validateDocumentPurposeContract("pledge.statement@1", listContract).map(
+        (item) => item.code,
+      ),
     ).toContain("invalid_field_shape");
   });
 

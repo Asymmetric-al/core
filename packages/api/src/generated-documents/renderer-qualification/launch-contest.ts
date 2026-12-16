@@ -1,9 +1,8 @@
-import { z } from "zod";
-
 import {
   PHASE_18_RENDERER_ADAPTER_CONTRACT,
   PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST,
 } from "./adapter-contract";
+import { isQualificationRecord } from "./canonical";
 import { HELD_BACK_CASE_IDS, OPEN_CASE_IDS } from "./types";
 
 import type {
@@ -824,8 +823,6 @@ export interface Phase18ContestFreezeInput {
   max_remediation_hours_per_cycle?: number;
 }
 
-const freezeObjectSchema = z.object({}).loose();
-
 function deepFreezeProtocol<T>(value: T): T {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -835,13 +832,11 @@ function deepFreezeProtocol<T>(value: T): T {
     return Object.freeze(value);
   }
 
-  const parsed = freezeObjectSchema.safeParse(value);
-
-  if (!parsed.success) {
+  if (!isQualificationRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(parsed.data)) {
+  for (const child of Object.values(value)) {
     deepFreezeProtocol(child);
   }
 

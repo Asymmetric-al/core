@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   digestQualificationValue,
@@ -23,8 +21,6 @@ const FAILURE_CLASSIFICATIONS = [
   "internal_adapter_failure",
 ] as const;
 
-const plainObjectSchema = z.object({}).loose();
-
 function deepFreezeContract<T>(value: T): T {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -34,13 +30,11 @@ function deepFreezeContract<T>(value: T): T {
     return Object.freeze(value);
   }
 
-  const parsed = plainObjectSchema.safeParse(value);
-
-  if (!parsed.success) {
+  if (!isQualificationRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(parsed.data)) {
+  for (const child of Object.values(value)) {
     deepFreezeContract(child);
   }
 

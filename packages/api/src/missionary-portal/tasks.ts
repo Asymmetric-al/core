@@ -41,7 +41,7 @@ const createTaskSchema = z
   .strict();
 
 export function createMissionaryTasksGetHandler(deps?: {
-  mapTask?: typeof mapMissionaryTask;
+  mapTask?: typeof mapMissionaryTask<string>;
 }) {
   return withOperation(
     async ({ sessionClient, auth, request }) => {

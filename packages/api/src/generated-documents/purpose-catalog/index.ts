@@ -31,8 +31,7 @@ export {
 
 export {
   validateDocumentPurposeCatalog,
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The published purpose-catalog entry point must keep its original validator export for existing consumers (AL-2728).
-  validateDocumentPurposeContract as validateDocumentPurposeContractShape,
+  validateDocumentPurposeContract,
 } from "./validation";
 
 export * from "./types";

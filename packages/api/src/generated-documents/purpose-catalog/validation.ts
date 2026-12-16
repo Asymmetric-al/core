@@ -128,7 +128,13 @@ function contractStructureIssues(
   const parsedContract = plainObjectSchema.safeParse(contract);
 
   if (!parsedContract.success) {
-    return issues;
+    return [
+      issue(
+        entryId,
+        "invalid_field_shape",
+        "The contract must be an object; malformed contracts fail closed.",
+      ),
+    ];
   }
 
   const record = parsedContract.data;
