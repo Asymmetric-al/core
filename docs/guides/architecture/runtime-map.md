@@ -160,6 +160,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)              |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
+| admin      | `/api/admin/crm/imports`                                       | Node.js (no `runtime` segment export) | Caller-session first-import commands and batch reads                    |
 | admin      | `/api/admin/crm/notes`                                         | Node.js (no `runtime` segment export) | Staff-only native CRM notes                                             |
 | admin      | `/api/admin/crm/records`                                       | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/crm/records/[recordId]`                            | Node.js (no `runtime` segment export) | Staff-only donor CRM detail                                             |
