@@ -11,12 +11,20 @@ describe("parseContributionCommand", () => {
     const payload = {
       stagedGiftId: "staged_1",
       expectedFactsVersion: 2,
+      copy: true,
       resendOf: "a62ba53a-ccb4-4342-8cfe-ac3d5579054c",
     };
 
     const command = parseContributionCommand("resend_receipt", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);
+    expect(command).toMatchObject({ copy: true, extras: {} });
+
+    for (const copy of [1, "true", "false", null]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, copy }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
 
     for (const expectedFactsVersion of [0, -1, 1.25, "2", null]) {
       expect(() =>

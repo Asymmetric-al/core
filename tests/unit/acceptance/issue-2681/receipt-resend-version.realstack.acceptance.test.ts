@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
       key: string,
       version: number,
       parent?: string,
-      evidence?: Record<string, string>,
+      review?: Record<string, string> | boolean,
     ) {
       const args = requestReceiptResendArgs({
         tenantId: g.tenantId,
@@ -163,7 +163,9 @@ describe.skipIf(!ADMIN_URL)(
         resendOf: parent ?? null,
         surface: "contribution_hub",
         expectedFactsVersion: version,
-        evidence,
+        ...(typeof review === "boolean"
+          ? { copy: review }
+          : { evidence: review }),
       });
 
       return commit(() =>
@@ -176,11 +178,17 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function batch(g: Gift, key: string, version: number, parent?: string) {
+    function batch(
+      g: Gift,
+      key: string,
+      version: number,
+      parent?: string,
+      receiptStatus = parent ? "sent" : "pending",
+    ) {
       const record = {
         id: g.donationId,
         stagedGiftId: g.stagedGiftId,
-        receiptStatus: parent ? "sent" : "pending",
+        receiptStatus,
         expectedFactsVersion: version,
         resendOf: parent,
       };
@@ -223,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
     async function logs(g: Pick<Gift, "tenantId" | "stagedGiftId">) {
       return (
         await db.query(
-          "select id, status, resend_of, idempotency_key, metadata, consent, error_code from public.email_send_logs where tenant_id=$1 and staged_gift_id=$2 and purpose='receipt' order by requested_at, id",
+          "select id, status, resend_of, idempotency_key, metadata, consent, error_code, resend_message_id, sent_at, requested_at from public.email_send_logs where tenant_id=$1 and staged_gift_id=$2 and purpose='receipt' order by requested_at, id",
           [g.tenantId, g.stagedGiftId],
         )
       ).rows;
@@ -242,6 +250,316 @@ describe.skipIf(!ADMIN_URL)(
         { client: worker as never, mail },
       );
     }
+
+    async function receiptState(g: Gift) {
+      const read = await commit(() =>
+        asCaller(
+          db,
+          g.finance,
+          "select * from public.staff_receipt_delivery_states($1::uuid[], $2)",
+          Object.values(staffReceiptDeliveryStatesArgs([g.donationId])),
+        ),
+      );
+
+      expect(read.ok, read.message).toBe(true);
+
+      return read.rows[0];
+    }
+
+    async function providerEvent(
+      delivery: { id: string; resend_message_id: string },
+      type: string,
+      second: number,
+    ) {
+      const event = await client.rpc("mail_delivery_apply_event", {
+        p_event: {
+          event_id: randomUUID(),
+          message_id: delivery.resend_message_id,
+          type,
+          occurred_at: new Date(
+            Date.UTC(2026, 0, 1, 0, 0, second),
+          ).toISOString(),
+        },
+      });
+
+      expect(event.error).toBeNull();
+      expect(event.data).toMatchObject({ id: delivery.id });
+    }
+
+    async function failedReplacement() {
+      const g = await setup();
+      const current = await refund(g, 500);
+      await files.readyFile(g.tenantId, g.stagedGiftId, current.id);
+      const queued = outcomeOf(await single(g, randomUUID(), 2));
+      await run(g, String(queued.dispatch_request_id));
+      const [parent] = await logs(g);
+      expect(parent.status).toBe("sent");
+      await providerEvent(parent, "email.failed", 2);
+      expect(await logs(g)).toMatchObject([
+        { id: parent.id, status: "failed", sent_at: expect.any(Date) },
+      ]);
+      expect(await receiptState(g)).toMatchObject({
+        state: "failed",
+        receipt_status: "failed",
+        facts_version: 2,
+        attempt_id: parent.id,
+      });
+
+      return { g, parent };
+    }
+
+    it.each([
+      ["bulk", "mail_delivery_receipt_request_anchored", "email.delivered"],
+      ["bulk", "mail_delivery_open_anchored", "email.opened"],
+      ["bulk", "mail_delivery_claim_anchored", "email.clicked"],
+      ["single", "mail_delivery_claim_anchored", "email.delivered"],
+    ])(
+      "stops a %s retry when the failed receipt is accepted before %s (%s)",
+      async (surface, boundary, proof) => {
+        const { g, parent } = await failedReplacement();
+        const key = randomUUID();
+
+        const request = () =>
+          surface === "bulk"
+            ? batch(g, key, 2, parent.id, "failed")
+            : single(g, key, 2, parent.id, false);
+
+        const queued = outcomeOf(await request());
+        expect(queued).toMatchObject(
+          surface === "bulk"
+            ? { batch: { summary: { succeeded: 1 } } }
+            : { outcome: "queued" },
+        );
+        const retry = (await dispatches(g)).at(-1);
+        const before = transport.calls.length;
+        let restored = false;
+
+        const rpc = async (name: string, args: Record<string, unknown>) => {
+          if (name === boundary && !restored) {
+            await providerEvent(parent, proof, 3);
+            restored = true;
+          }
+
+          return await client.rpc(name, args);
+        };
+
+        await run(g, retry.id, { ...client, rpc });
+        expect(restored).toBe(true);
+        const deliveries = await logs(g);
+        expect(deliveries[0]).toMatchObject({ id: parent.id, status: "sent" });
+        expect(transport.calls).toHaveLength(before);
+        expect(retry.context).toMatchObject({
+          intent: "retry",
+          resendOf: parent.id,
+        });
+
+        if (boundary === "mail_delivery_claim_anchored") {
+          expect(deliveries[1]).toMatchObject({
+            status: "not_sent",
+            error_code: "receipt_already_accepted",
+            resend_of: parent.id,
+          });
+        } else {
+          expect(deliveries).toHaveLength(1);
+        }
+
+        expect(await receiptState(g)).toMatchObject({
+          state: "sent",
+          receipt_status: "sent",
+          attempt_id: deliveries.at(-1).id,
+        });
+        expect(outcomeOf(await request())).toMatchObject({ outcome: "replay" });
+        await run(g, retry.id);
+        expect(transport.calls).toHaveLength(before);
+        expect(await dispatches(g)).toHaveLength(2);
+        expect(await logs(g.control)).toEqual([]);
+      },
+    );
+
+    it("requires the reviewed copy choice even if provider evidence changes before submission", async () => {
+      const { g, parent } = await failedReplacement();
+      expect(await single(g, randomUUID(), 2, parent.id, true)).toMatchObject({
+        ok: false,
+        code: "40001",
+      });
+      await providerEvent(parent, "email.delivered", 3);
+
+      for (const choice of [false, undefined]) {
+        expect(
+          await single(g, randomUUID(), 2, parent.id, choice),
+        ).toMatchObject({
+          ok: false,
+          code: "40001",
+        });
+      }
+
+      expect(
+        outcomeOf(await batch(g, randomUUID(), 2, parent.id, "failed")),
+      ).toMatchObject({
+        batch: { summary: { skipped: 1 } },
+      });
+      expect(await dispatches(g)).toHaveLength(1);
+      const key = randomUUID();
+      const copy = outcomeOf(await single(g, key, 2, parent.id, true));
+      await run(g, String(copy.dispatch_request_id));
+      expect(await single(g, key, 2, parent.id, false)).toMatchObject({
+        ok: false,
+        code: "23505",
+      });
+      expect(outcomeOf(await single(g, key, 2, parent.id, true))).toMatchObject(
+        {
+          outcome: "replay",
+          dispatch_request_id: copy.dispatch_request_id,
+        },
+      );
+      expect(await logs(g)).toMatchObject([
+        { id: parent.id, status: "sent" },
+        { resend_of: parent.id, status: "sent" },
+      ]);
+    });
+
+    it("retries a still-failed receipt once despite an earlier acceptance timestamp and weaker events", async () => {
+      const { g, parent } = await failedReplacement();
+      await providerEvent(parent, "email.delivered", 1);
+      await providerEvent(parent, "email.sent", 3);
+      await providerEvent(parent, "email.delivery_delayed", 4);
+      const key = randomUUID();
+      const request = () => batch(g, key, 2, parent.id, "failed");
+      expect(outcomeOf(await request())).toMatchObject({
+        batch: { summary: { succeeded: 1 } },
+      });
+      const retry = (await dispatches(g)).at(-1);
+      const before = transport.calls.length;
+      await run(g, retry.id);
+      expect(await run(g, retry.id)).toBe("already_sent");
+      expect(outcomeOf(await request())).toMatchObject({ outcome: "replay" });
+      expect(transport.calls).toHaveLength(before + 1);
+      expect(await logs(g)).toMatchObject([
+        { status: "failed" },
+        {
+          status: "sent",
+          resend_of: parent.id,
+          idempotency_key: `${parent.idempotency_key}/resend/${parent.id}`,
+        },
+      ]);
+      expect(retry.context.intent).toBe("retry");
+    });
+
+    it("checks a late accepted ancestor through a failed child and retains the true leaf for an approved extra copy", async () => {
+      const { g, parent } = await failedReplacement();
+
+      const retry = outcomeOf(
+        await single(g, randomUUID(), 2, parent.id, false),
+      );
+
+      await run(g, String(retry.dispatch_request_id));
+      const second = (await logs(g)).at(-1);
+      await providerEvent(second, "email.failed", 3);
+
+      const next = outcomeOf(
+        await single(g, randomUUID(), 2, second.id, false),
+      );
+
+      const before = transport.calls.length;
+
+      const rpc = async (name: string, args: Record<string, unknown>) => {
+        if (name === "mail_delivery_claim_anchored") {
+          await providerEvent(parent, "email.delivered", 4);
+        }
+
+        return await client.rpc(name, args);
+      };
+
+      await run(g, String(next.dispatch_request_id), { ...client, rpc });
+      expect(transport.calls).toHaveLength(before);
+      const leaf = (await logs(g)).at(-1);
+      expect(leaf).toMatchObject({
+        resend_of: second.id,
+        status: "not_sent",
+        error_code: "receipt_already_accepted",
+      });
+      expect(await receiptState(g)).toMatchObject({
+        state: "sent",
+        receipt_status: "sent",
+        attempt_id: leaf.id,
+        attempted_at: parent.requested_at,
+      });
+      expect(
+        outcomeOf(await batch(g, randomUUID(), 2, leaf.id, "not_sent")),
+      ).toMatchObject({
+        batch: { summary: { skipped: 1 } },
+      });
+      expect(await single(g, randomUUID(), 2, parent.id, true)).toMatchObject({
+        ok: false,
+        code: "40001",
+      });
+      const copy = outcomeOf(await single(g, randomUUID(), 2, leaf.id, true));
+      await run(g, String(copy.dispatch_request_id));
+      expect((await logs(g)).at(-1)).toMatchObject({
+        status: "sent",
+        resend_of: leaf.id,
+      });
+      expect(transport.calls).toHaveLength(before + 1);
+      expect(await logs(g.control)).toEqual([]);
+    });
+
+    it("allows a repaired suppression without a copy only while no ancestor was accepted", async () => {
+      const { g, parent } = await failedReplacement();
+
+      const contact = (blocked: boolean) =>
+        db.query(
+          "update public.donors set do_not_contact=$3 where tenant_id=$1 and id=$2",
+          [g.tenantId, g.donorId, blocked],
+        );
+
+      await contact(true);
+
+      const request = outcomeOf(
+        await single(g, randomUUID(), 2, parent.id, false),
+      );
+
+      const before = transport.calls.length;
+      await run(g, String(request.dispatch_request_id));
+      const suppressed = (await logs(g)).at(-1);
+      expect(suppressed).toMatchObject({
+        status: "suppressed",
+        resend_of: parent.id,
+      });
+      expect(await receiptState(g)).toMatchObject({
+        state: "withheld",
+        receipt_status: "not_sent",
+      });
+      await contact(false);
+
+      const retry = outcomeOf(
+        await single(g, randomUUID(), 2, suppressed.id, false),
+      );
+
+      await providerEvent(parent, "email.delivered", 4);
+      await run(g, String(retry.dispatch_request_id));
+      expect(transport.calls).toHaveLength(before);
+      expect(await receiptState(g)).toMatchObject({
+        state: "sent",
+        receipt_status: "sent",
+        attempt_id: suppressed.id,
+      });
+      await providerEvent(parent, "email.failed", 5);
+      expect(await receiptState(g)).toMatchObject({
+        state: "withheld",
+        receipt_status: "not_sent",
+      });
+
+      const repaired = outcomeOf(
+        await single(g, randomUUID(), 2, suppressed.id, false),
+      );
+
+      await run(g, String(repaired.dispatch_request_id));
+      expect((await logs(g)).at(-1)).toMatchObject({
+        status: "sent",
+        resend_of: suppressed.id,
+      });
+      expect(transport.calls).toHaveLength(before + 1);
+    });
 
     it("rejects a link with no usable mailbox before either command queues, then accepts a repaired contact and preserves replay", async () => {
       const g = await setup();
@@ -477,10 +795,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const rpc = async (name: string, args: Record<string, unknown>) => {
           if (name === "mail_delivery_claim_anchored") {
-            await db.query(
-              "update public.email_send_logs set status='sent',sent_at=clock_timestamp() where tenant_id=$1 and id=$2",
-              [g.tenantId, parent.id],
-            );
+            await providerEvent(parent, "email.delivered", 3);
           }
 
           return await client.rpc(name, args);
@@ -506,6 +821,53 @@ describe.skipIf(!ADMIN_URL)(
             (c) => c.options.idempotencyKey === delivery.idempotency_key,
           ),
         ).toHaveLength(newer ? 1 : 0);
+
+        if (!newer) {
+          expect(await receiptState(g)).toMatchObject({
+            state: "sent",
+            receipt_status: "sent",
+            attempt_id: delivery.id,
+            attempted_at: parent.requested_at,
+            reason: null,
+          });
+          expect(
+            outcomeOf(await batch(g, randomUUID(), 1, delivery.id, "not_sent")),
+          ).toMatchObject({
+            batch: { summary: { skipped: 1, succeeded: 0 } },
+          });
+          expect(
+            await single(g, randomUUID(), 1, delivery.id, false),
+          ).toMatchObject({
+            ok: false,
+            code: "40001",
+          });
+          expect(await dispatches(g)).toHaveLength(2);
+          const key = randomUUID();
+          const copy = () => batch(g, key, 1, delivery.id);
+          expect(outcomeOf(await copy())).toMatchObject({
+            batch: { summary: { succeeded: 1 } },
+          });
+          const dispatch = (await dispatches(g)).at(-1);
+          expect(dispatch.context).toMatchObject({
+            resendOf: delivery.id,
+            intent: "copy",
+          });
+          await run(g, dispatch.id);
+          expect(await run(g, dispatch.id)).toBe("already_sent");
+          expect(outcomeOf(await copy())).toMatchObject({ outcome: "replay" });
+          const childKey = `receipt-reissue/${current.id}/resend/${delivery.id}`;
+          expect((await logs(g)).at(-1)).toMatchObject({
+            resend_of: delivery.id,
+            status: "sent",
+            idempotency_key: childKey,
+          });
+          expect(
+            transport.calls.filter(
+              (call) => call.options.idempotencyKey === childKey,
+            ),
+          ).toHaveLength(1);
+        }
+
         expect(await logs(g.control)).toEqual([]);
       },
     );
@@ -605,7 +967,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(initial.ok, initial.message).toBe(true);
       await run(g, String(outcomeOf(initial).dispatch_request_id));
       const [parent] = await logs(g);
-      const request = outcomeOf(await single(g, randomUUID(), 1, parent.id));
+
+      const request = outcomeOf(
+        await single(g, randomUUID(), 1, parent.id, true),
+      );
 
       const fail = () =>
         client.rpc(
@@ -640,7 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       const replacement = outcomeOf(
-        await single(g, randomUUID(), 1, parent.id),
+        await single(g, randomUUID(), 1, parent.id, true),
       );
 
       expect((await fail()).data).toMatchObject({ outcome: "inactive" });
@@ -771,7 +1136,9 @@ describe.skipIf(!ADMIN_URL)(
       const [parent] = await logs(g);
 
       const lost = async (leaf: string) => {
-        const dispatch = outcomeOf(await single(g, randomUUID(), 1, leaf));
+        const dispatch = outcomeOf(
+          await single(g, randomUUID(), 1, leaf, true),
+        );
 
         const rpc = async (name: string, args: Record<string, unknown>) => {
           const answer = await client.rpc(name, args);
@@ -860,6 +1227,17 @@ describe.skipIf(!ADMIN_URL)(
           (c) => c.options.idempotencyKey === opened.idempotency_key,
         ),
       ).toEqual([]);
+
+      const retry = outcomeOf(
+        await single(g, randomUUID(), 1, opened.id, false),
+      );
+
+      await run(g, String(retry.dispatch_request_id));
+      expect((await logs(g)).at(-1)).toMatchObject({
+        status: "sent",
+        resend_of: opened.id,
+      });
+      expect((await dispatches(g)).at(-1).context.intent).toBe("retry");
     });
 
     it("keeps a dispatched copy recoverable after a crash before open and refuses duplicate events and changed consent", async () => {
@@ -867,7 +1245,11 @@ describe.skipIf(!ADMIN_URL)(
       const first = outcomeOf(await single(g, randomUUID(), 1));
       await run(g, String(first.dispatch_request_id));
       const [parent] = await logs(g);
-      const request = outcomeOf(await single(g, randomUUID(), 1, parent.id));
+
+      const request = outcomeOf(
+        await single(g, randomUUID(), 1, parent.id, true),
+      );
+
       const id = String(request.dispatch_request_id);
 
       const readRequest = async () =>
@@ -944,7 +1326,11 @@ describe.skipIf(!ADMIN_URL)(
           (c) => c.options.idempotencyKey === copy.idempotency_key,
         ),
       ).toHaveLength(1);
-      const blocked = outcomeOf(await single(g, randomUUID(), 1, copy.id));
+
+      const blocked = outcomeOf(
+        await single(g, randomUUID(), 1, copy.id, true),
+      );
+
       await db.query(
         "update public.donors set do_not_contact=true where tenant_id=$1 and id=$2",
         [g.tenantId, g.donorId],
@@ -978,7 +1364,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const next = await refund(g, 700);
       const pdf = await files.readyFile(g.tenantId, g.stagedGiftId, next.id);
-      expect(await single(g, randomUUID(), 2, v1.id)).toMatchObject({
+      expect(await single(g, randomUUID(), 2, v1.id, true)).toMatchObject({
         ok: false,
         code: "40001",
       });
@@ -1004,7 +1390,9 @@ describe.skipIf(!ADMIN_URL)(
         resendOf: v2.id,
         intent: "copy",
       });
-      expect(outcomeOf(await single(g, randomUUID(), 2, v2.id))).toMatchObject({
+      expect(
+        outcomeOf(await single(g, randomUUID(), 2, v2.id, true)),
+      ).toMatchObject({
         outcome: "in_progress",
       });
       await Promise.all([run(g, dispatch.id), run(g, dispatch.id)]);

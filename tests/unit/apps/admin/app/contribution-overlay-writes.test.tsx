@@ -627,6 +627,7 @@ function queuedAnswer() {
 function stubReceiptRoutes(input: {
   attemptForRead: (read: number) => Attempt;
   factsVersion?: number;
+  receiptState?: "sent" | "failed";
   answer?: () => Response;
 }) {
   const bodies: Record<string, unknown>[] = [];
@@ -652,7 +653,7 @@ function stubReceiptRoutes(input: {
           ...(input.factsVersion
             ? {
                 receiptState: {
-                  state: "sent",
+                  state: input.receiptState ?? "sent",
                   factsVersion: input.factsVersion,
                   receiptNumber: 18,
                   attemptedAt: null,
@@ -722,7 +723,7 @@ describe("a receipt send from the gift detail is queued", () => {
   it("sends the reviewed leaf and the same version the confirmation displayed", async () => {
     const routes = stubReceiptRoutes({
       factsVersion: 2,
-      attemptForRead: () => ({ id: PARENT_ID, status: "sent" }),
+      attemptForRead: () => ({ id: PARENT_ID, status: "not_sent" }),
     });
 
     const view = renderOverlay();
@@ -731,6 +732,30 @@ describe("a receipt send from the gift detail is queued", () => {
     expect(routes.bodies[0]?.payload).toEqual({
       resendOf: PARENT_ID,
       expectedFactsVersion: 2,
+      copy: true,
+    });
+  });
+
+  it("confirms a failed receipt retry without authorizing another copy", async () => {
+    const routes = stubReceiptRoutes({
+      factsVersion: 2,
+      receiptState: "failed",
+      attemptForRead: () => ({ id: PARENT_ID, status: "failed" }),
+    });
+
+    const view = renderOverlay();
+    const name = "Send receipt v2";
+    fireEvent.click(await view.findByRole("button", { name }));
+    fireEvent.click(
+      within(await view.findByRole("alertdialog")).getByRole("button", {
+        name,
+      }),
+    );
+    await waitFor(() => expect(routes.bodies).toHaveLength(1));
+    expect(routes.bodies[0]?.payload).toEqual({
+      resendOf: PARENT_ID,
+      expectedFactsVersion: 2,
+      copy: false,
     });
   });
 

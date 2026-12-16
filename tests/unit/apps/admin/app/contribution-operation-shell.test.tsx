@@ -882,7 +882,7 @@ describe("ContributionOperationShell", () => {
 
     expect(JSON.parse((call![1] as RequestInit).body as string)).toMatchObject({
       sourceSurface: "donor_crm_record",
-      payload: { expectedFactsVersion: 2, resendOf: parent },
+      payload: { expectedFactsVersion: 2, resendOf: parent, copy: true },
     });
   });
 
