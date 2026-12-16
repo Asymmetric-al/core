@@ -340,8 +340,8 @@ BEGIN
     INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, created_at, updated_at)
     VALUES (v_party, p_tenant_id, v_legal_name, v_now, v_now);
 
-    INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id, profile_id, import_batch_id)
-    VALUES (v_target, p_tenant_id, v_party, v_entity, NULL, p_batch_id);
+    INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id, import_batch_id)
+    VALUES (v_target, p_tenant_id, v_party, v_entity, p_batch_id);
 
     INSERT INTO public.external_identifiers (
       tenant_id, source, external_id, target_type, target_id, missionary_id, import_batch_id
@@ -368,15 +368,21 @@ BEGIN
     VALUES (p_tenant_id, v_name, p_batch_id, v_now, v_now)
     RETURNING id INTO v_party;
 
-    INSERT INTO public.donors (id, tenant_id, party_id, name, email, status, import_batch_id, created_at, updated_at)
-    VALUES (v_target, p_tenant_id, v_party, v_name, v_email, 'active', p_batch_id, v_now, v_now);
+    INSERT INTO public.donors (
+      id, tenant_id, party_id, ministry_assignment_id, name, email, status, import_batch_id, created_at, updated_at
+    )
+    VALUES (v_target, p_tenant_id, v_party, NULL, v_name, v_email, 'active', p_batch_id, v_now, v_now);
 
     INSERT INTO public.external_identifiers (
       tenant_id, source, external_id, target_type, target_id, donor_id, import_batch_id
     )
     VALUES (p_tenant_id, v_source, v_external, 'donor', v_target, v_target, p_batch_id);
   ELSE
-    v_name := private.normalize_fund_text(v_payload ->> 'name');
+    BEGIN
+      v_name := private.normalize_fund_text(v_payload ->> 'name');
+    EXCEPTION WHEN invalid_parameter_value THEN
+      RETURN pg_catalog.jsonb_build_object('problem', 'fund_text_invalid_characters');
+    END;
     v_restriction_class := COALESCE(NULLIF(pg_catalog.btrim(v_payload ->> 'restriction_class'), ''), 'unrestricted');
 
     IF v_name IS NULL
@@ -622,7 +628,6 @@ DECLARE
   v_kind TEXT;
   v_target UUID;
   v_target_party UUID;
-  v_target_profile UUID;
   v_target_status TEXT;
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
 BEGIN
@@ -672,15 +677,15 @@ BEGIN
   END IF;
 
   IF v_binding.kind = 'worker' THEN
-    SELECT m.party_id, m.profile_id
-      INTO v_target_party, v_target_profile
+    SELECT m.party_id
+      INTO v_target_party
       FROM public.missionaries AS m
      WHERE m.tenant_id = p_tenant_id
        AND m.id = v_binding.target_id
        FOR UPDATE;
   ELSE
-    SELECT d.party_id, d.profile_id, d.status
-      INTO v_target_party, v_target_profile, v_target_status
+    SELECT d.party_id, d.status
+      INTO v_target_party, v_target_status
       FROM public.donors AS d
      WHERE d.tenant_id = p_tenant_id
        AND d.id = v_binding.target_id
@@ -689,7 +694,6 @@ BEGIN
 
   IF NOT FOUND
      OR v_target_party IS DISTINCT FROM v_binding.party_id
-     OR v_target_profile IS NOT NULL
      OR (v_binding.kind = 'donor' AND v_target_status IS DISTINCT FROM 'active') THEN
     RETURN pg_catalog.jsonb_build_object('result', 'skipped', 'target_id', v_binding.target_id);
   END IF;
