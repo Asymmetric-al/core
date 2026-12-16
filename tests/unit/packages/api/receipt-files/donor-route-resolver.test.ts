@@ -8,6 +8,7 @@ const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const PROFILE = "33333333-3333-4333-8333-333333333333";
 const GIFT = "77777777-7777-4777-8777-777777777777";
+const FACTS = "88888888-8888-4888-8888-888888888888";
 const TOKEN = "caller-jwt";
 const URL_OF_GIFT = `https://donor.asymmetric.al/api/donor/receipt-files/${GIFT}`;
 
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => ({
   adminFrom: vi.fn(),
   adminRpc: vi.fn(),
   adminStorage: vi.fn(),
+  sessionRpc: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
@@ -90,10 +92,10 @@ function callerClient(input: {
 
       return profiles;
     },
-    rpc: async (fn: string) =>
+    rpc: async (fn: string, args?: Record<string, unknown>) =>
       fn === "current_user_assignments"
         ? { data: input.rows, error: null }
-        : { data: null, error: { message: `unexpected rpc ${fn}` } },
+        : h.sessionRpc(fn, args),
   };
 }
 
@@ -127,6 +129,7 @@ async function throughDonorProxy() {
 
 async function download(caller: ReturnType<typeof callerClient>) {
   h.createClient.mockReturnValue(caller);
+  h.createServerClient.mockReturnValue(caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
 
@@ -145,25 +148,7 @@ beforeEach(() => {
     key: "anon-key",
     keyType: "anon",
   });
-  h.createServerClient.mockReturnValue({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-  });
-
-  const tables = strictTableClient({
-    profiles: [
-      { id: PROFILE, user_id: USER },
-      { id: "other-profile", user_id: "another-user" },
-    ],
-    account_links: [
-      { tenant_id: "another-tenant", user_id: USER, party_id: "foreign-party" },
-      { tenant_id: TENANT, user_id: "another-user", party_id: "another-party" },
-    ],
-    donors: [
-      { id: "other-donor", tenant_id: TENANT, party_id: "another-party" },
-    ],
-  });
-
-  h.adminFrom.mockImplementation((table: string) => tables.from(table));
+  h.sessionRpc.mockResolvedValue({ data: [], error: null });
 });
 
 afterEach(() => {
@@ -171,13 +156,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("AL-2681 P4b the donor receipt-file route through the real resolver (note 1)", () => {
+describe("AL-2681 RC1-7 the donor receipt-file route through the real resolver", () => {
   it.each([
     ["staff only", { rows: STAFF_ONLY, profile: true }],
     ["a worker only", { rows: WORKER_ONLY, profile: true }],
     ["with no profile", { rows: DONOR_ONLY, profile: false }],
   ])(
-    "a signed-in login that is %s gets the donor surface's own refusal before any receipt table is read",
+    "a signed-in login that is %s gets the donor surface's own refusal before any receipt RPC or Storage is called",
     async (_who, input) => {
       const response = await download(callerClient(input));
 
@@ -185,11 +170,12 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
       await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
       expect(adminReads()).toEqual([]);
       expect(h.adminRpc).not.toHaveBeenCalled();
+      expect(h.sessionRpc).not.toHaveBeenCalled();
       expect(h.adminStorage).not.toHaveBeenCalled();
     },
   );
 
-  it("a donor login passes the same guard: with no donor record it gets the unknown-id 404 after reading only who it is", async () => {
+  it("a donor login passes the guard: with no donor record or unowned gift it gets uniform 404 via caller-session RPC with zero service-role DB reads", async () => {
     const response = await download(
       callerClient({ rows: DONOR_ONLY, profile: true }),
     );
@@ -198,46 +184,42 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
     await expect(response.json()).resolves.toEqual({
       error: "Receipt file not found.",
     });
-    expect(adminReads()).toEqual(["profiles", "account_links"]);
+    expect(h.sessionRpc).toHaveBeenCalledWith(
+      "donor_own_receipt_file_download",
+      { p_posted_gift_id: GIFT },
+    );
+    expect(adminReads()).toEqual([]);
     expect(h.adminRpc).not.toHaveBeenCalled();
     expect(h.adminStorage).not.toHaveBeenCalled();
   });
-});
 
-it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
-  const own = "00000000-0000-4000-8000-000000000009";
+  it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
+    h.sessionRpc.mockResolvedValue({
+      data: [
+        {
+          file_state: "reissuing",
+          pending_reason: "awaiting_safe_reissue",
+          facts_id: FACTS,
+          facts_version: 1,
+          receipt_number: 10,
+          storage_key: null,
+          sha256: null,
+          byte_size: null,
+          requires_projection_check: true,
+          expected_projection_digests: [],
+        },
+      ],
+      error: null,
+    });
 
-  const tables = strictTableClient({
-    profiles: [{ id: PROFILE, user_id: USER }],
-    account_links: [{ tenant_id: TENANT, user_id: USER, party_id: "my-party" }],
-    donors: [{ tenant_id: TENANT, party_id: "my-party", id: own }],
-    gift_receipt_facts: [
-      {
-        id: "facts",
-        tenant_id: TENANT,
-        posted_gift_id: GIFT,
-        donor_id: own,
-        receipt_number: 10,
-        facts_version: 1,
-      },
-    ],
-    gift_receipt_files: [
-      {
-        tenant_id: TENANT,
-        facts_id: "facts",
-        status: "ready",
-        receipt_file_reissue_pending: true,
-      },
-    ],
+    const response = await download(
+      callerClient({ rows: DONOR_ONLY, profile: true }),
+    );
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
+    expect(adminReads()).toEqual([]);
+    expect(h.adminRpc).not.toHaveBeenCalled();
+    expect(h.adminStorage).not.toHaveBeenCalled();
   });
-
-  h.adminFrom.mockImplementation((table: string) => tables.from(table));
-
-  const response = await download(
-    callerClient({ rows: DONOR_ONLY, profile: true }),
-  );
-
-  expect(response.status).toBe(409);
-  expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
-  expect(h.adminStorage).not.toHaveBeenCalled();
 });

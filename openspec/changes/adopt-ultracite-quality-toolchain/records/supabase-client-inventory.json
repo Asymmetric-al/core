@@ -2876,10 +2876,28 @@
   {
     "file": "packages/api/src/receipt-files/donor-route.ts",
     "scope": "production",
-    "line": 187,
+    "line": 267,
+    "column": 33,
+    "kind": "call",
+    "name": "createRequestSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/receipt-files/donor-route.ts",
+    "scope": "production",
+    "line": 273,
     "column": 58,
     "kind": "call",
     "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/receipt-files/staff-route.ts",
+    "scope": "production",
+    "line": 410,
+    "column": 35,
+    "kind": "call",
+    "name": "createRequestSessionClient",
     "database": "generated"
   },
   {
@@ -5257,7 +5275,7 @@
   {
     "file": "tests/unit/acceptance/issue-2406/profile-url.acceptance.test.ts",
     "scope": "test",
-    "line": 609,
+    "line": 612,
     "column": 17,
     "kind": "factory",
     "name": "createClient",
@@ -6836,6 +6854,24 @@
     "kind": "call",
     "name": "supabaseAdmin",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/receipt-pdf-state-download.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 364,
+    "column": 23,
+    "kind": "wrapper",
+    "name": "jobClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/receipt-pdf-state-download.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 379,
+    "column": 17,
+    "kind": "call",
+    "name": "jobClient",
+    "database": "structural"
   },
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",

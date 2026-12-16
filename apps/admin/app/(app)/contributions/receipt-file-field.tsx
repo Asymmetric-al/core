@@ -5,7 +5,10 @@ import {
   contributionOperatorRefusalSchema,
 } from "@asym/api/admin/contribution-operations/answers";
 import { isStaleContributionErrorMessage } from "@asym/api/admin/contribution-operations/catalog";
-import { receiptFileStateSchema } from "@asym/api/receipt-files/staff-state";
+import {
+  receiptFileStateSchema,
+  receiptFileUnavailableMessage,
+} from "@asym/api/receipt-files/staff-state";
 import type {
   ReceiptFilePendingReason,
   ReceiptFileState,
@@ -107,6 +110,10 @@ function pendingLine(state: ReceiptFileFieldState): string {
 
   if (state.state === "forbidden") {
     return FORBIDDEN_LINE;
+  }
+
+  if (state.state === "unavailable") {
+    return receiptFileUnavailableMessage(state.reason);
   }
 
   if (state.state === "pending") {

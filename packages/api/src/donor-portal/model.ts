@@ -232,7 +232,9 @@ export type DonorPortalDonation = {
 export type DonorPortalReceiptFile =
   | { state: "ready"; url: string }
   | { state: "pending" }
-  | { state: "reissuing" };
+  | { state: "reissuing" }
+  | { state: "unavailable" }
+  | { state: "not_due" };
 
 export type DonorPortalGiftMissionary = {
   id: string;

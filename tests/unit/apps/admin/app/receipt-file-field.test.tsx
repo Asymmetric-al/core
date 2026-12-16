@@ -388,4 +388,32 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       postedBodies[0]?.idempotencyKey,
     );
   });
+
+  it("AL-2681 RC1-7: shows Needs review when receipt facts disagree and hides the download button", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "unavailable",
+        reason: "inconsistent",
+        receiptNumber: 1042,
+        factsVersion: 2,
+      }),
+    );
+
+    await view.findByText("Needs review · receipt facts disagree.");
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
+
+  it("distinguishes an unavailable stored file from a disagreement in the gift facts", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "unavailable",
+        reason: "storage_unavailable",
+        receiptNumber: 1042,
+        factsVersion: 2,
+      }),
+    );
+
+    await view.findByText("Needs review · stored receipt file unavailable.");
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
 });

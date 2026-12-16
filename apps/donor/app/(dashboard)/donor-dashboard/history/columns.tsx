@@ -31,6 +31,7 @@ import {
   historyGiftStatus,
   originalGiftUnits,
   refundedGiftUnits,
+  settledGiftCents,
 } from "@/lib/gift-status";
 
 function initials(name: string) {
@@ -77,10 +78,15 @@ function SortableHeader({
   );
 }
 
+function hasReturnedAmount(tx: Transaction) {
+  return refundedGiftUnits(tx) + (tx.reversedAmountCents ?? 0) > 0;
+}
+
 function receiptLabel(tx: Transaction) {
   const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
+  const documentName = hasReturnedAmount(tx) ? "net receipt" : "receipt";
 
-  return `Download receipt for ${tx.recipient}, ${date}, ${formatGiftMoney(originalGiftUnits(tx), tx.currency)}`;
+  return `Download ${documentName} for ${tx.recipient}, ${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
 }
 
 /**
@@ -91,30 +97,63 @@ function receiptLabel(tx: Transaction) {
  */
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
+
+  if (tx.status === "Received") {
+    return (
+      <span className="text-sm text-muted-foreground">
+        Received · awaiting review
+      </span>
+    );
+  }
+
   const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
 
   if (storedFile?.state === "reissuing") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
         <Clock aria-hidden className="size-4" />
-        Being reissued
+        Receipt being updated
       </span>
     );
   }
 
   if (storedFile?.state === "pending") {
     return (
+      <span className="text-sm text-muted-foreground">Preparing receipt</span>
+    );
+  }
+
+  if (storedFile?.state === "unavailable") {
+    return (
       <span className="text-sm text-muted-foreground">
-        Receipt not ready yet
+        Receipt unavailable · contact the organization
       </span>
+    );
+  }
+
+  if (storedFile?.state === "not_due") {
+    return (
+      <span className="text-sm text-muted-foreground">No receipt due</span>
     );
   }
 
   const receiptUrl = storedFile?.url ?? null;
 
   if (tx.status !== "Paid" || !receiptUrl) {
-    return <span className="sr-only">No receipt</span>;
+    if (
+      tx.status === "Refunded" ||
+      tx.status === "Reversed" ||
+      tx.status === "Voided"
+    ) {
+      return (
+        <span className="text-sm text-muted-foreground">No receipt due</span>
+      );
+    }
+
+    return <span className="sr-only">No receipt due</span>;
   }
+
+  const label = hasReturnedAmount(tx) ? "Net receipt" : "Receipt";
 
   return (
     <Button
@@ -127,7 +166,7 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
       }}
     >
       <Download data-icon="inline-start" aria-hidden />
-      Receipt
+      {label}
     </Button>
   );
 }
@@ -200,6 +239,7 @@ export const columns: ColumnDef<Transaction>[] = [
       const { currency } = row.original;
       const refund = refundedGiftUnits(row.original);
       const reversed = row.original.reversedAmountCents ?? 0;
+      const hasReturn = refund > 0 || reversed > 0;
 
       return (
         <div className="text-right text-sm tabular-nums">
@@ -214,6 +254,11 @@ export const columns: ColumnDef<Transaction>[] = [
           {refund > 0 && (
             <p className="text-muted-foreground">
               {formatGiftMoney(refund, currency)} refunded
+            </p>
+          )}
+          {hasReturn && (
+            <p className="font-medium text-foreground">
+              {formatGiftMoney(settledGiftCents(row.original), currency)} net
             </p>
           )}
         </div>
