@@ -983,19 +983,26 @@ BEGIN
 END
 $patch$;
 
+-- Mark an unresolved predecessor on the first sweep. Once marked, it stays
+-- out of the limited queue until the earlier delivery has a known outcome.
 DO $patch$
 DECLARE
   target regprocedure := 'private.due_receipt_reissues(integer)'::regprocedure;
   body text := pg_catalog.pg_get_functiondef(target);
   original text[] := ARRAY[
     $old$     WHERE q.previous_facts_id IS NOT NULL
-       AND (q.mail_disposition IS NULL OR q.mail_disposition = 'uncertain')$old$
+       AND (q.mail_disposition IS NULL OR q.mail_disposition = 'uncertain')$old$,
+    $old$    ELSIF task.mail_reason IN ('first', 'money') THEN$old$
   ];
   revised text[] := ARRAY[
     $new$     WHERE q.previous_facts_id IS NOT NULL
        AND (q.mail_disposition IS NULL OR q.mail_disposition = 'uncertain')
        AND q.active_dispatch_id IS NULL
-       AND private.unresolved_prior_receipt(q.tenant_id,g.staged_gift_id,q.successor_facts_id) IS NULL$new$
+       AND (q.mail_disposition IS NULL OR
+            private.unresolved_prior_receipt(q.tenant_id,g.staged_gift_id,q.successor_facts_id) IS NULL)$new$,
+    $new$    ELSIF private.unresolved_prior_receipt(task.tenant_id,task.staged_gift_id,task.successor_facts_id) IS NOT NULL THEN
+      decision := 'uncertain';
+    ELSIF task.mail_reason IN ('first', 'money') THEN$new$
   ];
 BEGIN
   FOR i IN 1..pg_catalog.array_length(original, 1) LOOP
