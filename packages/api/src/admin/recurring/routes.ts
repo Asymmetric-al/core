@@ -1,3 +1,4 @@
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { hasContextCapability } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -76,17 +77,20 @@ export function recurringRoutes(
           query.data,
         );
 
-        return NextResponse.json({
-          commitments,
-          canCancel: hasContextCapability(
-            auth,
-            "contributions.apply_corrections",
-          ),
-          canAdopt: hasContextCapability(
-            auth,
-            "contributions.use_provider_actions",
-          ),
-        });
+        return NextResponse.json(
+          {
+            commitments,
+            canCancel: hasContextCapability(
+              auth,
+              "contributions.apply_corrections",
+            ),
+            canAdopt: hasContextCapability(
+              auth,
+              "contributions.use_provider_actions",
+            ),
+          },
+          { headers: SESSION_CACHE_HEADERS },
+        );
       } catch (error) {
         return toErrorResponse(
           error,
@@ -130,7 +134,10 @@ export function recurringRoutes(
           deps.dispatch,
         );
 
-        return NextResponse.json({ result, requestId });
+        return NextResponse.json(
+          { result, requestId },
+          { headers: SESSION_CACHE_HEADERS },
+        );
       } catch (error) {
         return toErrorResponse(
           error,
@@ -167,7 +174,10 @@ export function recurringRoutes(
           body.data,
         );
 
-        return NextResponse.json({ result, requestId });
+        return NextResponse.json(
+          { result, requestId },
+          { headers: SESSION_CACHE_HEADERS },
+        );
       } catch (error) {
         return toErrorResponse(
           error,

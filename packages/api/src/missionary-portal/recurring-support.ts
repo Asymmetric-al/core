@@ -1,3 +1,4 @@
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -47,7 +48,10 @@ export const GET = withOperation(
         throw new ApiHttpError(500, "Failed to load monthly support.");
       }
 
-      return NextResponse.json({ support: support.data });
+      return NextResponse.json(
+        { support: support.data },
+        { headers: SESSION_CACHE_HEADERS },
+      );
     } catch (error) {
       return toErrorResponse(
         error,

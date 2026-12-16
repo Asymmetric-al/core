@@ -1,3 +1,4 @@
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { clientEnv, serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -37,7 +38,10 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
       });
 
       if (action === "list") {
-        return NextResponse.json({ commitments: await portal.list() });
+        return NextResponse.json(
+          { commitments: await portal.list() },
+          { headers: SESSION_CACHE_HEADERS },
+        );
       }
 
       const groupId = z.uuid().parse((await context?.params)?.groupId);
@@ -51,10 +55,13 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
           throw new ApiHttpError(503, "Card setup unavailable.");
         }
 
-        return NextResponse.json({
-          ...(await portal.setup(groupId, body)),
-          publishableKey,
-        });
+        return NextResponse.json(
+          {
+            ...(await portal.setup(groupId, body)),
+            publishableKey,
+          },
+          { headers: SESSION_CACHE_HEADERS },
+        );
       }
 
       const result = await portal[action](groupId, body);
@@ -65,7 +72,7 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
           status: result.status,
           effectiveDate: result.effective_date,
         },
-        { status: 202 },
+        { status: 202, headers: SESSION_CACHE_HEADERS },
       );
     },
     { roleClasses: ["donor"] },
