@@ -29,10 +29,10 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: stop routing invoice and subscription events first (roll back the
--- application). Run rollback_20270232010000_wp12_reducers.sql as the
--- migrating role only while no monthly gift has been written. After the first
--- renewal, keep the expansion and repair forward.
+-- Down: stop routing invoice and subscription events and drain the workers.
+-- Run rollback_20270232010000_wp12_reducers.sql as the migrating role only
+-- before the first collection. For any payment, including an invoice held
+-- for staff adoption before a gift exists, keep the commands and repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -595,12 +595,12 @@ BEGIN
   VALUES (
     p_tenant,
     CASE p_kind
-      WHEN 'retry_fired_anyway' THEN 'Provider retried a failed monthly gift'
+      WHEN 'retry_fired_anyway' THEN 'Review a payment reported after automatic collection was disabled'
       ELSE 'Monthly gift invoice needs reconciliation'
     END,
     CASE p_kind
       WHEN 'retry_fired_anyway' THEN pg_catalog.format(
-        'Invoice %s on account %s (livemode %s) was paid after automatic collection was turned off for it. One gift was recorded. Check the account''s Smart Retries setting in its Stripe dashboard. Case %s.',
+        'The provider reported payment for invoice %s on account %s (livemode %s) after confirming that automatic collection was disabled. One gift was recorded. Check the account''s Smart Retries setting in its Stripe dashboard. Case %s.',
         i.invoice_id, i.provider_account_id, i.livemode, v_case)
       WHEN 'unexpected_period' THEN pg_catalog.format(
         'Invoice %s on account %s (livemode %s) collected %s %s and is not a monthly renewal of its gift. No gift was recorded. Case %s holds it for adoption.',
@@ -656,6 +656,7 @@ DECLARE
   v_leg uuid;
   g record;
   c record;
+  leg record;
   inv record;
   occ record;
   v_account text;
@@ -665,6 +666,7 @@ DECLARE
   v_reason text;
   v_due bigint;
   v_paid bigint;
+  v_paid_at timestamptz;
   v_currency text;
   v_ps timestamptz;
   v_pe timestamptz;
@@ -770,11 +772,12 @@ BEGIN
      AND z.id = v_leg
      FOR NO KEY UPDATE OF y;
 
-  PERFORM 1
-     FROM public.recurring_execution_legs AS z
-    WHERE z.tenant_id = p_tenant_id
-      AND z.id = v_leg
-      FOR NO KEY UPDATE;
+  SELECT z.last_event_at, z.period_start, z.period_end, z.p_status, z.is_current
+    INTO STRICT leg
+    FROM public.recurring_execution_legs AS z
+   WHERE z.tenant_id = p_tenant_id
+     AND z.id = v_leg
+     FOR NO KEY UPDATE;
 
   v_effect := CASE WHEN v_kind = 'paid' AND v_due = 0 THEN 'zero_due' ELSE v_kind END;
   v_status := CASE v_effect
@@ -1006,6 +1009,12 @@ BEGIN
        AND o.id = inv.occurrence_id
        AND o.status IN ('scheduled', 'invoiced', 'failed');
   ELSIF v_effect = 'paid' THEN
+    v_paid_at := CASE
+      WHEN (v_obj #>> '{status_transitions,paid_at}') ~ '^[0-9]{1,11}$' THEN
+        LEAST(v_at, pg_catalog.to_timestamp((v_obj #>> '{status_transitions,paid_at}')::double precision))
+      ELSE v_at
+    END;
+
     SELECT CASE pg_catalog.jsonb_typeof(x.value #> '{payment,payment_intent}')
              WHEN 'string' THEN x.value #>> '{payment,payment_intent}'
              WHEN 'object' THEN x.value #>> '{payment,payment_intent,id}'
@@ -1084,7 +1093,7 @@ BEGIN
         'details', pg_catalog.jsonb_build_object('donor_id', g.donor_id, 'needs_proof', true)));
     END IF;
 
-    SELECT o.term_rev, o.expected_cents
+    SELECT o.term_rev, o.expected_cents, o.period_start, o.period_end
       INTO occ
       FROM public.recurring_occurrences AS o
      WHERE o.tenant_id = p_tenant_id
@@ -1161,6 +1170,11 @@ BEGIN
           FROM public.recurring_provider_ops AS o
          WHERE o.tenant_id = p_tenant_id
            AND o.idem_key = v_key
+           AND o.cohort_id = c.id
+           AND o.request_kind = 'disable_invoice_auto_advance'
+           AND o.status = 'linked' AND NOT o.unknown_out
+           AND o.obj_id = v_invoice
+           AND o.updated_at < v_paid_at
       ) THEN
         v_case := private.recurring_case(p_tenant_id, inv.id, p_event, 'retry_fired_anyway',
           occ.expected_cents, v_paid, v_currency);
@@ -1168,7 +1182,27 @@ BEGIN
       v_outcome := 'applied';
     END IF;
 
-    v_next := CASE WHEN g.status IN ('pending', 'past_due') THEN 'active' ELSE g.status END;
+    -- Accept the money even when its period predates the debt. A payment
+    -- cannot establish recovery from a later (or unordered) provider report.
+    v_next := g.status;
+    IF g.status IN ('pending', 'past_due') AND leg.is_current THEN
+      IF g.status = 'pending' AND leg.p_status IS DISTINCT FROM 'past_due' THEN
+        v_next := 'active';
+      ELSIF v_paid > 0 AND occ.period_start < occ.period_end
+         AND (leg.last_event_at IS NULL OR v_paid_at > leg.last_event_at)
+         AND (leg.period_start IS NULL OR occ.period_start >= leg.period_start)
+         AND COALESCE(occ.period_end >= leg.period_end, occ.period_end > leg.last_event_at, true)
+         AND NOT EXISTS (
+           SELECT 1 FROM public.recurring_invoices AS debt
+            WHERE debt.tenant_id = p_tenant_id AND debt.leg_id = v_leg
+              AND debt.status = 'payment_failed'
+              AND (debt.period_start IS NULL OR debt.period_start >= occ.period_start)
+         ) THEN
+        v_next := 'active';
+      ELSE
+        v_next := 'past_due';
+      END IF;
+    END IF;
     IF v_next <> g.status THEN
       UPDATE public.recurring_groups AS x
          SET status = v_next,
@@ -1203,6 +1237,7 @@ DECLARE
   l record;
   v_at timestamptz;
   v_state text;
+  v_terminal boolean;
   v_next text;
   v_ended text;
   v_ps timestamptz;
@@ -1234,6 +1269,7 @@ BEGIN
 
   v_state := CASE WHEN (v_ev ->> 'event_type') = 'customer.subscription.deleted' THEN 'canceled'
                   ELSE v_obj ->> 'status' END;
+  v_terminal := v_state IN ('canceled', 'unpaid', 'incomplete_expired');
 
   v_leg := private.recurring_leg(p_tenant_id, v_ev ->> 'account', (v_ev ->> 'livemode')::boolean, v_obj ->> 'id');
   IF v_leg IS NULL THEN
@@ -1260,14 +1296,15 @@ BEGIN
       AND z.id = v_leg
       FOR NO KEY UPDATE OF y;
 
-  SELECT z.id, z.p_status, z.last_event_at
+  SELECT z.id, z.p_status, z.last_event_at, z.period_start, z.period_end
     INTO STRICT l
     FROM public.recurring_execution_legs AS z
    WHERE z.tenant_id = p_tenant_id
      AND z.id = v_leg
      FOR NO KEY UPDATE;
 
-  IF l.last_event_at > v_at THEN
+  IF l.last_event_at > v_at
+     OR (l.p_status IN ('canceled', 'unpaid', 'incomplete_expired') AND NOT v_terminal) THEN
     RETURN private.recurring_event_close(p_tenant_id, p_event, p_attempt, pg_catalog.jsonb_build_object(
       'outcome', 'stale', 'group_id', g.id, 'status', g.status, 'p_status', l.p_status));
   END IF;
@@ -1276,6 +1313,34 @@ BEGIN
             THEN pg_catalog.to_timestamp((v_obj #>> '{items,data,0,current_period_start}')::double precision) END;
   v_pe := CASE WHEN (v_obj #>> '{items,data,0,current_period_end}') ~ '^[0-9]{1,11}$'
             THEN pg_catalog.to_timestamp((v_obj #>> '{items,data,0,current_period_end}')::double precision) END;
+
+  -- Provider timestamps have second precision. Delivery order cannot settle
+  -- conflicting snapshots. A terminal report still ends a live subscription.
+  IF l.last_event_at = v_at
+     AND (l.p_status IS DISTINCT FROM v_state OR l.period_start <> v_ps OR l.period_end <> v_pe)
+     AND (NOT v_terminal OR l.p_status IN ('canceled', 'unpaid', 'incomplete_expired')) THEN
+    WITH opened AS (
+      INSERT INTO public.mission_control_tasks
+        (tenant_id, title, description, status, urgency, source_module, issue_type, created_by_kind)
+      VALUES (p_tenant_id, 'Check conflicting monthly gift updates',
+        pg_catalog.format(
+          'Stripe reported conflicting updates for subscription %s on account %s in the same second. The stored status is %s and the new report says %s. Verify the current status and billing period in Stripe.',
+          v_obj ->> 'id', v_ev ->> 'account', l.p_status, v_state),
+        'open', 'high', 'payments', 'recurring_subscription_conflict', 'system')
+      RETURNING id
+    )
+    INSERT INTO public.mission_control_task_links
+      (tenant_id, task_id, record_type, record_id, relationship, metadata)
+    SELECT p_tenant_id, opened.id, 'recurring_group', g.id::text, 'recurring_subscription_conflict',
+           pg_catalog.jsonb_build_object('event_id', p_event, 'provider_at', v_at,
+             'stored_status', l.p_status, 'reported_status', v_state,
+             'stored_period_start', l.period_start, 'stored_period_end', l.period_end,
+             'reported_period_start', v_ps, 'reported_period_end', v_pe)
+      FROM opened;
+
+    RETURN private.recurring_event_close(p_tenant_id, p_event, p_attempt, pg_catalog.jsonb_build_object(
+      'outcome', 'reconciliation', 'group_id', g.id, 'status', g.status, 'p_status', l.p_status));
+  END IF;
 
   UPDATE public.recurring_execution_legs AS z
      SET p_status = v_state,
@@ -1289,7 +1354,28 @@ BEGIN
   v_next := g.status;
   IF v_state = 'active' AND g.status IN ('pending', 'past_due') THEN
     v_next := 'active';
-  ELSIF v_state = 'past_due' AND g.status = 'active' THEN
+  -- The same recovery evidence applies when the subscription report arrives last.
+  ELSIF v_state = 'past_due' AND g.status = 'active' AND NOT EXISTS (
+    SELECT 1
+      FROM public.recurring_invoices AS i
+      JOIN public.recurring_invoice_effects AS fx ON fx.tenant_id = i.tenant_id AND fx.inv_row_id = i.id
+       AND (fx.provider_account_id, fx.livemode, fx.invoice_id) = (i.provider_account_id, i.livemode, i.invoice_id)
+      JOIN public.stripe_connect_events AS e ON e.tenant_id = fx.tenant_id AND e.id = fx.event_id
+     WHERE i.tenant_id = p_tenant_id AND i.leg_id = v_leg
+       AND i.occurrence_id IS NOT NULL AND i.paid_cents > 0 AND i.period_start < i.period_end
+       AND (v_ps IS NULL OR i.period_start >= v_ps)
+       AND COALESCE(i.period_end >= v_pe, i.period_end > v_at)
+       AND fx.effect_kind = 'paid' AND fx.provider_at > v_at
+       AND CASE WHEN (e.raw_payload #>> '{data,object,status_transitions,paid_at}') ~ '^[0-9]{1,11}$'
+                THEN pg_catalog.to_timestamp((e.raw_payload #>> '{data,object,status_transitions,paid_at}')::double precision) > v_at
+                ELSE true END
+       AND NOT EXISTS (
+         SELECT 1 FROM public.recurring_invoices AS debt
+          WHERE debt.tenant_id = p_tenant_id AND debt.leg_id = v_leg
+            AND debt.status = 'payment_failed'
+            AND (debt.period_start IS NULL OR debt.period_start >= i.period_start)
+       )
+  ) THEN
     v_next := 'past_due';
   ELSIF v_state = 'incomplete_expired' AND g.status IN ('pending', 'stop_pending') THEN
     v_next := 'not_started';
@@ -1353,6 +1439,10 @@ DECLARE
   inv record;
   k record;
   v_line jsonb;
+  v_line_id uuid;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_funds uuid[] := ARRAY[]::uuid[];
+  v_eligible integer;
   v_lines jsonb;
   v_total bigint;
   v_fund uuid;
@@ -1376,7 +1466,7 @@ BEGIN
     RAISE EXCEPTION 'A reason of 3 to 500 characters is required' USING ERRCODE = '22023';
   END IF;
 
-  SELECT x.id, x.donor_id
+  SELECT x.id, x.donor_id, x.legal_entity_id
     INTO g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant
@@ -1437,26 +1527,43 @@ BEGIN
         AND (v_line ->> 'amount_cents') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
       RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE = '22023';
     END IF;
+    v_line_id := (v_line ->> 'line_id')::uuid;
     v_cents := (v_line ->> 'amount_cents')::bigint;
     SELECT l.fund_id, l.missionary_id, l.is_fee_cover
       INTO v_fund, v_worker, v_fee
       FROM public.recurring_lines AS l
      WHERE l.tenant_id = p_tenant
        AND l.group_id = g.id
-       AND l.id = (v_line ->> 'line_id')::uuid;
-    IF NOT FOUND
-       OR pg_catalog.jsonb_path_exists(v_lines, '$[*] ? (@.line_id == $id)',
-            pg_catalog.jsonb_build_object('id', v_line ->> 'line_id')) THEN
+       AND l.legal_entity_id = g.legal_entity_id
+       AND l.id = v_line_id
+       FOR SHARE;
+    IF NOT FOUND OR v_line_id = ANY(v_seen) THEN
       RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE = '22023';
+    END IF;
+    v_seen := pg_catalog.array_append(v_seen, v_line_id);
+    IF v_fund IS NOT NULL AND v_fund <> ALL(v_funds) THEN
+      v_funds := pg_catalog.array_append(v_funds, v_fund);
     END IF;
     v_total := v_total + v_cents;
     v_lines := v_lines || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-      'line_id', v_line ->> 'line_id', 'fund_id', v_fund, 'missionary_id', v_worker,
+      'line_id', v_line_id, 'fund_id', v_fund, 'missionary_id', v_worker,
       'is_fee_cover', v_fee, 'amount', v_cents));
   END LOOP;
 
   IF v_total <> k.paid_cents THEN
     RAISE EXCEPTION 'Allocations must equal the collected amount' USING ERRCODE = '22023';
+  END IF;
+
+  -- Staff choose a new allocation. Hold its eligible destinations through
+  -- staging without changing how the ordinary reducer honors sealed terms.
+  PERFORM f.id FROM public.funds AS f
+   WHERE f.tenant_id = p_tenant AND f.legal_entity_id = g.legal_entity_id
+     AND f.id = ANY(v_funds) AND f.currency = k.currency
+     AND f.is_active AND f.public_visibility <> 'hidden' AND NOT f.is_reserved_fee_cover
+   ORDER BY f.id FOR SHARE;
+  GET DIAGNOSTICS v_eligible = ROW_COUNT;
+  IF v_eligible <> pg_catalog.cardinality(v_funds) THEN
+    RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE = '22023';
   END IF;
 
   SELECT e.stripe_event_id,

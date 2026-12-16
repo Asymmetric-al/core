@@ -1,11 +1,28 @@
--- Down for 20270232010000_wp12_reducers.sql. Only before the first monthly
--- gift is written and after the application stops routing invoice and
--- subscription events. Restores the contract's raising bodies and the
--- payment-outcome body of 20270160010000, then removes the helpers and the
--- column grant.
+-- Down for 20270232010000_wp12_reducers.sql. Stop routing invoice and
+-- subscription events and drain the workers before running this. After any
+-- collection, even one awaiting adoption, repair forward instead.
+-- Restores the contract's raising bodies and the payment-outcome body
+-- of 20270160010000, then removes the helpers and the column grant.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+LOCK TABLE public.recurring_invoices IN SHARE MODE;
+DO $guard$
+BEGIN
+  IF pg_catalog.row_security_active('public.recurring_invoices'::regclass) THEN
+    RAISE EXCEPTION 'Rollback requires visibility of every tenant''s monthly invoices.'
+      USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.recurring_invoices
+     WHERE paid_cents > 0 OR donation_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Monthly payments have been collected. Keep the reducers and repair forward.'
+      USING ERRCODE = '55000';
+  END IF;
+END;
+$guard$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
