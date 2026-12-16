@@ -1,26 +1,27 @@
+import { callerFetch } from "../admin/organization-funds-fixture";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { POST } from "../../../../../packages/api/src/missionary-portal/add-partner";
-
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
 const KEY = "88888888-8888-4888-8888-888888888888";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
+  >(),
   serviceKeyUsed: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -30,38 +31,60 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: h.session,
-}));
+const transport = vi.fn<typeof fetch>();
 
-function auth(role: "missionary" | "donor" = "missionary"): AuthContext {
-  return {
-    userId: "00000000-0000-4000-9000-000000000001",
-    email: "worker@example.org",
-    tenantId: TENANT,
-    role,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role,
-        staffRole: null,
-        isActive: true,
-        isTenantAdmin: false,
-      },
-    ],
-    assignment: {
-      assignmentId: ROW,
-      userId: "00000000-0000-4000-9000-000000000001",
+let roleClass: "missionary" | "donor";
+
+function signIn(role: "missionary" | "donor" = "missionary") {
+  roleClass = role;
+  const userId = "00000000-0000-4000-9000-000000000001";
+
+  const dispatch = callerFetch(
+    {
+      userId,
+      email: "worker@example.org",
       tenantId: TENANT,
+      profileId: userId,
+      assignmentId: ROW,
       revision: "1",
-      membershipRole: role,
+      role,
       staffRole: null,
       isTenantAdmin: false,
     },
-    assignmentDenial: null,
-    profileId: "00000000-0000-4000-9000-000000000001",
-    isAuthenticated: true,
-  };
+    async (url, request) => {
+      if (url.pathname !== "/rest/v1/rpc/add_partner" || url.search) {
+        throw new Error(`Unexpected request ${url}`);
+      }
+
+      const { data, error } = await h.rpc(
+        url.pathname.slice("/rest/v1/rpc/".length),
+        await request.json(),
+      );
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    },
+    "caller-token",
+  );
+
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    const read =
+      url.pathname === "/auth/v1/user" || url.pathname === "/rest/v1/profiles";
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      request.method !== (read ? "GET" : "POST")
+    ) {
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    }
+
+    return await dispatch(request);
+  });
+  vi.stubGlobal("fetch", transport);
 }
 
 const PARTNER = {
@@ -72,9 +95,10 @@ const PARTNER = {
   location: "Kampala",
 };
 
-function request(body: unknown, key: string | null = KEY) {
+function partnerRequest(body: unknown, key: string | null = KEY) {
   const headers = new Headers({
     authorization: "Bearer caller-token",
+    "x-asym-role-class": roleClass,
     "content-type": "application/json",
     "sec-fetch-site": "same-origin",
   });
@@ -93,8 +117,7 @@ function request(body: unknown, key: string | null = KEY) {
 describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 ruling item 7): public.add_partner on the caller's token with the request's scope, nothing of tenant, owner, assignment, Party or profile from the body, refusals in plain words; the database is the authority (issue-2678/add-partner)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    h.auth.mockResolvedValue(auth());
-    h.session.mockReturnValue({ rpc: h.rpc });
+    signIn();
   });
 
   it("calls add_partner on the caller's token with the request's tenant, the submission key and the partner (no e-mail), and answers 201 with the pair (fix round F1 rule 2; red: an e-mail is required)", async () => {
@@ -108,7 +131,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       error: null,
     });
 
-    const response = await POST(request(PARTNER));
+    const response = await POST(partnerRequest(PARTNER));
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({
@@ -143,7 +166,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       error: null,
     });
 
-    const response = await POST(request(PARTNER));
+    const response = await POST(partnerRequest(PARTNER));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ duplicate: true });
@@ -163,7 +186,9 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
   ])(
     "refuses a body that carries %s (400) and calls nothing (fix round F1 rule 2 and F7 item 2: no e-mail, and no request sets the preference)",
     async (field, value) => {
-      const response = await POST(request({ ...PARTNER, [field]: value }));
+      const response = await POST(
+        partnerRequest({ ...PARTNER, [field]: value }),
+      );
 
       expect(response.status).toBe(400);
       expect(h.rpc).not.toHaveBeenCalled();
@@ -176,7 +201,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
   ])(
     "refuses a submission key that %s (400) and calls nothing",
     async (_case, key) => {
-      const response = await POST(request(PARTNER, key));
+      const response = await POST(partnerRequest(PARTNER, key));
 
       expect(response.status).toBe(400);
       expect(h.rpc).not.toHaveBeenCalled();
@@ -200,9 +225,9 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
   });
 
   it("refuses a caller whose assignment is not a missionary's before any call", async () => {
-    h.auth.mockResolvedValue(auth("donor"));
+    signIn("donor");
 
-    const response = await POST(request(PARTNER));
+    const response = await POST(partnerRequest(PARTNER));
 
     expect(response.status).toBe(403);
     expect(h.rpc).not.toHaveBeenCalled();
@@ -221,7 +246,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
         error: { code, hint, message: "tenant_guard: internal detail" },
       });
 
-      const response = await POST(request(PARTNER));
+      const response = await POST(partnerRequest(PARTNER));
       const body: unknown = await response.json();
 
       expect(response.status).toBe(status);
@@ -241,7 +266,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       },
     });
 
-    const response = await POST(request(PARTNER));
+    const response = await POST(partnerRequest(PARTNER));
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
@@ -249,4 +274,14 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
         "This form was already used for a different partner. Press Add Partner again.",
     });
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

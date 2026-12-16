@@ -1,27 +1,21 @@
+import { z } from "zod";
+import { callerFetch } from "./admin/organization-funds-fixture";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../packages/api/src/eve/launch-readiness/operators";
-import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
 const USER = "00000000-0000-4000-9000-000000000001";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (name: string, args?: unknown) => Promise<{ data: unknown; error: unknown }>
+  >(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
   scopes: [] as unknown[],
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -31,60 +25,83 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
+const transport = vi.fn<typeof fetch>();
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: async (_request: Request, scope: unknown) => {
-      h.scopes.push(scope);
-
-      return { rpc: h.rpc };
-    },
-  }),
-);
-
-function makeAuth(isTenantAdmin: boolean): AuthContext {
-  return {
-    userId: USER,
-    email: "operator@example.org",
-    tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : "staff",
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId: ROW,
+function signIn(isTenantAdmin: boolean) {
+  const dispatch = callerFetch(
+    {
       userId: USER,
+      profileId: USER,
       tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
+      email: "operator@example.org",
+      assignmentId: ROW,
+      role: "staff",
       staffRole: "development",
       isTenantAdmin,
+      revision: "1",
     },
-    assignmentDenial: null,
-    profileId: USER,
-    isAuthenticated: true,
-  };
+    async (url, call) => {
+      h.scopes.push({
+        tenantId: call.headers.get("x-asym-tenant"),
+        assignmentId: call.headers.get("x-asym-assignment"),
+      });
+
+      if (
+        url.search ||
+        (url.pathname !== "/rest/v1/rpc/platform_operator_session" &&
+          url.pathname !== "/rest/v1/rpc/tenant_operators")
+      ) {
+        throw new Error(`Unexpected operator query ${url}`);
+      }
+
+      const fn = url.pathname.slice("/rest/v1/rpc/".length);
+      const args: unknown = await call.json();
+
+      if (fn === "platform_operator_session") {
+        z.strictObject({}).parse(args);
+      }
+
+      const { data, error } =
+        fn === "platform_operator_session"
+          ? await h.rpc(fn)
+          : await h.rpc(fn, args);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    },
+    "operator-fixture",
+  );
+
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+
+    const read =
+      url.pathname === "/auth/v1/user" || url.pathname === "/rest/v1/profiles";
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      call.method !== (read ? "GET" : "POST")
+    ) {
+      throw new Error(`Unexpected ${call.method} ${url}`);
+    }
+
+    return await dispatch(call);
+  });
+  vi.stubGlobal("fetch", transport);
 }
 
 function request() {
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/launch-readiness/operators",
-    { headers: { cookie: "__Host-sb-127-auth-token=session" } },
+    {
+      headers: {
+        cookie: "__Host-sb-127-auth-token=session",
+        authorization: "Bearer operator-fixture",
+        "x-asym-role-class": "staff",
+      },
+    },
   );
 }
 
@@ -119,7 +136,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.scopes.length = 0;
-    h.auth.mockResolvedValue(makeAuth(true));
+    signIn(true);
   });
 
   it("lists the operators of the request's own organization on the caller's token", async () => {
@@ -188,7 +205,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
   });
 
   it("refuses with 403 an operator who is not the tenant's administrator, before any database call", async () => {
-    h.auth.mockResolvedValue(makeAuth(false));
+    signIn(false);
     answer(OPERATOR, { data: [], error: null });
     const res = await GET(request());
     expect(res.status).toBe(403);
@@ -253,4 +270,14 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     expect(handler).toMatch(/sessionClient\.rpc\(\s*"tenant_operators"/);
     expect(handler).toMatch(/\.safeParse\(/);
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import {
   contributionActionName,
@@ -192,7 +192,7 @@ function makeAdminStub(options: {
     ],
   ]);
 
-  const read: typeof fetch = async (input, init) => {
+  const read = vi.fn<typeof fetch>(async (input, init) => {
     const { pathname } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
 
@@ -228,7 +228,15 @@ function makeAdminStub(options: {
     }
 
     return Response.json(rows);
-  };
+  });
+
+  onTestFinished(() => {
+    for (const result of read.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
 
   const client = Object.assign(createFakeSupabaseClient(read), { read });
 
@@ -242,7 +250,7 @@ function useSession(
     args: JsonObject,
   ) => Promise<{ data: unknown; error: unknown }>,
 ) {
-  const session = createFakeSupabaseClient(async (input, init) => {
+  const dispatch = vi.fn<typeof fetch>(async (input, init) => {
     const { pathname } = postgrestRequestUrl(input);
 
     if (!pathname.includes("/rpc/")) {
@@ -251,11 +259,15 @@ function useSession(
 
     const fn = z.string().parse(pathname.split("/").at(-1));
 
+    if (fn === "staff_staged_gift_holds") {
+      return Response.json([]);
+    }
+
     if (
       fn !== "approve_and_post_staged_gift" &&
       fn !== "relink_staged_gift_donor"
     ) {
-      return Response.json([]);
+      throw new Error(`Unexpected RPC ${fn}`);
     }
 
     const args = await parsePostgrestJsonBody(
@@ -268,7 +280,16 @@ function useSession(
     return Response.json(error ?? data, { status: error === null ? 200 : 400 });
   });
 
-  mocks.createRequestSessionClient.mockResolvedValue(session);
+  onTestFinished(() => {
+    for (const result of dispatch.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
+  mocks.createRequestSessionClient.mockResolvedValue(
+    createFakeSupabaseClient(dispatch),
+  );
 }
 
 function postAction(body: JsonObject) {

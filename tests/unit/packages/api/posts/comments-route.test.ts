@@ -1,9 +1,17 @@
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET } from "../../../../../packages/api/src/posts/comments";
 import type { Json } from "@asym/database/types";
 
-const state = vi.hoisted(() => ({
+const state = {
   selected: [] as string[],
   comments: [] as Record<string, Json>[] | null,
   commentsError: null as { message: string } | null,
@@ -11,7 +19,7 @@ const state = vi.hoisted(() => ({
   eqs: [] as unknown[][],
   postFound: true,
   postError: null as { code: string; message: string } | null,
-}));
+};
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => ({
@@ -25,40 +33,17 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    from: (table: string) => ({
-      select: (columns: string) => {
-        state.selected.push(`${table}: ${columns}`);
+const transport = vi.fn<typeof fetch>();
 
-        const chain = {
-          eq: (column: string, value: unknown) => {
-            state.eqs.push([table, column, value]);
-
-            return chain;
-          },
-          maybeSingle: async () =>
-            state.postError
-              ? { data: null, error: state.postError }
-              : { data: state.postFound ? { id: "found" } : null, error: null },
-        };
-
-        return chain;
-      },
-    }),
-    rpc: async (...args: unknown[]) => {
-      state.rpcCalls.push(args);
-
-      return { data: state.comments, error: state.commentsError };
-    },
-  }),
-}));
+const headers = {
+  authorization: "Bearer viewer",
+};
 
 const POST = "50000000-0000-0000-0000-000000000001";
 
 async function get() {
   const response = await GET(
-    new NextRequest(`http://localhost/api/posts/${POST}/comments`),
+    new NextRequest(`http://localhost/api/posts/${POST}/comments`, { headers }),
     { params: Promise.resolve({ postId: POST }) },
   );
 
@@ -84,6 +69,66 @@ const row = (
 });
 
 beforeEach(() => {
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      request.headers.get("authorization") !== "Bearer viewer" ||
+      request.headers.get("x-asym-tenant") !== "tenant-1" ||
+      request.headers.get("x-asym-assignment") !== "assignment-1"
+    ) {
+      throw new Error(`Unexpected scope ${url}`);
+    }
+
+    if (url.pathname === "/rest/v1/posts" && request.method === "GET") {
+      const columns = url.searchParams.get("select");
+      state.selected.push(`posts: ${columns}`);
+
+      for (const [key, value] of url.searchParams) {
+        if (key !== "select") {
+          if (!value.startsWith("eq.")) {
+            throw new Error(`Unexpected filter ${key}`);
+          }
+
+          state.eqs.push(["posts", key, value.slice(3)]);
+        }
+      }
+
+      if (
+        columns !== "id" ||
+        url.searchParams.get("id") !== `eq.${POST}` ||
+        url.searchParams.get("tenant_id") !== "eq.tenant-1" ||
+        url.searchParams.size !== 3
+      ) {
+        throw new Error(`Unexpected visibility lookup ${url}`);
+      }
+
+      return state.postError
+        ? Response.json(state.postError, { status: 400 })
+        : Response.json(state.postFound ? [{ id: "found" }] : []);
+    }
+
+    if (
+      request.method !== "POST" ||
+      url.pathname !== "/rest/v1/rpc/post_comments_for_reader" ||
+      url.search
+    ) {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    state.rpcCalls.push([
+      url.pathname.slice("/rest/v1/rpc/".length),
+      await request.json(),
+    ]);
+
+    return state.commentsError
+      ? Response.json(state.commentsError, { status: 400 })
+      : Response.json(state.comments);
+  });
+  vi.stubGlobal("fetch", transport);
+
   state.selected = [];
   state.rpcCalls = [];
   state.commentsError = null;
@@ -121,7 +166,9 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("answers the missing post for an id that names no post, reading nothing (AL-2680, round 3, R1)", async () => {
     const response = await GET(
-      new NextRequest("http://localhost/api/posts/not-a-post/comments"),
+      new NextRequest("http://localhost/api/posts/not-a-post/comments", {
+        headers,
+      }),
       { params: Promise.resolve({ postId: "not-a-post" }) },
     );
 
@@ -259,11 +306,23 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("AL-2678 r2a (F5): answers the comments with Cache-Control: private, no-store, so no proxy or browser keeps a name a restriction has since withdrawn", async () => {
     const response = await GET(
-      new NextRequest(`http://localhost/api/posts/${POST}/comments`),
+      new NextRequest(`http://localhost/api/posts/${POST}/comments`, {
+        headers,
+      }),
       { params: Promise.resolve({ postId: POST }) },
     );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

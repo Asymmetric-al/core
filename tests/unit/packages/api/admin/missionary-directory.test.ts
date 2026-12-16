@@ -24,8 +24,41 @@ const staff = {
   isTenantAdmin: false,
 } satisfies typeof administrator;
 
+const transport = vi.fn<typeof fetch>();
+
+function serve(rpc: Parameters<typeof rpcFetch>[1]) {
+  const dispatch = rpcFetch(staff, rpc);
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname } = url;
+
+    const read =
+      pathname === "/auth/v1/user" || pathname === "/rest/v1/profiles";
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      call.method !== (read ? "GET" : "POST") ||
+      (!read &&
+        pathname !== "/rest/v1/rpc/current_user_assignments" &&
+        pathname !== "/rest/v1/rpc/admin_missionary_directory_rows")
+    ) {
+      throw new Error(`Unexpected directory request ${url}`);
+    }
+
+    return await dispatch(call);
+  });
+  vi.stubGlobal("fetch", transport);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("admin missionary directory", () => {
@@ -83,7 +116,7 @@ describe("admin missionary directory", () => {
         error: null,
       });
 
-    vi.stubGlobal("fetch", rpcFetch(staff, rpc));
+    serve(rpc);
 
     const response = await GET(
       new NextRequest(
@@ -163,7 +196,7 @@ describe("admin missionary directory", () => {
         error: null,
       });
 
-    vi.stubGlobal("fetch", rpcFetch(staff, rpc));
+    serve(rpc);
 
     const response = await GET(
       new NextRequest(

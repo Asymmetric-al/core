@@ -56,6 +56,7 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: mocks.requireFreshProof,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The session action tests assert exact tag invalidations and their absence on refusals. Vitest has no Next.js cache store for revalidateTag.
 vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
 
 vi.mock(
@@ -713,10 +714,12 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
   });
 
   it("dispatches JSON resend_receipt to the resend handler and JSON approve_staged_gift to the session action", async () => {
+    const refuseRead = vi.fn<typeof fetch>(async () => {
+      throw new Error("Malformed resends must not read the database");
+    });
+
     mocks.getAdminClient.mockReturnValueOnce({
-      client: createFakeSupabaseClient(async () => {
-        throw new Error("Malformed resends must not read the database");
-      }),
+      client: createFakeSupabaseClient(refuseRead),
       error: null,
     });
 
@@ -742,6 +745,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     assert.instanceOf(resendResponse, Response);
     expect(resendResponse.status).toBe(400);
     expect(mocks.getAdminClient).toHaveBeenCalledOnce();
+    expect(refuseRead).not.toHaveBeenCalled();
     expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
 
     mocks.getAdminClient.mockClear();

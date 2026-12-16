@@ -1,10 +1,13 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
+import { z } from "zod";
 import { InngestTestEngine } from "@inngest/test";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import { createInboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
 import {
@@ -16,26 +19,30 @@ import {
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
-vi.mock("@asym/database/supabase/admin", async (original) => ({
-  ...(await original<typeof import("@asym/database/supabase/admin")>()),
-  getAdminClient: vi.fn(),
-}));
-
-vi.mock("@asym/email", async (original) => ({
-  ...(await original<typeof import("@asym/email")>()),
-  getReceivedEmail: vi.fn(),
-  listReceivedEmailAttachments: vi.fn(),
-}));
+const handlers: ReturnType<typeof vi.fn<typeof fetch>>[] = [];
 
 vi.hoisted(() => {
   vi.stubEnv("RESEND_API_KEY", "local-fixture");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-inbound");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const transport of handlers.splice(0)) {
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw result.value instanceof Error
+          ? result.value
+          : new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  }
 });
 
 afterAll(() => {
@@ -92,22 +99,24 @@ type InboundWrite = Partial<InboundEmailRow> & {
   attachment_retrieval_error?: string | null;
 };
 
-type InboundCommand = {
-  p_expected_tenant_id?: string;
-  p_tenant_id?: string;
-  p_inbound_email_id?: string;
-  p_status?: string;
-  p_attempts?: number;
-  p_parsed_text?: string | null;
-  p_parsed_html?: string | null;
-  p_message_id_header?: string | null;
-  p_in_reply_to_header?: string | null;
-  p_references_headers?: string[];
-  p_count?: number | null;
-  p_error?: string | null;
-  p_conversation_id?: string;
-  p_support_message_id?: string;
-};
+const inboundCommand = z.looseObject({
+  p_expected_tenant_id: z.string().optional(),
+  p_tenant_id: z.string().optional(),
+  p_inbound_email_id: z.string().optional(),
+  p_status: z.string().optional(),
+  p_attempts: z.number().nullish(),
+  p_parsed_text: z.string().nullish(),
+  p_parsed_html: z.string().nullish(),
+  p_message_id_header: z.string().nullish(),
+  p_in_reply_to_header: z.string().nullish(),
+  p_references_headers: z.array(z.string()).nullish(),
+  p_count: z.number().nullish(),
+  p_error: z.string().nullish(),
+  p_conversation_id: z.string().optional(),
+  p_support_message_id: z.string().optional(),
+});
+
+type InboundCommand = z.output<typeof inboundCommand>;
 
 function createInboundClientMock(
   row: InboundEmailRow | null,
@@ -115,7 +124,7 @@ function createInboundClientMock(
 ) {
   const updates: { values: InboundWrite }[] = [];
 
-  const tenants = strictTableClient({
+  const tenants = strictReadFetch({
     tenants: [
       { id: TENANT_ID, status: "active" },
       { id: "44444444-4444-4444-8444-444444444444", status: "suspended" },
@@ -143,87 +152,10 @@ function createInboundClientMock(
     ],
   };
 
-  const inbox =
-    strictTableClient<(typeof inboxRows)[keyof typeof inboxRows][number]>(
-      inboxRows,
-    );
-
-  const from = vi.fn((table: string) => {
-    if (table === "tenants") {
-      return tenants.from(table);
-    }
-
-    if (table === "workflow_dispatch_requests") {
-      return inbox.from(table);
-    }
-
-    if (table === "support_messages") {
-      const limit = vi.fn().mockResolvedValue({
-        data: options.supportMessage ? [options.supportMessage] : [],
-        error: options.supportMessageError ?? null,
-      });
-
-      const eqSecond = vi.fn(() => ({ limit }));
-      const eqFirst = vi.fn(() => ({ eq: eqSecond }));
-
-      return { select: vi.fn(() => ({ eq: eqFirst })) };
-    }
-
-    const query = inbox.from(table);
-    const filters = vi.spyOn(query, "eq");
-    const read = query.maybeSingle.bind(query);
-    vi.spyOn(query, "maybeSingle").mockImplementation(() => {
-      if (
-        !filters.mock.calls.some(
-          ([column, value]) => column === "tenant_id" && value === TENANT_ID,
-        )
-      ) {
-        throw new Error("inbound read requires the requesting tenant");
-      }
-
-      return read();
-    });
-
-    const update = (values: InboundWrite) => {
-      class InboundUpdate extends SupabaseQuery<{
-        data: null;
-        error: { message: string } | null;
-      }> {
-        eq(column: string, value: unknown) {
-          query.eq(column, value);
-
-          return this;
-        }
-        in(column: string, choices: readonly unknown[]) {
-          query.in(column, choices);
-
-          return this;
-        }
-        protected async result() {
-          if (
-            !filters.mock.calls.some(
-              ([column, value]) =>
-                column === "tenant_id" && value === TENANT_ID,
-            )
-          ) {
-            throw new Error("inbound update requires the requesting tenant");
-          }
-
-          const { data } = await query;
-
-          if (Array.isArray(data) && data.length > 0) {
-            updates.push({ values });
-          }
-
-          return { data: null, error: options.updateError ?? null };
-        }
-      }
-
-      return new InboundUpdate();
-    };
-
-    return { select: query.select.bind(query), update };
-  });
+  const inbox = strictReadFetch(inboxRows);
+  const from = vi.fn<(table: string) => void>();
+  const body = vi.fn<() => void>();
+  const attachments = vi.fn<() => void>();
 
   const rpc = vi.fn((fn: string, args: InboundCommand = {}) => {
     const targetTenant = args.p_expected_tenant_id ?? args.p_tenant_id;
@@ -251,6 +183,10 @@ function createInboundClientMock(
     if (fn === "inbound_email_record_body") {
       if (matches) {
         if (args.p_status === "available") {
+          if (args.p_attempts === null || args.p_references_headers === null) {
+            throw new Error("Invalid available message headers or attempts");
+          }
+
           updates.push({
             values: {
               parsed_text: args.p_parsed_text,
@@ -263,6 +199,10 @@ function createInboundClientMock(
             },
           });
         } else if (args.p_status === "attempt_failed") {
+          if (args.p_attempts === null) {
+            throw new Error("Invalid failed retrieval attempts");
+          }
+
           updates.push({
             values: {
               body_retrieval_attempts: args.p_attempts,
@@ -281,6 +221,10 @@ function createInboundClientMock(
     }
 
     if (fn === "inbound_email_record_attachments") {
+      if (args.p_attempts === null) {
+        throw new Error("Invalid attachment retrieval attempts");
+      }
+
       if (matches) {
         const values: InboundWrite = {
           attachment_retrieval_status: args.p_status,
@@ -327,10 +271,92 @@ function createInboundClientMock(
       });
     }
 
-    return Promise.resolve({ data: null, error: null });
+    throw new Error(`Unexpected inbound RPC ${fn}`);
   });
 
-  return { client: { from, rpc } as never, updates, rpc, from };
+  const send = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname, searchParams: params } = url;
+
+    if (
+      call.method === "GET" &&
+      call.headers.get("authorization") === "Bearer local-fixture"
+    ) {
+      if (url.href === "https://api.resend.com/emails/receiving/re_inbound_1") {
+        body();
+
+        return Response.json({ text: "Hello" });
+      }
+
+      if (
+        url.href ===
+        "https://api.resend.com/emails/receiving/re_inbound_1/attachments"
+      ) {
+        attachments();
+
+        return Response.json({ data: [] });
+      }
+    }
+
+    if (
+      (url.origin !== FAKE_SUPABASE_URL &&
+        (url.origin !== "http://127.0.0.1:54321" ||
+          call.headers.get("authorization") !== "Bearer fixture-inbound")) ||
+      !pathname.startsWith("/rest/v1/")
+    ) {
+      throw new Error(`Unexpected inbound destination ${url}`);
+    }
+
+    if (call.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
+      const args = inboundCommand.parse(await call.json());
+
+      const { data, error } = await rpc(
+        pathname.slice("/rest/v1/rpc/".length),
+        args,
+      );
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    }
+
+    const table = pathname.slice("/rest/v1/".length);
+    from(table);
+
+    if (call.method === "GET") {
+      if (table === "tenants") {
+        return await tenants(input, init);
+      }
+
+      if (params.get("tenant_id") !== `eq.${TENANT_ID}`) {
+        throw new Error("inbound read requires the requesting tenant");
+      }
+
+      if (table === "support_messages") {
+        return options.supportMessageError
+          ? Response.json(options.supportMessageError, { status: 400 })
+          : Response.json(
+              options.supportMessage ? [options.supportMessage] : [],
+            );
+      }
+
+      if (
+        table === "email_inbound_messages" ||
+        table === "workflow_dispatch_requests"
+      ) {
+        return await inbox(input, init);
+      }
+    }
+
+    throw new Error(`Unexpected inbound call ${call.method} ${url}`);
+  };
+
+  const handler = vi.fn<typeof fetch>(send);
+  handlers.push(handler);
+  const client = createFakeSupabaseClient(handler);
+
+  return { client, updates, rpc, from, body, attachments, handler };
 }
 
 const completedSteps = [
@@ -365,20 +391,8 @@ describe.each([
         : "88888888-8888-4888-8888-888888888888",
     });
 
-    vi.mocked(getAdminClient).mockReturnValue({
-      client: mock.client,
-      error: null,
-    });
-
-    const body = vi
-      .mocked(getReceivedEmail)
-      .mockClear()
-      .mockResolvedValue({ success: true, data: { text: "Hello" } });
-
-    const attachments = vi
-      .mocked(listReceivedEmailAttachments)
-      .mockClear()
-      .mockResolvedValue({ success: true, data: [] });
+    const { body, attachments } = mock;
+    vi.stubGlobal("fetch", mock.handler);
 
     const routing = vi.fn().mockResolvedValue({
       status: "skipped",

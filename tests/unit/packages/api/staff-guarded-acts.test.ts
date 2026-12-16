@@ -1,3 +1,4 @@
+import { callerFetch } from "./admin/organization-funds-fixture";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as refund } from "../../../../packages/api/src/admin/contribution-operations/route";
@@ -15,7 +16,7 @@ import { POST as createSite } from "../../../../packages/api/src/admin/sites/set
 import { POST as siteStatus } from "../../../../packages/api/src/admin/sites/status";
 import { POST as siteBrand } from "../../../../packages/api/src/admin/sites/brand";
 
-const h = vi.hoisted(() => ({
+const h = {
   user: "00000000-0000-0000-0000-000000000101",
   tenant: "00000000-0000-0000-0000-000000000001",
   rpc: vi.fn<
@@ -26,33 +27,9 @@ const h = vi.hoisted(() => ({
   >(),
   from: vi.fn(),
   fetch: vi.fn(),
-}));
+};
 
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<object>()),
-  getAuthContext: async () => ({
-    userId: h.user,
-    tenantId: h.tenant,
-    isAuthenticated: true,
-    assignment: { assignmentId: h.user },
-  }),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: () => ({ tenantId: h.tenant, assignmentId: h.user }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: { from: h.from } }),
-}));
-
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  requestCarriesSupabaseSession: () => true,
-  createRequestSessionClient: async () => ({ rpc: h.rpc, from: h.from }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: vi.fn() }),
-}));
+const transport = vi.fn<typeof fetch>();
 
 const domains = createAdminDomainRouteHandlers();
 
@@ -86,13 +63,72 @@ beforeEach(() => {
     },
     error: null,
   });
-  vi.stubGlobal("fetch", h.fetch);
+
+  const dispatch = callerFetch(
+    {
+      userId: h.user,
+      tenantId: h.tenant,
+      assignmentId: h.user,
+      profileId: h.user,
+      email: null,
+      revision: "1",
+      role: "staff",
+      staffRole: "finance",
+      isTenantAdmin: true,
+    },
+    async (url, request) => {
+      if (url.pathname !== "/rest/v1/rpc/check_staff_session" || url.search) {
+        if (
+          url.pathname.startsWith("/rest/v1/") &&
+          !url.pathname.startsWith("/rest/v1/rpc/")
+        ) {
+          h.from(url.pathname);
+        }
+
+        h.fetch(request);
+        throw new Error(`Unexpected side effect ${url}`);
+      }
+
+      const args: unknown = await request.json();
+
+      const { data } = await h.rpc(
+        url.pathname.slice("/rest/v1/rpc/".length),
+        args,
+      );
+
+      return Response.json(data);
+    },
+    "fixture",
+  );
+
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    const read =
+      url.pathname === "/auth/v1/user" || url.pathname === "/rest/v1/profiles";
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      request.method !== (read ? "GET" : "POST")
+    ) {
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    }
+
+    return await dispatch(request);
+  });
+  vi.stubGlobal("fetch", transport);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe.each([false, true])("no fresh proof, path routing %s", (on) => {
@@ -108,6 +144,9 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
         method: label === "tax ID" ? "PATCH" : defaultMethod,
         headers: {
           host,
+          authorization: "Bearer fixture",
+          "x-asym-role-class": "staff",
+          "x-asym-name-tenant": h.tenant,
           "content-type": "application/json",
           origin: `http://${host}`,
         },
@@ -124,6 +163,10 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
       expect(h.rpc.mock.calls.map((call) => call[0])).toEqual([
         "check_staff_session",
       ]);
+      expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
+        p_tenant_id: h.tenant,
+        p_touch: false,
+      });
       expect(h.from).not.toHaveBeenCalled();
       expect(h.fetch).not.toHaveBeenCalled();
     },

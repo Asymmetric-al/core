@@ -1,19 +1,103 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { eveRpcClient } from "./eve-rpc-client";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { EveRpcReply } from "./eve-rpc-client";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
-const appendMock = vi.fn();
-const loadEntryMock = vi.fn();
+const appendMock = vi.fn<(row: unknown) => void>();
+const loadEntryMock = vi.fn<(id: string) => void>();
+const transport = vi.fn<typeof fetch>();
 
-vi.mock("../../../../packages/api/src/eve/audit/store", () => ({
-  createEveAuditStore: () => ({ append: appendMock }),
-}));
+function eveRpcClient(
+  reply?: EveRpcReply,
+  entry?: {
+    id: string;
+    title: string;
+    category: string;
+    content: string;
+    version: number;
+  },
+) {
+  let pending = reply;
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname, searchParams } = url;
 
-vi.mock("../../../../packages/api/src/eve/admin-memory/store", () => ({
-  loadEveAdminMemoryEntryById: loadEntryMock,
-}));
+    if (url.origin !== FAKE_SUPABASE_URL) {
+      throw new Error(`Unexpected memory destination ${url}`);
+    }
+
+    if (call.method === "POST" && !url.search) {
+      if (pathname === "/rest/v1/eve_audit_events" && !reply) {
+        appendMock(await call.json());
+
+        return new Response(null, { status: 201 });
+      }
+
+      if (
+        pending &&
+        [
+          "/rest/v1/rpc/create_eve_admin_memory",
+          "/rest/v1/rpc/update_eve_admin_memory",
+          "/rest/v1/rpc/delete_eve_admin_memory",
+          "/rest/v1/rpc/set_eve_admin_memory_auto_save",
+        ].includes(pathname)
+      ) {
+        const { data, error } = pending;
+        pending = undefined;
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 400,
+        });
+      }
+    }
+
+    if (
+      call.method === "GET" &&
+      pathname === "/rest/v1/eve_admin_memory_entries"
+    ) {
+      loadEntryMock(url.href);
+
+      if (
+        entry &&
+        !pending &&
+        searchParams.get("id") === `eq.${entry.id}` &&
+        searchParams.get("tenant_id") === `eq.${auth.tenantId}` &&
+        searchParams.get("owner_profile_id") === `eq.${auth.profileId}` &&
+        searchParams.get("scope_type") === "eq.admin_private"
+      ) {
+        return Response.json([
+          {
+            id: entry.id,
+            title: entry.title,
+            content: entry.content,
+            category: entry.category,
+            version: entry.version,
+            tenant_id: auth.tenantId,
+            owner_profile_id: auth.profileId,
+            scope_type: "admin_private",
+            source: "manual",
+            is_deleted: false,
+            deleted_at: null,
+            created_at: "2026-07-01T00:00:00Z",
+            updated_at: "2026-07-02T00:00:00Z",
+          },
+        ]);
+      }
+    }
+
+    throw new Error(`Unexpected memory request ${call.method} ${url}`);
+  });
+  const client = createFakeSupabaseClient(transport);
+  const rpc = vi.spyOn(client, "rpc");
+
+  return { client, rpc };
+}
 
 const auth = {
   userId: "user_1",
@@ -35,12 +119,12 @@ function expectValueFreePiiAudit(candidate: string) {
   expect(JSON.stringify(appendMock.mock.calls)).not.toContain(candidate);
   expect(appendMock).toHaveBeenCalledWith(
     expect.objectContaining({
-      tenantId: auth.tenantId,
+      tenant_id: auth.tenantId,
       action: "memory.excluded",
       result: "blocked",
-      evidenceSummary:
+      evidence_summary:
         '{"exclusionCategories":["customer_or_donor_pii"],"candidateIncluded":false}',
-      debugMetadata: {
+      debug_metadata: {
         source: "eve_admin_memory_control",
         exclusionCategories: ["customer_or_donor_pii"],
       },
@@ -51,7 +135,6 @@ function expectValueFreePiiAudit(candidate: string) {
 describe("Eve admin-memory control", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    appendMock.mockResolvedValue(undefined);
   });
 
   it("audits an exclusion category without calling the persistence RPC or copying the value", async () => {
@@ -76,7 +159,7 @@ describe("Eve admin-memory control", () => {
     expect(JSON.stringify(appendMock.mock.calls)).not.toContain(secret);
     expect(appendMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        tenantId: auth.tenantId,
+        tenant_id: auth.tenantId,
         action: "memory.excluded",
         result: "blocked",
       }),
@@ -85,14 +168,30 @@ describe("Eve admin-memory control", () => {
 
   it("creates allowed memory through the atomic owner-bound RPC", async () => {
     const entryId = "00000000-0000-4000-8000-000000000003";
-    const entry = { id: entryId, title: "Updates" };
 
-    const { client: supabaseAdmin, rpc } = eveRpcClient({
-      data: entryId,
-      error: null,
-    });
+    const entry = {
+      id: entryId,
+      title: "Updates",
+      category: "preference",
+      content: "Prefer concise summaries.",
+      version: 1,
+      tenantId: auth.tenantId,
+      ownerProfileId: auth.profileId,
+      scopeType: "admin_private",
+      source: "manual",
+      isDeleted: false,
+      deletedAt: undefined,
+      createdAt: "2026-07-01T00:00:00Z",
+      updatedAt: "2026-07-02T00:00:00Z",
+    };
 
-    loadEntryMock.mockResolvedValue(entry);
+    const { client: supabaseAdmin, rpc } = eveRpcClient(
+      {
+        data: entryId,
+        error: null,
+      },
+      entry,
+    );
 
     const { createEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
@@ -164,14 +263,30 @@ describe("Eve admin-memory control", () => {
 
   it("updates allowed memory through the tenant-bound RPC", async () => {
     const entryId = "00000000-0000-4000-8000-000000000003";
-    const entry = { id: entryId, title: "Choice" };
 
-    const { client: supabaseAdmin, rpc } = eveRpcClient({
-      data: 2,
-      error: null,
-    });
+    const entry = {
+      id: entryId,
+      title: "Choice",
+      category: "decision",
+      content: "Use the shared boundary.",
+      version: 2,
+      tenantId: auth.tenantId,
+      ownerProfileId: auth.profileId,
+      scopeType: "admin_private",
+      source: "manual",
+      isDeleted: false,
+      deletedAt: undefined,
+      createdAt: "2026-07-01T00:00:00Z",
+      updatedAt: "2026-07-02T00:00:00Z",
+    };
 
-    loadEntryMock.mockResolvedValue(entry);
+    const { client: supabaseAdmin, rpc } = eveRpcClient(
+      {
+        data: 2,
+        error: null,
+      },
+      entry,
+    );
 
     const { updateEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
@@ -316,4 +431,12 @@ describe("Eve admin-memory control", () => {
       }),
     ).rejects.toMatchObject({ status: 409 });
   });
+});
+
+afterEach(() => {
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

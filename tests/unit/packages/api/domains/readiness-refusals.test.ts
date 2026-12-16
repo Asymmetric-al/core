@@ -1,3 +1,4 @@
+import { callerFetch } from "../admin/organization-funds-fixture";
 import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -22,10 +23,6 @@ import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
 } from "../../../../../packages/api/src/domains/ports";
-import type * as IdentityDomainsModule from "../../../../../packages/api/src/identity/domains";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -34,49 +31,40 @@ const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 const HOST = "hope-missions.org";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  workerClaim: vi.fn(),
-  workerRecordCheck: vi.fn<typeof IdentityDomainsModule.recordDomainCheck>(),
-  workerIssueStart: vi.fn<typeof IdentityDomainsModule.issueDomainCheckStart>(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-domain-worker");
+});
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: USER_A,
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
+const observation = z.looseObject({
+  proof_step: z.enum(["control", "routing", "https", "refusals"]),
+  passed: z.boolean(),
+  evidence: z.record(z.string(), z.json()),
+});
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+const recordArgs = z.looseObject({
+  p_observed_at: z.string().nullable(),
+  p_observations: z.array(observation),
+});
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
+const h = {
+  workerRecordCheck:
+    vi.fn<(input: z.output<typeof recordArgs>) => Promise<object>>(),
+  workerIssueStart: vi.fn<() => Promise<string>>(),
+};
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
+const transport = vi.fn<typeof fetch>();
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/identity/domains", () => ({
-  claimVerifiedDomain: h.workerClaim,
-  recordDomainCheck: h.workerRecordCheck,
-  issueDomainCheckStart: h.workerIssueStart,
-}));
+const admin = {
+  userId: USER_A,
+  email: "admin@hope-missions.org",
+  tenantId: TENANT_A,
+  role: "staff",
+  staffRole: "development",
+  isTenantAdmin: true,
+  assignmentId: ADMIN_ROW,
+  revision: "1",
+  profileId: USER_A,
+} as const;
 
 const ISSUED_START = "2026-12-05T10:00:00.123456+00:00";
 
@@ -99,42 +87,13 @@ const REFUSED: RefusalProbeAnswer = {
   location: null,
 };
 
-function auth(): AuthContext {
-  return {
-    userId: USER_A,
-    email: "admin@hope-missions.org",
-    tenantId: TENANT_A,
-    role: "admin",
-    memberships: [
-      {
-        tenantId: TENANT_A,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin: true,
-      },
-    ],
-    assignment: {
-      assignmentId: ADMIN_ROW,
-      userId: USER_A,
-      tenantId: TENANT_A,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin: true,
-    },
-    assignmentDenial: null,
-    profileId: USER_A,
-    isAuthenticated: true,
-  };
-}
-
 function post(path: string, body: unknown) {
   return new NextRequest(`https://${HOST}/admin${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture-token",
+      "x-asym-role-class": "staff",
     },
     body: JSON.stringify(body),
   });
@@ -202,10 +161,98 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
   type Rpc = (
     fn: string,
+    args: unknown,
   ) => Promise<
     | { data: object; error: null }
     | { data: null; error: { code: string; message?: string } }
   >;
+
+  function serve(rpc: Rpc) {
+    const dispatch = callerFetch(
+      admin,
+      async (url, call) => {
+        if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+          z.strictObject({
+            p_tenant_id: z.literal(TENANT_A),
+            p_touch: z.literal(false),
+          }).parse(await call.json());
+
+          return Response.json({
+            state: "active",
+            user_id: USER_A,
+            session_id: "session",
+            proof: "password",
+          });
+        }
+
+        if (
+          url.pathname === "/rest/v1/rpc/read_tenant_domain_onboarding" ||
+          url.pathname === "/rest/v1/rpc/activate_domain"
+        ) {
+          const { data, error } = await rpc(
+            url.pathname.slice("/rest/v1/rpc/".length),
+            await call.json(),
+          );
+
+          return Response.json(error ?? data, {
+            status: error === null ? 200 : 400,
+          });
+        }
+
+        throw new Error(`Unexpected tenant RPC ${url}`);
+      },
+      "fixture-token",
+    );
+
+    transport.mockImplementation(async (input, init) => {
+      const call = new Request(input, init);
+      const url = new URL(call.url);
+      const { pathname } = url;
+
+      const read =
+        pathname === "/auth/v1/user" || pathname === "/rest/v1/profiles";
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        call.method !== (read ? "GET" : "POST") ||
+        (pathname !== "/rest/v1/profiles" && url.search)
+      ) {
+        throw new Error(`Unexpected domain request ${call.method} ${url}`);
+      }
+
+      const auth = call.headers.get("authorization");
+
+      if (auth === "Bearer fixture-token") {
+        return await dispatch(call);
+      }
+
+      if (auth === "Bearer fixture-domain-worker") {
+        if (pathname === "/rest/v1/rpc/issue_domain_check_start") {
+          try {
+            return Response.json(await h.workerIssueStart());
+          } catch (error) {
+            if (
+              !(error instanceof Error) ||
+              error.message !== "database unavailable"
+            ) {
+              throw error;
+            }
+
+            return Response.json({ message: error.message }, { status: 400 });
+          }
+        }
+
+        if (pathname === "/rest/v1/rpc/record_domain_check") {
+          return Response.json(
+            await h.workerRecordCheck(recordArgs.parse(await call.json())),
+          );
+        }
+      }
+
+      throw new Error(`Unexpected domain request ${url}`);
+    });
+    vi.stubGlobal("fetch", transport);
+  }
 
   let rpc: ReturnType<typeof vi.fn<Rpc>>;
 
@@ -213,7 +260,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
-    h.auth.mockResolvedValue(auth());
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-domain-worker");
     h.workerIssueStart.mockReset();
     h.workerIssueStart.mockResolvedValue(ISSUED_START);
     h.workerRecordCheck.mockReset();
@@ -244,7 +291,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
       return { data: null, error: { code: "P0001" } };
     });
-    h.session.mockResolvedValue({ rpc });
+    serve(rpc);
     fetchSignedProbe = vi.fn<
       DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]
     >(async (input: { url: string; host: string; probeHeader: string }) => {
@@ -310,6 +357,13 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
   });
 
   it("a passing check sends the signed front probe, then GET /login, GET /auth/callback, POST /api/auth/sign-in and GET /donor-dashboard on the website origin, and never the admin probe or /admin/login", async () => {
@@ -344,16 +398,16 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     const firstCall1 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall1);
     const payload = firstCall1[0];
-    expect(payload.observations.map((o) => o.proofStep)).toEqual([
+    expect(payload.p_observations.map((o) => o.proof_step)).toEqual([
       "routing",
       "https",
       "refusals",
     ]);
-    expect(payload.observations[2]).toMatchObject({
-      proofStep: "refusals",
+    expect(payload.p_observations[2]).toMatchObject({
+      proof_step: "refusals",
       passed: true,
     });
-    expect(payload.observations[2]?.evidence.requests).toHaveLength(4);
+    expect(payload.p_observations[2]?.evidence.requests).toHaveLength(4);
   });
 
   it.each([
@@ -383,8 +437,8 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       const firstCall2 = h.workerRecordCheck.mock.calls[0];
       assert.isDefined(firstCall2);
       const payload = firstCall2[0];
-      expect(payload.observations.at(-1)).toMatchObject({
-        proofStep: "refusals",
+      expect(payload.p_observations.at(-1)).toMatchObject({
+        proof_step: "refusals",
         passed: false,
       });
     },
@@ -413,8 +467,8 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect((await answer).status).toBe(200);
     const firstCall3 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall3);
-    const refusals = firstCall3[0].observations.at(-1);
-    expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
+    const refusals = firstCall3[0].p_observations.at(-1);
+    expect(refusals).toMatchObject({ proof_step: "refusals", passed: true });
     expect(
       refusalEvidence
         .parse(refusals?.evidence)
@@ -485,9 +539,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       const firstCall4 = h.workerRecordCheck.mock.calls[0];
       assert.isDefined(firstCall4);
 
-      const refusals = firstCall4[0].observations.at(-1);
+      const refusals = firstCall4[0].p_observations.at(-1);
 
-      expect(refusals).toMatchObject({ proofStep: "refusals", passed: false });
+      expect(refusals).toMatchObject({ proof_step: "refusals", passed: false });
       expect(refusalEvidence.parse(refusals?.evidence).requests).toContainEqual(
         expect.objectContaining({
           path: noAddressPath,
@@ -555,7 +609,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     const firstCall5 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall5);
     const payload = firstCall5[0];
-    expect(payload.observations.some((o) => !o.passed)).toBe(true);
+    expect(payload.p_observations.some((o) => !o.passed)).toBe(true);
 
     const activate = await handlers.activatePOST(
       post("/api/admin/domains/activate", { host: HOST }),
@@ -687,7 +741,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     const firstCall6 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall6);
-    expect(firstCall6[0].observedAt).toBe(ISSUED_START);
+    expect(firstCall6[0].p_observed_at).toBe(ISSUED_START);
   });
 
   it("activation asks the database for its start before its TXT request and every other request, and records its check with that one value", async () => {
@@ -703,7 +757,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     const firstCall7 = h.workerRecordCheck.mock.calls[0];
     assert.isDefined(firstCall7);
-    expect(firstCall7[0].observedAt).toBe(ISSUED_START);
+    expect(firstCall7[0].p_observed_at).toBe(ISSUED_START);
   });
 
   it("when the database cannot be asked for the start, the check and activation answer 503 and send no request", async () => {

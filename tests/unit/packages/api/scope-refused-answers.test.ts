@@ -1,7 +1,15 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as AuthModule from "../../../../packages/auth/context";
+import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 
 /**
@@ -13,12 +21,7 @@ import type { AuthContext } from "../../../../packages/auth/context";
  * other reason does not. The status and body stay as they were.
  */
 
-const h = vi.hoisted(() => ({ auth: vi.fn<() => Promise<AuthContext>>() }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+const transport = vi.fn<typeof fetch>();
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
@@ -34,6 +37,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal cases must reject even a property read on a session client before it sends any request. A transport alone cannot observe access that stops before I/O.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () =>
     new Proxy(
@@ -45,8 +49,6 @@ vi.mock("@supabase/ssr", () => ({
       },
     ),
 }));
-
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const USER = "00000000-0000-4000-9000-0000000000c1";
 
@@ -71,8 +73,22 @@ const OTHERWISE: AuthContext = {
   scopeRefused: false,
 };
 
-const request = (path: string, init: RequestInit = {}) =>
-  new NextRequest(`http://localhost${path}`, init);
+let proposed: boolean;
+
+function request(
+  path: string,
+  init: ConstructorParameters<typeof NextRequest>[1] = {},
+) {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", "Bearer fixture");
+  headers.set("x-asym-role-class", "staff");
+
+  if (proposed) {
+    headers.set("x-asym-assignment", "00000000-0000-4000-8000-0000000000ff");
+  }
+
+  return new NextRequest(`http://localhost${path}`, { ...init, headers });
+}
 
 type Answer = () => Promise<Response>;
 
@@ -113,7 +129,7 @@ const answers: [string, Answer][] = [
         await import("../../../../packages/api/src/shared/http-errors");
 
       try {
-        requireCrmAccess(await h.auth(), {
+        requireCrmAccess(await getAuthContext(request("/api/crm")), {
           action: "read",
           resourceType: "contact",
         } as Parameters<typeof requireCrmAccess>[1]);
@@ -197,7 +213,10 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences");
 
-      return await GET(request("/api/donor/feed-preferences"));
+      const response = await GET(request("/api/donor/feed-preferences"));
+      assert.isDefined(response);
+
+      return response;
     },
   ],
   // JR8's sweep: three routes threw the shared refusal from their guard and
@@ -251,26 +270,85 @@ const answers: [string, Answer][] = [
       const { POST } =
         await import("../../../../packages/api/src/feed-preferences");
 
-      return await POST(
+      const response = await POST(
         request("/api/donor/feed-preferences", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ followOrg: true }),
         }),
       );
+
+      assert.isDefined(response);
+
+      return response;
     },
   ],
 ];
 
 beforeEach(() => {
-  h.auth.mockReset();
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname, searchParams } = url;
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      call.headers.get("authorization") !== "Bearer fixture"
+    ) {
+      throw new Error(`Unexpected refusal client ${url}`);
+    }
+
+    if (call.method === "GET" && pathname === "/auth/v1/user" && !url.search) {
+      return Response.json({ id: USER, email: null });
+    }
+
+    if (
+      call.method === "GET" &&
+      pathname === "/rest/v1/profiles" &&
+      searchParams.size === 2 &&
+      searchParams.get("select") === "id" &&
+      searchParams.get("user_id") === `eq.${USER}`
+    ) {
+      return Response.json({ id: REFUSED.profileId });
+    }
+
+    if (
+      call.method === "POST" &&
+      pathname === "/rest/v1/rpc/current_user_assignments" &&
+      !url.search
+    ) {
+      const membership = {
+        user_id: USER,
+        tenant_id: "00000000-0000-4000-8000-000000000001",
+        role: "staff",
+        staff_role: "development",
+        is_tenant_admin: false,
+        updated_at: "1",
+      };
+
+      return Response.json([
+        { ...membership, id: "00000000-0000-4000-8000-000000000001" },
+        {
+          ...membership,
+          id: "00000000-0000-4000-8000-000000000002",
+          staff_role: "finance",
+        },
+      ]);
+    }
+
+    throw new Error(`Unexpected request after refusal ${url}`);
+  });
+  vi.stubGlobal("fetch", transport);
 });
 
 describe("a refused scope, answered by hand", () => {
   it.each(answers)(
     "%s marks it with x-asym-scope-refused, at 401 Unauthorized as before",
     async (_route, answer) => {
-      h.auth.mockResolvedValue(REFUSED);
+      proposed = true;
+      await expect(getAuthContext(request("/api/crm"))).resolves.toMatchObject(
+        REFUSED,
+      );
 
       const response = await answer();
 
@@ -287,7 +365,10 @@ describe("a refused scope, answered by hand", () => {
   it.each(answers)(
     "%s leaves any other 401 unmarked",
     async (_route, answer) => {
-      h.auth.mockResolvedValue(OTHERWISE);
+      proposed = false;
+      await expect(getAuthContext(request("/api/crm"))).resolves.toMatchObject(
+        OTHERWISE,
+      );
 
       const response = await answer();
 
@@ -295,4 +376,14 @@ describe("a refused scope, answered by hand", () => {
       expect(response.headers.has("x-asym-scope-refused")).toBe(false);
     },
   );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

@@ -1,5 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
@@ -13,17 +17,15 @@ import {
   POST_NATIVE_RENDER,
 } from "../../../../packages/api/src/pdf-templates/native";
 
-const {
-  getAuthContextMock,
-  readPdfTemplateMock,
-  requireRoleMock,
-  sessionClient,
-} = vi.hoisted(() => ({
+const { getAuthContextMock, requireRoleMock } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
-  readPdfTemplateMock: vi.fn(),
   requireRoleMock: vi.fn(),
-  sessionClient: { kind: "session" },
 }));
+
+const transport = vi.fn<typeof fetch>();
+
+const sessionClient = createFakeSupabaseClient(transport);
+const reads = vi.spyOn(sessionClient, "from");
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
@@ -48,12 +50,6 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
-  createPdfTemplate: vi.fn(),
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: vi.fn(),
-}));
-
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 
 function jsonRequest(path: string, body: unknown) {
@@ -70,6 +66,10 @@ function jsonRequest(path: string, body: unknown) {
 describe("native PDF Studio routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    transport.mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      throw new Error(`Unexpected PDF request ${req.url}`);
+    });
     getAuthContextMock.mockResolvedValue({
       isAuthenticated: true,
       profileId: "profile_1",
@@ -125,14 +125,32 @@ describe("native PDF Studio routes", () => {
   });
 
   it("creates unsupported-feature reports for manual Unlayer rebuilds (D-18: AL-2677 WP4b Wave 3: the template is read on the caller's session client)", async () => {
-    readPdfTemplateMock.mockResolvedValueOnce({
-      category: "letter",
-      design: { body: { rows: [] } },
-      engine: "unlayer",
-      html: "<div>Legacy</div>",
-      id: TEMPLATE_ID,
-      name: "Legacy donor letter",
-      tenant_id: "tenant_1",
+    const read = vi.fn<(tenant: string | null, id: string | null) => void>();
+    transport.mockImplementationOnce(async (input, init) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+
+      if (
+        req.method !== "GET" ||
+        url.origin !== FAKE_SUPABASE_URL ||
+        url.pathname !== "/rest/v1/pdf_templates"
+      ) {
+        throw new Error(`Unexpected PDF read ${url}`);
+      }
+
+      read(url.searchParams.get("tenant_id"), url.searchParams.get("id"));
+
+      return Response.json([
+        {
+          category: "letter",
+          design: { body: { rows: [] } },
+          engine: "unlayer",
+          html: "<div>Legacy</div>",
+          id: TEMPLATE_ID,
+          name: "Legacy donor letter",
+          tenant_id: "tenant_1",
+        },
+      ]);
     });
 
     const response = await POST_NATIVE_MIGRATION_REPORT(
@@ -157,10 +175,11 @@ describe("native PDF Studio routes", () => {
         legacyTemplate: { category: "donor_letter" },
       },
     });
-    expect(readPdfTemplateMock).toHaveBeenCalledWith(
-      sessionClient,
-      "tenant_1",
-      TEMPLATE_ID,
+    expect(reads).toHaveBeenCalledExactlyOnceWith("pdf_templates");
+    expect(reads.mock.contexts[0]).toBe(sessionClient);
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      "eq.tenant_1",
+      `eq.${TEMPLATE_ID}`,
     );
   });
 
@@ -184,11 +203,19 @@ describe("native PDF Studio routes", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(readPdfTemplateMock).not.toHaveBeenCalled();
+      expect(reads).not.toHaveBeenCalled();
       await expect(response.json()).resolves.toHaveProperty(
         "error",
         expect.any(String),
       );
     },
   );
+});
+
+afterEach(() => {
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

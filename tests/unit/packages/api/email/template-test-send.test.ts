@@ -1,5 +1,6 @@
+import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { mailRpc } from "./mail-gateway-emulation";
 import {
@@ -10,7 +11,7 @@ import {
   POST,
   POST_STORED_TEMPLATE,
 } from "../../../../../packages/api/src/email/template-test-send";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
 
 import {
   resendTestSendAnswerSchema,
@@ -35,78 +36,25 @@ const {
   getAuthContextMock,
   requireRoleMock,
   testSenderMock,
-  decryptResendApiKeyMock,
   validateResendApiKeyMock,
-  getFirstBlockingDeliverabilityWarningMock,
-  toTestSendBlockingErrorCodeMock,
   sendEmailMock,
-  getAdminClientMock,
-  fromMock,
   insertMock,
   consentState,
   websiteHostState,
 } = vi.hoisted(() => {
-  // The real consent gate runs against this client (we intentionally do NOT
-  // mock the consent module — path-based module mocks are unreliable in the
-  // full suite because of workspace-symlink realpath mismatches). `donors` and
-  // `email_suppressions` are chainable and driven by mutable `state`.
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-mail");
   const state: ConsentState = { donor: null, suppressions: [] };
 
   const hostState: WebsiteHostState = { host: null };
 
   const insert = vi.fn().mockResolvedValue({ data: null, error: null });
 
-  const makeQuery = <Result>(result: Result) => {
-    const chain = Object.assign(Promise.resolve(result), {
-      select: vi.fn(() => chain),
-      eq: vi.fn(() => chain),
-      ilike: vi.fn(() => chain),
-      in: vi.fn(() => chain),
-      limit: vi.fn(() => {
-        const settled = Promise.resolve(result);
-
-        return Object.assign(Promise.resolve(result), {
-          maybeSingle: vi.fn(() => settled),
-        });
-      }),
-    });
-
-    return chain;
-  };
-
-  const from = vi.fn((table: string) => {
-    if (table === "email_send_logs") {
-      return { insert };
-    }
-
-    if (table === "email_suppressions") {
-      return makeQuery({ data: state.suppressions, error: null });
-    }
-
-    throw new Error(`Unexpected table: ${table}`);
-  });
-
   return {
     getAuthContextMock: vi.fn(),
     requireRoleMock: vi.fn(),
     testSenderMock: vi.fn(),
-    decryptResendApiKeyMock: vi.fn(),
     validateResendApiKeyMock: vi.fn(),
-    getFirstBlockingDeliverabilityWarningMock: vi.fn(
-      (
-        warnings:
-          | {
-              severity?: "info" | "warning" | "error";
-            }[]
-          | undefined,
-      ) => warnings?.find((warning) => warning.severity === "error"),
-    ),
-    toTestSendBlockingErrorCodeMock: vi.fn(
-      (warning: { code: string }) => warning.code,
-    ),
     sendEmailMock: vi.fn(),
-    getAdminClientMock: vi.fn(),
-    fromMock: from,
     insertMock: insert,
     consentState: state,
     websiteHostState: hostState,
@@ -127,76 +75,59 @@ vi.mock("@asym/auth/context", () => ({
       : null,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    requestCarriesSupabaseSession: () => true,
-    createRequestSessionClient: async () => ({
-      rpc: async (name: string) =>
-        name === "organization_website_host"
-          ? {
-              data: websiteHostState.host
-                ? [{ host: websiteHostState.host }]
-                : [],
-              error: null,
-            }
-          : { data: null, error: { code: "42883", message: name } },
-    }),
-  }),
-);
+const transport = vi.fn<typeof fetch>();
+
+const template = {
+  id: "template_1",
+  version: 3,
+  builder: "react_email",
+  builder_version: "1.3.8",
+  design_json: {},
+  html_content: "<p>Hello</p>",
+  text_content: "Hello",
+  default_subject: "Hello",
+  default_preheader: null,
+  category: "transactional",
+  tenant_id: "tenant_1",
+  name: "Hello",
+  description: null,
+  html_exported_at: null,
+  text_exported_at: null,
+  editor_metadata: {},
+  legacy_unlayer_project_id: null,
+  is_active: true,
+  is_system: false,
+  created_at: "2026-07-01T00:00:00Z",
+  updated_at: "2026-07-01T00:00:00Z",
+  created_by: null,
+};
+
+const templateVersion = {
+  id: "version_3",
+  version: 3,
+  template_id: template.id,
+  tenant_id: template.tenant_id,
+  builder: template.builder,
+  builder_version: template.builder_version,
+  design_json: {},
+  html_content: template.html_content,
+  text_content: template.text_content,
+  subject: template.default_subject,
+  preheader: null,
+  editor_metadata: {},
+  created_at: template.created_at,
+  created_by: null,
+};
 
 vi.mock("@asym/email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/email")>();
 
   return {
     ...actual,
-    RESEND_ERROR_CODES: {
-      UNAUTHORIZED: "unauthorized",
-      FORBIDDEN: "forbidden",
-      RATE_LIMITED: "rate_limited",
-      CONFLICT: "conflict",
-      INVALID_EMAIL: "invalid_email",
-      VALIDATION_ERROR: "validation_error",
-      INVALID_API_KEY: "invalid_api_key",
-      DOMAIN_NOT_AUTHENTICATED: "domain_not_authenticated",
-      DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED:
-        "default_from_email_domain_not_verified",
-      SENDER_NOT_VERIFIED: "sender_not_verified",
-      SERVER_ERROR: "server_error",
-    },
     sendEmail: sendEmailMock,
     validateResendApiKey: validateResendApiKeyMock,
-    getFirstBlockingDeliverabilityWarning:
-      getFirstBlockingDeliverabilityWarningMock,
-    toTestSendBlockingErrorCode: toTestSendBlockingErrorCodeMock,
   };
 });
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("../../../../../packages/api/src/email/crypto", () => ({
-  decryptResendApiKey: decryptResendApiKeyMock,
-}));
-
-vi.mock("../../../../../packages/api/src/email/template-store", () => ({
-  requireEmailTemplate: vi.fn(async () => ({
-    id: "template_1",
-    version: 3,
-    builder: "react_email",
-    builder_version: "1.3.8",
-    design_json: {},
-    html_content: "<p>Hello</p>",
-    text_content: "Hello",
-    default_subject: "Hello",
-    default_preheader: null,
-    category: "transactional",
-  })),
-  listEmailTemplateVersions: vi.fn(async () => [
-    { id: "version_3", version: 3 },
-  ]),
-}));
 
 const RECIPIENT_KEY = "recipient@example.com";
 
@@ -208,7 +139,7 @@ function consentTables() {
     ...fields,
   });
 
-  return strictTableClient<TableRow>({
+  return strictReadFetch({
     tenant_email_settings: [
       { id: "saved-settings", tenant_id: "tenant_1" },
       { id: "other-settings", tenant_id: "tenant_2" },
@@ -264,15 +195,121 @@ describe("api/email/templates/test-send", () => {
       assignment: { assignmentId: "assignment_1" },
     });
     requireRoleMock.mockReturnValue(undefined);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-mail");
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-template-encryption");
+    transport.mockImplementation(async (input, init) => {
+      const call = new Request(input, init);
+      const url = new URL(call.url);
+      const { pathname, searchParams } = url;
+
+      if (
+        url.origin === "http://127.0.0.1:54321" &&
+        call.headers.get("authorization") === "Bearer fixture-mail"
+      ) {
+        if (
+          call.method === "GET" &&
+          pathname === "/rest/v1/email_suppressions" &&
+          searchParams.get("tenant_id") === "eq.tenant_1" &&
+          searchParams.has("email")
+        ) {
+          return Response.json(consentState.suppressions);
+        }
+
+        if (
+          call.method === "GET" &&
+          [
+            "/rest/v1/donors",
+            "/rest/v1/account_links",
+            "/rest/v1/tenant_email_settings",
+          ].includes(pathname)
+        ) {
+          return await consentTables()(input, init);
+        }
+
+        if (call.method === "POST" && pathname === "/rest/v1/email_send_logs") {
+          await insertMock(await call.json());
+
+          return new Response(null, { status: 201 });
+        }
+
+        if (
+          call.method === "POST" &&
+          pathname.startsWith("/rest/v1/rpc/") &&
+          !url.search
+        ) {
+          const args = z.record(z.string(), z.json()).parse(await call.json());
+
+          const result = await rpc(
+            pathname.slice("/rest/v1/rpc/".length),
+            args,
+          );
+
+          if (
+            !result ||
+            (result.error?.code === "42883" &&
+              pathname !== "/rest/v1/rpc/record_mail_suppression_audit")
+          ) {
+            throw new Error(`Unexpected mail RPC ${url}`);
+          }
+
+          return Response.json(result.error ?? result.data, {
+            status: result.error === null ? 200 : 400,
+          });
+        }
+
+        throw new Error(`Unexpected mail operation ${url}`);
+      }
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        call.headers.get("authorization") !== "Bearer fixture" ||
+        call.headers.get("x-asym-tenant") !== "tenant_1" ||
+        call.headers.get("x-asym-assignment") !== "assignment_1"
+      ) {
+        throw new Error(`Unexpected template client ${url}`);
+      }
+
+      if (
+        call.method === "POST" &&
+        pathname === "/rest/v1/rpc/organization_website_host" &&
+        !url.search
+      ) {
+        return Response.json(
+          websiteHostState.host ? [{ host: websiteHostState.host }] : [],
+        );
+      }
+
+      if (
+        call.method === "GET" &&
+        searchParams.get("tenant_id") === "eq.tenant_1"
+      ) {
+        if (
+          pathname === "/rest/v1/email_templates" &&
+          searchParams.get("id") === "eq.template_1"
+        ) {
+          return Response.json([template]);
+        }
+
+        if (
+          pathname === "/rest/v1/email_template_versions" &&
+          searchParams.get("template_id") === "eq.template_1"
+        ) {
+          return Response.json([templateVersion]);
+        }
+      }
+
+      throw new Error(`Unexpected template request ${call.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", transport);
     testSenderMock.mockResolvedValue({
       id: "saved-settings",
       is_connected: true,
-      resend_api_key_encrypted: "encrypted",
+      resend_api_key_encrypted: encryptResendApiKey("re_stored_key"),
       default_from_email: "from@example.com",
       default_from_name: "From Team",
       reply_to_email: "reply@example.com",
     });
-    decryptResendApiKeyMock.mockReturnValue("re_stored_key");
+
     validateResendApiKeyMock.mockResolvedValue({
       valid: true,
       warnings: [],
@@ -292,18 +329,6 @@ describe("api/email/templates/test-send", () => {
             error: { code: "42883", message: name },
           }),
     );
-    getAdminClientMock.mockReturnValue({
-      client: {
-        from: (table: string) =>
-          table === "donors" ||
-          table === "account_links" ||
-          table === "tenant_email_settings"
-            ? consentTables().from(table)
-            : fromMock(table),
-        rpc,
-      },
-      error: null,
-    });
   });
 
   it("sends the current edited template content through Resend (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
@@ -590,4 +615,20 @@ describe("api/email/templates/test-send", () => {
       expect(sent.text).not.toContain("spoofed.example.com");
     },
   );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      if (result.value instanceof Error) {
+        throw result.value;
+      }
+
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

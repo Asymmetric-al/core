@@ -248,10 +248,12 @@ describe("feed preferences route", () => {
     const getResponse = await GET(createGetRequest());
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(getResponse);
     expect(getResponse.status).toBe(401);
     await expect(getResponse.json()).resolves.toEqual({
       error: "Unauthorized",
     });
+    assert.isDefined(postResponse);
     expect(postResponse.status).toBe(401);
     await expect(postResponse.json()).resolves.toEqual({
       error: "Unauthorized",
@@ -270,6 +272,7 @@ describe("feed preferences route", () => {
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
     for (const response of [getResponse, postResponse]) {
+      assert.isDefined(response);
       expect(response.status).toBe(401);
       await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
     }
@@ -299,6 +302,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     expect(from).not.toHaveBeenCalledWith("profiles");
     expect(from).not.toHaveBeenCalledWith("account_links");
@@ -352,7 +356,9 @@ describe("feed preferences route", () => {
     const getResponse = await GET(getRequest);
     const postResponse = await POST(postRequest);
 
+    assert.isDefined(getResponse);
     expect(getResponse.status).toBe(200);
+    assert.isDefined(postResponse);
     expect(postResponse.status).toBe(200);
     expect(
       getAuthContextMock.mock.calls.map(([request]: unknown[]) => request),
@@ -404,8 +410,10 @@ describe("feed preferences route", () => {
       const getResponse = await GET(createGetRequest());
       const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+      assert.isDefined(getResponse);
       expect(getResponse.status).toBe(200);
       await expect(getResponse.json()).resolves.toEqual(DEFAULT_RESPONSE);
+      assert.isDefined(postResponse);
       expect(postResponse.status).toBe(404);
       await expect(postResponse.json()).resolves.toEqual({
         error: "Donor not found",
@@ -425,6 +433,7 @@ describe("feed preferences route", () => {
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
     for (const response of [getResponse, postResponse]) {
+      assert.isDefined(response);
       expect(response.status).toBe(409);
       await expect(response.json()).resolves.toEqual({
         error: "Multiple donor records for this account",
@@ -446,10 +455,12 @@ describe("feed preferences route", () => {
       const getResponse = await GET(createGetRequest());
       const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+      assert.isDefined(getResponse);
       expect(getResponse.status).toBe(500);
       await expect(getResponse.json()).resolves.toEqual({
         error: "Failed to fetch preferences",
       });
+      assert.isDefined(postResponse);
       expect(postResponse.status).toBe(500);
       await expect(postResponse.json()).resolves.toEqual({
         error: "Failed to update preferences",
@@ -465,6 +476,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: "Failed to fetch preferences",
@@ -476,6 +488,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(DEFAULT_RESPONSE);
   });
@@ -485,6 +498,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       showOrgPosts: false,
@@ -502,6 +516,7 @@ describe("feed preferences route", () => {
       createJsonRequest({ showOrgPosts: "not-a-boolean" }),
     );
 
+    assert.isDefined(response);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
       error: "Invalid preferences payload",
@@ -533,6 +548,7 @@ describe("feed preferences route", () => {
       }),
     );
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     const updateTime: unknown = expect.any(String);
 
@@ -566,6 +582,7 @@ describe("feed preferences route", () => {
 
     const response = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     const [payload, options] = preferencesQuery.upsert.mock.calls[0] ?? [];
     expect(options).toEqual({ onConflict: "donor_id,tenant_id" });
@@ -588,6 +605,7 @@ describe("feed preferences route", () => {
 
     const response = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(response);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: "Failed to update preferences",

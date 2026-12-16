@@ -55,8 +55,9 @@ describe("Eve model-policy evaluator", () => {
   it("rejects a structurally invalid policy instead of evaluating partial data", () => {
     const evaluation = evaluateEveModelPolicy({
       ...createDefaultEveModelPolicy(),
+      // @ts-expect-error Only platform scope is admitted by the policy schema.
       scope: "tenant",
-    } as unknown as EveModelPolicyDocument);
+    });
 
     expect(evaluation).toEqual(
       expect.objectContaining({

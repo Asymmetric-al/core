@@ -398,9 +398,10 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: SECRET,
+          // @ts-expect-error The host may be null, but an explicit undefined must also fail closed.
           expectedHost,
           fetchImpl,
-        } as never),
+        }),
       ).resolves.toEqual({ ok: false, reason: "invalid" });
       expect(fetchImpl).not.toHaveBeenCalled();
     }

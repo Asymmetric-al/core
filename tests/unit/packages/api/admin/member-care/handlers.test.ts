@@ -1,3 +1,9 @@
+import { callerFetch } from "../organization-funds-fixture";
+import type { Caller } from "../organization-funds-fixture";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -9,7 +15,6 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   hasSession: true,
@@ -29,30 +34,50 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-let actor: AuthContext.AuthContext;
+let actor: Caller;
+let sessionlessCookie: string;
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => actor,
-}));
+const careRpcs = new Set([
+  "create_care_thread_post",
+  "create_care_private_note",
+  "upsert_care_goal",
+  "log_care_activity",
+  "upsert_care_requirement",
+  "set_manual_attention_flag",
+  "member_care_directory_rows",
+]);
 
-const memberFetch: typeof fetch = async (input) => {
-  const { pathname } = postgrestRequestUrl(input);
+const memberFetch = vi.fn<typeof fetch>(async (input, init) => {
+  const url = postgrestRequestUrl(input);
+  const call = new Request(input, init);
 
-  if (pathname.includes("/rpc/")) {
-    const { data, error } = await state.rpcMock();
-
-    return Response.json(error ?? data, {
-      status: error === null ? 200 : 400,
-    });
+  if (
+    call.method === "GET" &&
+    url.origin === "https://example.supabase.co" &&
+    [
+      "/rest/v1/member_care_goals",
+      "/rest/v1/member_care_requirements",
+    ].includes(url.pathname) &&
+    url.searchParams.get("tenant_id") === `eq.${TENANT_ID}`
+  ) {
+    return Response.json([]);
   }
 
-  if (!pathname.startsWith("/rest/v1/member_care_")) {
-    throw new Error(`Unexpected read ${pathname}`);
+  if (
+    call.method !== "POST" ||
+    !url.pathname.startsWith("/rest/v1/rpc/") ||
+    !careRpcs.has(url.pathname.slice("/rest/v1/rpc/".length)) ||
+    url.search
+  ) {
+    throw new Error(`Unexpected care request ${url}`);
   }
 
-  return Response.json([]);
-};
+  const { data, error } = await state.rpcMock();
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+});
+
+const transport = vi.fn<typeof fetch>();
 
 const requestId: unknown = expect.any(String);
 
@@ -63,31 +88,16 @@ const MISSIONARY_ID = "33333333-3333-4333-8333-333333333333";
 const RETURNED_ID = "44444444-4444-4444-8444-444444444444";
 
 function setStaffActor(staffRole: "member_care" | "development" | "finance") {
-  const membership = {
-    tenantId: TENANT_ID,
-    role: "staff" as const,
-    staffRole,
-    isTenantAdmin: staffRole === "development",
-    isActive: true,
-  };
-
   actor = {
-    isAuthenticated: true,
+    tenantId: TENANT_ID,
     userId: USER_ID,
     email: "care@example.test",
-    tenantId: TENANT_ID,
-    role: staffRole === "development" ? "admin" : "staff",
     profileId: USER_ID,
-    memberships: [membership],
-    assignment: {
-      assignmentId: ASSIGNMENT_ID,
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: "staff",
-      staffRole,
-      isTenantAdmin: membership.isTenantAdmin,
-      revision: "2026-11-24T00:00:00Z",
-    },
+    assignmentId: ASSIGNMENT_ID,
+    role: "staff",
+    staffRole,
+    isTenantAdmin: staffRole === "development",
+    revision: "2026-11-24T00:00:00Z",
   };
 }
 
@@ -97,14 +107,16 @@ function makeReq(
   body?: BodyInit,
   contentType: string | null = "application/json",
 ) {
-  const headers: Record<string, string> = {};
+  const headers = new Headers({ "x-asym-role-class": actor.role });
 
   if (state.hasSession) {
-    headers.authorization = "Bearer care-fixture";
+    headers.set("authorization", "Bearer care-fixture");
+  } else {
+    headers.set("cookie", sessionlessCookie);
   }
 
   if (contentType) {
-    headers["content-type"] = contentType;
+    headers.set("content-type", contentType);
   }
 
   return new NextRequest(`http://localhost${path}`, {
@@ -117,7 +129,28 @@ function makeReq(
 describe("Member Care handlers contract, Zod validation, and static 500 error isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("fetch", memberFetch);
+    transport.mockImplementation(async (input, init) => {
+      const call = new Request(input, init);
+      const url = new URL(call.url);
+
+      const read =
+        url.pathname === "/auth/v1/user" ||
+        url.pathname === "/rest/v1/profiles";
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        call.method !== (read ? "GET" : "POST")
+      ) {
+        throw new Error(`Unexpected care destination ${url}`);
+      }
+
+      return await callerFetch(
+        actor,
+        (_url, req) => memberFetch(req),
+        "care-fixture",
+      )(call);
+    });
+    vi.stubGlobal("fetch", transport);
     state.adminCalls = 0;
     state.hasSession = true;
     setStaffActor("member_care");
@@ -129,6 +162,22 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    for (const result of [
+      ...transport.mock.settledResults,
+      ...memberFetch.mock.settledResults,
+    ]) {
+      if (result.type !== "fulfilled") {
+        if (result.value instanceof Error) {
+          throw result.value;
+        }
+
+        throw new Error("Unexpected member care request", {
+          cause: result.value,
+        });
+      }
+    }
   });
 
   it("contains zero use cache directives in reads/member-care.ts", () => {
@@ -221,6 +270,26 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
     setStaffActor("member_care");
     state.hasSession = false;
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
+    vi.stubEnv("ASYM_E2E_AUTH_SURFACE", "admin");
+
+    const cookie = await createE2EAuthCookieValue({
+      userId: USER_ID,
+      profileId: USER_ID,
+      tenantId: TENANT_ID,
+      role: "staff",
+      memberships: [
+        {
+          id: ASSIGNMENT_ID,
+          tenantId: TENANT_ID,
+          role: "staff",
+          staffRole: "member_care",
+          isTenantAdmin: false,
+        },
+      ],
+    });
+
+    sessionlessCookie = `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`;
 
     const sessionlessResponses = await Promise.all([
       routes[0].GET(makeReq("/api/admin/member-care/dashboard", "GET")),
@@ -441,23 +510,23 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
   it("rejects donor caller with 403", async () => {
     const memberships = membershipsForRole("donor", TENANT_ID);
+
+    const donor = memberships[0];
+
+    if (!donor) {
+      throw new Error("Missing donor membership");
+    }
+
     actor = {
-      isAuthenticated: true,
       userId: USER_ID,
-      email: "donor@example.test",
       tenantId: TENANT_ID,
-      role: "donor",
       profileId: USER_ID,
-      memberships,
-      assignment: {
-        assignmentId: ASSIGNMENT_ID,
-        userId: USER_ID,
-        tenantId: TENANT_ID,
-        membershipRole: "donor",
-        staffRole: null,
-        isTenantAdmin: false,
-        revision: "2026-11-24T00:00:00Z",
-      },
+      email: "donor@example.test",
+      assignmentId: ASSIGNMENT_ID,
+      role: donor.role,
+      staffRole: donor.staffRole,
+      isTenantAdmin: donor.isTenantAdmin === true,
+      revision: "2026-11-24T00:00:00Z",
     };
 
     const { GET } =

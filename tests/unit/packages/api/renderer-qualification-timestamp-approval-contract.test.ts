@@ -142,12 +142,14 @@ describe("renderer qualification timestamp and approval contract", () => {
   ])(
     "validates every approval, including a trailing %s",
     (_label, trailing) => {
-      const input = buildFixtureContestInput();
-      input.approvals = [
-        ...input.approvals,
-        trailing as unknown as CharterApproval,
-      ];
+      const fixture = buildFixtureContestInput();
 
+      const input = {
+        ...fixture,
+        approvals: [...fixture.approvals, trailing],
+      };
+
+      // @ts-expect-error The missing-field case omits the required approval statement.
       expect(issues(input).map((entry) => entry.code)).toContain(
         "approval_invalid",
       );
@@ -192,12 +194,12 @@ describe("renderer qualification timestamp and approval contract", () => {
   });
 
   it("fails closed for a malformed nested approval instead of throwing", () => {
-    const input = buildFixtureContestInput();
-    input.approvals = [...input.approvals, null as unknown as CharterApproval];
+    const fixture = buildFixtureContestInput();
+    const input = { ...fixture, approvals: [...fixture.approvals, null] };
+    // @ts-expect-error A null approval is outside the charter contract.
+    const validate = () => validateRendererQualificationCharterInput(input);
 
-    expect(() => issues(input)).not.toThrow();
-    expect(issues(input).map((entry) => entry.code)).toContain(
-      "approval_invalid",
-    );
+    expect(validate).not.toThrow();
+    expect(validate().map((entry) => entry.code)).toContain("approval_invalid");
   });
 });

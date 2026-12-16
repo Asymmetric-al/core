@@ -17,8 +17,12 @@ const DEMO = "00000000-0000-0000-0000-000000000001";
 const F = "0b0e6c3e-7d1a-4b55-9b52-6a3f1d2c4e5f.webp";
 const own = { purpose: "avatars", tenantId: T, userId: U } as const;
 
-const valid = (url: string, expected: Partial<typeof own> = {}) =>
-  isOwnProfileImageUrl(url, { ...own, origin: ORIGIN, ...expected });
+const valid = (
+  url: string,
+  expected: Partial<
+    Omit<Parameters<typeof isOwnProfileImageUrl>[1], "origin">
+  > = {},
+) => isOwnProfileImageUrl(url, { ...own, origin: ORIGIN, ...expected });
 
 afterEach(() => {
   vi.unstubAllEnvs();
