@@ -168,6 +168,17 @@ export function SettingsEditorForm<TDraft>({
     },
     [guardRef],
   );
+  React.useLayoutEffect(() => {
+    const form = formRef.current;
+
+    const unpark = () => {
+      parkedRef.current = false;
+    };
+
+    form?.addEventListener("blur", unpark);
+
+    return () => form?.removeEventListener("blur", unpark);
+  }, []);
   // A disabled submit button drops focus to the sheet, so focus waits on the
   // form while the save runs and then returns to Save. Only focus parked here
   // goes back: Safari also focuses the form when a button in it is clicked.
@@ -194,11 +205,6 @@ export function SettingsEditorForm<TDraft>({
       tabIndex={-1}
       // Each editor validates its own fields and says what to fix.
       noValidate
-      onBlur={(event) => {
-        if (event.target === event.currentTarget) {
-          parkedRef.current = false;
-        }
-      }}
       onSubmit={(event) => {
         event.preventDefault();
 

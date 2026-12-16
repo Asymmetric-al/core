@@ -24,6 +24,10 @@ import {
   SUPPORT_WRITE_HELD,
   useAssignSupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
@@ -874,6 +878,33 @@ const settle = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 describe("Support Hub holds over more than one view", () => {
+  it("watches the replacement query client when the provider changes", () => {
+    function Writer() {
+      useAssignSupportConversation();
+
+      return null;
+    }
+
+    const first = new QueryClient();
+    const next = new QueryClient();
+
+    const { rerender } = render(
+      <QueryClientProvider client={first}>
+        <Writer />
+      </QueryClientProvider>,
+    );
+
+    expect(first.getQueryCache().hasListeners()).toBe(true);
+    expect(next.getQueryCache().hasListeners()).toBe(false);
+
+    rerender(
+      <QueryClientProvider client={next}>
+        <Writer />
+      </QueryClientProvider>,
+    );
+    expect(next.getQueryCache().hasListeners()).toBe(true);
+  });
+
   it("keeps a lost conversation write held until every view of it on screen is read again (red: the list alone released it while the open conversation still showed the old assignee)", async () => {
     const requests = holdByRequest();
     render(

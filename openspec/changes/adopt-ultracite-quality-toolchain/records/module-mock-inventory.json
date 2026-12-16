@@ -5465,7 +5465,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 34,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5475,7 +5475,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 39,
+      "line": 43,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5485,7 +5485,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 44,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5495,7 +5495,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 49,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5505,7 +5505,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 54,
+      "line": 58,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5515,7 +5515,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 59,
+      "line": 63,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5525,7 +5525,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/composer-send-focus.test.tsx",
-      "line": 64,
+      "line": 68,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

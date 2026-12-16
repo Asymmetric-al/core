@@ -638,11 +638,11 @@ test("pinned fund amounts do not run into the next card", async ({ page }) => {
         }
 
         const row = card.getBoundingClientRect().top;
-        const top = item.getBoundingClientRect().top;
-        const first = topByRow.get(row) ?? top;
+        const itemTop = item.getBoundingClientRect().top;
+        const first = topByRow.get(row) ?? itemTop;
         topByRow.set(row, first);
 
-        return Math.abs(top - first) <= 1;
+        return Math.abs(itemTop - first) <= 1;
       });
     });
 
@@ -654,11 +654,16 @@ for (const width of [320, 768, 1024]) {
   test(`pending follow-ups keep shortcuts in place at ${width}px`, async ({
     page,
   }) => {
-    const reply = Promise.withResolvers<void>();
+    let releaseReply: () => void = () => undefined;
+
+    const reply = new Promise<void>((resolve) => {
+      releaseReply = resolve;
+    });
+
     await page.route(
       "**/api/admin/mission-control/needs-attention",
       async (route) => {
-        await reply.promise;
+        await reply;
         await route.fulfill({
           json: {
             groups: followUps.map((group) => ({ ...group, items: [] })),
@@ -681,7 +686,7 @@ for (const width of [320, 768, 1024]) {
       await expect(shortcuts).toBeVisible();
       before = await top(shortcuts);
     } finally {
-      reply.resolve();
+      releaseReply();
     }
 
     const summary = page.getByRole("region", { name: "Needs attention" });
