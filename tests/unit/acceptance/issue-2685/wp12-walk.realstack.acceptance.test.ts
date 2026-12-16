@@ -136,6 +136,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         surface: "donor_account",
         mode: "signed_in",
         cadence: "monthly",
+        anchorDate: new Date().toISOString().slice(0, 10),
         paymentMethod: "card",
         isAnonymous: false,
         coverFees: false,

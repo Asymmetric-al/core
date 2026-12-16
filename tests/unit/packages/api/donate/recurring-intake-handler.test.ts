@@ -35,6 +35,7 @@ function testCheckout() {
     surface: "website",
     mode: "guest",
     cadence: "monthly",
+    anchorDate: "2027-01-31",
     lines: [
       { fundId: randomUUID(), amountCents: 6000 },
       { missionaryId: randomUUID(), amountCents: 4000 },
@@ -135,7 +136,13 @@ it("quotes the fee once for two lines and retrieves only the linked invoice on i
   expect(t.rpc.mock.calls[0]?.[0]).toBe("take_intake_attempt");
   expect(t.rpc.mock.calls[1]).toMatchObject([
     "begin_recurring_gift",
-    { p_actor: null, p_fee: 330, p_cadence: "monthly", p_key: t.body.key },
+    {
+      p_actor: null,
+      p_fee: 330,
+      p_cadence: "monthly",
+      p_key: t.body.key,
+      p_contact: { anchor_date: t.body.anchorDate },
+    },
   ]);
   expect(t.rpc.mock.calls[2]).toEqual(t.rpc.mock.calls[1]);
   expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
@@ -165,18 +172,75 @@ it("anchors signed-in intake and throttling to the same worker and verified sess
     "signed_in_recurring_gift_for_worker",
     {
       p_missionary_id: anchor,
-      p_req: { actor: t.actor, contact: { email: t.actor.email } },
+      p_req: {
+        actor: t.actor,
+        contact: { email: t.actor.email, anchor_date: t.body.anchorDate },
+      },
     },
   ]);
 });
 
-it("never sends again after the subscription is linked", async () => {
+it("returns the database's new UTC date for review without sending the stale checkout", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "22023",
+        message: "schedule_changed",
+        details: "2027-02-01",
+      },
+    });
+
+  const response = await t.submit({}, "give.example.org", true);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    error: "schedule_changed",
+    anchorDate: "2027-02-01",
+  });
+  expect(t.sendOperation).not.toHaveBeenCalled();
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "withholds confirmation for a conflicting schedule (changed before dispatch %s)",
+  async (before) => {
+    const t = testCheckout();
+    const anchor_date = "2027-02-01";
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValueOnce({
+        data: before ? { ...t.first, anchor_date } : t.first,
+        error: null,
+      })
+      .mockResolvedValue({ data: { ...t.linked, anchor_date }, error: null });
+
+    const response = await t.submit();
+    expect(await response.json()).toEqual({ error: "payment_unconfirmed" });
+    expect(t.sendOperation).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+it("replays the exact stored date after midnight without sending a second subscription", async (context) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  context.onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date("2027-02-01T00:05:00Z"));
   const t = testCheckout();
   t.rpc
     .mockReset()
     .mockResolvedValueOnce({ data: { admitted: true }, error: null })
     .mockResolvedValue({ data: t.linked, error: null });
-  expect((await t.submit()).status).toBe(200);
+  const response = await t.submit();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    anchorDate: t.body.anchorDate,
+  });
   expect(t.sendOperation).not.toHaveBeenCalled();
 });
 
@@ -251,6 +315,9 @@ it("stops before intake on a refused attempt", async () => {
 
 it.each([
   { cadence: "weekly" },
+  { anchorDate: undefined },
+  { anchorDate: "2027-02-29" },
+  { anchorDate: "2027-01-31T00:00:00Z" },
   { paymentMethod: "ach" },
   { challengeToken: "" },
   { mode: "signed_in" },

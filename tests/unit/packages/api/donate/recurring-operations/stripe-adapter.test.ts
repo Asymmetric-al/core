@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
   createOneSend,
@@ -9,6 +9,7 @@ const stripe = vi.hoisted(() => ({
   products: { create: vi.fn() },
   customers: { create: vi.fn() },
   subscriptions: { create: vi.fn(), update: vi.fn(), cancel: vi.fn() },
+  subscriptionItems: { list: vi.fn() },
   invoices: { retrieve: vi.fn(), update: vi.fn() },
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
 }));
@@ -38,6 +39,7 @@ const request = {
   idempotencyKey: `rec:${group}:create_subscription`,
   params: {
     group_id: group,
+    anchor_date: "2027-01-31",
     currency: "usd",
     items: [
       { line_id: line, amount_cents: 2000 },
@@ -48,9 +50,11 @@ const request = {
 
 const item = (id: string, lineId: string, amount: number) => ({
   id,
+  subscription: "sub_1",
   metadata: { asym_line: lineId },
   price: {
     id: "price_1",
+    livemode: false,
     unit_amount: amount,
     currency: "usd",
     product: "prod_1",
@@ -61,12 +65,16 @@ const subscription = {
   id: "sub_1",
   livemode: false,
   status: "incomplete",
+  billing_cycle_anchor: Date.parse("2027-01-31T12:00:00Z") / 1000,
   customer: "cus_1",
   latest_invoice: {
     id: "in_1",
     payments: { data: [{ payment: { payment_intent: "pi_1" } }] },
   },
-  items: { data: [item("si_2", fee, 3000), item("si_1", line, 2000)] },
+  items: {
+    has_more: false,
+    data: [item("si_2", fee, 3000), item("si_1", line, 2000)],
+  },
 };
 
 const adapter = createStripeRecurringAdapter({ secretKey: "" });
@@ -88,9 +96,246 @@ const verifiedSetup = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-31T12:00:00Z"));
+  stripe.subscriptionItems.list.mockReset();
   stripe.products.create.mockResolvedValue({ id: "prod_1", livemode: false });
   stripe.customers.create.mockResolvedValue({ id: "cus_1", livemode: false });
   stripe.subscriptions.create.mockResolvedValue(subscription);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("refuses an unsent subscription outside the agreed day, including a retry after no send", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+  expect(await adapter.createSubscription(request)).toEqual({
+    result: "refused",
+    errorCode: "schedule_changed",
+  });
+  expect(stripe.products.create).not.toHaveBeenCalled();
+  expect(stripe.customers.create).not.toHaveBeenCalled();
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+});
+
+it("checks the date again after preparing a customer before the first subscription send", async () => {
+  stripe.customers.create.mockImplementationOnce(async () => {
+    vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+
+    return { id: "cus_1", livemode: false };
+  });
+
+  expect(await adapter.createSubscription(request)).toEqual({
+    result: "refused",
+    errorCode: "schedule_changed",
+  });
+  expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+});
+
+it("can recover yesterday's uncertain create with the identical Stripe key and body", async () => {
+  stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
+  expect(await adapter.createSubscription(request)).toMatchObject({
+    result: "unknown",
+  });
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+
+  const result = await adapter.createSubscription({
+    ...request,
+    params: { ...request.params, recovering: true },
+  });
+
+  expect(result).toMatchObject({
+    result: "succeeded",
+    subscriptionId: "sub_1",
+    latestInvoiceId: "in_1",
+  });
+  expect(stripe.subscriptions.create).toHaveBeenCalledTimes(2);
+  const [first, replay] = stripe.subscriptions.create.mock.calls;
+  expect(replay?.[0]).toEqual(first?.[0]);
+  expect(replay?.[1]).toMatchObject({
+    stripeAccount: "acct_A",
+    idempotencyKey: request.idempotencyKey,
+  });
+});
+
+it.each([false, true])(
+  "withholds the first invoice if Stripe anchored on the next day (recovering %s)",
+  async (recovering) => {
+    stripe.subscriptions.create.mockResolvedValueOnce({
+      ...subscription,
+      billing_cycle_anchor: Date.parse("2027-02-01T00:00:00Z") / 1000,
+    });
+    expect(
+      await adapter.createSubscription({
+        ...request,
+        params: { ...request.params, recovering },
+      }),
+    ).toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
+    expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+  },
+);
+
+function manyItems(count: number) {
+  const items = Array.from({ length: count }, (_, index) => ({
+    line_id: `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`,
+    amount_cents: 2000,
+  }));
+
+  const rows = items.map((entry, index) =>
+    item(`si_${index}`, entry.line_id, entry.amount_cents),
+  );
+
+  const sub = {
+    ...subscription,
+    items: { data: rows.slice(0, 10), has_more: true },
+  };
+
+  return {
+    params: { ...request.params, items },
+    rows,
+    sub,
+  };
+}
+
+it.each([11, 20])(
+  "recovers %i identical prices from complete, reordered subscription item pages",
+  async (count) => {
+    const { params, rows, sub } = manyItems(count);
+    const listed = rows.toReversed();
+    stripe.subscriptions.create.mockResolvedValueOnce(sub);
+    stripe.subscriptionItems.list
+      .mockResolvedValueOnce({ data: listed.slice(0, 10), has_more: true })
+      .mockResolvedValueOnce({ data: listed.slice(10), has_more: false });
+    const result = await adapter.createSubscription({ ...request, params });
+
+    expect(result).toMatchObject({
+      result: "succeeded",
+      paymentIntentId: "pi_1",
+      items: params.items.map(({ line_id }, index) => ({
+        lineId: line_id,
+        itemId: `si_${index}`,
+        priceId: "price_1",
+      })),
+    });
+    expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+    expect(stripe.subscriptionItems.list).toHaveBeenCalledTimes(2);
+    expect(stripe.subscriptionItems.list).toHaveBeenNthCalledWith(
+      1,
+      { subscription: "sub_1", limit: 20 },
+      options,
+    );
+    expect(stripe.subscriptionItems.list).toHaveBeenNthCalledWith(
+      2,
+      { subscription: "sub_1", limit: 20, starting_after: listed[9]!.id },
+      options,
+    );
+
+    for (const [, opts] of stripe.subscriptionItems.list.mock.calls) {
+      expect(opts).not.toHaveProperty("idempotencyKey");
+    }
+  },
+);
+
+it("verifies the changed item outside the embedded page by its frozen item ID", async () => {
+  const { params, rows, sub } = manyItems(11);
+  stripe.subscriptions.update.mockResolvedValueOnce(sub);
+  stripe.subscriptionItems.list.mockResolvedValueOnce({
+    data: rows.toReversed(),
+    has_more: false,
+  });
+  const last = params.items[10]!;
+
+  const result = await adapter.updateItemAmount({
+    ...request,
+    params: {
+      sub_id: sub.id,
+      currency: "usd",
+      recurring_product_id: "prod_1",
+      items: [{ ...last, item_id: "si_10" }],
+    },
+  });
+
+  expect(result).toMatchObject({
+    result: "succeeded",
+    items: [{ lineId: last.line_id, itemId: "si_10" }],
+  });
+  expect(stripe.subscriptions.update).toHaveBeenCalledOnce();
+  expect(stripe.subscriptionItems.list).toHaveBeenCalledExactlyOnceWith(
+    { subscription: "sub_1", limit: 20 },
+    options,
+  );
+});
+
+it("stops reading pages at the original deadline and keeps a sent create uncertain", async () => {
+  const { params, rows, sub } = manyItems(11);
+  let budget = 5000;
+  stripe.subscriptions.create.mockImplementationOnce(async () => {
+    budget = 85;
+
+    return sub;
+  });
+  stripe.subscriptionItems.list.mockImplementationOnce(async () => {
+    budget = 0;
+
+    return { data: rows.slice(0, 10), has_more: true };
+  });
+  expect(
+    await adapter.createSubscription({
+      ...request,
+      params,
+      remainingMs: () => budget,
+    }),
+  ).toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
+  expect(stripe.subscriptionItems.list).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ timeout: 85 }),
+  );
+});
+
+it("withholds confirmation for incomplete, ambiguous, mispriced or foreign item evidence", async () => {
+  const { params, rows, sub } = manyItems(11);
+  const last = rows[10]!;
+  const first = rows.slice(0, 10);
+
+  const invalid = [
+    first,
+    [...first, { ...last, metadata: {} }],
+    [...first, { ...last, metadata: first[0]!.metadata }],
+    [...first, { ...last, id: first[0]!.id }],
+    [...first, { ...last, subscription: "sub_other" }],
+    [...first, { ...last, price: { ...last.price, livemode: true } }],
+    [...first, { ...last, price: { ...last.price, unit_amount: 1000 } }],
+  ];
+
+  for (const data of invalid) {
+    stripe.subscriptions.create.mockResolvedValueOnce(sub);
+    stripe.subscriptionItems.list.mockResolvedValueOnce({
+      data,
+      has_more: false,
+    });
+    expect(await adapter.createSubscription({ ...request, params })).toEqual({
+      result: "unknown",
+      errorCode: "stripe_unconfirmed",
+    });
+  }
+
+  expect(stripe.subscriptionItems.list).toHaveBeenCalledTimes(invalid.length);
+});
+
+it("does not chase pages past the approved twenty-line limit", async () => {
+  const { params, rows, sub } = manyItems(20);
+  stripe.subscriptions.create.mockResolvedValueOnce(sub);
+  stripe.subscriptionItems.list.mockResolvedValueOnce({
+    data: rows,
+    has_more: true,
+  });
+  expect(
+    await adapter.createSubscription({ ...request, params }),
+  ).toMatchObject({
+    result: "unknown",
+  });
+  expect(stripe.subscriptionItems.list).toHaveBeenCalledOnce();
 });
 
 it("refuses a second transport send even if the first response was lost", async () => {

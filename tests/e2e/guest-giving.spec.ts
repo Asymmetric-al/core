@@ -1306,7 +1306,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           carried,
         );
         const monthly = page.getByRole("checkbox", { name: "Give monthly" });
+
+        const anonymous = page.getByRole("checkbox", {
+          name: "Give anonymously to the missionary and the public",
+        });
+
         await expect(monthly).toBeChecked();
+        await anonymous.check();
         await expect(
           page.getByText(/^By giving monthly, you authorize/),
         ).toBeVisible();
@@ -1316,6 +1322,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         expect(posts).toHaveLength(0);
         await monthly.click();
         await expect(monthly).not.toBeChecked();
+        await expect(anonymous).toBeChecked();
         await expect(
           page.getByText(/^By giving monthly, you authorize/),
         ).toHaveCount(0);

@@ -58,7 +58,9 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       const { A, B, siteA, workerA } = await world(db);
       const key = randomUUID();
 
-      const begin = (worker = workerA, cents = 2000) =>
+      const today = new Date().toISOString().slice(0, 10);
+
+      const begin = (worker = workerA, cents = 2000, anchorDate = today) =>
         service(
           recurringCommand(
             siteA.host,
@@ -67,6 +69,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
               surface: "website",
               mode: "guest",
               cadence: "monthly",
+              anchorDate,
               paymentMethod: "card",
               isAnonymous: false,
               coverFees: true,
@@ -82,18 +85,51 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
           ),
         );
 
+      for (const date of ["2000-01-31", "2099-01-31"]) {
+        expect(await begin(workerA, 2000, date)).toMatchObject({
+          code: "22023",
+          message: "schedule_changed",
+        });
+      }
+
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.recurring_provider_ops WHERE tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows,
+      ).toHaveLength(0);
       expect(await begin(B.fund)).toMatchObject({ code: "22023" });
       const first = await begin();
       expect(first).toMatchObject({
         ok: true,
         rows: [
-          { r: { outcome: "created", amount_cents: 5180, status: "pending" } },
+          {
+            r: {
+              outcome: "created",
+              amount_cents: 5180,
+              status: "pending",
+              anchor_date: today,
+            },
+          },
         ],
       });
       const replay = await begin();
       expect(replay).toMatchObject({
         ok: true,
-        rows: [{ r: { outcome: "replayed", first_invoice_paid: false } }],
+        rows: [
+          {
+            r: {
+              outcome: "replayed",
+              first_invoice_paid: false,
+              anchor_date: today,
+            },
+          },
+        ],
+      });
+      expect(await begin(workerA, 2000, "2000-01-31")).toMatchObject({
+        code: "23505",
       });
       expect(await begin(workerA, 2100)).toMatchObject({ code: "23505" });
 
@@ -130,7 +166,10 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       const { A, B, workerA } = await world(db);
       const key = randomUUID();
 
-      const begin = (who: Awaited<ReturnType<typeof giver>>) =>
+      const begin = (
+        who: Awaited<ReturnType<typeof giver>>,
+        anchorDate = new Date().toISOString().slice(0, 10),
+      ) =>
         service(
           recurringCommand(
             CORE_DONOR_NAME,
@@ -139,6 +178,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
               surface: "donor_account",
               mode: "signed_in",
               cadence: "monthly",
+              anchorDate,
               paymentMethod: "card",
               isAnonymous: false,
               coverFees: false,
@@ -158,6 +198,10 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
         code: "42501",
       });
       const who = await giver(db, [A]);
+      expect(await begin(who, "2000-01-31")).toMatchObject({
+        code: "22023",
+        message: "schedule_changed",
+      });
       expect(await begin(who)).toMatchObject({ ok: true });
       expect(await begin(who)).toMatchObject({ ok: true });
       expect(await begin(await giver(db, [A]))).toMatchObject({ ok: true });

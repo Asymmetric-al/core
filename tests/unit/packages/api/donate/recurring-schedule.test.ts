@@ -5,6 +5,22 @@ import { previewMonthlySchedule } from "@asym/api/donate/recurring-schedule";
 describe("monthly giving in the organization's giving time zone", () => {
   it.each([
     [
+      "UTC",
+      "0000-01-31T12:00:00Z",
+      "0000-01-31",
+      "0000-02-29",
+      "0000-03-31",
+      "0000-04-30",
+    ],
+    [
+      "UTC",
+      "0099-01-31T12:00:00Z",
+      "0099-01-31",
+      "0099-02-28",
+      "0099-03-31",
+      "0099-04-30",
+    ],
+    [
       "America/Los_Angeles",
       "2027-02-01T07:59:59Z",
       "2027-01-31",
