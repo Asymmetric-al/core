@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import type * as FileSystem from "node:fs";
 import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
 import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+
+type Binding = {
+  owner: string;
+  profile: string;
+  provider: string;
+  profileDigest: string;
+};
 
 const state = vi.hoisted(() => ({
   config: {
@@ -40,13 +48,21 @@ const state = vi.hoisted(() => ({
         },
       },
     },
-  },
-  read: vi.fn(),
-  verify: vi.fn(),
-  observe: vi.fn(),
-  storage: vi.fn(),
+  } satisfies EligibilityInput,
+  read: vi.fn<(...args: unknown[]) => Binding>(),
+  verify: vi.fn<(...args: unknown[]) => Promise<Binding>>(),
+  observe: vi.fn<
+    (...args: unknown[]) => Promise<{
+      scopeRevision: string;
+      scopeDocumentRevision: number;
+      capacity: number;
+      input: EligibilityInput;
+    }>
+  >(),
+  storage:
+    vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; code: string }>>(),
   put: vi.fn(),
-  write: vi.fn(),
+  write: vi.fn<(...args: unknown[]) => void>(),
 }));
 
 vi.mock("node:fs", async (original) => ({

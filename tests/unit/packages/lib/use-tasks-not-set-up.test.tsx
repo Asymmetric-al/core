@@ -6,11 +6,30 @@ import { afterEach, assert, expect, test, vi } from "vitest";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
-  useAuth: () => ({ profile: { id: "missionary-test" } }),
-}));
+function stubTaskRequests(
+  tasks: (input: string, init?: RequestInit) => Promise<Response>,
+) {
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (input === "/api/auth/session?profile=1") {
+      return Promise.resolve(
+        Response.json({
+          user: { id: "user-test", email: null },
+          profile: {
+            id: "missionary-test",
+            user_id: "user-test",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+          },
+        }),
+      );
+    }
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+    return tasks(input, init);
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -32,8 +51,7 @@ const TASK: Task = {
 
 test("a task change or removal that meets the not-set-up answer turns the page to the notice, with no toast (WP7 1d, issue 2835 item 2; red: the 409's text toasted and the page stays)", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubGlobal(
-    "fetch",
+  stubTaskRequests(
     vi.fn(async (_url: string, init?: RequestInit) =>
       (init?.method ?? "GET") === "GET"
         ? Response.json({ tasks: [TASK] })
@@ -57,14 +75,15 @@ test("a task change or removal that meets the not-set-up answer turns the page t
     (view: ReturnType<typeof useTasks>) =>
       view.moveTask(TASK.id, "in_progress", 0),
   ]) {
-    vi.mocked(toast.error).mockClear();
+    const toastError = vi.spyOn(toast, "error");
+    toastError.mockClear();
     const { result, unmount } = renderHook(() => useTasks());
     await waitFor(() => expect(result.current.tasks).toHaveLength(1));
     await act(async () => {
       await change(result.current);
     });
     expect(result.current.notSetUp).toBe(true);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
     unmount();
   }
 });
@@ -82,8 +101,7 @@ const NOT_SET_UP = () =>
 test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const pending: (() => void)[] = [];
-  vi.stubGlobal(
-    "fetch",
+  stubTaskRequests(
     vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((resolve) => {
@@ -115,8 +133,7 @@ test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not 
 test("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself when the window is focused, and comes back in the same mount once the record is repaired", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let repaired = false;
-  vi.stubGlobal(
-    "fetch",
+  stubTaskRequests(
     vi.fn(async () =>
       repaired ? Response.json({ tasks: [TASK] }) : NOT_SET_UP(),
     ),
@@ -137,16 +154,15 @@ test("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself
 test("WP7 1e fix round F3: a poll that fails for another reason keeps the notice; only a read that succeeds clears it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let answer: "refused" | "failed" | "ok" = "refused";
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () =>
-      answer === "refused"
-        ? NOT_SET_UP()
-        : answer === "failed"
-          ? Response.json({ error: "unavailable" }, { status: 500 })
-          : Response.json({ tasks: [TASK] }),
-    ),
-  );
+  stubTaskRequests(async () => {
+    if (answer === "refused") {
+      return NOT_SET_UP();
+    }
+
+    return answer === "failed"
+      ? Response.json({ error: "unavailable" }, { status: 500 })
+      : Response.json({ tasks: [TASK] });
+  });
   const { result } = renderHook(() => useTasks());
   await waitFor(() => expect(result.current.notSetUp).toBe(true));
   answer = "failed";
@@ -171,7 +187,7 @@ test("WP7 1e fix round F3: a poll that fails for another reason keeps the notice
 test("WP7 1e fix round F6: a tasks list told not to ask again does not ask while its notice shows", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const fetch = vi.fn(async () => NOT_SET_UP());
-  vi.stubGlobal("fetch", fetch);
+  stubTaskRequests(fetch);
   const { result } = renderHook(() => useTasks({ askAgain: false }));
   await waitFor(() => expect(result.current.notSetUp).toBe(true));
   const asked = fetch.mock.calls.length;

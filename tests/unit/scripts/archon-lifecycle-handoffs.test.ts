@@ -133,7 +133,7 @@ function activeItem(route: string, head = HEAD): Doc {
     base: "0".repeat(40),
   };
 
-  const plan = planClaim(
+  const plan: { value: WorkItemValue } = planClaim(
     {
       name: "core/issues/12",
       revision: 10,
@@ -163,7 +163,11 @@ const claimed = {
 
 async function settle(
   item: Doc,
-  ledger: Record<string, unknown>,
+  ledger: typeof claimed & {
+    freeze?: unknown;
+    readiness?: unknown;
+    "after-define"?: unknown;
+  },
   nodes: unknown[] = [],
 ) {
   const state = store({
@@ -188,7 +192,7 @@ async function settle(
     }),
   );
 
-  const result = await settleRound({
+  const result: { outcome: string } = await settleRound({
     archon: state.archon,
     issue: 12,
     runId: "run-5",

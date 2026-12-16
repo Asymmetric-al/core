@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import {
   afterEach,
@@ -35,7 +36,10 @@ vi.mock("next/navigation", () => ({
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -46,7 +50,8 @@ vi.mock(
 );
 
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual =
+    await importOriginal<typeof import("@asym/database/document-reload")>();
 
   return {
     ...actual,
@@ -100,12 +105,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     const sent: { url: string; headers: Headers }[] = [];
     window.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
+        const url = input instanceof Request ? input.url : String(input);
 
         sent.push({ url, headers: new Headers(init?.headers) });
 
@@ -187,20 +187,31 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     const navSpy = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
       {
         name: "http://localhost:3000/admin/~finance/crm",
-      } as PerformanceEntry,
+        entryType: "navigation",
+        startTime: 0,
+        duration: 0,
+        toJSON() {
+          return {
+            name: this.name,
+            entryType: this.entryType,
+            startTime: this.startTime,
+            duration: this.duration,
+          };
+        },
+      },
     ]);
 
     try {
       const { TenantDocument, TenantSegmentBoundary, useTenantRouter } =
         await import("../../../packages/auth/tenant-navigation");
 
-      let router: ReturnType<typeof useTenantRouter> | null = null;
+      const probe = createRef<ReturnType<typeof useTenantRouter>>();
 
-      function Probe() {
-        router = useTenantRouter();
+      const Probe = () => {
+        probe.current = useTenantRouter();
 
         return <p>Inside tenant</p>;
-      }
+      };
 
       render(
         <TenantSegmentBoundary>
@@ -220,13 +231,15 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
       expect(screen.getByText("Inside tenant")).toBeTruthy();
       expect(loadMock.reloadDocument).not.toHaveBeenCalled();
 
-      router!.push("/~development/crm");
+      const router = probe.current;
+      assert.isNotNull(router);
+      router.push("/~development/crm");
       expect(loadMock.loadDocument).toHaveBeenCalledWith(
         "/admin/~development/crm",
         { replace: false },
       );
 
-      router!.replace("/login");
+      router.replace("/login");
       expect(loadMock.loadDocument).toHaveBeenCalledWith("/admin/login", {
         replace: true,
       });

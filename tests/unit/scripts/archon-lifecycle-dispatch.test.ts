@@ -37,7 +37,7 @@ const ASSIGNMENT = "a12-0123456789ab";
 const POLICY = "c".repeat(64);
 const RUNNING = { v: 1, intake: "open", mode: "run", mergeHold: false };
 
-function assign(overrides: Record<string, unknown> = {}) {
+function assign() {
   return createAssignment({
     issue: 12,
     assignmentId: ASSIGNMENT,
@@ -49,7 +49,6 @@ function assign(overrides: Record<string, unknown> = {}) {
     reason: "Only eligible issue",
     by: "selector:run-0",
     now: T0,
-    ...overrides,
   });
 }
 
@@ -111,7 +110,7 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
   const refuse = (
     item: Doc,
     code: string,
-    extra: Record<string, unknown> = {},
+    extra: { assignmentId?: string } = {},
   ): ControlPlan =>
     planClaimRefusal(item, {
       runId: "run-4",
@@ -420,7 +419,7 @@ describe("delivery lanes", () => {
 
     const item = waitingAfterRound3();
 
-    const fire = (value: Record<string, unknown>) =>
+    const fire = (value: WorkItem) =>
       fireRound({
         config: { ...config, limits: { admittedIssues: 2 } },
         value,
@@ -504,29 +503,33 @@ describe("delivery lanes", () => {
       source.sourceInstanceId.startsWith("core-factory-deliver"),
     );
 
-    expect(
-      deliver.map((source) => [
-        source.sourceInstanceId,
-        source.config.bindings[0].resource,
-        source.config.bindings[0].capacity,
-        source.config.bindings[0].overlap,
-        source.config.bindings[0].launch.workflowName,
-      ]),
-    ).toEqual([
-      [
-        "core-factory-deliver-1",
-        "core-factory:delivery-1",
-        1,
-        "queue",
-        "core-deliver",
-      ],
-      [
-        "core-factory-deliver-2",
-        "core-factory:delivery-2",
-        1,
-        "queue",
-        "core-deliver",
-      ],
+    expect(deliver).toMatchObject([
+      {
+        sourceInstanceId: "core-factory-deliver-1",
+        config: {
+          bindings: [
+            {
+              resource: "core-factory:delivery-1",
+              capacity: 1,
+              overlap: "queue",
+              launch: { workflowName: "core-deliver" },
+            },
+          ],
+        },
+      },
+      {
+        sourceInstanceId: "core-factory-deliver-2",
+        config: {
+          bindings: [
+            {
+              resource: "core-factory:delivery-2",
+              capacity: 1,
+              overlap: "queue",
+              launch: { workflowName: "core-deliver" },
+            },
+          ],
+        },
+      },
     ]);
     expect(sources.map((source) => source.sourceInstanceId)).toEqual([
       "core-factory-select",

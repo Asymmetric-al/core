@@ -56,15 +56,24 @@ const automationFormPath = fileURLToPath(
 const ISO = "2026-01-01T00:00:00.000Z";
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
 function conversationRow(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Record<string, string | null>
+    | string[]
+  > = {},
+) {
   return {
     id: "conv_1",
     tenantId: "tenant_1",
@@ -181,13 +190,14 @@ describe("Support Hub route-backed collections", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportConversations()).resolves.toEqual([]);
+    const requestSignal: unknown = expect.any(AbortSignal);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/support/conversations",
       expect.objectContaining({
         cache: "no-store",
         credentials: "same-origin",
-        signal: expect.any(AbortSignal),
+        signal: requestSignal,
       }),
     );
     expect(
@@ -228,7 +238,7 @@ describe("Support Hub route-backed collections", () => {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
-          switch (String(input)) {
+          switch (input instanceof Request ? input.url : String(input)) {
             case "/api/admin/support/agents": {
               return jsonResponse({ agents: [agent] });
             }
@@ -243,7 +253,7 @@ describe("Support Hub route-backed collections", () => {
 
             default: {
               throw new Error(
-                `Unexpected collection request: ${String(input)}`,
+                `Unexpected collection request: ${input instanceof Request ? input.url : String(input)}`,
               );
             }
           }
@@ -283,7 +293,7 @@ describe("Support Hub route-backed collections", () => {
 
   it("unwraps named keys for the remaining Support Hub lists", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+      const url = input instanceof Request ? input.url : String(input);
 
       if (url.endsWith("/labels")) {
         return jsonResponse({ labels: [] });
@@ -400,16 +410,18 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
 
+    const expectedContact: unknown = expect.objectContaining({
+      donorId: "donor-1",
+      contactId: null,
+    });
+
     await expect(fetchSupportConversations()).resolves.toEqual([
       valid,
       expect.objectContaining({
         id: "conv_adapter_shaped",
         subject: "(no subject)",
         externalContactEmail: "a@b",
-        contact: expect.objectContaining({
-          donorId: "donor-1",
-          contactId: null,
-        }),
+        contact: expectedContact,
       }),
     ]);
     expect(warn).toHaveBeenCalledWith(
@@ -436,6 +448,7 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
+    const issues: unknown = expect.any(Array);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({
@@ -445,9 +458,9 @@ describe("Support Hub route-backed collections", () => {
         invalidRows: [
           expect.objectContaining({
             rowId: "invalid-tenant",
-            issues: expect.any(Array),
+            issues,
           }),
-          expect.objectContaining({ rowId: null, issues: expect.any(Array) }),
+          expect.objectContaining({ rowId: null, issues }),
         ],
       }),
     );

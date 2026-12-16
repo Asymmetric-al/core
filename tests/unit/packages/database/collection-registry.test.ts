@@ -9,7 +9,7 @@ describe("collection registry", () => {
   it("has no kind for a browser table or local-only collection: the apps read table rows through their own routes (AL-2671 N6 part 3a)", () => {
     const source = readFileSync(
       path.resolve(
-        __dirname,
+        import.meta.dirname,
         "../../../../packages/database/collections/registry.ts",
       ),
       "utf-8",
@@ -36,9 +36,9 @@ describe("collection registry", () => {
   });
 
   it("realtime-syncs no table to the browser (AL-2671 N6 part 3a)", () => {
-    expect(
-      collectionRegistry.filter((entry) => entry.realtime === "enabled"),
-    ).toEqual([]);
+    expect(collectionRegistry.map((entry) => entry.realtime)).not.toContain(
+      "enabled",
+    );
   });
 
   it("marks Support Hub collections as route-backed server-command reads", () => {

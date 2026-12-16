@@ -2,6 +2,9 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { z } from "zod";
+
+import { isObjectValue } from "../../../../packages/auth/guards";
 import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
@@ -27,10 +30,17 @@ describe("installed TanStack DB cohort", () => {
     const physicalRuntimes = consumers.map(dbRuntimeFrom);
     expect(new Set(physicalRuntimes).size).toBe(1);
 
-    const manifest = JSON.parse(readFileSync(databaseManifest, "utf-8"));
+    const manifest = z
+      .object({ dependencies: z.object({ "@tanstack/db": z.string() }) })
+      .parse(JSON.parse(readFileSync(databaseManifest, "utf-8")));
+
     const physicalRuntime = physicalRuntimes[0];
     assert.isDefined(physicalRuntime);
-    const installed = JSON.parse(readFileSync(physicalRuntime, "utf-8"));
+
+    const installed = z
+      .object({ version: z.string() })
+      .parse(JSON.parse(readFileSync(physicalRuntime, "utf-8")));
+
     expect(installed.version).toBe(
       manifest.dependencies["@tanstack/db"].replace(/^\^/, ""),
     );
@@ -61,12 +71,20 @@ describe("installed TanStack DB cohort", () => {
 
     expect(new Set(physicalRuntimes).size).toBe(1);
 
-    const reactQuery = databaseRequire("@tanstack/react-query");
+    const reactQuery: unknown = databaseRequire("@tanstack/react-query");
+
+    if (!isObjectValue(reactQuery) || !("QueryClient" in reactQuery)) {
+      throw new Error("React Query must export QueryClient");
+    }
 
     for (const manifest of consumers) {
-      expect(createRequire(manifest)("@tanstack/query-core").QueryClient).toBe(
-        reactQuery.QueryClient,
-      );
+      const core: unknown = createRequire(manifest)("@tanstack/query-core");
+
+      if (!isObjectValue(core) || !("QueryClient" in core)) {
+        throw new Error("Query Core must export QueryClient");
+      }
+
+      expect(core.QueryClient).toBe(reactQuery.QueryClient);
     }
   });
 });

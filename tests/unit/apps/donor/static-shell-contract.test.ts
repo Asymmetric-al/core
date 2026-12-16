@@ -207,7 +207,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
     // publicRoutes is checked before authentication and returns early, so an
     // entry here would cancel every check above it.
-    const publicRoutes = source.match(/publicRoutes:\s*\[([\s\S]*?)\]/)?.[1];
+    const publicRoutes = /publicRoutes:\s*\[([\s\S]*?)\]/.exec(source)?.[1];
     expect(publicRoutes).toBeTruthy();
     expect(publicRoutes).not.toMatch(/"\/donor-dashboard"/);
   });

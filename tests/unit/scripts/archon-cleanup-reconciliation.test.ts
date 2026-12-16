@@ -455,29 +455,38 @@ test.each([
   },
 );
 
-test.each(["outside", "sibling-prefix", "other-run", "other-file"])(
+test.each<"outside" | "sibling-prefix" | "other-run" | "other-file">([
+  "outside",
+  "sibling-prefix",
+  "other-run",
+  "other-file",
+])(
   "rejects a correctly hashed receipt at an untrusted artifact path: %s",
   async (location) => {
     const { root, trusted, request, content } = artifactFixture();
 
-    const file =
-      location === "outside"
-        ? path.join(root, "cleanup-state.json")
-        : location === "sibling-prefix"
-          ? path.join(
-              `${trusted.artifactsDir}-other`,
-              "round",
-              "cleanup-state.json",
-            )
-          : location === "other-run"
-            ? path.join(
-                root,
-                "artifacts",
-                "run-other-12345678",
-                "round",
-                "cleanup-state.json",
-              )
-            : path.join(trusted.artifactsDir, "round", "other-receipt.json");
+    const paths = {
+      outside: path.join(root, "cleanup-state.json"),
+      "sibling-prefix": path.join(
+        `${trusted.artifactsDir}-other`,
+        "round",
+        "cleanup-state.json",
+      ),
+      "other-run": path.join(
+        root,
+        "artifacts",
+        "run-other-12345678",
+        "round",
+        "cleanup-state.json",
+      ),
+      "other-file": path.join(
+        trusted.artifactsDir,
+        "round",
+        "other-receipt.json",
+      ),
+    };
+
+    const file = paths[location];
 
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, content);

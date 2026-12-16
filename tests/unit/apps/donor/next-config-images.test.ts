@@ -1,35 +1,18 @@
-import { createRequire } from "node:module";
+import loadConfig, { normalizeConfig } from "next/dist/server/config";
+import { hasLocalMatch } from "next/dist/shared/lib/match-local-pattern";
+import { isObject } from "../../helpers/workflow-values";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const require = createRequire(import.meta.url);
-
-const { hasLocalMatch } = require(
-  require.resolve("next/dist/shared/lib/match-local-pattern", {
-    paths: [fileURLToPath(new URL("../../../../apps/donor/", import.meta.url))],
-  }),
-) as {
-  hasLocalMatch: (
-    patterns: { pathname?: string; search?: string }[] | undefined,
-    url: string,
-  ) => boolean;
+const configs = {
+  donor: () => import("../../../../apps/donor/next.config"),
+  admin: () => import("../../../../apps/admin/next.config"),
+  missionary: () => import("../../../../apps/missionary/next.config"),
 };
-
-const nextConfigPath = fileURLToPath(
-  new URL("../../../../apps/donor/next.config.ts", import.meta.url),
-);
 
 describe("apps/donor next.config images", () => {
   it("allows quality 85 for next/image (Next 16+ allowlist)", async () => {
-    const mod = (await import(nextConfigPath)) as {
-      default: {
-        images?: {
-          contentDispositionType?: string;
-          dangerouslyAllowSVG?: boolean;
-          qualities?: number[];
-        };
-      };
-    };
+    const mod = await configs.donor();
 
     const qualities = mod.default.images?.qualities;
     expect(qualities).toBeDefined();
@@ -37,40 +20,34 @@ describe("apps/donor next.config images", () => {
   }, 60_000);
 
   it("keeps SVG optimization disabled and attachments enforced", async () => {
-    const mod = (await import(nextConfigPath)) as {
-      default: {
-        images?: {
-          contentDispositionType?: string;
-          dangerouslyAllowSVG?: boolean;
-        };
-      };
-    };
+    const mod = await configs.donor();
 
     expect(mod.default.images?.dangerouslyAllowSVG).not.toBe(true);
     expect(mod.default.images?.contentDispositionType).toBe("attachment");
   }, 60_000);
 
-  it.each(["donor", "admin", "missionary"])(
+  it.each<keyof typeof configs>(["donor", "admin", "missionary"])(
     "%s permits only bundled local images through the optimizer",
     async (app) => {
       const appDir = fileURLToPath(
         new URL(`../../../../apps/${app}/`, import.meta.url),
       );
 
-      const mod = await import(`${appDir}next.config.ts`);
+      const mod = await configs[app]();
 
-      const loadConfig = require(
-        require.resolve("next/dist/server/config", { paths: [appDir] }),
-      ).default;
-
-      const { normalizeConfig } = require(
-        require.resolve("next/dist/server/config-shared", { paths: [appDir] }),
-      );
-
-      const configured = await normalizeConfig(
+      const configured: unknown = await normalizeConfig(
         "phase-production-server",
         mod.default,
       );
+
+      if (
+        !isObject(configured) ||
+        !("images" in configured) ||
+        !isObject(configured.images) ||
+        !("localPatterns" in configured.images)
+      ) {
+        throw new Error(`Missing local image patterns for ${app}`);
+      }
 
       const config = await loadConfig("phase-production-server", appDir, {
         customConfig: configured,

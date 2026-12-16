@@ -1,3 +1,5 @@
+import { isValidElement } from "react";
+import { isObject, isString } from "../helpers/workflow-values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "../helpers/resolve-async-element";
@@ -20,10 +22,17 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
 };
 
-const state = vi.hoisted(() => ({
-  auth: null as unknown,
+interface ShellState {
+  auth: typeof SIGNED_IN | { isAuthenticated: false; userId: null } | null;
+  allowed: boolean;
+  scope: typeof SCOPE | null;
+  pathname: string;
+}
+
+const state = vi.hoisted((): ShellState => ({
+  auth: null,
   allowed: true,
-  scope: null as unknown,
+  scope: null,
   pathname: "/",
 }));
 
@@ -83,14 +92,12 @@ const SIGNED_IN = {
   role: "staff",
 };
 
-async function redirectOf(run: () => Promise<unknown>): Promise<string> {
+async function redirectOf<T>(run: () => Promise<T>): Promise<string> {
   try {
     await run();
   } catch (error) {
-    const to = (error as { to?: string }).to;
-
-    if (typeof to === "string") {
-      return to;
+    if (isObject(error) && "to" in error && isString(error.to)) {
+      return error.to;
     }
 
     throw error;
@@ -146,11 +153,7 @@ describe("Mission Control's tenant shell", () => {
 function findElement(
   node: unknown,
   type: unknown,
-): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") {
-    return null;
-  }
-
+): ReactElement<{ workspace?: ReactNode }> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
@@ -163,13 +166,15 @@ function findElement(
     return null;
   }
 
-  const element = node as ReactElement<Record<string, unknown>>;
-
-  if (element.type === type) {
-    return element;
+  if (!isValidElement<{ workspace?: ReactNode }>(node)) {
+    return null;
   }
 
-  for (const value of Object.values(element.props ?? {})) {
+  if (node.type === type) {
+    return node;
+  }
+
+  for (const value of Object.values(node.props)) {
     const found = findElement(value, type);
 
     if (found) {
@@ -180,16 +185,14 @@ function findElement(
   return null;
 }
 
-async function missionaryWorkspace(): Promise<{
-  run: () => Promise<ReactElement>;
-}> {
+async function missionaryWorkspace() {
   const { default: RootLayout } =
     await import("../../../apps/missionary/app/layout");
 
   const { MissionaryLayoutShell } =
     await import("../../../apps/missionary/app/_providers/missionary-layout-shell");
 
-  const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
+  const tree = RootLayout({ children: <p>page</p> });
   const shell = findElement(tree, MissionaryLayoutShell);
 
   if (!shell) {
@@ -197,10 +200,18 @@ async function missionaryWorkspace(): Promise<{
   }
 
   return {
-    run: async () =>
-      (await resolveAsyncElement(
-        shell.props.workspace as ReactNode,
-      )) as ReactElement,
+    run: async () => {
+      const rendered = await resolveAsyncElement(shell.props.workspace);
+
+      if (
+        !isValidElement<{ scope?: unknown }>(rendered) ||
+        isString(rendered.type)
+      ) {
+        throw new Error("Expected a workspace component");
+      }
+
+      return { type: rendered.type, props: rendered.props };
+    },
   };
 }
 
@@ -208,9 +219,7 @@ describe("the missionary workspace's gate", () => {
   it("does no auth work on an account screen, and loads a new document if the workspace shows there", async () => {
     state.pathname = "/login";
     const rendered = await (await missionaryWorkspace()).run();
-    expect((rendered.type as { name?: string }).name).toBe(
-      "ReloadAcrossSegment",
-    );
+    expect(rendered.type.name).toBe("ReloadAcrossSegment");
   });
 
   it("sends a signed-out person to sign-in, keeping the page", async () => {
@@ -242,7 +251,7 @@ describe("the missionary workspace's gate", () => {
   it("renders the page in its document scope otherwise", async () => {
     state.pathname = `/${TENANT}/tasks`;
     const rendered = await (await missionaryWorkspace()).run();
-    expect((rendered.type as { name?: string }).name).toBe("TenantDocument");
-    expect((rendered.props as { scope: unknown }).scope).toEqual(SCOPE);
+    expect(rendered.type.name).toBe("TenantDocument");
+    expect(rendered.props.scope).toEqual(SCOPE);
   });
 });

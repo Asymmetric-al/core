@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import claudeSettings from "../../../.claude/settings.json" with { type: "json" };
 import codexHooks from "../../../.codex/hooks.json" with { type: "json" };
@@ -32,6 +33,15 @@ const HOOK = "scripts/agent-hooks/after-edit.mjs";
 const ROOT = path.resolve("/work/core");
 const at = (relative: string) => path.join(ROOT, ...relative.split("/"));
 const always = () => true;
+
+const hookOutput = z.object({
+  hookSpecificOutput: z.object({ additionalContext: z.string() }),
+});
+
+function contextOf(response: { stdout: string }) {
+  return hookOutput.parse(JSON.parse(response.stdout)).hookSpecificOutput
+    .additionalContext;
+}
 
 const created: string[] = [];
 
@@ -288,7 +298,7 @@ describe("edit hook path decisions", () => {
   });
 
   it("compares real paths, so links into or out of the checkout are judged by their target", () => {
-    const links: Record<string, string> = {
+    const links = {
       [path.resolve("/link/core")]: ROOT,
       [at("docs/escape")]: path.resolve("/elsewhere"),
     };
@@ -658,8 +668,7 @@ describe("edit hook runs and time budget", () => {
 
     expect(timedOut.exit).toBe(0);
 
-    const context = JSON.parse(timedOut.stdout).hookSpecificOutput
-      .additionalContext as string;
+    const context = contextOf(timedOut);
 
     expect(context).toMatch(/did not lint packages\/api\/src\/a\.ts, .*e\.ts/);
     expect(context).toMatch(/budget/);
@@ -680,13 +689,8 @@ describe("edit hook runs and time budget", () => {
 
     expect(started).toEqual(["oxfmt"]);
     expect(late.exit).toBe(0);
-    expect(
-      JSON.parse(late.stdout).hookSpecificOutput.additionalContext,
-    ).toMatch(/did not lint .*budget ran out/);
+    expect(contextOf(late)).toMatch(/did not lint .*budget ran out/);
   });
-
-  const contextOf = (response: { stdout: string }) =>
-    JSON.parse(response.stdout).hookSpecificOutput.additionalContext as string;
 
   it.each([
     ["no output", ""],
@@ -1099,8 +1103,7 @@ describe("edit hook process", () => {
     expect(read("packages/api/src/hook-unused.ts")).toBe(unused);
     expect(read("packages/api/src/hook-comment.ts")).toBe(commented);
 
-    const context = JSON.parse(result.stdout).hookSpecificOutput
-      .additionalContext as string;
+    const context = contextOf(result);
 
     expect(context).toMatch(
       /hook-unused\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+2:\d+ \S*no-unused-vars\S* [^\n]*path/,
@@ -1155,10 +1158,7 @@ describe("edit hook process", () => {
 
       expect(result.status, file).toBe(0);
       expect(readFileSync(file, "utf-8"), file).toBe(formatted);
-      expect(
-        JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
-        file,
-      ).toBe(
+      expect(contextOf(result), file).toBe(
         `docs/${path.basename(file)}: reformatted by Oxfmt; re-read it before the next edit.`,
       );
     }
@@ -1208,7 +1208,10 @@ describe("edit hook process", () => {
 // These pin the edit hook's own entries, not the whole files: other settings
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
-  type Entry = { matcher?: string; hooks: Record<string, unknown>[] };
+  type Entry = {
+    matcher?: string;
+    hooks: { command: string; timeout?: number }[];
+  };
 
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>

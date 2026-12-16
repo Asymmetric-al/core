@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   Refusal,
@@ -88,12 +88,15 @@ const ended = (runId = "run-3", status = "cancelled") => ({
   status,
 });
 
-function code(action: () => unknown) {
+function code(action: () => SettlementPlan | ControlPlan) {
   try {
     action();
   } catch (error) {
     if (error instanceof Refusal) {
-      return (error as Refusal & { code: string }).code;
+      const refusalCode: unknown = error.code;
+      assert.isString(refusalCode);
+
+      return refusalCode;
     }
 
     throw error;
@@ -198,8 +201,14 @@ describe("planReconcile", () => {
   describe("the next route follows the progress the interrupted round recorded", () => {
     const interrupted = (
       route: string,
-      before: Record<string, unknown>,
-      during: Record<string, unknown>,
+      before: {
+        head?: string | null;
+        acceptance?: ReturnType<typeof acceptance>;
+      },
+      during: {
+        head?: string | null;
+        acceptance?: ReturnType<typeof acceptance>;
+      },
     ) => {
       const stuck = abandoned(
         route,

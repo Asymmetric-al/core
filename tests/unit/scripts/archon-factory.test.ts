@@ -187,20 +187,24 @@ describe("Archon trusted eligibility", () => {
     },
   );
 
-  it.each(["self", "cycle", "malformed"])(
+  it.each([
+    ["self", "self-dependency"],
+    ["cycle", "cyclic-dependency"],
+    ["malformed", "malformed-dependency"],
+  ])(
     "limits a %s hard dependency blocker to affected work",
-    (shape) => {
+    (scenario, expectedCode) => {
       const first = item("core#1");
       const other = item("core#9");
       first.dependencies = [
         {
           kind: "implementation",
-          targetId: shape === "self" ? first.id : other.id,
+          targetId: scenario === "self" ? first.id : other.id,
           requires: "integrated",
         },
       ];
 
-      if (shape === "cycle") {
+      if (scenario === "cycle") {
         other.dependencies = [
           {
             kind: "implementation",
@@ -210,7 +214,7 @@ describe("Archon trusted eligibility", () => {
         ];
       }
 
-      if (shape === "malformed") {
+      if (scenario === "malformed") {
         other.dependencies = [{ kind: "unknown" } as never];
       }
 
@@ -220,13 +224,7 @@ describe("Archon trusted eligibility", () => {
       ]);
       expect(
         result.blocked[0]?.reasons.some(
-          (reason) =>
-            reason.code ===
-            (shape === "self"
-              ? "self-dependency"
-              : shape === "cycle"
-                ? "cyclic-dependency"
-                : "malformed-dependency"),
+          (reason) => reason.code === expectedCode,
         ),
       ).toBe(true);
     },
@@ -459,7 +457,7 @@ describe("Samson selection validation", () => {
     });
   });
 
-  it.each([0, 99, -1, Infinity, NaN, 1.5])(
+  it.each([0, 99, -1, Number.POSITIVE_INFINITY, Number.NaN, 1.5])(
     "rejects fabricated or invalid aging bonus %s",
     (agingBonus) => {
       const proposal = selection();
@@ -548,7 +546,7 @@ describe("Samson selection validation", () => {
   });
 
   it.each([
-    { nowMs: NaN },
+    { nowMs: Number.NaN },
     { agingIntervalMs: 0 },
     { agingIntervalMs: -1 },
     { maxAgingBonus: Infinity },

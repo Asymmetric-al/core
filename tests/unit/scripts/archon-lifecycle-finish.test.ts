@@ -93,12 +93,15 @@ function control(
   return observed(plan.value, document.revision + 1, document.lease);
 }
 
-function code(action: () => unknown) {
+function code(action: () => SettlementPlan) {
   try {
     action();
   } catch (error) {
     if (error instanceof Refusal) {
-      return (error as Refusal & { code: string }).code;
+      const refusalCode: unknown = error.code;
+      assert.isString(refusalCode);
+
+      return refusalCode;
     }
 
     throw error;

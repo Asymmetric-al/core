@@ -30,7 +30,7 @@ async function load() {
   return await import("../../../../packages/database/own-api");
 }
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -47,7 +47,10 @@ function sentHeaders(call = 0): Headers {
   const mockCall = fetchMock.mock.calls[call];
   assert.isDefined(mockCall);
 
-  return mockCall[1].headers as Headers;
+  const headers = mockCall[1]?.headers;
+  assert.instanceOf(headers, Headers);
+
+  return headers;
 }
 
 describe("ownApiFetch", () => {
@@ -85,7 +88,7 @@ describe("ownApiFetch", () => {
     expect(sentHeaders().get("x-asym-assignment")).toBe(SCOPE.assignmentId);
     const firstCall1 = fetchMock.mock.calls[0];
     assert.isDefined(firstCall1);
-    expect(firstCall1[1].method).toBe("POST");
+    expect(firstCall1[1]?.method).toBe("POST");
   });
 
   it("sends neither header from a document with no scope, and drops a caller's copy", async () => {
@@ -107,7 +110,7 @@ describe("ownApiFetch", () => {
 
     const firstCall2 = fetchMock.mock.calls[0];
     assert.isDefined(firstCall2);
-    expect(firstCall2[1].cache).toBe("no-store");
+    expect(firstCall2[1]?.cache).toBe("no-store");
   });
 
   it.each([
@@ -150,7 +153,7 @@ describe("ownApiDownload", () => {
 
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
+      .mockImplementation(function recordClick(this: HTMLAnchorElement) {
         clicks.push({ href: this.href, download: this.download });
       });
 
@@ -182,7 +185,8 @@ describe("ownApiDownload", () => {
     );
 
     expect(failure).toBeInstanceOf(OwnApiDownloadError);
-    expect((failure as { status: number }).status).toBe(401);
+    assert.instanceOf(failure, OwnApiDownloadError);
+    expect(failure.status).toBe(401);
   });
 
   describe("the file's address (council round 1 on slice B, SB4)", () => {

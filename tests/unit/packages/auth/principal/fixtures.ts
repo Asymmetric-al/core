@@ -1,3 +1,4 @@
+import { STAFF_SUBROLES } from "../../../../../packages/auth/staff-subroles";
 import type {
   ActiveAssignment,
   AssignmentReader,
@@ -18,11 +19,11 @@ let next = 0x1_00;
 
 export function row(
   tenant: string,
-  role: "donor" | "missionary" | "staff",
+  role: ActiveAssignment["membershipRole"],
   staff: string | null = null,
   user = U1,
   isTenantAdmin = false,
-): AssignmentRow {
+): AssignmentRow & { role: ActiveAssignment["membershipRole"] } {
   next += 1;
 
   return {
@@ -37,13 +38,32 @@ export function row(
 }
 
 export function asAssignment(r: AssignmentRow): ActiveAssignment {
+  const membershipRole = r.role;
+
+  if (
+    membershipRole !== "donor" &&
+    membershipRole !== "staff" &&
+    membershipRole !== "missionary"
+  ) {
+    throw new Error("Unknown fixture membership role");
+  }
+
+  const staffRole =
+    r.staff_role === null
+      ? null
+      : STAFF_SUBROLES.find((role) => role === r.staff_role);
+
+  if (staffRole === undefined) {
+    throw new Error("Unknown fixture staff role");
+  }
+
   return {
     assignmentId: r.id,
     userId: r.user_id,
     tenantId: r.tenant_id,
     revision: r.updated_at,
-    membershipRole: r.role as ActiveAssignment["membershipRole"],
-    staffRole: r.staff_role as ActiveAssignment["staffRole"],
+    membershipRole,
+    staffRole,
     isTenantAdmin: r.is_tenant_admin,
   };
 }

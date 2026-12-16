@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -154,7 +155,19 @@ async function throughProxy(
       ? { method, headers: forwarded, body: "{}" }
       : { method, headers: forwarded };
 
-  return route[method](new Request(url, init), {
+  const handle = z
+    .function({
+      input: [
+        z.instanceof(Request),
+        z.object({
+          params: z.promise(z.object({ slug: z.array(z.string()) })),
+        }),
+      ],
+      output: z.promise(z.instanceof(Response)),
+    })
+    .parse(route[method]);
+
+  return await handle(new Request(url, init), {
     params: Promise.resolve({ slug: path.split("/").filter(Boolean) }),
   });
 }

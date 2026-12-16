@@ -11,11 +11,13 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
 
 import {
   archonHomeConfig,
   controlFiles,
 } from "../../../scripts/archon-factory/installation/install-logic.mjs";
+import { isNumber, isString } from "../helpers/workflow-values";
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import {
   isRecord,
@@ -48,7 +50,28 @@ const PORT = 3190;
 const SIGNING_KEY = Buffer.alloc(32, 7);
 const SIGNING_SECRET = `whsec_${SIGNING_KEY.toString("base64")}`;
 
-type Doc = { revision: number; value: unknown; lease: unknown };
+type Lease = {
+  runId: string;
+  live: boolean;
+  nodePath?: string;
+  takenAt?: string;
+};
+
+type Doc = { revision: number; value: unknown; lease: Lease | null };
+
+type Seed = Partial<
+  Record<
+    `core/${string}`,
+    | ReturnType<typeof factoryDoc>
+    | ReturnType<typeof workItem>
+    | ReturnType<typeof scopeDoc>
+    | { v: number; dispositions: Record<string, string> }
+  >
+>;
+
+type StoreOptions = { leases?: Record<string, Lease> };
+
+type Writer = (value: Dict | null) => Dict | null;
 
 type Dict = Record<string, unknown>;
 
@@ -124,10 +147,7 @@ function factoryConfig(root: string) {
   return config;
 }
 
-function fakeArchon(
-  seed: Record<string, unknown> = {},
-  { leases = {} as Record<string, unknown> } = {},
-) {
+function fakeArchon(seed: Seed = {}, { leases = {} }: StoreOptions = {}) {
   const store = new Map<string, Doc>();
 
   for (const [name, value] of Object.entries(seed)) {
@@ -140,7 +160,7 @@ function fakeArchon(
 
   // Each pending interference is another writer landing between our read and
   // our conditional write.
-  const interference: ((value: unknown) => unknown)[] = [];
+  const interference: Writer[] = [];
   let putFailure: Error | null = null;
 
   const archon = {
@@ -156,16 +176,26 @@ function fakeArchon(
           }
         : { name, revision: 0, value: null, lease: null };
     }),
-    list: vi.fn(async (prefix: string, { values = false } = {}) => ({
-      documents: [...store.entries()]
-        .filter(([name]) => name.startsWith(prefix))
-        .map(([name, doc]) => ({
-          name,
-          revision: doc.revision,
-          lease: doc.lease,
-          ...(values ? { value: structuredClone(doc.value) } : {}),
-        })),
-    })),
+    list: vi.fn(
+      async (
+        prefix: string,
+        { values = false }: { values?: boolean } = {},
+      ) => ({
+        documents: [...store.entries()].flatMap(([name, doc]) => {
+          if (!name.startsWith(prefix)) {
+            return [];
+          }
+
+          const metadata = { name, revision: doc.revision, lease: doc.lease };
+
+          return [
+            values
+              ? { ...metadata, value: structuredClone(doc.value) }
+              : metadata,
+          ];
+        }),
+      }),
+    ),
     put: vi.fn(
       async (
         name: string,
@@ -177,7 +207,7 @@ function fakeArchon(
         }
 
         if (
-          typeof ifRevision !== "number" ||
+          !isNumber(ifRevision) ||
           !Number.isSafeInteger(ifRevision) ||
           ifRevision < 0
         ) {
@@ -188,9 +218,11 @@ function fakeArchon(
 
         if (other) {
           const doc = store.get(name);
+          const previous = doc?.value ?? null;
+          assert(previous === null || isRecord(previous));
           store.set(name, {
             revision: (doc?.revision ?? 0) + 1,
-            value: other(structuredClone(doc?.value ?? null)),
+            value: other(structuredClone(previous)),
             lease: doc?.lease ?? null,
           });
         }
@@ -216,19 +248,33 @@ function fakeArchon(
     ),
   };
 
+  const value = (name: string) => {
+    const stored = store.get(name)?.value;
+    assert(stored === undefined || isRecord(stored));
+
+    return stored;
+  };
+
+  const required = (name: string) => {
+    const stored = value(name);
+    assert.isDefined(stored);
+
+    return stored;
+  };
+
   return {
     archon,
     revision: (name: string) => store.get(name)?.revision ?? 0,
-    value: (name: string) => store.get(name)?.value as Dict | undefined,
-    interfere: (...writers: ((value: unknown) => unknown)[]) =>
-      interference.push(...writers),
+    value,
+    required,
+    interfere: (...writers: Writer[]) => interference.push(...writers),
     failPuts: (error: Error) => {
       putFailure = error;
     },
   };
 }
 
-function harness(seed: Record<string, unknown> = {}, options = {}) {
+function harness(seed: Seed = {}, options: StoreOptions = {}) {
   const root = factoryRoot();
   const config = factoryConfig(root);
   mkdirSync(`${root}/credentials`, { recursive: true });
@@ -256,7 +302,10 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
     async (_input: {
       dockerExecutable: string;
       labels: Record<string, string>;
-    }): Promise<Dict> => ({ ok: true, found: [], remaining: [] }),
+    }): Promise<
+      | { ok: boolean; found: string[]; remaining: string[] }
+      | { ok: false; found: []; remaining: null; error: string }
+    > => ({ ok: true, found: [], remaining: [] }),
   );
 
   const verifyIdentity = vi.fn(
@@ -276,13 +325,19 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
 
   // recover-native's readback of the issue's remote branch: by default the
   // branch is not on the remote.
-  const readEffects = vi.fn(async (_input: { value: Dict }): Promise<Dict> => ({
-    ok: true,
-    remoteHead: null,
-  }));
+  const readEffects = vi.fn(
+    async (_input: {
+      value: Dict;
+    }): Promise<
+      { ok: true; remoteHead: string | null } | { ok: false; detail: string }
+    > => ({
+      ok: true,
+      remoteHead: null,
+    }),
+  );
 
-  const run = (argv: string[]) =>
-    runControl(argv, {
+  const run = async (argv: string[]) => {
+    const result: unknown = await runControl(argv, {
       archon: state.archon,
       config,
       fetchImpl,
@@ -291,6 +346,11 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
       readEffects,
       now: () => NOW,
     });
+
+    assert(isRecord(result));
+
+    return result;
+  };
 
   return {
     root,
@@ -302,6 +362,48 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
     readEffects,
     releaseFile,
     run,
+  };
+}
+
+const hex = (character: string) => character.repeat(64);
+
+function workItem(overrides: Dict = {}) {
+  return {
+    v: 1,
+    issue: 12,
+    assignment: {
+      id: "assign-12",
+      owner: "primary",
+      profileDigest: hex("a"),
+      scopeRevision: hex("b"),
+      policyRevision: hex("c"),
+      endState: "PR_READY",
+      assignedAt: EARLIER,
+      assignedBy: "selector",
+      reason: null,
+    },
+    control: "run",
+    controlReason: null,
+    status: "waiting",
+    route: "repair",
+    round: 2,
+    run: null,
+    branch: "factory/12",
+    base: null,
+    head: null,
+    acceptance: null,
+    reviews: null,
+    final: null,
+    pr: null,
+    brief: null,
+    blocker: null,
+    feedbackRounds: 0,
+    repeats: {},
+    areas: [],
+    history: [],
+    requests: [],
+    updatedAt: EARLIER,
+    ...overrides,
   };
 }
 
@@ -402,64 +504,25 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
           return readFileSync(file, "utf-8");
         }
 
-        if (!files.has(file)) {
+        const content = files.get(file);
+
+        if (content === undefined) {
           throw new Error("fixture-file-missing");
         }
 
-        return files.get(file)!;
+        return content;
       },
       ...options,
     });
 
   const binding = await verify();
-  (state.value("core/issues/12")!.assignment as Dict).profileDigest =
-    binding.profileDigest;
+  const { assignment } = state.required("core/issues/12");
+  assert(isRecord(assignment));
+  assignment.profileDigest = binding.profileDigest;
   authStatus.mockClear();
   verifyIdentity.mockImplementation(verify);
 
   return { ...fixture, release, saveRelease, files, auth, authStatus };
-}
-
-const hex = (character: string) => character.repeat(64);
-
-function workItem(overrides: Dict = {}) {
-  return {
-    v: 1,
-    issue: 12,
-    assignment: {
-      id: "assign-12",
-      owner: "primary",
-      profileDigest: hex("a"),
-      scopeRevision: hex("b"),
-      policyRevision: hex("c"),
-      endState: "PR_READY",
-      assignedAt: EARLIER,
-      assignedBy: "selector",
-      reason: null,
-    },
-    control: "run",
-    controlReason: null,
-    status: "waiting",
-    route: "repair",
-    round: 2,
-    run: null,
-    branch: "factory/12",
-    base: null,
-    head: null,
-    acceptance: null,
-    reviews: null,
-    final: null,
-    pr: null,
-    brief: null,
-    blocker: null,
-    feedbackRounds: 0,
-    repeats: {},
-    areas: [],
-    history: [],
-    requests: [],
-    updatedAt: EARLIER,
-    ...overrides,
-  };
 }
 
 function factoryDoc(overrides: Dict = {}) {
@@ -952,7 +1015,7 @@ describe("issue controls", () => {
 
     // The installed release moved to policy d...; the release the assignment
     // was bound under keeps its own record beside it.
-    function moved(seedPredecessor: unknown = undefined) {
+    function moved(seedPredecessor?: unknown) {
       const fixture = harness({ "core/issues/12": blockedItem() });
       const { root, state } = fixture;
       const item = state.value("core/issues/12");
@@ -980,16 +1043,14 @@ describe("issue controls", () => {
         });
         writeFileSync(
           `${root}/releases/${former.slice(0, 16)}/release.json`,
-          typeof predecessor === "string"
-            ? predecessor
-            : JSON.stringify(predecessor),
+          isString(predecessor) ? predecessor : JSON.stringify(predecessor),
         );
       }
 
       return { ...fixture, former, predecessor };
     }
 
-    const adopt = (run: (argv: string[]) => Promise<unknown>) =>
+    const adopt = (run: ReturnType<typeof harness>["run"]) =>
       run(["issue", "12", "adopt-policy", "--request", REQUEST, "--by", "ops"]);
 
     it("proves the retained identity against the previous release's record, then re-binds", async () => {
@@ -1155,8 +1216,9 @@ describe("recovery compatibility proof", () => {
 
       release.policyRevision = hex("d");
       saveRelease();
-      (state.value("core/issues/12")!.assignment as Dict).policyRevision =
-        release.policyRevision;
+      const { assignment } = state.required("core/issues/12");
+      assert(isRecord(assignment));
+      assignment.policyRevision = release.policyRevision;
       const before = structuredClone(state.value("core/issues/12"));
       await expect(
         run(["issue", "12", action, "--request", REQUEST]),
@@ -1179,18 +1241,19 @@ describe("recovery compatibility proof", () => {
       const { run, state, verifyIdentity, fetchImpl } =
         await verifiedRecoveryHarness(overrides);
 
-      const before = structuredClone(state.value("core/issues/12"));
+      const before = structuredClone(state.required("core/issues/12"));
+      assert(isRecord(before.assignment));
       await expect(
         run(["issue", "12", action, "--request", REQUEST]),
       ).resolves.toMatchObject({ ok: true });
       expect(verifyIdentity).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           owner: "primary",
-          expectedDigest: (before!.assignment as Dict).profileDigest,
+          expectedDigest: before.assignment.profileDigest,
         }),
       );
-      expect(state.value("core/issues/12")!.assignment).toEqual(
-        before!.assignment,
+      expect(state.required("core/issues/12").assignment).toEqual(
+        before.assignment,
       );
       expect(fetchImpl).not.toHaveBeenCalled();
     },
@@ -1311,7 +1374,7 @@ describe("recovery compatibility proof", () => {
     state.interfere((value) => {
       writeFileSync(releaseFile, JSON.stringify({ policyRevision: hex("d") }));
 
-      return { ...(value as Dict), controlReason: "other operator" };
+      return { ...value, controlReason: "other operator" };
     });
     await expect(
       run(["issue", "12", "retry", "--request", REQUEST]),
@@ -1337,14 +1400,18 @@ describe("recovery compatibility proof", () => {
       provider: "claude",
       profileDigest: hex("a"),
     });
-    state.interfere((value) => ({
-      ...(value as Dict),
-      assignment: {
-        ...((value as Dict).assignment as Dict),
-        id: "other-assignment",
-        profileDigest: hex("e"),
-      },
-    }));
+    state.interfere((value) => {
+      assert(value && isRecord(value.assignment));
+
+      return {
+        ...value,
+        assignment: {
+          ...value.assignment,
+          id: "other-assignment",
+          profileDigest: hex("e"),
+        },
+      };
+    });
     await expect(
       run(["issue", "12", "retry", "--request", REQUEST]),
     ).resolves.toMatchObject({ ok: false, code: "identity-drift" });
@@ -1420,7 +1487,7 @@ describe("recovery compatibility proof", () => {
         run(["issue", "12", action, "--request", REQUEST]),
       ).resolves.toMatchObject({ ok: true });
       expect(verifyIdentity).not.toHaveBeenCalled();
-      expect(state.value("core/issues/12")!.assignment).toEqual(
+      expect(state.required("core/issues/12").assignment).toEqual(
         workItem().assignment,
       );
     },
@@ -1430,7 +1497,7 @@ describe("recovery compatibility proof", () => {
 describe("conditional writes", () => {
   it("re-reads after a concurrent write and keeps the other writer's change", async () => {
     const { run, state } = harness({ "core/factory": factoryDoc() });
-    state.interfere((value) => ({ ...(value as Dict), mergeHold: true }));
+    state.interfere((value) => ({ ...value, mergeHold: true }));
     await run(["factory", "pause-intake", "--request", REQUEST]);
     expect(state.value("core/factory")).toMatchObject({
       intake: "paused",
@@ -1440,7 +1507,7 @@ describe("conditional writes", () => {
 
   it("succeeds on the fourth attempt after three concurrent writes", async () => {
     const { run, state } = harness({ "core/factory": factoryDoc() });
-    const bump = (value: unknown) => value;
+    const bump: Writer = (value) => value;
     state.interfere(bump, bump, bump);
     await expect(
       run(["factory", "pause-intake", "--request", REQUEST]),
@@ -1449,7 +1516,7 @@ describe("conditional writes", () => {
 
   it("gives up with a conflict result after four contended attempts", async () => {
     const { run, state } = harness({ "core/factory": factoryDoc() });
-    const bump = (value: unknown) => value;
+    const bump: Writer = (value) => value;
     state.interfere(bump, bump, bump, bump);
     await expect(
       run(["factory", "pause-intake", "--request", REQUEST]),
@@ -1462,7 +1529,7 @@ describe("conditional writes", () => {
 
   it("reads the document exactly four times before giving up", async () => {
     const { run, state } = harness({ "core/factory": factoryDoc() });
-    const bump = (value: unknown) => value;
+    const bump: Writer = (value) => value;
     state.interfere(bump, bump, bump, bump, bump);
     await run(["factory", "pause-intake", "--request", REQUEST]);
     expect(state.archon.get).toHaveBeenCalledTimes(4);
@@ -1607,9 +1674,10 @@ describe("scope", () => {
 
     await run(scopeArgs("12"));
     expect(
-      (state.value("core/scope")?.requests as { id: string }[]).map(
-        (item) => item.id,
-      ),
+      z
+        .array(z.object({ id: z.string() }))
+        .parse(state.required("core/scope").requests)
+        .map((item) => item.id),
     ).toEqual([
       ...Array.from(
         { length: 19 },
@@ -1945,7 +2013,7 @@ describe("recover-native", () => {
   ) {
     const calls: string[] = [];
     fixture.fetchImpl.mockImplementation(async (url, init) => {
-      if (String(url).endsWith(`/runs/${RUN_ID}/abandon`)) {
+      if (url.endsWith(`/runs/${RUN_ID}/abandon`)) {
         calls.push(`${init?.method} abandon`);
 
         return new Response("{}", { status: abandon });
@@ -1979,7 +2047,7 @@ describe("recover-native", () => {
 
     const result = await recover(fixture);
 
-    const value = fixture.state.value("core/issues/12") as Dict;
+    const value = fixture.state.required("core/issues/12");
     expect({
       ok: result.ok,
       calls,
@@ -1990,7 +2058,10 @@ describe("recover-native", () => {
       status: value.status,
       route: value.route,
       run: value.run,
-      request: (value.requests as Dict[]).at(-1),
+      request: z
+        .array(z.looseObject({ id: z.string() }))
+        .parse(value.requests)
+        .at(-1),
     }).toEqual({
       ok: true,
       calls: ["status failed", "POST abandon", "status cancelled"],
@@ -2019,7 +2090,7 @@ describe("recover-native", () => {
       calls,
       containers: fixture.removeContainers.mock.calls.length,
       held: Object.hasOwn(
-        fixture.state.value("core/issues/12") as Dict,
+        fixture.state.required("core/issues/12"),
         "nativeFaults",
       ),
     }).toEqual({
@@ -2041,7 +2112,7 @@ describe("recover-native", () => {
       code: result.code,
       calls,
       held: Object.hasOwn(
-        fixture.state.value("core/issues/12") as Dict,
+        fixture.state.required("core/issues/12"),
         "nativeFaults",
       ),
     }).toEqual({
@@ -2100,7 +2171,7 @@ describe("recover-native", () => {
 
     const result = await recover(fixture);
 
-    const value = fixture.state.value("core/issues/12") as Dict;
+    const value = fixture.state.required("core/issues/12");
     expect({
       ok: result.ok,
       code: result.code,
@@ -2144,7 +2215,7 @@ describe("recover-native", () => {
 
     const result = await recover(fixture);
 
-    const value = fixture.state.value("core/issues/12") as Dict;
+    const value = fixture.state.required("core/issues/12");
     expect({
       ok: result.ok,
       calls,
@@ -2172,7 +2243,7 @@ describe("recover-native", () => {
       code: result.code,
       calls,
       held: Object.hasOwn(
-        fixture.state.value("core/issues/12") as Dict,
+        fixture.state.required("core/issues/12"),
         "nativeFaults",
       ),
     }).toEqual({
@@ -2275,11 +2346,15 @@ describe("nativeEffects", () => {
     ]);
     // Only a head that was read and is not recorded is named: the control may
     // then send the issue to the feedback route instead of refusing for good.
-    expect(results.map((result) => result.unrecorded)).toEqual([
-      OTHER,
-      undefined,
-      undefined,
-    ]);
+
+    const heads = results.map((result) => {
+      const head: unknown = result.unrecorded;
+      assert(head === undefined || isString(head));
+
+      return head;
+    });
+
+    expect(heads).toEqual([OTHER, undefined, undefined]);
   });
 });
 
@@ -2590,7 +2665,7 @@ describe("cancel-run", () => {
     });
 
     state.interfere(
-      ...Array.from({ length: 4 }, () => (value: unknown) => value),
+      ...Array.from({ length: 4 }, (): Writer => (value) => value),
     );
     fetchImpl.mockImplementation(async (url) =>
       server(Response.json({ success: true }))(url),
@@ -2696,20 +2771,31 @@ type Delivery = {
   method: string | undefined;
   headers: Record<string, string>;
   rawBody: string;
-  body: Dict;
+  body: { question?: string };
 };
 
 function deliveries(fetchImpl: ReturnType<typeof harness>["fetchImpl"]) {
-  return fetchImpl.mock.calls.map(([url, init]): Delivery => ({
-    url,
-    method: init?.method,
-    headers: init?.headers as Record<string, string>,
-    rawBody: String(init?.body),
-    body: JSON.parse(String(init?.body)),
-  }));
+  return fetchImpl.mock.calls.map(([url, init]): Delivery => {
+    const rawBody = init?.body;
+    assert(isString(rawBody));
+
+    return {
+      url,
+      method: init?.method,
+      headers: z.record(z.string(), z.string()).parse(init?.headers),
+      rawBody,
+      body: z
+        .looseObject({ question: z.string().optional() })
+        .parse(JSON.parse(rawBody)),
+    };
+  });
 }
 
-function accepting(receipt: Dict = { receiptId: "rcpt-0001" }) {
+const acceptedReceipt = { receiptId: "rcpt-0001" };
+
+function accepting(
+  receipt: { receiptId: string } | { id: string } = acceptedReceipt,
+) {
   const context = harness();
   context.fetchImpl.mockImplementation(async () => Response.json(receipt));
 
@@ -2759,7 +2845,10 @@ describe("ask", () => {
   it("signs the delivery with the factory's configured secret", async () => {
     const { run, fetchImpl } = accepting();
     await run(askArgs());
-    const [{ headers, rawBody }] = deliveries(fetchImpl);
+    const delivery = deliveries(fetchImpl)[0];
+    assert.isDefined(delivery);
+
+    const { headers, rawBody } = delivery;
 
     const expected = `v1,${createHmac("sha256", SIGNING_KEY)
       .update(

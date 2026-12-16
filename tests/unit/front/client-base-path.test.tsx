@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { tmpdir } from "node:os";
 import { useContext, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,12 +59,11 @@ vi.mock("next/link", () => ({
   }) => {
     const base = process.env.CORE_APP_BASE_PATH ?? "";
 
-    const resolved =
-      base && href.startsWith("/") && !href.startsWith("//")
-        ? href === "/"
-          ? base
-          : `${base}${href}`
-        : href;
+    let resolved = href;
+
+    if (base && href.startsWith("/") && !href.startsWith("//")) {
+      resolved = href === "/" ? base : `${base}${href}`;
+    }
 
     return (
       <a href={resolved} {...props}>
@@ -71,7 +76,10 @@ vi.mock("next/link", () => ({
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -82,7 +90,8 @@ vi.mock(
 );
 
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual =
+    await importOriginal<typeof import("@asym/database/document-reload")>();
 
   return {
     ...actual,
@@ -200,7 +209,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
       Response.json({ tenant_id: TA, redirectPath: `/${TA}` }),
     );
 
-    global.fetch = fetchSpy as typeof fetch;
+    global.fetch = fetchSpy;
 
     render(
       <InvitationDoorway selector="sel123" surfaceName="Mission Control" />,
@@ -336,20 +345,11 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
       isWebStudioPageAddress("/web-studio/collections/pages/8", here),
     ).toBe(false);
 
-    let adapter: React.ContextType<typeof RouterAdapterContext> | null = null;
+    const { result } = renderHook(() => useContext(RouterAdapterContext), {
+      wrapper: NextRouterAdapter,
+    });
 
-    function Probe() {
-      adapter = useContext(RouterAdapterContext);
-
-      return null;
-    }
-
-    render(
-      <NextRouterAdapter>
-        <Probe />
-      </NextRouterAdapter>,
-    );
-    const { Link, router } = adapter!;
+    const { Link, router } = result.current;
 
     render(<Link href="/admin/web-studio/collections/pages/8">Prefixed</Link>);
     expect(
@@ -449,7 +449,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
-    global.fetch = fetchSpy as typeof fetch;
+    global.fetch = fetchSpy;
 
     await ownApiFetch("/api/missionary/tasks");
     expect(fetchSpy).toHaveBeenCalledWith(

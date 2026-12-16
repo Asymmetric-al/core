@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+
+import { updateInitialEnv } from "@next/env";
 
 import { buildCustomRoute } from "next/dist/lib/build-custom-route";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
@@ -44,10 +47,6 @@ const network = vi.hoisted(() => {
 
   return { reached, fetchSpy };
 });
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 const turboConfig = z.object({
   tasks: z.object({
@@ -159,7 +158,9 @@ function donorRefusal(env: Record<string, string | undefined>) {
   return null;
 }
 
-function envThatRefusesOrigins(values: Record<string, string | undefined>) {
+function envThatRefusesOrigins(
+  values: Record<PropertyKey, string | undefined>,
+) {
   return new Proxy(values, {
     get(target, property) {
       if (
@@ -169,7 +170,7 @@ function envThatRefusesOrigins(values: Record<string, string | undefined>) {
         throw new Error(`read ${property}`);
       }
 
-      return Reflect.get(target, property);
+      return target[property];
     },
   });
 }
@@ -178,10 +179,10 @@ function upstreamsWith(
   variable: (typeof ORIGIN_VARIABLES)[number],
   value: string | undefined,
 ) {
-  const env: Record<string, string | undefined> = { ...ON, ...BOTH_UPSTREAMS };
+  const env = { ...ON, ...BOTH_UPSTREAMS };
 
   if (value === undefined) {
-    delete env[variable];
+    Reflect.deleteProperty(env, variable);
   } else {
     env[variable] = value;
   }
@@ -196,7 +197,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -363,7 +364,9 @@ describe("donor header rules for serving under paths", () => {
           output: z.instanceof(RegExp),
         }),
       })
-      .parse(await import("next/dist/compiled/path-to-regexp"));
+      .parse(
+        createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"),
+      );
 
     const rules = z.array(z.object({ source: z.string() })).parse(
       serveUnderPathsDonorHeaders(sampleRules, {
@@ -607,7 +610,7 @@ function serverRewrite(pathname: string) {
       sensitive: false,
     })(pathname);
 
-    if (params) {
+    if (params !== false) {
       return { rule, params };
     }
   }
@@ -678,6 +681,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
 
+    updateInitialEnv(process.env);
     const adminMod = await import("../../../apps/admin/next.config");
     const missionaryMod = await import("../../../apps/missionary/next.config");
     const donorMod = await import("../../../apps/donor/next.config");
@@ -748,6 +752,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", "not an origin");
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "http://m.example.test");
 
+    updateInitialEnv(process.env);
     const donorMod = await import("../../../apps/donor/next.config");
 
     expect(donorMod.default.rewrites).toBeUndefined();
@@ -761,6 +766,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", ADMIN_UPSTREAM);
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", MISSIONARY_UPSTREAM);
 
+    updateInitialEnv(process.env);
     const adminMod = await import("../../../apps/admin/next.config");
     const missionaryMod = await import("../../../apps/missionary/next.config");
     const donorMod = await import("../../../apps/donor/next.config");
@@ -816,6 +822,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", MISSIONARY_UPSTREAM);
       vi.stubEnv(variable, "");
 
+      updateInitialEnv(process.env);
       await expect(import("../../../apps/donor/next.config")).rejects.toThrow(
         new RegExp(`^${variable} is missing`),
       );
@@ -829,10 +836,14 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", ADMIN_UPSTREAM);
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "http://m.example.test");
 
-    const failure = await import("../../../apps/donor/next.config").then(
-      () => null,
-      (error: unknown) => error,
-    );
+    updateInitialEnv(process.env);
+    let failure: unknown;
+
+    try {
+      await import("../../../apps/donor/next.config");
+    } catch (error) {
+      failure = error;
+    }
 
     expect(failure).toBeInstanceOf(Error);
     assert.instanceOf(failure, Error);
@@ -845,6 +856,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
 
+    updateInitialEnv(process.env);
     expect(
       (await import("../../../apps/admin/next.config")).nextConfig.basePath,
     ).toBe("/admin");

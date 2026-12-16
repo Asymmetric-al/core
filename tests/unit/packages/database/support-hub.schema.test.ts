@@ -23,8 +23,17 @@ const schemaPath = fileURLToPath(
 const ISO = "2026-01-01T00:00:00.000Z";
 
 function conversationFixture(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Record<string, string | null>
+    | string[]
+  > = {},
+) {
   return {
     id: "conv_1",
     tenantId: "tenant_1",

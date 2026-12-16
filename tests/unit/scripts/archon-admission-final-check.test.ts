@@ -32,11 +32,12 @@ const state = vi.hoisted(() => ({
     github: { executable: "gh" },
     owners: { conrad: { profile: "/home/admin/.claude" } },
   },
-  observe: vi.fn(),
+  observe: vi.fn<(...args: unknown[]) => Promise<Fresh>>(),
   put: vi.fn(),
-  write: vi.fn(),
-  verify: vi.fn(),
-  storage: vi.fn(),
+  write: vi.fn<(...args: unknown[]) => void>(),
+  verify: vi.fn<(...args: unknown[]) => Promise<{ profileDigest: string }>>(),
+  storage:
+    vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; code: string }>>(),
 }));
 
 vi.mock("node:fs", async (original) => ({

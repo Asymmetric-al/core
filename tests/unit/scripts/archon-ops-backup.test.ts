@@ -12,7 +12,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { runBackup } from "../../../scripts/archon-factory/pack/.shared/backup.mjs";
 
@@ -172,7 +173,10 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
 
     if (command === "/usr/bin/sqlite3") {
       if (String(args[1]).startsWith(".backup")) {
-        const copy = /'(.*)'/.exec(args[1])![1];
+        const commandText = args[1];
+        assert.isDefined(commandText);
+        const copy = /'(.*)'/.exec(commandText)?.[1];
+        assert.isDefined(copy);
         writeFileSync(copy, readFileSync(args[0]));
 
         return "";
@@ -193,8 +197,17 @@ async function backup(root: string, calls: Call[] = [], options = {}) {
   });
 }
 
+const backupManifest = z.object({
+  complete: z.boolean(),
+  failures: z.array(z.looseObject({ part: z.string() })),
+  issues: z.array(z.looseObject({ issue: z.string() })),
+  files: z.array(z.looseObject({ path: z.string() })),
+});
+
 function manifestOf(target: string) {
-  return JSON.parse(readFileSync(`${target}/manifest.json`, "utf-8"));
+  return backupManifest.parse(
+    JSON.parse(readFileSync(`${target}/manifest.json`, "utf-8")),
+  );
 }
 
 describe("factory backup: issue clones", () => {
@@ -206,9 +219,7 @@ describe("factory backup: issue clones", () => {
     const { target } = await backup(root);
 
     const manifest = manifestOf(target);
-    expect(
-      manifest.issues.map((entry: { issue: string }) => entry.issue),
-    ).toEqual(["12", "13"]);
+    expect(manifest.issues.map((entry) => entry.issue)).toEqual(["12", "13"]);
     expect(manifest.complete).toBe(true);
     expect(manifest.failures).toEqual([]);
     expect(existsSync(`${target}/issue-12.bundle`)).toBe(false);
@@ -243,9 +254,7 @@ describe("factory backup: issue clones", () => {
 
     expect(untracked?.input).toBe("notes.txt");
 
-    const entry = manifestOf(target).issues.find(
-      (item: { issue: string }) => item.issue === "13",
-    );
+    const entry = manifestOf(target).issues.find((item) => item.issue === "13");
 
     expect(entry).toMatchObject({
       branch: "factory/13-x",
@@ -266,9 +275,7 @@ describe("factory backup: issue clones", () => {
     expect(manifest.failures).toEqual([
       expect.objectContaining({ part: "issue-11" }),
     ]);
-    expect(
-      manifest.issues.map((entry: { issue: string }) => entry.issue),
-    ).toEqual(["11", "13"]);
+    expect(manifest.issues.map((entry) => entry.issue)).toEqual(["11", "13"]);
     expect(existsSync(`${result.target}/issue-13.bundle`)).toBe(true);
   });
 });
@@ -329,7 +336,8 @@ describe("factory backup: host Git on candidate-writable clones", () => {
       );
     }
 
-    const diff = used.find((call) => call.args.includes("diff"))!;
+    const diff = used.find((call) => call.args.includes("diff"));
+    assert.isDefined(diff);
     expect(diff.args).toEqual(
       expect.arrayContaining(["--no-ext-diff", "--no-textconv", "--binary"]),
     );
@@ -423,8 +431,8 @@ describe("factory backup: engine store and run evidence", () => {
         call.args.includes(`${target}/engine-runs.tgz`),
     );
 
-    expect(engine).toBeDefined();
-    const args = engine!.args;
+    assert.isDefined(engine);
+    const args = engine.args;
     expect(args.slice(args.indexOf("-C"), args.indexOf("-C") + 2)).toEqual([
       "-C",
       `${root}/archon`,
@@ -438,9 +446,9 @@ describe("factory backup: engine store and run evidence", () => {
       ]),
     );
     expect(args).not.toContain("workspaces/_folder/control/logs");
-    expect(
-      manifestOf(target).files.map((file: { path: string }) => file.path),
-    ).toContain("engine-runs.tgz");
+    expect(manifestOf(target).files.map((file) => file.path)).toContain(
+      "engine-runs.tgz",
+    );
   });
 
   it("records a failed engine-store integrity check and still captures the rest", async () => {
@@ -462,7 +470,14 @@ describe("factory backup: engine store and run evidence", () => {
 });
 
 describe("factory backup: retention", () => {
-  function previous(root: string, day: number, manifest: object | null) {
+  function previous(
+    root: string,
+    day: number,
+    manifest:
+      | { createdAt: string }
+      | { complete: boolean; failures?: { part: string }[] }
+      | null,
+  ) {
     const name = `2026-10-${String(day).padStart(2, "0")}T03-30-00-000Z`;
     mkdirSync(`${root}/backups/${name}`, { recursive: true });
 

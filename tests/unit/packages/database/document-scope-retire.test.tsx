@@ -1,9 +1,21 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
+import { isText } from "../../../../packages/auth/guards";
 import { useEffect, useState } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+declare const jsdom: JSDOM;
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -22,20 +34,7 @@ const signalOf = (person: string) => `session-of-${person}`;
  * `x-asym-scope-refused`.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument: vi.fn(),
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 
@@ -50,17 +49,24 @@ const SCOPE = {
 const PERSON_A = SCOPE.userId;
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 
-const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+assert.isDefined(projectUrl);
+
+const SESSION_COOKIE = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token`;
 const SIGNAL = "asym-session";
 
 function signInBrowserAs(userId: string | null) {
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
 
   if (userId === null) {
     return;
   }
 
-  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `${SIGNAL}=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 async function load() {
@@ -80,11 +86,13 @@ async function expectRefusedInBrowser(response: Response) {
   expect(response.headers.get("x-asym-scope-refused")).toBe("retired");
 }
 
-const fetchMock = vi.fn(async () => Response.json({}));
+const fetchMock = vi.fn<typeof fetch>(async () => Response.json({}));
 
 function sent(call: number): Headers {
-  return (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1]
-    .headers as Headers;
+  const headers = fetchMock.mock.calls[call]?.[1]?.headers;
+  assert.instanceOf(headers, Headers);
+
+  return headers;
 }
 
 const NO_SESSION_SCOPE = { ...SCOPE, sessionSignal: null };
@@ -113,12 +121,12 @@ async function renderCarePage(
 type ListenerCall = [
   string,
   EventListenerOrEventListenerObject,
-  boolean | AddEventListenerOptions | undefined,
+  (boolean | AddEventListenerOptions)?,
 ];
 
 let listenerSpies: [
   EventTarget,
-  { mock: { calls: unknown[][] }; mockRestore(): void },
+  { mock: { calls: ListenerCall[] }; mockRestore: () => void },
 ][] = [];
 
 beforeEach(() => {
@@ -127,6 +135,21 @@ beforeEach(() => {
     [document, vi.spyOn(document, "addEventListener")],
   ];
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
@@ -136,7 +159,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [target, spy] of listenerSpies) {
-    for (const [type, listener, options] of spy.mock.calls as ListenerCall[]) {
+    for (const [type, listener, options] of spy.mock.calls) {
       target.removeEventListener(type, listener, options);
     }
 
@@ -152,7 +175,10 @@ afterEach(() => {
     const name = pair.trim().split("=")[0];
 
     if (name?.startsWith("sb-")) {
-      document.cookie = `${name}=; max-age=0; path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${name}=; max-age=0; path=/`,
+        document.URL,
+      );
     }
   }
 
@@ -162,7 +188,10 @@ afterEach(() => {
 describe("a change of signed-in person", () => {
   it("reads only the tab signal: a script-visible session cookie of another person beside it retires nothing (D-18, AL-2671 N6 PR 1: the session cookie is HttpOnly and the opaque tab signal says who is signed in)", async () => {
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
-    document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`,
+      document.URL,
+    );
     signInBrowserAs(PERSON_A);
 
     try {
@@ -178,7 +207,10 @@ describe("a change of signed-in person", () => {
       expect(reloadDocument).not.toHaveBeenCalled();
       expect(sent(0).get("x-asym-assignment")).toBe(SCOPE.assignmentId);
     } finally {
-      document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${SESSION_COOKIE}=; max-age=0; path=/`,
+        document.URL,
+      );
     }
   });
 
@@ -213,8 +245,9 @@ describe("a change of signed-in person", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    await expectRefusedInBrowser(response!);
-    await expect(response!.json()).resolves.toEqual({ error: "Unauthorized" });
+    assert.isDefined(response);
+    await expectRefusedInBrowser(response);
+    await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
     expect(mod.getDocumentScope()).toBeNull();
     expect(
       screen.queryByText("care rows of the first organization"),
@@ -255,7 +288,8 @@ describe("a change of signed-in person", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    await expectRefusedInBrowser(response!);
+    assert.isDefined(response);
+    await expectRefusedInBrowser(response);
     expect(
       screen.queryByText("care rows of the first organization"),
     ).toBeNull();
@@ -583,7 +617,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     const clientMod = await load();
     const container = document.createElement("div");
     container.innerHTML = serverMarkup;
-    document.body.appendChild(container);
+    document.body.append(container);
 
     const onRecoverableError = vi.fn<() => void>();
 
@@ -605,7 +639,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       expect(onRecoverableError).not.toHaveBeenCalled();
 
       const hydrationErrors = errorSpy.mock.calls.filter((args) =>
-        args.some((arg) => typeof arg === "string" && /hydrat/i.test(arg)),
+        args.some((arg) => isText(arg) && /hydrat/i.test(arg)),
       );
 
       expect(hydrationErrors).toEqual([]);
@@ -703,15 +737,21 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
   });
 
   it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
+    const fetchSpy = vi.fn().mockResolvedValue(
+      Response.json(
+        { ok: true },
+        {
+          status: 200,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
+      ),
+    );
 
     vi.stubGlobal("fetch", fetchSpy);
 
     const serverMod = await load();
+
+    const sends: Promise<Response>[] = [];
 
     function EffectfulChild({
       path,
@@ -721,7 +761,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       fetcher: typeof serverMod.ownApiFetch;
     }) {
       useEffect(() => {
-        void fetcher(path, { method: "GET" });
+        sends.push(fetcher(path, { method: "GET" }));
       }, [fetcher, path]);
 
       return <main>Protected</main>;
@@ -740,7 +780,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     const clientLost = await load();
     const containerLost = document.createElement("div");
     containerLost.innerHTML = htmlLost;
-    document.body.appendChild(containerLost);
+    document.body.append(containerLost);
     const onRecoverableLost = vi.fn<() => void>();
     let rootLost: ReturnType<typeof hydrateRoot> | undefined;
 
@@ -758,6 +798,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         );
       });
       expect(onRecoverableLost).not.toHaveBeenCalled();
+      await Promise.all(sends);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(containerLost.querySelector('[role="status"]')).not.toBeNull();
     } finally {
@@ -783,7 +824,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     const clientReplaced = await load();
     const containerReplaced = document.createElement("div");
     containerReplaced.innerHTML = htmlReplaced;
-    document.body.appendChild(containerReplaced);
+    document.body.append(containerReplaced);
     const onRecoverableReplaced = vi.fn<() => void>();
     let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
 
@@ -803,6 +844,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         );
       });
       expect(onRecoverableReplaced).not.toHaveBeenCalled();
+      await Promise.all(sends);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(containerReplaced.querySelector('[role="status"]')).not.toBeNull();
     } finally {

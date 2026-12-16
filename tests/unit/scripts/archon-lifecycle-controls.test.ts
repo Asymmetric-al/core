@@ -46,6 +46,15 @@ const observed = (value: WorkItem, revision = 1, lease: Lease = null): Doc => ({
   lease,
 });
 
+type ControlOptions = {
+  requestId?: string;
+  installed?: {
+    policyRevision?: string | string[];
+    profileDigest?: string;
+  } | null;
+  identity?: { profileDigest?: string } | null;
+};
+
 function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
   const claim: ClaimPlan = planClaim(observed(assign()), {
     runId: "run-1",
@@ -69,7 +78,7 @@ function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
 const act = (
   document: Doc,
   action: string,
-  extra: Record<string, unknown> = {},
+  extra: ControlOptions = {},
 ): ControlPlan =>
   planControl(document, {
     action,
@@ -92,7 +101,10 @@ function claimCode(value: WorkItem, policyRevision: string) {
     return "claimed";
   } catch (error) {
     if (error instanceof Refusal) {
-      return (error as Refusal & { code: string }).code;
+      const refusalCode: unknown = error.code;
+      assert.isString(refusalCode);
+
+      return refusalCode;
     }
 
     throw error;
@@ -211,7 +223,7 @@ describe("explicit policy transition (adopt-policy)", () => {
     final: { decision: "INCONCLUSIVE" },
   };
 
-  const blocked = (fields: Record<string, unknown> = evidence) =>
+  const blocked = (fields: Partial<typeof evidence> = evidence) =>
     finishedAs("BLOCKED", {
       blocker: { code: "final-inconclusive", route: "oracle" },
       fields,
@@ -221,7 +233,7 @@ describe("explicit policy transition (adopt-policy)", () => {
   // retained one was proven against the previous release's record.
   const VERIFIED = "7".repeat(64);
 
-  const adopt = (document: Doc, extra: Record<string, unknown> = {}) =>
+  const adopt = (document: Doc, extra: ControlOptions = {}) =>
     act(document, "adopt-policy", {
       installed: { policyRevision: NEW },
       identity: { profileDigest: VERIFIED },

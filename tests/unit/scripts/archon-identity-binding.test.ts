@@ -105,7 +105,7 @@ function runFixture() {
     ],
   };
 
-  const fetchImpl = vi.fn(async () => new Response(JSON.stringify(metadata)));
+  const fetchImpl = vi.fn(async () => Response.json(metadata));
   const verifyIdentity = vi.fn(async () => binding);
 
   return {
@@ -521,9 +521,9 @@ describe("installed identity policy", () => {
     { ...config.nativeIdentity, profile: "/home/admin/.claude-other" },
     { ...config.nativeIdentity, provider: "api" },
   ])("rejects a configured service/profile mismatch %j", (nativeIdentity) => {
-    expect(() =>
-      validateConfig({ ...buildFactoryConfig(where), nativeIdentity }),
-    ).toThrow(/nativeIdentity/);
+    expect(() => {
+      validateConfig({ ...buildFactoryConfig(where), nativeIdentity });
+    }).toThrow(/nativeIdentity/);
   });
 
   it("treats any installed account identity change as a drained-policy switch", () => {
@@ -656,16 +656,18 @@ function identityFixture() {
       return JSON.stringify(release);
     }
 
-    if (!files.has(file)) {
+    const text = files.get(file);
+
+    if (text === undefined) {
       throw new Error("fixture-file-missing");
     }
 
-    return files.get(file)!;
+    return text;
   };
 
   const readManaged = vi.fn(() => ({}));
 
-  const env: Record<string, string> = {
+  const env: NodeJS.ProcessEnv = {
     HOME: config.archon.serviceHome,
     CLAUDE_CONFIG_DIR: config.nativeIdentity.profile,
     ARCHON_HOME: config.archon.home,
@@ -726,7 +728,7 @@ describe("account continuity across a release change", () => {
 
     const error = await fixture
       .verify({ expectedDigest: original.profileDigest, predecessor })
-      .catch((error_: Error) => error_);
+      .catch((error_: unknown) => error_);
 
     expect(error).toMatchObject({ code: "identity-account-drift" });
     expect(JSON.stringify(error)).not.toContain("someone-else");
@@ -827,7 +829,7 @@ describe("native identity verification", () => {
 
       const error = await fixture
         .verify({ expectedDigest: original.profileDigest })
-        .catch((error_: Error) => error_);
+        .catch((error_: unknown) => error_);
 
       expect(error).toMatchObject({
         code: "identity-account-drift",

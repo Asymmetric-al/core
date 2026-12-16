@@ -1,3 +1,4 @@
+import { isString } from "../helpers/workflow-values";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -112,7 +113,7 @@ function sessionClient() {
   };
 }
 
-function chain(): unknown {
+function chain() {
   return new Proxy(() => undefined, {
     get(_target, key) {
       if (key === "then") {
@@ -122,7 +123,7 @@ function chain(): unknown {
 
       return (..._args: unknown[]) => {
         if (
-          typeof key === "string" &&
+          isString(key) &&
           ["insert", "update", "upsert", "delete"].includes(key)
         ) {
           state.writes.push(key);
@@ -171,7 +172,14 @@ const missionaryModule = await import("../../../apps/missionary/proxy");
 function home(
   tenantId: string,
   generation: number,
-  overrides: Record<string, unknown> = {},
+  overrides: Partial<{
+    tenant_id: string;
+    site_id: string | null;
+    generation: number;
+    surfaces: string[];
+    state: string;
+    is_home: boolean;
+  }> = {},
 ): Answer {
   return {
     data: [

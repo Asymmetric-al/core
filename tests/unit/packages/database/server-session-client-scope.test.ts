@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * The server's per-request session clients send the request's tenant and
@@ -43,7 +51,8 @@ function lastRestHeaders(): Headers {
   );
 
   expect(call).toBeDefined();
-  const [input, init] = call!;
+  assert.isDefined(call);
+  const [input, init] = call;
 
   return new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),

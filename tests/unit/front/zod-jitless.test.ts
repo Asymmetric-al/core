@@ -29,7 +29,13 @@ describe("zod in the browser, under the content policy", () => {
       construct(target, args, newTarget) {
         constructed.push(args);
 
-        return Reflect.construct(target, args, newTarget);
+        const instance: unknown = Reflect.construct(target, args, newTarget);
+
+        if (!(instance instanceof RealFunction)) {
+          throw new TypeError("Expected Function instance");
+        }
+
+        return instance;
       },
     });
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   StateConflict,
@@ -11,34 +11,40 @@ import { ProcessError } from "../../../scripts/archon-factory/pack/.shared/proc.
 
 type Reply = { code: number; stdout?: string; stderr?: string } | Error;
 
-type Call = { argv: string[]; options: Record<string, unknown> };
+type CommandOptions = {
+  env: NodeJS.ProcessEnv;
+  cwd?: string;
+  input?: string;
+  timeoutMs: number;
+  maxOutput: number;
+};
+
+type Call = { argv: string[]; options: CommandOptions };
 
 // The Archon CLI boundary: records each invocation and answers with the
 // runProcess result shape ({code, signal, stdout, stderr}).
 function cli(...replies: Reply[]) {
   const calls: Call[] = [];
 
-  const run = vi.fn(
-    async (argv: string[], options: Record<string, unknown>) => {
-      calls.push({ argv, options });
-      const reply = replies.shift();
+  const run = vi.fn(async (argv: string[], options: CommandOptions) => {
+    calls.push({ argv, options });
+    const reply = replies.shift();
 
-      if (!reply) {
-        throw new Error("unexpected Archon CLI call");
-      }
+    if (!reply) {
+      throw new Error("unexpected Archon CLI call");
+    }
 
-      if (reply instanceof Error) {
-        throw reply;
-      }
+    if (reply instanceof Error) {
+      throw reply;
+    }
 
-      return {
-        code: reply.code,
-        signal: null,
-        stdout: reply.stdout ?? "",
-        stderr: reply.stderr ?? "",
-      };
-    },
-  );
+    return {
+      code: reply.code,
+      signal: null,
+      stdout: reply.stdout ?? "",
+      stderr: reply.stderr ?? "",
+    };
+  });
 
   return { run, calls };
 }
@@ -152,7 +158,9 @@ describe("invocation", () => {
     ["a non-string part", '["/opt/archon/archon",3]'],
   ])("refuses ARCHON_CLI_COMMAND holding %s", (_label, raw) => {
     vi.stubEnv("ARCHON_CLI_COMMAND", raw);
-    expect(() => runCommand()).toThrow("ARCHON_CLI_COMMAND is malformed");
+    expect(() => {
+      runCommand();
+    }).toThrow("ARCHON_CLI_COMMAND is malformed");
   });
 
   it("defaults the child environment to the Archon allow-list", async () => {
@@ -160,7 +168,10 @@ describe("invocation", () => {
     vi.stubEnv("GITHUB_TOKEN", "ghp_secret");
     const fake = cli(ok({ name: "core/factory", revision: 1, value: {} }));
     await createArchon({ command, run: fake.run }).get("core/factory");
-    const env = fake.calls[0].options.env as Record<string, string>;
+    const call = fake.calls[0];
+    assert.isDefined(call);
+
+    const { env } = call.options;
     expect({ archonHome: env.ARCHON_HOME, token: env.GITHUB_TOKEN }).toEqual({
       archonHome: "/srv/core-factory/archon",
       token: undefined,
@@ -226,11 +237,8 @@ describe("get", () => {
       stderr: "h".repeat(500) + "t".repeat(2000),
     });
 
-    const error = await archonWith(fake)
-      .get("core/factory")
-      .catch((error_: unknown) => error_);
-
-    expect((error as ProcessError & { stderr: string }).stderr).toBe(
+    await expect(archonWith(fake).get("core/factory")).rejects.toHaveProperty(
+      "stderr",
       "t".repeat(2000),
     );
   });
@@ -527,7 +535,12 @@ describe("trigger transport", () => {
 describe("raw", () => {
   it("passes arguments and input through and returns the result with parsed JSON", async () => {
     const fake = cli({ code: 0, stdout: '{"version":"0.14.0"}' });
-    const result = await archonWith(fake).raw(["version", "--json"], "in");
+
+    const result: unknown = await archonWith(fake).raw(
+      ["version", "--json"],
+      "in",
+    );
+
     expect({
       argv: fake.calls[0].argv,
       input: fake.calls[0].options.input,
@@ -631,13 +644,12 @@ describe("conditionalWrite", () => {
   it("re-reads after a concurrent writer and writes on the observed revision", async () => {
     const archon = store([1, 2]);
     const result = await conditionalWrite(archon, "core/x", plan);
+    expect(result.receipt).toHaveProperty("revision", 3);
     expect({
       written: result.written,
-      revision: result.receipt?.revision,
       puts: archon.put.mock.calls.map((call) => call[2]),
     }).toEqual({
       written: true,
-      revision: 3,
       puts: [
         { ifRevision: 1, lease: "release" },
         { ifRevision: 2, lease: "release" },
@@ -685,15 +697,7 @@ describe("archonEnvironment", () => {
     vi.stubEnv("TZ", "UTC");
     vi.stubEnv("USER", "admin");
     const env = archonEnvironment();
-    expect({
-      ARCHON_HOME: env.ARCHON_HOME,
-      ARCHON_USER_ID: env.ARCHON_USER_ID,
-      WORKFLOW_ID: env.WORKFLOW_ID,
-      XDG_CONFIG_HOME: env.XDG_CONFIG_HOME,
-      LANG: env.LANG,
-      TZ: env.TZ,
-      USER: env.USER,
-    }).toEqual({
+    expect(env).toMatchObject({
       ARCHON_HOME: "/srv/core-factory/archon",
       ARCHON_USER_ID: "core-factory",
       WORKFLOW_ID: "wf-1",

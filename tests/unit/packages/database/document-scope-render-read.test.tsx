@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useState, useSyncExternalStore } from "react";
 import {
@@ -11,22 +12,15 @@ import {
   vi,
 } from "vitest";
 
+declare const jsdom: JSDOM;
+
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
 
   return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
 });
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    reloadDocument,
-    loadDocument: vi.fn(),
-  }),
-);
+const reloadDocument = vi.fn();
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SIGNAL_A = "session-a-signal-000001";
@@ -42,10 +36,10 @@ const SCOPE = {
 const SIGNAL = "asym-session";
 
 function signalFor(value: string | null) {
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
 
   if (value !== null) {
-    document.cookie = `${SIGNAL}=${value}; path=/`;
+    jsdom.cookieJar.setCookieSync(`${SIGNAL}=${value}; path=/`, document.URL);
   }
 }
 
@@ -55,6 +49,21 @@ let errors: unknown[][] = [];
 beforeEach(() => {
   vi.mocked(useSyncExternalStore).mockClear();
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   window.sessionStorage.clear();

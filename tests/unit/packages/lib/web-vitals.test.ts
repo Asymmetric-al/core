@@ -1,16 +1,28 @@
 // @vitest-environment jsdom
 
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { isText } from "../../../../packages/auth/guards";
+import { z } from "zod";
+import {
+  assert,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type { Metric } from "web-vitals";
+import type { Metric } from "../../../../packages/lib/node_modules/web-vitals";
 import { initWebVitals } from "../../../../packages/lib/monitoring/web-vitals";
 
+type Observe = (callback: (metric: Metric) => void) => void;
+
 const observers = vi.hoisted(() => ({
-  onCLS: vi.fn(),
-  onINP: vi.fn(),
-  onLCP: vi.fn(),
-  onFCP: vi.fn(),
-  onTTFB: vi.fn(),
+  onCLS: vi.fn<Observe>(),
+  onINP: vi.fn<Observe>(),
+  onLCP: vi.fn<Observe>(),
+  onFCP: vi.fn<Observe>(),
+  onTTFB: vi.fn<Observe>(),
 }));
 
 vi.mock("web-vitals", () => observers);
@@ -36,9 +48,8 @@ const metric = (overrides: Partial<Metric> = {}): Metric => ({
 });
 
 function report(name: keyof typeof observers, value: Metric) {
-  const handler = observers[name].mock.calls[0]?.[0] as (
-    metric: Metric,
-  ) => void;
+  const handler = observers[name].mock.calls[0]?.[0];
+  assert.isDefined(handler);
 
   handler(value);
 }
@@ -80,7 +91,13 @@ describe("web-vitals analytics adapter", () => {
         expect(body).toBeInstanceOf(Blob);
         expect(body.type).toBe("application/json");
 
-        return JSON.parse(await body.text());
+        return z
+          .object({
+            id: z.string(),
+            delta: z.number(),
+            navigationType: z.string(),
+          })
+          .parse(JSON.parse(await body.text()));
       }),
     );
 
@@ -113,13 +130,19 @@ describe("web-vitals analytics adapter", () => {
     vi.stubGlobal("fetch", fakeFetch);
     initWebVitals({ analyticsEndpoint: "/metrics-fixture" });
     report("onCLS", metric({ name: "CLS", value: 0.12, delta: 0.12 }));
+    const body = fakeFetch.mock.calls[0]?.[1]?.body;
+
+    if (!isText(body)) {
+      throw new TypeError("Expected a JSON metrics body");
+    }
+
     expect(fakeFetch).toHaveBeenCalledWith("/metrics-fixture", {
       method: "POST",
-      body: expect.any(String),
+      body,
       headers: { "Content-Type": "application/json" },
       keepalive: true,
     });
-    const payload = JSON.parse(fakeFetch.mock.calls[0]?.[1].body ?? "{}");
+    const payload: unknown = JSON.parse(body);
     expect(payload).toMatchObject({
       name: "CLS",
       value: 0.12,

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as WorkItemModule from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
@@ -18,10 +26,15 @@ type ClaimRound = {
 
 const state = vi.hoisted(() => ({
   round: null as ClaimRound | null,
-  inherit: vi.fn(),
-  write: vi.fn(),
-  emit: vi.fn(),
-  planClaim: vi.fn(),
+  inherit: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  write: vi.fn<(...args: unknown[]) => Promise<never>>(),
+  emit: vi.fn<(...args: unknown[]) => void>(),
+  planClaim: vi.fn<
+    (...args: unknown[]) => {
+      value: { assignment: Assignment };
+      lease: string;
+    }
+  >(),
 }));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
@@ -102,27 +115,23 @@ describe("delivery claim identity barrier", () => {
   });
 
   it("awaits verified assignment inheritance before the first lease write", async () => {
-    let release: () => void = () => {};
+    const inheritance = Promise.withResolvers<undefined>();
 
-    state.inherit.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
+    state.inherit.mockReturnValue(inheritance.promise);
 
-    const claimed =
-      import("../../../scripts/archon-factory/pack/deliver/scripts/claim.ts").catch(
-        (error) => error,
-      );
+    const claimed = Promise.allSettled([
+      import("../../../scripts/archon-factory/pack/deliver/scripts/claim.ts"),
+    ]);
 
     await vi.waitFor(() =>
       expect(state.inherit).toHaveBeenCalledWith(state.round, assignment),
     );
     expect(round.archon.get).toHaveBeenCalledWith("core/issues/12");
     expect(state.write).not.toHaveBeenCalled();
-    release();
-    await expect(claimed).resolves.toBe(stopped);
+    inheritance.resolve(undefined);
+    const [result] = await claimed;
+    assert(result.status === "rejected");
+    expect(result.reason).toBe(stopped);
     expect(state.write).toHaveBeenCalledOnce();
   });
 });

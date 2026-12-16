@@ -33,8 +33,7 @@ const state = vi.hoisted(() => ({
 vi.mock("node:fs", async (original) => ({
   ...(await original<typeof FileSystem>()),
   mkdirSync: vi.fn(),
-  writeFileSync: (file: string, data: string) =>
-    state.writes.set(String(file), String(data)),
+  writeFileSync: (file: string, data: string) => state.writes.set(file, data),
 }));
 
 vi.mock(
@@ -138,7 +137,7 @@ type TimelineEvent = {
     issue: {
       number: number;
       html_url: string;
-      pull_request: { merged_at: string };
+      pull_request: { merged_at: string | null };
     };
   };
 };
@@ -156,15 +155,13 @@ type SourceFile = {
 type FakeArchon = { get: Mock; list: Mock };
 
 type FakeGitHub = Record<
-  | "issue"
-  | "issueComments"
-  | "blockedBy"
-  | "openPulls"
-  | "paginate"
-  | "pull"
-  | "compare",
+  "issueComments" | "blockedBy" | "openPulls" | "pull" | "compare",
   Mock
 > & {
+  issue: Mock<(number: number) => Promise<IssueFixture | undefined>>;
+  paginate: Mock<
+    (route: string) => Promise<TimelineEvent[] | { number: number }[]>
+  >;
   request: Mock<(method: string, route: string) => Promise<SourceFile>>;
 };
 
@@ -187,7 +184,7 @@ function present<T>(value: T | null | undefined): T {
   return value;
 }
 
-function issue(number: number, body = "", extra: Record<string, unknown> = {}) {
+function issue(number: number, body = "", extra: { state?: string } = {}) {
   return {
     number,
     body,
@@ -201,7 +198,10 @@ function issue(number: number, body = "", extra: Record<string, unknown> = {}) {
   };
 }
 
-function assigned(number: number, extra: Record<string, unknown> = {}) {
+function assigned(
+  number: number,
+  extra: { status?: string; control?: string } = {},
+) {
   return {
     ...createAssignment({
       issue: number,
@@ -217,7 +217,16 @@ function assigned(number: number, extra: Record<string, unknown> = {}) {
   };
 }
 
-function mergedPull(target: number, extra: Record<string, unknown> = {}) {
+function mergedPull(
+  target: number,
+  extra: {
+    body?: string;
+    base?: { ref: string; repo?: { full_name: string } };
+    state?: string;
+    merged?: boolean;
+    merged_at?: string | null;
+  } = {},
+) {
   const number = 1000 + target;
 
   return {
@@ -302,9 +311,9 @@ beforeEach(() => {
       return {
         documents: structuredClone(
           listing ??
-            [...documents]
-              .filter(([name]) => /^core\/issues\/\d+$/.test(name))
-              .map(([name, document]) => ({ name, ...document })),
+            [...documents].flatMap(([name, document]) =>
+              /^core\/issues\/\d+$/.test(name) ? [{ name, ...document }] : [],
+            ),
         ),
       };
     }),
@@ -353,7 +362,9 @@ beforeEach(() => {
           type: "file",
           encoding: "base64",
           sha: "d".repeat(40),
-          content: Buffer.from(sources.get(relative)!).toString("base64"),
+          content: Buffer.from(present(sources.get(relative))).toString(
+            "base64",
+          ),
         },
       };
     }),
@@ -384,7 +395,9 @@ async function facts() {
   ).rejects.toBe(EXIT);
 
   const ledger: unknown = JSON.parse(
-    state.writes.get("/factory/runs/select-observations/eligibility.json")!,
+    present(
+      state.writes.get("/factory/runs/select-observations/eligibility.json"),
+    ),
   );
 
   assert(isRecord(ledger));
@@ -696,7 +709,7 @@ describe("selector admission observations through facts.ts", () => {
         throw Object.assign(new Error("Endpoint unavailable"), { status: 404 });
       }
 
-      return present(actual)(route);
+      return await present(actual)(route);
     });
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
@@ -799,7 +812,7 @@ function foundItem(input: EligibilityInput, id: string) {
 
 async function observe(
   candidateAreas: Record<number, string[]> = {},
-  extra: Record<string, unknown> = {},
+  extra: { budgetMs?: number; clock?: () => number } = {},
 ): Promise<Admission> {
   const { observeAdmission } =
     await import("../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs");
@@ -928,17 +941,20 @@ describe("fresh admission observation contract", () => {
           calls.push({
             pathname: url.pathname,
             ref: url.searchParams.get("ref"),
-            method: options.method!,
-            version: headers.get("x-github-api-version")!,
+            method: present(options.method),
+            version: present(headers.get("x-github-api-version")),
           });
 
           if (
             unavailableNative &&
             url.pathname === `${prefix}/issues/12/dependencies/blocked_by`
           ) {
-            return new Response(JSON.stringify({ message: "Not Found" }), {
-              status: 404,
-            });
+            return Response.json(
+              { message: "Not Found" },
+              {
+                status: 404,
+              },
+            );
           }
 
           const key = `${url.pathname}${url.searchParams.get("page") === "2" ? "?page=2" : ""}`;
@@ -957,7 +973,7 @@ describe("fresh admission observation contract", () => {
             }
           }
 
-          return new Response(JSON.stringify(body ?? []), {
+          return Response.json(body ?? [], {
             status: 200,
             headers: page?.next
               ? { link: `<https://api.github.com${page.next}>; rel="next"` }
@@ -1111,7 +1127,7 @@ describe("fresh admission observation contract", () => {
         throw new Error("API unavailable");
       }
 
-      return present(original)(target);
+      return await present(original)(target);
     });
     const unavailable = await observe();
     expect(present(unavailable.input.items["#50"]).status).toBe("unavailable");
@@ -1353,7 +1369,7 @@ describe("bounded admission observation", () => {
     fakeGitHub.issue.mockImplementation(async (target: number) => {
       now += 100;
 
-      return present(original)(target);
+      return await present(original)(target);
     });
     const fresh = await observe({}, { budgetMs: 50, clock: () => now });
     expect(present(fresh.input.items["#12"]).status).toBe("found");

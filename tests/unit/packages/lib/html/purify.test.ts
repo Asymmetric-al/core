@@ -15,7 +15,8 @@ describe("AL-2671 issue 2874 item 32, point 4: the server sanitizer fails closed
   });
 
   it("refuses a window DOMPurify reports unsupported, where sanitize would return its input unchanged", () => {
-    const unsupported = {} as Parameters<typeof purifyFor>[0];
+    const unsupported = new JSDOM().window;
+    Object.defineProperty(unsupported, "Element", { value: undefined });
     expect(() => purifyFor(unsupported)).toThrow(
       /DOMPurify does not support this window/,
     );
@@ -30,7 +31,7 @@ describe("AL-2671 issue 2874 item 32, point 4: the server sanitizer fails closed
   });
 });
 
-const ROOT = path.resolve(__dirname, "../../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 const BUNDLE_WITH_BOTH_CONDITIONS = `
 const built = await Bun.build({

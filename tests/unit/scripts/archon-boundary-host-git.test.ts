@@ -17,7 +17,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import * as hostGit from "../../../scripts/archon-factory/pack/.shared/git.mjs";
 
@@ -175,15 +175,13 @@ describe("host Git never runs commands from the issue clone's config", () => {
     mkdirSync(`${where.repo}/.git/info`, { recursive: true });
     writeFileSync(`${where.repo}/.git/info/attributes`, "* diff=evil\n");
 
-    const diff = await git.ok(
+    const diff: unknown = await git.ok(
       ["diff", "--stat", "--patch", `${base}...${candidate}`],
       { cwd: where.repo },
     );
 
-    expect({ ran: existsSync(marker), diff }).toEqual({
-      ran: false,
-      diff: expect.stringContaining("-base\n+candidate\n"),
-    });
+    expect(existsSync(marker)).toBe(false);
+    expect(diff).toEqual(expect.stringContaining("-base\n+candidate\n"));
   });
 
   it("does not run a planted core.fsmonitor or include during status", async () => {
@@ -459,7 +457,12 @@ describe("hardened host Git arguments", () => {
       issues: undefined,
     });
 
-    const run = (args: string[]) => git.ok(args, { cwd: repo });
+    const run = async (args: string[]) => {
+      const output: unknown = await git.ok(args, { cwd: repo });
+      assert.isString(output);
+
+      return output;
+    };
 
     const outputs = {
       readiness: await run(["diff", "--no-color", base, candidate]),
@@ -475,15 +478,11 @@ describe("hardened host Git arguments", () => {
       log: await run(["log", "-p", "--format=", "-1", candidate]),
     };
 
-    expect({ ran: existsSync(marker), outputs }).toEqual({
-      ran: false,
-      outputs: {
-        readiness: expect.stringContaining("-base\n+candidate\n"),
-        strays: expect.stringContaining("-candidate\n+stray\n"),
-        show: expect.stringContaining("-base\n+candidate\n"),
-        log: expect.stringContaining("-base\n+candidate\n"),
-      },
-    });
+    expect(existsSync(marker)).toBe(false);
+    expect(outputs.readiness).toContain("-base\n+candidate\n");
+    expect(outputs.strays).toContain("-candidate\n+stray\n");
+    expect(outputs.show).toContain("-base\n+candidate\n");
+    expect(outputs.log).toContain("-base\n+candidate\n");
   });
 
   it("produces a patch for a real diff (no external diff dies)", async () => {
@@ -597,11 +596,8 @@ describe("a build round's unrecorded commit", () => {
       keepUnrecorded: true,
     });
 
-    expect({
-      restored: prepared.restored,
-      ...(await state(git, repo)),
-    }).toEqual({
-      restored: unrecorded,
+    expect(prepared.restored).toBe(unrecorded);
+    await expect(state(git, repo)).resolves.toEqual({
       head: base,
       branch: BRANCH,
       status: [
@@ -723,7 +719,9 @@ describe("the shared mirror fetch", () => {
     return {
       calls,
       pauses,
-      pause: async (ms: number) => void pauses.push(ms),
+      pause: async (ms: number) => {
+        pauses.push(ms);
+      },
       git: {
         git: async (args: string[], options: { gitDir?: string } = {}) => {
           calls.push({ args, gitDir: options.gitDir });

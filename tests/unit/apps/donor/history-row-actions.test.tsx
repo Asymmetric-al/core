@@ -6,7 +6,11 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React from "react";
+import {
+  dataTableFeatures,
+  flexRender,
+  useTable,
+} from "@asym/ui/components/shadcn/data-table/tanstack";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
@@ -64,18 +68,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 const monthlyGift: Transaction = {
   id: "gift-1",
   date: "2026-02-05T12:00:00Z",
@@ -89,22 +81,26 @@ const monthlyGift: Transaction = {
 };
 
 function renderCell(columnId: string, transaction: Transaction) {
-  const column = columns.find(
-    (candidate) =>
-      candidate.id === columnId ||
-      ("accessorKey" in candidate && candidate.accessorKey === columnId),
-  )!;
+  function HistoryCell() {
+    const table = useTable({
+      features: dataTableFeatures,
+      columns,
+      data: [transaction],
+    });
 
-  const cell = column.cell as (context: {
-    row: { original: Transaction; getValue: (key: string) => unknown };
-  }) => React.ReactNode;
+    const cell = table
+      .getRowModel()
+      .rows[0]?.getAllCells()
+      .find((candidate) => candidate.column.id === columnId);
 
-  const row = {
-    original: transaction,
-    getValue: (key: string) => transaction[key as keyof Transaction],
-  };
+    if (!cell) {
+      throw new Error(`Missing history cell: ${columnId}`);
+    }
 
-  return render(<>{cell({ row })}</>);
+    return flexRender(cell.column.columnDef.cell, cell.getContext());
+  }
+
+  return render(<HistoryCell />);
 }
 
 describe("donor history rows", () => {

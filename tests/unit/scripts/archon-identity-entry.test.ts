@@ -20,11 +20,11 @@ const state = vi.hoisted(() => ({
     },
   },
   owner: "conrad",
-  bind: vi.fn(),
+  bind: vi.fn<(...args: unknown[]) => Promise<never>>(),
   get: vi.fn(),
   list: vi.fn(),
-  mkdir: vi.fn(),
-  write: vi.fn(),
+  mkdir: vi.fn<(...args: unknown[]) => never>(),
+  write: vi.fn<(...args: unknown[]) => never>(),
 }));
 
 vi.mock("node:fs", async (original) => ({

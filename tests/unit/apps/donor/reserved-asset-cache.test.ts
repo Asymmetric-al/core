@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, test, vi } from "vitest";
-
+import { z } from "zod";
 import { NON_PAGE_FIRST_SEGMENTS } from "../../../../packages/lib/payments/checkout-designations";
 
 vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
@@ -17,7 +17,16 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
   vi.stubEnv("VERCEL_TARGET_ENV", "");
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://a.example.test");
   vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
-  const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
+
+  const { pathToRegexp } = z
+    .object({
+      pathToRegexp: z.function({
+        input: [z.string()],
+        output: z.instanceof(RegExp),
+      }),
+    })
+    .parse(await import("next/dist/compiled/path-to-regexp"));
+
   const config = (await import("../../../../apps/donor/next.config")).default;
 
   const rules = ((await config.headers?.()) ?? []).filter((rule) =>
@@ -56,9 +65,12 @@ function isPagePath(path: string) {
   return (
     path.startsWith("/") &&
     segments.length <= 10 &&
-    segments.every((segment) => PAGE_SEGMENT.test(segment)) &&
-    segments[0] !== "home" &&
-    !NON_PAGE_FIRST_SEGMENTS.has(segments[0]!)
+    segments.every(
+      (segment, index) =>
+        PAGE_SEGMENT.test(segment) &&
+        (index !== 0 ||
+          (segment !== "home" && !NON_PAGE_FIRST_SEGMENTS.has(segment))),
+    )
   );
 }
 

@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement } from "react";
-
+import { isCallable } from "../../../../packages/ui/lib/guards";
 import type { ReactElement, ReactNode } from "react";
 
 /**
@@ -28,15 +28,16 @@ export const LAYOUT_SCOPE = {
 };
 
 function nameOf(element: ReactElement): string | undefined {
-  const type = element.type as { name?: string } | string;
-
-  return typeof type === "function"
-    ? (type as { name?: string }).name
-    : undefined;
+  return isCallable(element.type) ? element.type.name : undefined;
 }
 
+type LayoutProps = { children?: ReactNode; workspace?: ReactNode };
+
 /** The first element in a tree whose component is called `name`. */
-function findElement(node: unknown, name: string): ReactElement | null {
+function findElement(
+  node: unknown,
+  name: string,
+): ReactElement<LayoutProps> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, name);
@@ -49,7 +50,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
     return null;
   }
 
-  if (!isValidElement(node)) {
+  if (!isValidElement<LayoutProps>(node)) {
     return null;
   }
 
@@ -57,9 +58,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
     return node;
   }
 
-  for (const value of Object.values(
-    (node.props ?? {}) as Record<string, unknown>,
-  )) {
+  for (const value of Object.values(node.props)) {
     const found = findElement(value, name);
 
     if (found) {
@@ -70,8 +69,8 @@ function findElement(node: unknown, name: string): ReactElement | null {
   return null;
 }
 
-function expectComposed<T>(value: T | null, what: string): T {
-  if (!value) {
+function expectComposed(value: ReactElement<LayoutProps> | null, what: string) {
+  if (value === null) {
     throw new Error(`app/layout.tsx no longer composes ${what}`);
   }
 
@@ -91,7 +90,7 @@ export async function shellFromLayout(): Promise<
     "MissionaryLayoutShell",
   );
 
-  const shellProps = shell.props as { children: unknown; workspace: unknown };
+  const shellProps = shell.props;
 
   if (shellProps.children !== page) {
     throw new Error("app/layout.tsx no longer hands the page to the shell");
@@ -102,23 +101,25 @@ export async function shellFromLayout(): Promise<
     "the workspace gate in the shell's workspace slot",
   );
 
-  const rendered = await (
-    gate.type as (props: unknown) => Promise<ReactElement>
-  )(gate.props);
+  if (!isCallable(gate.type)) {
+    throw new Error("Expected a callable workspace gate");
+  }
 
-  if (nameOf(rendered) !== "TenantDocument") {
+  const rendered = await gate.type(gate.props);
+
+  if (
+    !isValidElement<LayoutProps>(rendered) ||
+    nameOf(rendered) !== "TenantDocument"
+  ) {
     throw new Error("the workspace gate no longer renders TenantDocument");
   }
 
   const chrome = expectComposed(
-    findElement(
-      (rendered.props as { children: unknown }).children,
-      "MissionaryWorkspaceChrome",
-    ),
+    findElement(rendered.props.children, "MissionaryWorkspaceChrome"),
     "MissionaryWorkspaceChrome inside the document scope",
   );
 
-  if ((chrome.props as { children: unknown }).children !== page) {
+  if (chrome.props.children !== page) {
     throw new Error("the workspace chrome no longer wraps the page");
   }
 

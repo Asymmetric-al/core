@@ -1,19 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("next/image", () => ({
-  default: ({
-    alt,
-    onError,
-    src,
-  }: {
-    alt: string;
-    onError?: () => void;
-    src: string;
-  }) => <img alt={alt} src={src} onError={onError} data-testid="thumb" />,
-}));
+import { afterEach, describe, expect, it } from "vitest";
 
 const { UpdateRailThumbnail } =
   await import("../../../../apps/donor/features/donor/components/update-rail-thumbnail");
@@ -25,7 +12,7 @@ describe("UpdateRailThumbnail", () => {
     render(
       <UpdateRailThumbnail image="https://example.com/a.jpg" initials="SJ" />,
     );
-    expect(screen.getByTestId("thumb")).toBeTruthy();
+    expect(screen.getByAltText("")).toBeTruthy();
     expect(screen.queryByText("SJ")).toBeNull();
   });
 
@@ -35,8 +22,8 @@ describe("UpdateRailThumbnail", () => {
     render(
       <UpdateRailThumbnail image="https://example.com/a.jpg" initials="SJ" />,
     );
-    fireEvent.error(screen.getByTestId("thumb"));
-    expect(screen.queryByTestId("thumb")).toBeNull();
+    fireEvent.error(screen.getByAltText(""));
+    expect(screen.queryByAltText("")).toBeNull();
     expect(screen.getByText("SJ")).toBeTruthy();
   });
 

@@ -205,7 +205,7 @@ describe("candidateDiff", () => {
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
 
-    const diff = await candidateDiff({ git, repo, base, candidate });
+    const diff: unknown = await candidateDiff({ git, repo, base, candidate });
 
     expect(diff).toContain(
       "-export const total = 99;\n+export const total = 100;\n",
@@ -618,7 +618,15 @@ describe("freezeCandidate", () => {
   const ORACLE =
     "AC1 must expect 101: the issue says the total includes the fee";
 
-  const built = (extra: Record<string, unknown> = {}) => ({
+  const built = (
+    extra: {
+      oracle_requests?: string[];
+      gaps?: string[];
+      changed_paths?: string[];
+      task_status?: string;
+      questions?: string[];
+    } = {},
+  ) => ({
     task_status: "DONE",
     changed_paths: ["packages/api/src/total.ts"],
     checks_run: ["bun run test:unit tests/x (passed)"],
@@ -647,12 +655,12 @@ describe("freezeCandidate", () => {
 
   function setup() {
     const fixture = repository();
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
 
     const ledger = {
       entries,
       write: (name: string, entry: unknown) => {
-        entries[name] = entry;
+        entries.set(name, entry);
       },
     };
 
@@ -730,7 +738,13 @@ describe("freezeCandidate", () => {
           `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
           'console.log("Running tasks for staged files");\n',
       );
-      const receipts: Record<string, unknown>[] = [];
+
+      const receipts: {
+        status: string;
+        exitCode: number | null;
+        stdout: string;
+        stderr: string;
+      }[] = [];
 
       const result = await fixture.freeze({
         route: "initial",
@@ -1515,7 +1529,7 @@ describe("setAsideStrays", () => {
     writeFileSync(`${repo}/docs/readme.md`, "changed\n");
     writeFileSync(`${repo}/docs/new.md`, "new\n");
     writeFileSync(`${repo}/packages/api/src/total.ts`, "kept\n");
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
 
     const strays = await setAsideStrays({
       git,
@@ -1529,15 +1543,17 @@ describe("setAsideStrays", () => {
       evidenceDir: evidence,
       ledger: {
         write: (name: string, entry: unknown) => {
-          entries[name] = entry;
+          entries.set(name, entry);
         },
       },
     });
 
+    expect(readFileSync(`${evidence}/tracked.patch`, "utf-8")).toContain(
+      "-docs\n+changed\n",
+    );
     expect({
       strays,
-      ledger: entries,
-      patch: readFileSync(`${evidence}/tracked.patch`, "utf-8"),
+      ledger: Object.fromEntries(entries),
       moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
       restored: readFileSync(`${repo}/docs/readme.md`, "utf-8"),
       externalRan: existsSync(marker),
@@ -1555,7 +1571,6 @@ describe("setAsideStrays", () => {
           evidence,
         },
       },
-      patch: expect.stringContaining("-docs\n+changed\n"),
       moved: "new\n",
       restored: "docs\n",
       externalRan: false,

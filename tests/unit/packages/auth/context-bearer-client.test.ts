@@ -10,27 +10,27 @@ import {
   it,
   vi,
 } from "vitest";
-import { createBearerSupabaseClient } from "../../../../packages/auth/context";
+
+let createBearerSupabaseClient: typeof import("../../../../packages/auth/context").createBearerSupabaseClient;
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
-  admin: vi.fn(),
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.admin,
-}));
-
 describe("#2308 C15 createBearerSupabaseClient (B)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-private-admin-key");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "unit-anon-key");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
     mocks.createClient.mockReturnValue({ storage: {} });
+    ({ createBearerSupabaseClient } =
+      await import("../../../../packages/auth/context"));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -68,11 +68,15 @@ describe("#2308 C15 createBearerSupabaseClient (B)", () => {
 
     createBearerSupabaseClient("caller-token");
 
-    expect(mocks.createClient).toHaveBeenCalledWith(
+    expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(
       "https://example.supabase.co",
       "sb_publishable_unit",
       expect.anything(),
     );
-    expect(mocks.admin).not.toHaveBeenCalled();
+    expect(mocks.createClient).not.toHaveBeenCalledWith(
+      "https://example.supabase.co",
+      "fixture-private-admin-key",
+      expect.anything(),
+    );
   });
 });

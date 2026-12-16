@@ -113,10 +113,14 @@ test("rejects refs, unrelated bases and unrecognized roles before materializing"
   const { input, git } = fixture();
   await expect(
     prepareCandidateView({ ...input, candidateSha: "HEAD" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(
+    "Pinned candidate/base, specialist and assignment identities required",
+  );
   await expect(
     prepareCandidateView({ ...input, role: "publisher" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(
+    "Pinned candidate/base, specialist and assignment identities required",
+  );
   git("checkout", "--orphan", "unrelated");
   git("add", "source.txt");
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "unrelated");

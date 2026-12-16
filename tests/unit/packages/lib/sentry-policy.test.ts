@@ -6,19 +6,23 @@ const {
   browserSessionIntegration,
   addIntegration,
   captureRouterTransitionStart,
-  clientEnv,
-  runtimeEnvFlags,
 } = vi.hoisted(() => ({
-  init: vi.fn(),
+  init: vi.fn<
+    (
+      options: ReturnType<
+        typeof import("../../../../packages/lib/monitoring/sentry-policy").getSentryCompatibilityOptions
+      > & {
+        tracesSampleRate?: number;
+        replaysOnErrorSampleRate?: number;
+        replaysSessionSampleRate?: number;
+      },
+    ) => void
+  >(),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
   browserSessionIntegration: vi.fn(() => ({ name: "BrowserSession" })),
   addIntegration: vi.fn(),
   captureRouterTransitionStart: vi.fn(),
-  clientEnv: { NEXT_PUBLIC_SENTRY_DSN: "https://public@example.invalid/1" },
-  runtimeEnvFlags: { NODE_ENV: "production" },
 }));
-
-vi.mock("@asym/env", () => ({ clientEnv, runtimeEnvFlags }));
 
 vi.mock("@sentry/nextjs", () => ({
   init,
@@ -33,7 +37,6 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("SENTRY_DSN", "https://public@example.invalid/1");
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://public@example.invalid/1");
-  clientEnv.NEXT_PUBLIC_SENTRY_DSN = "https://public@example.invalid/1";
   init.mockClear();
   replayIntegration.mockClear();
   browserSessionIntegration.mockClear();
@@ -91,6 +94,34 @@ const appInitializers = [
   },
 ];
 
+type InitOptions = Parameters<typeof init>[0];
+
+function checkDonorPolicy(options: InitOptions | undefined) {
+  expect(replayIntegration).not.toHaveBeenCalled();
+  expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
+  expect(options).not.toHaveProperty("replaysSessionSampleRate");
+}
+
+function checkBrowserPolicy(name: string, options: InitOptions | undefined) {
+  if (!name.endsWith("browser")) {
+    return;
+  }
+
+  expect(browserSessionIntegration).toHaveBeenCalledWith({
+    lifecycle: "route",
+  });
+
+  if (name === "donor browser") {
+    checkDonorPolicy(options);
+
+    return;
+  }
+
+  expect(replayIntegration).toHaveBeenCalledOnce();
+  expect(options?.replaysOnErrorSampleRate).toBe(1);
+  expect(options?.replaysSessionSampleRate).toBe(0.1);
+}
+
 describe("Sentry collection and compatibility policy", () => {
   it.each(appInitializers)(
     "keeps $name from enabling new sensitive collection",
@@ -123,21 +154,7 @@ describe("Sentry collection and compatibility policy", () => {
       expect(options).not.toHaveProperty("sendDefaultPii");
       expect(options).not.toHaveProperty("profilesSampleRate");
 
-      if (name.endsWith("browser")) {
-        expect(browserSessionIntegration).toHaveBeenCalledWith({
-          lifecycle: "route",
-        });
-      }
-
-      if (name === "donor browser") {
-        expect(replayIntegration).not.toHaveBeenCalled();
-        expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
-        expect(options).not.toHaveProperty("replaysSessionSampleRate");
-      } else if (name.endsWith("browser")) {
-        expect(replayIntegration).toHaveBeenCalledOnce();
-        expect(options?.replaysOnErrorSampleRate).toBe(1);
-        expect(options?.replaysSessionSampleRate).toBe(0.1);
-      }
+      checkBrowserPolicy(name, options);
 
       expect(options?.tracesSampleRate).toBe(0.1);
     },

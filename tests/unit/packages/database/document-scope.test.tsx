@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * The document scope (plan 5.2, "The browser data layer is scoped"; AL-2675):
@@ -9,19 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * person, the tenant and the selected assignment.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      reloadDocument,
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 const A = {
   userId: "00000000-0000-4000-8000-0000000000a1",
@@ -40,21 +36,35 @@ const B = {
 async function load() {
   vi.resetModules();
 
-  return await import("../../../../packages/database/document-scope");
-}
+  const scopeModule =
+    await import("../../../../packages/database/document-scope");
 
-function ScopeProbe({
-  useDocumentScope,
-}: {
-  useDocumentScope: () => { tenantId: string } | null;
-}) {
-  const scope = useDocumentScope();
+  function ScopeProbe() {
+    const scope = scopeModule.useDocumentScope();
 
-  return <p>{`tenant ${scope?.tenantId ?? "none"}`}</p>;
+    return <p>{`tenant ${scope?.tenantId ?? "none"}`}</p>;
+  }
+
+  return { ...scopeModule, ScopeProbe };
 }
 
 beforeEach(() => {
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   // The bounded reload's claim lives in session storage: no case inherits
   // another's (check of the fix lists, JR11).
   window.sessionStorage.clear();
@@ -63,19 +73,20 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
 });
 
 describe("DocumentScopeProvider", () => {
   it("gives the subtree, and module code in the browser, the document's scope", async () => {
-    const { DocumentScopeProvider, getDocumentScope, useDocumentScope } =
+    const { DocumentScopeProvider, getDocumentScope, ScopeProbe } =
       await load();
 
     expect(getDocumentScope()).toBeNull();
 
     render(
       <DocumentScopeProvider scope={A}>
-        <ScopeProbe useDocumentScope={useDocumentScope} />
+        <ScopeProbe />
       </DocumentScopeProvider>,
     );
 
@@ -94,18 +105,18 @@ describe("DocumentScopeProvider", () => {
   ])(
     "renders nothing and reloads when %s reaches the same document",
     async (_label, changed) => {
-      const { DocumentScopeProvider, getDocumentScope, useDocumentScope } =
+      const { DocumentScopeProvider, getDocumentScope, ScopeProbe } =
         await load();
 
       const { rerender } = render(
         <DocumentScopeProvider scope={A}>
-          <ScopeProbe useDocumentScope={useDocumentScope} />
+          <ScopeProbe />
         </DocumentScopeProvider>,
       );
 
       rerender(
         <DocumentScopeProvider scope={changed}>
-          <ScopeProbe useDocumentScope={useDocumentScope} />
+          <ScopeProbe />
         </DocumentScopeProvider>,
       );
 
@@ -117,11 +128,11 @@ describe("DocumentScopeProvider", () => {
   );
 
   it("does the same when a later mount in the document brings another scope", async () => {
-    const { DocumentScopeProvider, useDocumentScope } = await load();
+    const { DocumentScopeProvider, ScopeProbe } = await load();
 
     const first = render(
       <DocumentScopeProvider scope={A}>
-        <ScopeProbe useDocumentScope={useDocumentScope} />
+        <ScopeProbe />
       </DocumentScopeProvider>,
     );
 
@@ -129,7 +140,7 @@ describe("DocumentScopeProvider", () => {
 
     render(
       <DocumentScopeProvider scope={B}>
-        <ScopeProbe useDocumentScope={useDocumentScope} />
+        <ScopeProbe />
       </DocumentScopeProvider>,
     );
 
@@ -193,13 +204,14 @@ describe("the scope belongs to its tenant segment", () => {
 
 describe("on the server", () => {
   it("renders with the scope it is given and fixes nothing shared between requests", async () => {
-    const { DocumentScopeProvider, useDocumentScope } = await load();
+    const { DocumentScopeProvider, ScopeProbe } = await load();
 
     const windowDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "window",
     );
 
+    assert.isDefined(windowDescriptor);
     // Server rendering has no window.
     Reflect.deleteProperty(globalThis, "window");
 
@@ -207,19 +219,19 @@ describe("on the server", () => {
       expect(
         renderToString(
           <DocumentScopeProvider scope={A}>
-            <ScopeProbe useDocumentScope={useDocumentScope} />
+            <ScopeProbe />
           </DocumentScopeProvider>,
         ),
       ).toContain(`tenant ${A.tenantId}`);
       expect(
         renderToString(
           <DocumentScopeProvider scope={B}>
-            <ScopeProbe useDocumentScope={useDocumentScope} />
+            <ScopeProbe />
           </DocumentScopeProvider>,
         ),
       ).toContain(`tenant ${B.tenantId}`);
     } finally {
-      Object.defineProperty(globalThis, "window", windowDescriptor!);
+      Object.defineProperty(globalThis, "window", windowDescriptor);
     }
 
     expect(reloadDocument).not.toHaveBeenCalled();

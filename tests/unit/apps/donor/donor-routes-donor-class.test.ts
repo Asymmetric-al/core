@@ -1,5 +1,5 @@
 import { globSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import path from "node:path";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,11 +21,59 @@ import type * as SessionModule from "../../../../packages/api/src/shared/request
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
-  resolveDonorPortalContext: vi.fn(),
+  resolveDonorPortalContext: vi.fn<
+    (
+      client: unknown,
+      profile: string,
+      tenant: string,
+    ) => Promise<{
+      profile: { id: string; display_name: string };
+      donor: { id: string; stripe_customer_id: string | null };
+    }>
+  >(),
   findOwnDonor: vi.fn(),
   touched: [] as string[],
   drafts: [] as [string, unknown][],
 }));
+
+function postsClient() {
+  const query = Promise.resolve({ data: [], error: null });
+  const returnQuery = () => query;
+
+  const posts = Object.assign(query, {
+    select: vi.fn(returnQuery),
+    order: vi.fn(returnQuery),
+    range: vi.fn(returnQuery),
+    or: vi.fn(returnQuery),
+    eq: vi.fn((column: string, value: unknown) => {
+      h.drafts.push([column, value]);
+
+      return query;
+    }),
+  });
+
+  const placed = {
+    select: () => ({
+      maybeSingle: async () => ({
+        data: { id: "worker-missionary" },
+        error: null,
+      }),
+    }),
+  };
+
+  return {
+    from: vi.fn(() => posts),
+    rpc: vi.fn((fn: string) => {
+      h.touched.push(`session.rpc.${fn}`);
+
+      if (fn === "donor_own_donations") {
+        return Promise.resolve({ data: [], error: null });
+      }
+
+      return placed;
+    }),
+  };
+}
 
 vi.mock(
   import("../../../../packages/api/src/shared/queries"),
@@ -115,47 +163,6 @@ function throwingClient() {
   );
 }
 
-function postsClient() {
-  const query: Record<string, unknown> = {};
-  const returnQuery = () => query;
-
-  Object.assign(query, {
-    select: vi.fn(returnQuery),
-    order: vi.fn(returnQuery),
-    range: vi.fn(returnQuery),
-    or: vi.fn(returnQuery),
-    eq: vi.fn((column: string, value: unknown) => {
-      h.drafts.push([column, value]);
-
-      return query;
-    }),
-    then: (resolve: (value: unknown) => unknown) =>
-      resolve({ data: [], error: null }),
-  });
-
-  const placed = {
-    select: () => ({
-      maybeSingle: async () => ({
-        data: { id: "worker-missionary" },
-        error: null,
-      }),
-    }),
-  };
-
-  return {
-    from: vi.fn(() => query),
-    rpc: vi.fn((fn: string) => {
-      h.touched.push(`session.rpc.${fn}`);
-
-      if (fn === "donor_own_donations") {
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      return placed;
-    }),
-  };
-}
-
 function watchedRequest(url: string, method = "POST") {
   const request = new NextRequest(url, {
     method,
@@ -164,7 +171,7 @@ function watchedRequest(url: string, method = "POST") {
       authorization: "Bearer fixture",
       cookie: "sb-a=b",
     },
-    ...(method === "GET" ? {} : { body: "{}" }),
+    body: method === "GET" ? undefined : "{}",
   });
 
   for (const reader of ["text", "json", "arrayBuffer", "blob", "formData"]) {
@@ -312,9 +319,9 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     const app = "apps/donor/app";
 
     const scanned = globSync("**/route.{ts,tsx,js,jsx}", {
-      cwd: resolve(import.meta.dirname, "../../../..", app),
+      cwd: path.resolve(import.meta.dirname, "../../../..", app),
       followSymlinks: true,
-    }).map((route) => route.split(sep).join("/"));
+    }).map((route) => route.split(path.sep).join("/"));
 
     expect(scanned, "the scan must find the donor posts list route").toContain(
       "api/posts/route.ts",

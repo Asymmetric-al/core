@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import {
   Suspense,
@@ -11,22 +12,34 @@ import {
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const reload = vi.hoisted(() => vi.fn());
+declare const jsdom: JSDOM;
 
-vi.mock("../../../../packages/database/document-reload", async (original) => ({
-  ...(await original<object>()),
-  reloadDocument: reload,
-}));
+const reload = vi.fn();
 
 const baseline = "original-session-signal";
 
 function setSession(signal: string) {
-  document.cookie = `asym-session=${signal}; path=/`;
+  jsdom.cookieJar.setCookieSync(`asym-session=${signal}; path=/`, document.URL);
 }
 
 beforeEach(() => {
   vi.resetModules();
   reload.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload,
+  });
   window.sessionStorage.clear();
 
   setSession(baseline);
@@ -38,7 +51,10 @@ afterEach(() => {
   Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 });
 
 test("retires a document with no tenant on sign-out and refuses subsequent own-API sends", async () => {
@@ -51,8 +67,13 @@ test("retires a document with no tenant on sign-out and refuses subsequent own-A
     </SessionDocument>,
   );
   expect(readDocumentScopeForSend().kind).toBe("unscoped");
-  document.cookie = "asym-session=; max-age=0; path=/";
-  act(() => window.dispatchEvent(new Event("focus")));
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(screen.queryByText("Private chooser")).toBeNull();
   expect(readDocumentScopeForSend().kind).toBe("retired");
   expect(reload).toHaveBeenCalledOnce();
@@ -84,7 +105,9 @@ test("a signed-in person's static page also disappears after a session switch", 
   );
   expect(screen.getByText("Switch account")).toBeTruthy();
   setSession("another");
-  act(() => window.dispatchEvent(new Event("focus")));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(screen.queryByText("Switch account")).toBeNull();
 });
 

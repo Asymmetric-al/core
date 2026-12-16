@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React from "react";
 import type { ComponentType } from "react";
 import {
   afterEach,
@@ -28,22 +27,16 @@ const LINKED_WALLET = {
   ],
 };
 
-const state = vi.hoisted(() => ({
-  gifts: [] as unknown[],
-  giftsComplete: undefined as boolean | undefined,
-  wallet: null as unknown,
-}));
+interface RecurringState {
+  gifts: ReturnType<typeof gift>[];
+  giftsComplete: boolean | undefined;
+  wallet: { status: "unavailable"; methods: [] } | null;
+}
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+const state = vi.hoisted((): RecurringState => ({
+  gifts: [],
+  giftsComplete: undefined,
+  wallet: null,
 }));
 
 vi.mock("../../../../packages/database/hooks/index", () => ({
@@ -79,7 +72,21 @@ afterEach(() => {
   state.wallet = null;
 });
 
-const gift = (overrides: Record<string, unknown>) => ({
+interface GiftOverrides {
+  id?: string;
+  amountCents?: number;
+  amount?: number;
+  currency?: string | null;
+  frequency?: string;
+  status?: string;
+  nextChargeAt?: string | null;
+  paymentMethodLabel?: string;
+  designation?: { id: string; name: string; type: string; avatarUrl: null };
+  missionary?: { id: string; name: string; avatarUrl: null };
+  fund?: { id: string; name: string };
+}
+
+const gift = (overrides: GiftOverrides) => ({
   id: "gift",
   amountCents: 5000,
   amount: 50,

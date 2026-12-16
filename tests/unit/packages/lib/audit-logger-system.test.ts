@@ -1,20 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuditLogger } from "../../../../packages/lib/audit/logger";
+import type { createAuditLogger } from "../../../../packages/lib/audit/logger";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rpcMock, createAdminClientMock } = vi.hoisted(() => {
+const { rpcMock, createClient } = vi.hoisted(() => {
   const rpc = vi.fn().mockResolvedValue({ data: "audit-1", error: null });
 
-  return {
-    rpcMock: rpc,
-    createAdminClientMock: vi.fn(() => ({ rpc })),
-  };
+  return { rpcMock: rpc, createClient: vi.fn(() => ({ rpc })) };
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: createAdminClientMock,
-}));
+vi.mock("@supabase/supabase-js", () => ({ createClient }));
 
-const CONTEXT = {
+const CONTEXT: Parameters<typeof createAuditLogger>[0] = {
   tenantId: "tenant-1",
   userId: "user-1",
   email: null,
@@ -31,7 +26,7 @@ const CONTEXT = {
     isTenantAdmin: false,
     revision: "rev-1",
   },
-} as const;
+};
 
 function request() {
   return new Request("https://example.test", {
@@ -42,13 +37,21 @@ function request() {
 }
 
 beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-admin");
+
   rpcMock.mockClear();
-  createAdminClientMock.mockClear();
+  createClient.mockClear();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("createAuditLogger export audit (AL-2677 WP4b Wave 3 ruling 2)", () => {
   it("records the export through record_export_audit with the selected membership and the session actor, not a body identity", async () => {
-    await createAuditLogger(CONTEXT as never, request()).logExport(
+    const { createAuditLogger } =
+      await import("../../../../packages/lib/audit/logger");
+
+    await createAuditLogger(CONTEXT, request()).logExport(
       "crm_export_created",
       "crm_report",
       "donors",
@@ -68,24 +71,30 @@ describe("createAuditLogger export audit (AL-2677 WP4b Wave 3 ruling 2)", () => 
   });
 
   it("refuses an export audit without a selected membership before touching the database", async () => {
+    const { createAuditLogger } =
+      await import("../../../../packages/lib/audit/logger");
+
     const { assignment: _assignment, ...withoutAssignment } = CONTEXT;
     await expect(
-      createAuditLogger(withoutAssignment as never, request()).logExport(
+      createAuditLogger(withoutAssignment, request()).logExport(
         "support_report_exported",
         "support_report",
       ),
     ).rejects.toThrow(/^Audit write failed$/);
-    expect(createAdminClientMock).not.toHaveBeenCalled();
+    expect(createClient).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
   it("refuses the export if the audit command fails without disclosing the database message", async () => {
+    const { createAuditLogger } =
+      await import("../../../../packages/lib/audit/logger");
+
     rpcMock.mockResolvedValueOnce({
       data: null,
       error: { code: "42501", message: "private note" },
     });
     await expect(
-      createAuditLogger(CONTEXT as never, request()).logExport(
+      createAuditLogger(CONTEXT, request()).logExport(
         "crm_export_created",
         "crm_report",
       ),

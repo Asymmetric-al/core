@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
-import { createElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * Record D-41 (WP2b, AL-2675; council round 1 on slice B, SB2): the donor
@@ -19,7 +26,7 @@ const SCOPE = {
   addressPrefix: "",
 };
 
-const fetchMock = vi.fn(async () => Response.json({}));
+const fetchMock = vi.fn<typeof fetch>(async () => Response.json({}));
 
 /** A new document at `path`, scoped as the portal's layout scopes it. */
 async function loadPortalDocument(path: string) {
@@ -31,11 +38,9 @@ async function loadPortalDocument(path: string) {
     await import("../../../../packages/database/document-scope");
 
   render(
-    createElement(
-      scopeModule.DocumentScopeProvider,
-      { scope: SCOPE, segment: "/donor-dashboard" },
-      null,
-    ),
+    <scopeModule.DocumentScopeProvider scope={SCOPE} segment="/donor-dashboard">
+      {null}
+    </scopeModule.DocumentScopeProvider>,
   );
   const { ownApiFetch } = await import("../../../../packages/database/own-api");
 
@@ -43,8 +48,10 @@ async function loadPortalDocument(path: string) {
 }
 
 function sentHeaders(call: number): Headers {
-  return (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1]
-    .headers as Headers;
+  const headers = fetchMock.mock.calls[call]?.[1]?.headers;
+  assert.instanceOf(headers, Headers);
+
+  return headers;
 }
 
 beforeEach(() => {

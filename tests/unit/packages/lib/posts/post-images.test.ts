@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
@@ -26,14 +27,17 @@ const image = (src: string) => ({
   attrs: { src, alt: null, title: null, width: "100%" },
 });
 
-const imagesOf = (content: string) =>
-  (
-    JSON.parse(content) as {
-      content: { type: string; attrs?: { src: string } }[];
-    }
-  ).content
-    .filter((node) => node.type === "image")
-    .map((node) => node.attrs!.src);
+function imagesOf(content: string) {
+  const nodes = z
+    .object({ content: z.array(z.looseObject({ type: z.string() })) })
+    .parse(JSON.parse(content));
+
+  return nodes.content.flatMap((node) =>
+    node.type === "image"
+      ? [z.object({ src: z.string() }).parse(node.attrs).src]
+      : [],
+  );
+}
 
 describe("WP7 2a: an update's images are custody images or none (never-item 7)", () => {
   it("stores an update's text with its custody images at their canonical address and every other image dropped", () => {
@@ -151,7 +155,9 @@ describe("legacy post formatting", () => {
   it("keeps legacy text that resembles a document in the HTML renderer on subsequent reads", () => {
     const original = '{"type":"doc","caption":"<p>Notice</p>"}';
     const stored = normalizeStoredPostContent(`${original}<img>`);
-    expect(() => JSON.parse(stored)).toThrow();
+    expect(() => {
+      JSON.parse(stored);
+    }).toThrow(SyntaxError);
     expect(withholdPostImages(stored)).toBe(stored);
   });
 });

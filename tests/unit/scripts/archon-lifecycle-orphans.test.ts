@@ -10,10 +10,12 @@ import {
 const ENGINE =
   "/srv/core-factory/archon/server/0.14.0/archon-server-linux-x64 --port 39190";
 
+const deadOwner = { host: "core-dev", pid: 100, uid: 1000 };
+
 function run(
   id: string,
-  extra: Record<string, unknown> = {},
-  owner: unknown = { host: "core-dev", pid: 100, uid: 1000 },
+  extra: { workflow_name?: string; status?: string } = {},
+  owner: { host: string; pid: number; uid?: number } = deadOwner,
 ) {
   return {
     id,
@@ -28,8 +30,13 @@ function run(
 // was reused by an unrelated program.
 const probes = {
   hosts: ["core-dev"],
-  cmdline: (pid: number) =>
-    pid === 200 ? ENGINE : pid === 300 ? "/usr/bin/python3 backup.py" : null,
+  cmdline: (pid: number) => {
+    if (pid === 200) {
+      return ENGINE;
+    }
+
+    return pid === 300 ? "/usr/bin/python3 backup.py" : null;
+  },
 };
 
 describe("orphaned factory runs", () => {
@@ -62,10 +69,9 @@ describe("orphaned factory runs", () => {
       run("stock", { workflow_name: "archon-deliver" }),
     ];
 
-    expect(findOrphans(runs, probes).map((item) => item.id)).toEqual([
-      "dead-select",
-      "dead-deliver",
-    ]);
+    expect(
+      findOrphans(runs, probes).map((item: { id: string }) => item.id),
+    ).toEqual(["dead-select", "dead-deliver"]);
   });
 
   it("abandons each orphan through the engine and reports what happened", async () => {
@@ -75,15 +81,13 @@ describe("orphaned factory runs", () => {
       calls.push(`${options?.method ?? "GET"} ${new URL(url).pathname}`);
 
       if (!options?.method) {
-        return new Response(
-          JSON.stringify({
-            runs: [
-              run("dead-1"),
-              run("dead-2", { workflow_name: "core-deliver" }),
-              run("live", {}, { host: "core-dev", pid: 200 }),
-            ],
-          }),
-        );
+        return Response.json({
+          runs: [
+            run("dead-1"),
+            run("dead-2", { workflow_name: "core-deliver" }),
+            run("live", {}, { host: "core-dev", pid: 200 }),
+          ],
+        });
       }
 
       return new Response("{}", {
@@ -157,11 +161,9 @@ describe("orphaned factory runs", () => {
       const fetchImpl = vi.fn(async (url: string, options?: RequestInit) => {
         calls.push(`${options?.method ?? "GET"} ${new URL(url).pathname}`);
 
-        return new Response(
-          JSON.stringify({
-            runs: [run("dead-1", { workflow_name: "core-deliver" })],
-          }),
-        );
+        return Response.json({
+          runs: [run("dead-1", { workflow_name: "core-deliver" })],
+        });
       });
 
       const result = await reapOrphans({

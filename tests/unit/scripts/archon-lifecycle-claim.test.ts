@@ -114,7 +114,7 @@ describe("roleNodes", () => {
     ],
   };
 
-  it.each(["define", "build"])(
+  it.each<"define" | "build">(["define", "build"])(
     "gives the %s writer a check workspace whose .git is read-only",
     (node) => {
       expect(nodes[node].check).toEqual(writerCheck);
