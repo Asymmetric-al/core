@@ -8,7 +8,10 @@ import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
-import { receiptDeliveryCoarseStatus } from "@asym/api/admin/contribution-shared";
+import {
+  receiptDeliveryAction,
+  receiptDeliveryCoarseStatus,
+} from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -330,6 +333,7 @@ function useContributionDetailOverlayActions({
       stagedGiftId: string;
       resendOf?: string;
       expectedFactsVersion?: number;
+      copy?: boolean;
       requestKey: string;
     }) =>
       postContributionOperation({
@@ -338,6 +342,7 @@ function useContributionDetailOverlayActions({
         payload: {
           resendOf: input.resendOf,
           expectedFactsVersion: input.expectedFactsVersion,
+          copy: input.copy,
         },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
@@ -500,6 +505,11 @@ export function ContributionDetailOverlay({
             resendOf,
             expectedFactsVersion:
               detailQuery.data?.receiptState?.factsVersion ?? undefined,
+            copy:
+              resendOf && detailQuery.data?.receiptState?.factsVersion
+                ? receiptDeliveryAction(detailQuery.data.receiptState)
+                    .sendsCopy === true
+                : undefined,
             requestKey,
           })
         }

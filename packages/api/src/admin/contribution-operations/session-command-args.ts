@@ -16,6 +16,7 @@ export function requestReceiptResendArgs(input: {
   requestKey: string;
   surface: LiveSourceSurface;
   expectedFactsVersion?: number;
+  copy?: boolean;
   evidence?: Record<string, string> | null;
   replayOnly?: boolean;
 }) {
@@ -32,6 +33,7 @@ export function requestReceiptResendArgs(input: {
         : {
             ...input.evidence,
             expectedFactsVersion: input.expectedFactsVersion,
+            ...(input.copy === undefined ? {} : { copy: input.copy }),
             ...(input.replayOnly ? { replayOnly: true } : {}),
           },
   });

@@ -1541,7 +1541,7 @@ function ContributionActionsSection({
         )}
         {canSendReceipt && (
           <ReceiptAction
-            key={`${contribution.id}/${contribution.receiptState?.factsVersion}/${receiptAttempt?.id}/${contribution.receiptState?.state}`}
+            key={`${contribution.id}/${contribution.receiptState?.factsVersion}/${receiptAttempt?.id}/${contribution.receiptState?.state}/${receiptCopy?.sendsCopy}`}
             alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
             copy={receiptCopy}
             disabled={
@@ -1551,8 +1551,7 @@ function ContributionActionsSection({
               Boolean(
                 contribution.receiptState &&
                 (!contribution.receiptState.factsVersion ||
-                  (contribution.receiptState.state === "sent" &&
-                    !receiptAttempt)),
+                  (receiptCopy?.sendsCopy && !receiptAttempt)),
               ) ||
               correctedReceiptPending ||
               hasLegacyCorrectionReceipt ||

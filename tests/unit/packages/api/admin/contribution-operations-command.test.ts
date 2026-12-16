@@ -26,6 +26,15 @@ describe("parseContributionCommand", () => {
       ).toThrow("Invalid receipt copy choice.");
     }
 
+    for (const review of [
+      { resendOf: undefined },
+      { expectedFactsVersion: undefined },
+    ]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, ...review }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
+
     for (const expectedFactsVersion of [0, -1, 1.25, "2", null]) {
       expect(() =>
         parseContributionCommand("resend_receipt", {

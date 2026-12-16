@@ -13,6 +13,7 @@ export interface ResendReceiptCommand extends ContributionCommandBase {
   currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
   resendOf?: string;
   expectedFactsVersion?: number;
+  copy?: boolean;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -160,6 +161,7 @@ export function parseContributionCommand(
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
       const expectedFactsVersion = bag.expectedFactsVersion;
+      const copy = bag.copy;
 
       if (
         expectedFactsVersion !== undefined &&
@@ -183,6 +185,15 @@ export function parseContributionCommand(
 
       const resendOf =
         typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;
+
+      if (
+        copy !== undefined &&
+        (typeof copy !== "boolean" ||
+          !resendOf ||
+          expectedFactsVersion === undefined)
+      ) {
+        throw new ApiHttpError(400, "Invalid receipt copy choice.");
+      }
 
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
 
@@ -212,6 +223,7 @@ export function parseContributionCommand(
         type: actionType,
         ...(resendOf ? { resendOf } : {}),
         ...(expectedFactsVersion === undefined ? {} : { expectedFactsVersion }),
+        ...(copy === undefined ? {} : { copy }),
         ...(currentReceipt ? { currentReceipt } : {}),
         stagedGiftId,
         extras: extrasFromPayload(
@@ -220,6 +232,7 @@ export function parseContributionCommand(
             ["stagedGiftId", stagedGiftId],
             ["resendOf", resendOf],
             ["expectedFactsVersion", expectedFactsVersion],
+            ["copy", copy],
             ["currentReceipt", currentReceipt],
           ]),
         ),
@@ -369,6 +382,7 @@ export function serializeContributionCommand(
         stagedGiftId: command.stagedGiftId,
         resendOf: command.resendOf,
         expectedFactsVersion: command.expectedFactsVersion,
+        copy: command.copy,
         currentReceipt: command.currentReceipt,
       });
     }

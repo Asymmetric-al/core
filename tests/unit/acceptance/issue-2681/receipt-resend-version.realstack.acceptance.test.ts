@@ -16,13 +16,24 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
-import { mailDeps, provider, serviceClient } from "./wp8b-3-p3-harness";
+import {
+  mailDeps,
+  provider,
+  serviceClient,
+  sessionClient,
+} from "./wp8b-3-p3-harness";
+import { humanContext } from "./eve-human-commands-harness";
 import { requestReceiptResendArgs } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
 import {
   receiptRequestArgs,
   runMailPart,
 } from "../../../../packages/api/src/email/mail-part";
-import { staffReceiptDeliveryStatesArgs } from "../../../../packages/api/src/admin/contribution-shared/receipt-delivery-state";
+import {
+  loadStaffReceiptDeliveryStates,
+  receiptDeliveryAction,
+  receiptDeliveryMessage,
+  staffReceiptDeliveryStatesArgs,
+} from "../../../../packages/api/src/admin/contribution-shared/receipt-delivery-state";
 import { requestReceiptResendsArgs } from "../../../../packages/api/src/admin/contribution-batches/command-args";
 import { receiptProjectionDigest } from "../../../../packages/api/src/receipt-files/publication";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../packages/api/src/workflows/events";
@@ -987,22 +998,27 @@ describe.skipIf(!ADMIN_URL)(
 
       expect((await fail()).data).toMatchObject({ outcome: "failed" });
 
-      const read = await commit(() =>
-        asCaller(
-          db,
-          g.finance,
-          "select * from public.staff_receipt_delivery_states($1::uuid[], $2)",
-          Object.values(staffReceiptDeliveryStatesArgs([g.donationId])),
-        ),
+      const state = await receiptState(g);
+      expect(state).toMatchObject({
+        state: "failed",
+        receipt_status: "sent",
+        reason: "receipt_preparation_failed",
+        attempt_id: parent.id,
+      });
+
+      const answers = await loadStaffReceiptDeliveryStates(
+        sessionClient(ADMIN_URL, await humanContext(db, g.finance)) as never,
+        [g.donationId],
       );
 
-      expect(read.rows).toMatchObject([
-        {
-          state: "failed",
-          reason: "receipt_preparation_failed",
-          attempt_id: parent.id,
-        },
-      ]);
+      const delivery = answers.get(g.donationId)!.delivery!;
+      expect(receiptDeliveryMessage(delivery)).toMatch(
+        /accepted.*copy.*failed/i,
+      );
+      expect(receiptDeliveryAction(delivery).description).toMatch(
+        /another copy/i,
+      );
+      expect(receiptDeliveryAction(delivery).sendsCopy).toBe(true);
 
       const replacement = outcomeOf(
         await single(g, randomUUID(), 1, parent.id, true),

@@ -407,6 +407,7 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
       requestKey,
       surface: context.surface,
       expectedFactsVersion: context.command.expectedFactsVersion,
+      copy: context.command.copy,
       evidence,
       replayOnly: Boolean(
         context.body.expectedRevision &&

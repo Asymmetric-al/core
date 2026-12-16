@@ -1989,9 +1989,17 @@ function useContributionOperationSession({
 
   const detail = detailQuery.data;
 
+  const receiptAction = useMemo(
+    () =>
+      operation?.actionType === "resend_receipt" && detail?.receiptState
+        ? receiptDeliveryAction(detail.receiptState)
+        : null,
+    [detail, operation],
+  );
+
   const receiptIdentity =
     operation?.actionType === "resend_receipt" && detail
-      ? `${detail.receiptState?.factsVersion}/${detail.receiptAttempt?.id}/${detail.receiptState?.state}`
+      ? `${detail.receiptState?.factsVersion}/${detail.receiptAttempt?.id}/${detail.receiptState?.state}/${receiptAction?.sendsCopy}`
       : null;
 
   const {
@@ -2060,11 +2068,10 @@ function useContributionOperationSession({
     }
 
     if (
-      operation.actionType === "resend_receipt" &&
-      detail.receiptState &&
-      (receiptDeliveryAction(detail.receiptState).blocked ||
-        !detail.receiptState.factsVersion ||
-        (detail.receiptState.state === "sent" && !detail.receiptAttempt))
+      receiptAction &&
+      (receiptAction.blocked ||
+        !detail.receiptState?.factsVersion ||
+        (receiptAction.sendsCopy && !detail.receiptAttempt))
     ) {
       return null;
     }
@@ -2074,7 +2081,7 @@ function useContributionOperationSession({
         (entry) => entry.actionType === operation.actionType,
       ) ?? null
     );
-  }, [detail, operation]);
+  }, [detail, operation, receiptAction]);
 
   if (!operation) {
     return null;
@@ -2159,6 +2166,9 @@ function useContributionOperationSession({
             stagedGiftId: detail.stagedGift?.id,
             expectedFactsVersion: detail.receiptState.factsVersion,
             resendOf: detail.receiptAttempt?.id,
+            copy: detail.receiptAttempt
+              ? receiptAction?.sendsCopy === true
+              : undefined,
           }
         : operationSubmitPayload(
             operation,
