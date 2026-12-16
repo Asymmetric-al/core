@@ -75,6 +75,7 @@ describe("usePopupTriggerRoles", () => {
       ),
     );
     expect(screen.getByRole("button", { name: "photo.png" })).toBeTruthy();
+    expect(screen.getByTestId("filename-trigger").tabIndex).toBe(0);
   });
 
   it("leaves native buttons and triggers that already have a role alone", async () => {
@@ -95,11 +96,11 @@ describe("usePopupTriggerRoles", () => {
   it("covers triggers Payload mounts after the editor renders", async () => {
     const view = render(<Editor />);
     view.rerender(<Editor showLate />);
-    expect(screen.getByTestId("late-trigger").tabIndex).toBe(0);
     await waitFor(() =>
       expect(screen.getByTestId("late-trigger").getAttribute("role")).toBe(
         "button",
       ),
     );
+    expect(screen.getByTestId("late-trigger").tabIndex).toBe(0);
   });
 });
