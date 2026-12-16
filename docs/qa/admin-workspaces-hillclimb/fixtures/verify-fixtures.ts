@@ -20,8 +20,17 @@ import { fileURLToPath } from "node:url";
 
 import { matchesSharedContributionFilter } from "@asym/api/admin/contribution-shared";
 
+import { LEGACY_REFUND_RETIRED_REASON } from "../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  supportBusinessHoursListAnswer,
+  supportNotificationPreferencesListAnswer,
+  supportReportsAnswer,
+  supportSavedViewsAnswer,
+} from "../../../../packages/api/src/admin/support-hub/answers";
+import { workflowSummariesAnswerSchema } from "../../../../packages/api/src/admin/workflows/summaries-answers";
 import { z } from "../../../../packages/api/node_modules/zod";
 import { buildFixtureBundle, type FixtureBundle } from "./crm-contrib-fixtures";
+import { installModuleFixtures } from "./module-fixtures.mjs";
 import { installApiFixtures } from "./route-fixtures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -56,9 +65,18 @@ const consumers = [
   "apps/admin/app/(app)/contributions/use-admin-contributions.ts",
   "apps/admin/app/(app)/contributions/contribution-detail-query.ts",
 ];
-const zodConsumers = consumers.filter((file) =>
-  /from\s+["']zod["']/.test(readFileSync(join(repoRoot, file), "utf8")),
-);
+const zodConsumers = consumers.filter((file) => {
+  const source = readFileSync(join(repoRoot, file), "utf8");
+  if (!/from\s+["']zod["']/.test(source)) return false;
+  if (file !== "packages/database/hooks/admin-crm-detail.ts") return true;
+  return !source.includes("(await response.json()) as CrmDonorDetailResponse") ||
+    !source.includes("failureStatusSchema.safeParse(error)") ||
+    /\bz\.|\.(?:safeParse|parse)\(/.test(
+      source
+        .replace("z.object({ status: z.number() })", "")
+        .replace("failureStatusSchema.safeParse(error)", ""),
+    );
+});
 check(
   zodConsumers.length === 0,
   `hooks now validate with zod, add schema parsing here: ${zodConsumers.join(", ")}`,
@@ -218,10 +236,19 @@ check(
 check(
   details.some((detail) =>
     detail.actionAvailability.some(
-      (entry) => entry.actionType === "refund" && entry.available,
+      (entry) => entry.actionType === "refund" &&
+        !entry.available && entry.blockedReason === LEGACY_REFUND_RETIRED_REASON,
     ),
   ),
-  "need an available refund",
+  "eligible legacy gifts must explain the retired refund action",
+);
+check(
+  details.every((detail) =>
+    detail.actionAvailability.every(
+      (entry) => entry.actionType !== "refund" || !entry.available,
+    ),
+  ),
+  "no direct refund action is available",
 );
 check(
   details.some((detail) => detail.adjustments.length >= 2),
@@ -249,6 +276,16 @@ check(
 );
 
 const relationships = fx.datasets.crmRelationships;
+check(
+  fx.endpoints["GET /api/admin/crm/relationships"].totalCount === relationships.length &&
+    fx.endpoints["GET /api/admin/crm/notes"].totalCount === notes.length,
+  "CRM page totals include the rows beyond the first page",
+);
+check(
+  !relationships.some((row) => row.secondaryLabel === "Confidential.") &&
+    fx.endpoints["GET /api/admin/crm/relationships"].report.excludedCareActivityCount === 3,
+  "care-only records stay out of the relationship fixture",
+);
 const relationshipDomains = new Set(relationships.map((row) => row.domain));
 check(
   [
@@ -332,30 +369,21 @@ for (const filter of sharedChips) {
 
 // --- 4. route-fixtures.mjs with a fake page ------------------------------------------
 type Fulfilled = { status: number; body: Record<string, unknown> };
-async function makeHarness(
-  scenario: "populated" | "empty" | "error",
-  options: Record<string, unknown> = {},
-) {
+function captureAdminRoute() {
   let handler: ((route: unknown) => Promise<void>) | null = null;
   const fakePage = {
-    route: async (_glob: string, next: (route: unknown) => Promise<void>) => {
-      handler = next;
+    route: async (glob: string | RegExp, next: (route: unknown) => Promise<void>) => {
+      if (glob === "**/api/admin/**") handler = next;
     },
   };
-  const warnings: string[] = [];
-  const installed = await installApiFixtures(fakePage as never, {
-    scenario,
-    logger: { warn: (message: string) => warnings.push(message) },
-    ...options,
-    bundle: fx,
-  });
   const call = async (
     method: string,
     path: string,
     body?: unknown,
   ): Promise<Fulfilled> => {
     let fulfilled: Fulfilled | null = null;
-    await handler!({
+    if (!handler) throw new Error("No admin fixture handler registered");
+    await handler({
       request: () => ({
         method: () => method,
         url: () => `http://localhost:3030${path}`,
@@ -368,9 +396,41 @@ async function makeHarness(
         };
       },
     });
-    return fulfilled!;
+    if (!fulfilled) throw new Error(`No reply to ${method} ${path}`);
+    return fulfilled;
   };
+  return { fakePage, call };
+}
+
+async function makeHarness(
+  scenario: "populated" | "empty" | "error",
+  options: Record<string, unknown> = {},
+) {
+  const { fakePage, call } = captureAdminRoute();
+  const warnings: string[] = [];
+  const installed = await installApiFixtures(fakePage as never, {
+    scenario,
+    logger: { warn: (message: string) => warnings.push(message) },
+    ...options,
+    bundle: fx,
+  });
   return { call, warnings, installed };
+}
+
+const modules = captureAdminRoute();
+await installModuleFixtures(modules.fakePage);
+for (const [resource, schema] of [
+  ["support/reports", supportReportsAnswer],
+  ["support/business-hours", supportBusinessHoursListAnswer],
+  ["support/saved-views", supportSavedViewsAnswer],
+  ["support/notification-preferences", supportNotificationPreferencesListAnswer],
+  ["workflows/summaries", workflowSummariesAnswerSchema],
+] as const) {
+  const reply = await modules.call("GET", `/api/admin/${resource}`);
+  check(
+    reply.status === 200 && schema.safeParse(reply.body).success,
+    `Fixture for ${resource} must match the app's response schema`,
+  );
 }
 
 const pop = await makeHarness("populated");
@@ -510,6 +570,11 @@ const badNote = await pop.call("POST", "/api/admin/crm/notes", {
 });
 check(badNote.status === 400, "route: empty note body should 400");
 const noteSearch = await pop.call("GET", "/api/admin/crm/notes?q=borehole");
+check(
+  notesAfter.body.totalCount === notes.length + 1 &&
+    noteSearch.body.totalCount === (noteSearch.body.rows as unknown[]).length,
+  "route: note counts reflect changes and search",
+);
 check((noteSearch.body.rows as unknown[]).length >= 1, "route: notes q");
 
 const relDomain = await pop.call(
@@ -525,6 +590,11 @@ check(
 const relSearch = await pop.call(
   "GET",
   "/api/admin/crm/relationships?q=okafor",
+);
+check(
+  relSearch.body.totalCount === (relSearch.body.rows as unknown[]).length &&
+    relDomain.body.totalCount === (relDomain.body.rows as unknown[]).length,
+  "route: relationship counts apply both search and domain filters",
 );
 check((relSearch.body.rows as unknown[]).length >= 1, "route: relationships q");
 
@@ -644,5 +714,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `verify-fixtures: all ${checks} checks passed (hooks: no zod; ids: zod uuid + client UUID_PATTERN)`,
+  `verify-fixtures: all ${checks} contract and route checks passed`,
 );

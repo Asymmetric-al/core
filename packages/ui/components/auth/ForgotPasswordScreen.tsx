@@ -180,7 +180,7 @@ export function ForgotPasswordScreen({
           <p className="text-center text-sm text-muted-foreground">
             <Link
               href={loginHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
+              className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
             >
               Back to sign in
             </Link>

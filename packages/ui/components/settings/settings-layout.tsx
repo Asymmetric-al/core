@@ -46,14 +46,20 @@ export function SettingsLayout({
       <div className="flex w-full min-w-0 flex-col gap-6 lg:flex-row lg:gap-8">
         <div className="min-w-0 lg:w-44 lg:shrink-0">
           <div className="-mx-1 overflow-x-auto px-1 pb-1">
-            <TabsList aria-label={ariaLabel}>
-              {tabs.map((tab) => (
-                <TabsTrigger key={tab.value} value={tab.value}>
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <div className="w-full sm:w-fit lg:w-full">
+              <TabsList
+                aria-label={ariaLabel}
+                className="w-full"
+                touchSize="comfortable"
+              >
+                {tabs.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value}>
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
           </div>
         </div>
         <div className="min-w-0 flex-1">{children}</div>

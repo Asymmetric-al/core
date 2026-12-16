@@ -90,7 +90,7 @@ it("gives small tablets a linked section crumb before the current page", () => {
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
 
-  const crumb = byClass(container, "header .sm\\:block.md\\:hidden");
+  const crumb = byClass(container, "header .sm\\:block.lg\\:hidden");
   const link = crumb.querySelector("a");
   expect(link?.textContent).toBe("Pages");
   expect(link?.getAttribute("href")).toBe("/web-studio/collections/pages");
@@ -101,7 +101,7 @@ it("gives small tablets a linked section crumb before the current page", () => {
 
 it("keeps a section's own page name alone on phones", () => {
   const { container } = render(<StudioTopBar sectionLabel="Pages" />);
-  const phone = byClass(container, "header .md\\:hidden");
+  const phone = byClass(container, "header .lg\\:hidden");
   expect(phone.querySelector("a")).toBeNull();
   expect(phone.textContent).toBe("Pages");
   expect(container.querySelector("header a.sm\\:hidden")).toBeNull();

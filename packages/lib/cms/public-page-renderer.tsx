@@ -1,7 +1,7 @@
 import { custodyImagePath } from "@asym/database/media-address";
-import Image from "next/image";
 import { Fragment } from "react";
 
+import { PublishedImage } from "./published-image";
 import { isReleaseAssetId, readReleaseImage } from "./release-image";
 import type { ReleaseImage } from "./release-image";
 import { readPublicLinkAddress } from "../payments/checkout-designations";
@@ -76,27 +76,6 @@ function releaseImageWidth(slot: "banner" | "feature" | "photo"): number {
   }
 }
 
-function releaseImageClassName(slot: "banner" | "feature" | "photo"): string {
-  switch (slot) {
-    case "photo": {
-      return "aspect-square w-32 rounded-md object-cover";
-    }
-
-    case "banner": {
-      return "aspect-video w-full object-cover";
-    }
-
-    case "feature": {
-      return "aspect-video w-full rounded-md object-contain";
-    }
-
-    default: {
-      const exhaustive: never = slot;
-      throw new Error(`Unhandled release image slot: ${String(exhaustive)}`);
-    }
-  }
-}
-
 export function renderReleaseImage(
   image: ReleaseImage | null,
   slot: "banner" | "feature" | "photo",
@@ -113,15 +92,12 @@ export function renderReleaseImage(
   }
 
   return (
-    <Image
-      unoptimized
+    <PublishedImage
+      key={src}
       src={src}
       alt={image.alt}
       width={width}
-      height={slot === "photo" ? 320 : (width * 9) / 16}
-      loading={slot === "banner" ? "eager" : "lazy"}
-      decoding="async"
-      className={releaseImageClassName(slot)}
+      slot={slot}
     />
   );
 }

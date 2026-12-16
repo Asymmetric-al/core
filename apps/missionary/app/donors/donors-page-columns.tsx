@@ -29,12 +29,16 @@ import type { Activity, Donor } from "./donor-types";
 function PartnerSummary({
   donor,
   isSelected = false,
+  includeStatus = false,
 }: {
   donor: Donor;
   isSelected?: boolean;
+  includeStatus?: boolean;
 }) {
+  const lifetime = formatCurrency(donor.total_given, null);
+
   return (
-    <span className="flex items-center gap-3 py-1">
+    <span className="flex min-w-0 items-center gap-3 py-1 whitespace-normal">
       <span className="relative shrink-0">
         {/* The open partner's photo takes a primary edge; a filled disc
             would read as heavy as the keyboard focus ring. The name follows,
@@ -53,26 +57,27 @@ function PartnerSummary({
         </Avatar>
       </span>
       <span className="block min-w-0 flex-1">
-        {/* Table cells size to their content, so nowrap truncation would
-            push Status off a narrow roster. Names wrap (two lines max) and
-            locations clamp to one line instead. */}
-        <span className="mb-0.5 flex items-start justify-between gap-1">
-          <span className="line-clamp-2 whitespace-normal break-words font-semibold text-sm text-foreground">
+        <span className="mb-0.5 flex flex-wrap items-start justify-between gap-1">
+          <span className="font-semibold text-sm wrap-anywhere text-foreground">
             {donor.name}
           </span>
-          {donor.has_active_pledge ? (
-            <Badge variant="secondary" className="shrink-0">
-              Monthly
-            </Badge>
+          {includeStatus || donor.has_active_pledge ? (
+            <span className="flex flex-wrap items-center gap-1">
+              {donor.has_active_pledge ? (
+                <Badge variant="secondary">Monthly</Badge>
+              ) : null}
+              {includeStatus ? getStatusBadge(donor.status) : null}
+            </span>
           ) : null}
         </span>
-        <span className="flex items-center justify-between">
-          <span className="line-clamp-1 min-w-0 whitespace-normal text-xs text-muted-foreground">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
             {donor.location || (donor.is_anonymous ? "Private" : "No location")}
           </span>
-          <span className="shrink-0 pl-2 text-xs font-semibold tabular-nums text-foreground">
-            {/* Everything given, not a monthly figure beside "Monthly". */}
-            {`${formatCurrency(donor.total_given, null)} given`}
+          <span className="text-xs font-semibold tabular-nums wrap-anywhere text-foreground">
+            {lifetime === "Unavailable"
+              ? "Lifetime giving unavailable"
+              : `${lifetime} given`}
           </span>
         </span>
       </span>
@@ -131,9 +136,8 @@ export function PartnerCard({
       className="press-feedback flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/50"
     >
       <span className="min-w-0 flex-1">
-        <PartnerSummary donor={donor} />
+        <PartnerSummary donor={donor} includeStatus />
       </span>
-      {getStatusBadge(donor.status)}
       <ChevronRight
         aria-hidden
         className="size-4 shrink-0 text-muted-foreground"

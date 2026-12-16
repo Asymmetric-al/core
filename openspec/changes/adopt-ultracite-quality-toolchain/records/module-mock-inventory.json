@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2595,
-    "moduleMocks": 2595,
+    "total": 2596,
+    "moduleMocks": 2596,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1973,
+      "core-internal": 1974,
       "external-boundary": 621,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2569, "packages/api": 26 },
+    "byWorkspace": { "tests": 2570, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -4625,7 +4625,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 17,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -4635,7 +4635,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 23,
+      "line": 25,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -4645,7 +4645,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 40,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -4655,7 +4655,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 45,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -4665,7 +4665,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 51,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -4675,7 +4675,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/support/support-unavailable-states.test.tsx",
-      "line": 58,
+      "line": 60,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9495,7 +9495,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 193,
+      "line": 195,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9505,7 +9505,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 209,
+      "line": 211,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9515,7 +9515,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 247,
+      "line": 264,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -15965,7 +15965,7 @@
     },
     {
       "file": "tests/unit/e2e/setup-failure-contract-sites.test.ts",
-      "line": 36,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -24766,6 +24766,16 @@
     {
       "file": "tests/unit/packages/ui/retained-draft-document-scope.test.tsx",
       "line": 13,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/use-auth",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/ui/retained-draft-session-pending.test.tsx",
+      "line": 8,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

@@ -140,7 +140,9 @@ function CrmNoteMobileRow({
               className="after:absolute after:inset-0"
               onClick={() => onOpen(note)}
             >
-              <span className="truncate text-sm font-medium">{note.title}</span>
+              <span className="text-sm font-medium wrap-anywhere whitespace-normal">
+                {note.title}
+              </span>
             </DataGridRowPrimary>
             <CrmNoteRestrictedBadge note={note} />
           </div>
@@ -152,7 +154,7 @@ function CrmNoteMobileRow({
               {`Linked to ${note.linkedRecordLabel}`}
             </p>
           ) : null}
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground wrap-anywhere">
             {note.authorName || "Mission Control"} ·{" "}
             {formatCrmDate(note.updatedAt) ?? "—"}
           </p>

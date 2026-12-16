@@ -134,7 +134,7 @@ function PaginationNavigation<TData extends RowData>({
   focusedAction: "first" | "previous" | "next" | "last" | null;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 pointer-coarse:*:min-w-11">
       <Button
         aria-label="Go to first page"
         variant="outline"
@@ -305,20 +305,18 @@ function DataTablePaginationImpl<TData extends RowData>({
   return (
     <div
       className={cn(
-        "flex flex-col sm:flex-row items-center justify-between gap-4 py-4",
+        "@container/pagination flex min-w-0 flex-wrap items-center justify-center gap-4 py-4",
         className,
       )}
       aria-busy={urlStatePending || undefined}
     >
-      <div className="flex items-center gap-4 text-sm text-muted-foreground">
-        {showSelectedCount && (
-          <div className="flex-1 whitespace-nowrap">
-            {table.getFilteredSelectedRowModel().rows.length} of{" "}
-            {table.getFilteredRowModel().rows.length} row(s) selected
-          </div>
-        )}
-      </div>
-      <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 lg:gap-8">
+      {showSelectedCount && (
+        <div className="text-sm text-muted-foreground @3xl/pagination:mr-auto">
+          {table.getFilteredSelectedRowModel().rows.length} of{" "}
+          {table.getFilteredRowModel().rows.length} row(s) selected
+        </div>
+      )}
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-4 @xl/pagination:gap-6 @3xl/pagination:ml-auto @3xl/pagination:gap-8">
         <PaginationPageSize
           availablePageSizes={availablePageSizes}
           pagination={pagination}

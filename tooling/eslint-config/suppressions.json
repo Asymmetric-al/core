@@ -97,9 +97,6 @@
     }
   },
   "apps/missionary/app/donors/donors-page-detail-contact.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 2
-    },
     "shadcn/no-restyle": {
       "count": 13
     },
@@ -113,11 +110,6 @@
     },
     "shadcn/no-restyle": {
       "count": 32
-    }
-  },
-  "apps/missionary/app/donors/donors-page-detail-recurring.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
     }
   },
   "apps/missionary/app/donors/donors-page-states.tsx": {
@@ -493,9 +485,6 @@
     }
   },
   "packages/ui/components/shadcn/searchable-select.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    },
     "shadcn/require-static-classes": {
       "count": 1
     }

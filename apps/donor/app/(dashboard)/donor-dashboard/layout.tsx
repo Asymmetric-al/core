@@ -49,7 +49,10 @@ function DonorPortalFooter() {
         <ul className="flex gap-4">
           {links.map((link) => (
             <li key={link.href}>
-              <Link href={link.href} className="hover:text-foreground">
+              <Link
+                href={link.href}
+                className="inline-flex items-center justify-center hover:text-foreground pointer-coarse:min-w-11"
+              >
                 {link.label}
               </Link>
             </li>
@@ -128,7 +131,7 @@ export default function DonorDashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col bg-background">
+    <div data-slot="donor-portal" className="flex flex-col bg-background">
       {/*
        * The header and the pages render inside the portal's document scope
        * (WP2b, AL-2675), as the workspace's chrome renders inside its

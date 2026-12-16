@@ -453,9 +453,10 @@ describe("Analytics stat cards fit their figures", () => {
       expect(valueBox?.parentElement).toBe(content);
       expect(valueBox?.classList.contains("@container/stat")).toBe(true);
       expect(value?.classList.contains("text-2xl")).toBe(true);
-      expect(value?.classList.contains("@min-[11.5rem]/stat:text-3xl")).toBe(
+      expect(value?.classList.contains("@min-[14rem]/stat:text-3xl")).toBe(
         true,
       );
+      expect(value?.classList.contains("wrap-anywhere")).toBe(true);
       expect(value?.classList.contains("text-3xl")).toBe(false);
 
       for (const element of [card, content, valueBox, value]) {

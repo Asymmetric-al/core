@@ -44,12 +44,15 @@ function ComboboxContent({
   align = "start",
   alignOffset = 0,
   anchor,
+  width = "trigger",
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
     ComboboxPrimitive.Positioner.Props,
     "side" | "sideOffset" | "align" | "alignOffset" | "anchor"
-  >) {
+  > & {
+    width?: "trigger" | "wide";
+  }) {
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
@@ -63,7 +66,10 @@ function ComboboxContent({
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           className={mergeBaseUIClassName(
-            "relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/5 outline-hidden",
+            cn(
+              "relative max-h-(--available-height) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/5 outline-hidden",
+              width === "wide" ? "w-64" : "w-(--anchor-width)",
+            ),
             className,
           )}
           {...props}

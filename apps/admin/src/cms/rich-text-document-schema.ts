@@ -1,4 +1,42 @@
-import type { RichTextField } from "payload";
+import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
+
+import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
+
+import type { FieldHook, RichTextField } from "payload";
+
+export function richTextForEditor(value: unknown) {
+  if (!isJsonBodyRecord(value) || !isJsonBodyRecord(value.root)) {
+    return value;
+  }
+
+  const { root } = value;
+
+  if (
+    root.type !== "root" ||
+    !isJsonBodyArray(root.children) ||
+    root.children.length > 0
+  ) {
+    return value;
+  }
+
+  return {
+    ...value,
+    root: {
+      ...root,
+      children: structuredClone(defaultRichTextValue.root.children),
+    },
+  };
+}
+
+export const prepareDraftEditor: FieldHook = ({
+  draft,
+  findMany,
+  req,
+  value,
+}) =>
+  draft && !findMany && req.payloadAPI === "local" && req.server
+    ? richTextForEditor(value)
+    : value;
 
 /**
  * Core stores custom and legacy Lexical nodes as open document payloads.
