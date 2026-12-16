@@ -209,12 +209,18 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       await donorAssignment(db, A.tenant, elsewhere.user);
       expect(await begin(elsewhere)).toMatchObject({ code: "42501" });
       const unlinked = await giver(db, [A]);
-      expect(await begin(unlinked)).toMatchObject({ code: "42501" });
+      expect(await begin(unlinked)).toMatchObject({
+        code: "42501",
+        message: "donor_assignment_required",
+      });
       await existingDonor(db, A, {
         name: "Example Donor",
         email: unlinked.email,
       });
-      expect(await begin(unlinked)).toMatchObject({ code: "42501" });
+      expect(await begin(unlinked)).toMatchObject({
+        code: "42501",
+        message: "donor_assignment_required",
+      });
       expect(
         (
           await db.query(

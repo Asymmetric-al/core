@@ -180,6 +180,79 @@ it("anchors signed-in intake and throttling to the same worker and verified sess
   ]);
 });
 
+it.each(["fund", "worker"])(
+  "refuses a signed-in monthly %s gift without a linked account before payment",
+  async (destination) => {
+    const t = testCheckout();
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42501", message: "donor_assignment_required" },
+      });
+
+    const response = await t.submit(
+      {
+        mode: "signed_in",
+        surface: "donor_account",
+        lines: [t.body.lines[destination === "fund" ? 0 : 1]],
+      },
+      "give.asymmetric.al",
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "monthly_account_required",
+    });
+    expect(t.rpc.mock.calls.map(([name]) => name)).toEqual([
+      `signed_in_gift_for_${destination}`,
+      `signed_in_recurring_gift_for_${destination}`,
+    ]);
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+it("does not treat an unrelated monthly intake error as a missing donor account", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "host_not_admitted" },
+    });
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "giving_unavailable" });
+  expect(t.sendOperation).not.toHaveBeenCalled();
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+it("keeps a payment unconfirmed if the account check fails after dispatch", async () => {
+  const t = testCheckout();
+  t.rpc.mockResolvedValue({
+    data: null,
+    error: { code: "42501", message: "donor_assignment_required" },
+  });
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "payment_unconfirmed" });
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
 it("returns the database's new UTC date for review without sending the stale checkout", async () => {
   const t = testCheckout();
   t.rpc

@@ -890,6 +890,95 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(stripe.confirms).toHaveLength(1);
   });
 
+  it("allows a one-time gift after a first monthly request is refused for a missing account link, even after reload", async () => {
+    const client = props({
+      surface: "donor_account",
+      signedInEmail: "giver@example.test",
+    });
+
+    const monthly = { ...client, link: { ...client.link, monthly: true } };
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      { status: 403, body: { error: "monthly_account_required" } },
+      created(),
+    ];
+    const first = render(<CheckoutPageClient {...monthly} />);
+
+    const give = await screen.findByRole("button", {
+      name: "Give $25.00 monthly",
+    });
+
+    await waitFor(() => expect(give).toHaveProperty("disabled", false));
+    fireEvent.click(give);
+    const warning = await alerted();
+    expect(warning.textContent).toMatch(/linked donor account/i);
+    expect(warning.textContent).toMatch(/one-time gift/i);
+    expect(stripe.confirms).toHaveLength(0);
+    const toggle = () => screen.getByRole("checkbox", { name: "Give monthly" });
+    fireEvent.click(toggle());
+    await screen.findByRole("button", { name: "Give $25.00" });
+
+    first.unmount();
+    newPage();
+    render(<CheckoutPageClient {...monthly} />);
+    await screen.findByTestId("payment-element");
+    fireEvent.click(toggle());
+    await waitFor(() => expect(giveButton()).toHaveProperty("disabled", false));
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+
+    const submissions = calls.filter(({ url }) =>
+      url.startsWith("/api/donate"),
+    );
+
+    expect(submissions.map(({ url }) => url)).toEqual([
+      "/api/donate/recurring",
+      "/api/donate",
+    ]);
+    expect(submissions[1]!.body.key).not.toBe(submissions[0]!.body.key);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("keeps an earlier uncertain payment protected if the monthly account link is unavailable on retry", async () => {
+    const client = props({
+      surface: "donor_account",
+      signedInEmail: "giver@example.test",
+    });
+
+    const monthly = { ...client, link: { ...client.link, monthly: true } };
+
+    const give = () =>
+      screen.getByRole("button", { name: "Give $25.00 monthly" });
+
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      { status: 409, body: { error: "payment_unconfirmed" } },
+      { status: 403, body: { error: "monthly_account_required" } },
+    ];
+    const first = render(<CheckoutPageClient {...monthly} />);
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    await alerted();
+    first.unmount();
+    newPage();
+    render(<CheckoutPageClient {...monthly} />);
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    const warning = await alerted();
+    expect(warning.textContent).toMatch(/could not confirm what happened/i);
+    expect(warning.textContent).not.toMatch(/one-time gift|wasn't charged/i);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Give monthly" }));
+    expect(
+      screen.getByRole("checkbox", { name: "Give monthly", checked: true }),
+    ).toBeTruthy();
+    expect(give()).toBeTruthy();
+    const retries = calls.filter(({ url }) => url === "/api/donate/recurring");
+    expect(retries).toHaveLength(2);
+    expect(retries[1]!.body.key).toBe(retries[0]!.body.key);
+    expect(donates()).toEqual([]);
+    expect(stripe.confirms).toHaveLength(0);
+  });
+
   it("recovers the original schedule and key for a signed-in retry after a reload on the next UTC day", async () => {
     const client = props({
       surface: "donor_account",
