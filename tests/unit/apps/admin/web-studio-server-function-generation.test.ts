@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   runForWebStudioDocument,
@@ -13,7 +13,11 @@ const GENERATION = "x-asym-web-studio-generation";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 
-const access = vi.hoisted((): { selection: WebStudioSelectionState } => ({
+interface Access {
+  selection: WebStudioSelectionState;
+}
+
+const access = vi.hoisted((): Access => ({
   selection: { kind: "none" },
 }));
 
@@ -70,8 +74,10 @@ describe("on: a server function carries the name's generation byte for byte", ()
       );
 
       expect(handler).not.toHaveBeenCalled();
-      expect((refused as { digest?: string }).digest).toMatch(
-        /ASYM_WEB_STUDIO_REFUSAL;scope_mismatch/,
+      assert.instanceOf(refused, Error);
+      expect(refused).toHaveProperty(
+        "digest",
+        expect.stringMatching(/ASYM_WEB_STUDIO_REFUSAL;scope_mismatch/),
       );
     },
   );

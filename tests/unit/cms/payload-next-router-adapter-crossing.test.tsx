@@ -68,7 +68,10 @@ vi.mock("next/link", () => ({
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return { ...actual, ...documents };
   },
@@ -104,7 +107,7 @@ function adapter(): RouterAdapterContextValue {
     </NextRouterAdapter>,
   );
 
-  if (!value) {
+  if (value === null) {
     throw new Error("no router adapter");
   }
 

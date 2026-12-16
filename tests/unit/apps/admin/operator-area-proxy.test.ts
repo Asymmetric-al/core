@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   expectNoAreaHeaders,
-  expectNoSessionRead,
+  NO_SESSION_READS,
   expectSameAs,
   installProxyHarness,
   MODES,
@@ -10,7 +10,6 @@ import {
   PROTECTED_CACHE,
   request,
   SESSION_CACHE,
-  stampKey,
   state,
   TENANT,
   USER,
@@ -54,7 +53,7 @@ describe.each(MODES)(
           await proxy(request(mode, path, { host: "unlisted.example" })),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
@@ -77,13 +76,13 @@ describe.each(MODES)(
           );
         }
 
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it("refuses the front's own stamped request for /operator (an organization's name) with frontNotFound()", async () => {
       const origin = "https://one.example.test";
-      const stamp = await signFrontStamp(origin, "/admin", stampKey);
+      const stamp = await signFrontStamp(origin, "/admin", state.stampKey);
       await expectSameAs(
         await proxy(
           request(mode, "/operator", {
@@ -95,7 +94,7 @@ describe.each(MODES)(
         ),
         frontNotFound(),
       );
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it.each([
@@ -116,7 +115,7 @@ describe.each(MODES)(
         );
       }
 
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it("refuses a listed host whose x-forwarded-host names another host, before any session read", async () => {
@@ -128,7 +127,7 @@ describe.each(MODES)(
         ),
         mode.name === "on" ? frontRefusal() : frontNotFound(),
       );
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it("refuses every host while OPERATIONS_NAMES is unset", async () => {
@@ -137,7 +136,7 @@ describe.each(MODES)(
         await proxy(request(mode, "/operator")),
         frontNotFound(),
       );
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
@@ -148,7 +147,7 @@ describe.each(MODES)(
           await proxy(request(mode, "/operator", { method })),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
@@ -162,7 +161,7 @@ describe.each(MODES)(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
       response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
       expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(
         /example\.supabase\.co|anon-key/,
       );
@@ -203,7 +202,7 @@ describe.each(MODES)(
       state.user = {
         id: USER,
         factors: [{ id: "f1", factor_type: "totp", status: "verified" }],
-      } as unknown as { id: string };
+      };
       state.listAnswer = { data: false, error: null };
       await expectSameAs(
         await proxy(request(mode, "/operator")),
@@ -236,7 +235,7 @@ describe.each(MODES)(
       "answers 503, empty and no-store, when the list read gives %s",
       async (_label, answer) => {
         state.user = { id: USER };
-        state.listAnswer = answer as typeof state.listAnswer;
+        state.listAnswer = answer;
         const response = await proxy(request(mode, "/operator"));
         expect(response.status).toBe(503);
         expect(response.headers.get("cache-control")).toBe("no-store");
@@ -348,7 +347,7 @@ describe.each(MODES)(
         frontNotFound(),
       );
       const origin = "https://one.example.test";
-      const stamp = await signFrontStamp(origin, "/admin", stampKey);
+      const stamp = await signFrontStamp(origin, "/admin", state.stampKey);
       await expectSameAs(
         await proxy(
           request(mode, "/api/operator/domains", {
@@ -366,7 +365,7 @@ describe.each(MODES)(
         ),
         frontNotFound(),
       );
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it("refuses cross-origin POST and non-GET/HEAD/POST methods on /api/operator/domains before any session read", async () => {
@@ -391,7 +390,7 @@ describe.each(MODES)(
 
       expect(crossOrigin.status).toBe(403);
       expect(crossOrigin.headers.get("cache-control")).toBe("no-store");
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it("answers 401 JSON no-store for an unauthenticated /api/operator/domains request, 404 for a non-operator, and admits an operator GET and same-origin POST stripped", async () => {
@@ -510,7 +509,7 @@ describe.each(MODES)(
         );
       }
 
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it.each([
@@ -521,7 +520,7 @@ describe.each(MODES)(
       "refuses the routes inside a tenant address (%s) with frontNotFound(), before any session read",
       async (path) => {
         await expectSameAs(await proxy(request(mode, path)), frontNotFound());
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
@@ -540,7 +539,7 @@ describe.each(MODES)(
       );
 
       expect(response.status).toBe(403);
-      expectNoSessionRead();
+      expect(state).toMatchObject(NO_SESSION_READS);
     });
 
     it.each(["PUT", "PATCH", "DELETE"])(
@@ -553,7 +552,7 @@ describe.each(MODES)(
           ),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
   },

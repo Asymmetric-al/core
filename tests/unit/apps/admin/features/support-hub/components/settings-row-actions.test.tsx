@@ -35,7 +35,7 @@ function signature(id: string, name: string, isDefault: boolean) {
     isDefault,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-  } as unknown as SupportSignature;
+  } satisfies SupportSignature;
 }
 
 function policy(id: string, name: string, isDefault: boolean) {
@@ -51,7 +51,7 @@ function policy(id: string, name: string, isDefault: boolean) {
     isDefault,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-  } as SupportSlaPolicy;
+  } satisfies SupportSlaPolicy;
 }
 
 vi.mock(
@@ -121,10 +121,6 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => hooks.confirm }),
 );
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
 
 beforeEach(() => {
   hooks.setDefault.mockReset().mockResolvedValue(undefined);

@@ -175,35 +175,33 @@ function headResponse(
     siteHost?: string | null;
   } = {},
 ) {
-  return new Response(
-    JSON.stringify({
-      canPublish: overrides.canPublish ?? false,
-      orgDefaultReach: "listed",
-      latestVersionId: overrides.latestVersionId ?? VER_1,
-      siteHost:
-        overrides.siteHost === undefined
-          ? "site-a.example.org"
-          : overrides.siteHost,
-      head:
-        overrides.head === null
-          ? null
-          : {
-              id: HEAD_A,
-              status: overrides.status ?? "live",
-              path: overrides.path === undefined ? "/about" : overrides.path,
-              releaseId: REL_A,
-              headRevision: 1,
-              reach: overrides.reach === undefined ? "listed" : overrides.reach,
-              sourceVersionId:
-                overrides.sourceVersionId === undefined
-                  ? VER_1
-                  : overrides.sourceVersionId,
-              publishedAt: "2026-12-01T07:00:00.000Z",
-              updatedAt: "2026-12-01T07:00:00.000Z",
-            },
-      siteNavigations: [],
-    }),
-  );
+  return Response.json({
+    canPublish: overrides.canPublish ?? false,
+    orgDefaultReach: "listed",
+    latestVersionId: overrides.latestVersionId ?? VER_1,
+    siteHost:
+      overrides.siteHost === undefined
+        ? "site-a.example.org"
+        : overrides.siteHost,
+    head:
+      overrides.head === null
+        ? null
+        : {
+            id: HEAD_A,
+            status: overrides.status ?? "live",
+            path: overrides.path === undefined ? "/about" : overrides.path,
+            releaseId: REL_A,
+            headRevision: 1,
+            reach: overrides.reach === undefined ? "listed" : overrides.reach,
+            sourceVersionId:
+              overrides.sourceVersionId === undefined
+                ? VER_1
+                : overrides.sourceVersionId,
+            publishedAt: "2026-12-01T07:00:00.000Z",
+            updatedAt: "2026-12-01T07:00:00.000Z",
+          },
+    siteNavigations: [],
+  });
 }
 
 function expectNoPublishedLinks() {
@@ -308,11 +306,13 @@ describe("Web Studio published page address from Core heads", () => {
     const view = render(editor());
     await expectPublishedLinks("https://site-a.example.org/");
 
-    fixture.info.data = { ...fixture.info.data, family: "missionary" } as never;
+    const missionary = { ...fixture.info.data, family: "missionary" };
+    fixture.info.data = missionary;
     fixture.info.versionCount += 1;
     fetchMock.mockResolvedValueOnce(headResponse({ path: "/ana-north" }));
     view.rerender(editor());
     await expectPublishedLinks("https://site-a.example.org/ana-north");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("aborts old request on document or locale change and hides link on failure", async () => {

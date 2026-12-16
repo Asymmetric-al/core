@@ -17,22 +17,26 @@ const ACTOR = {
 
 const names: string[] = [];
 
-const fakeClient = vi.fn((_url: string, _key: string, options: unknown) => {
-  names.push(
-    (options as { cookieOptions: { name: string } }).cookieOptions.name,
-  );
+const fakeClient = vi.fn(
+  (
+    _url: string,
+    _key: string,
+    options: { cookieOptions: { name: string } },
+  ) => {
+    names.push(options.cookieOptions.name);
 
-  return {
-    auth: {
-      getSession: async () => ({
-        data: { session: { user: { id: USER } } },
-        error: null,
-      }),
-    },
-    from: vi.fn(),
-    rpc: vi.fn(),
-  };
-});
+    return {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: USER } } },
+          error: null,
+        }),
+      },
+      from: vi.fn(),
+      rpc: vi.fn(),
+    };
+  },
+);
 
 function payloadRequest(url: string, cookie: string): PayloadRequest {
   return Object.assign(new Request(url, { headers: { cookie } }), {

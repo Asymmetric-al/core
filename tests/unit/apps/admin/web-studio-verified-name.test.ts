@@ -19,14 +19,24 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const SECRET = "unit-test-web-studio-name-secret";
 
-const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
-  cookie: undefined as string | undefined,
-  headers: new Headers(),
-  set: [] as Record<string, unknown>[],
-}));
+interface AccessState {
+  signedIn: ReturnType<typeof signedIn>;
+  cookie?: string;
+  headers: Headers;
+  set: { name: string; value: string; path?: string }[];
+}
 
-vi.mock("server-only", () => ({}));
+const state = vi.hoisted((): AccessState => ({
+  signedIn: {
+    kind: "signed_in",
+    userId: "",
+    assignments: [],
+    organizationNames: new Map(),
+  },
+  cookie: undefined,
+  headers: new Headers(),
+  set: [],
+}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
@@ -40,14 +50,18 @@ vi.mock("next/headers", () => ({
       name === WEB_STUDIO_TENANT_COOKIE && state.cookie !== undefined
         ? { name, value: state.cookie }
         : undefined,
-    set: (cookie: Record<string, unknown>) => state.set.push(cookie),
+    set: (cookie: AccessState["set"][number]) => state.set.push(cookie),
   }),
   headers: async () => state.headers,
 }));
 
 class RedirectError extends Error {
-  constructor(public readonly target: string) {
+  readonly target: string;
+
+  constructor(target: string) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 
@@ -93,7 +107,8 @@ const P_DEV_B = assignment(0x8_03, TB);
 const P_MISS_A = assignment(0x8_04, TA, "missionary");
 const P_MISS_B = assignment(0x8_05, TB, "missionary");
 const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
-const Q = [assignment(0x8_11, TA, "staff", "member_care")];
+const Q_CARE = assignment(0x8_11, TA, "staff", "member_care");
+const Q = [Q_CARE];
 const R = [assignment(0x8_21, TA), assignment(0x8_22, TB)];
 
 function signedIn(assignments: unknown[]) {
@@ -129,7 +144,7 @@ function onName(tenantId: string | null) {
   );
 }
 
-async function redirectOf(run: () => Promise<unknown>) {
+async function redirectOf<T>(run: () => Promise<T>) {
   try {
     await run();
   } catch (error) {
@@ -189,7 +204,7 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     onName(TA);
     state.signedIn = signedIn(Q);
     await expect(requireWebStudioAccess("/web-studio")).resolves.toMatchObject({
-      scope: { tenantId: TA, assignmentId: Q[0]!.assignmentId },
+      scope: { tenantId: TA, assignmentId: Q_CARE.assignmentId },
       organization: { canSwitch: false },
     });
   });
@@ -255,7 +270,7 @@ describe("on: the choice action takes the name", () => {
     });
     const entry = state.set[0];
     assert.isDefined(entry);
-    expect(String(entry.value)).toContain(`${TA}.${P_FIN_A.assignmentId}`);
+    expect(entry.value).toContain(`${TA}.${P_FIN_A.assignmentId}`);
   });
 
   it.each([
@@ -280,10 +295,13 @@ describe("on: both choosers list the name's rows only", () => {
     onName(TA);
     const choices = await loadWebStudioOrganizationChoices();
     expect(choices).toMatchObject({ kind: "ok" });
+
+    if (choices.kind !== "ok") {
+      assert.fail("Expected organization choices");
+    }
+
     expect(
-      (choices as { organizations: { tenantId: string }[] }).organizations.map(
-        (organization) => organization.tenantId,
-      ),
+      choices.organizations.map((organization) => organization.tenantId),
     ).toEqual([TA]);
   });
 

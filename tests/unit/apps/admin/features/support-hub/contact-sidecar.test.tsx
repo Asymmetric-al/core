@@ -55,7 +55,15 @@ describe("buildCrmLinks", () => {
     expect(links.find((link) => link.key === "gift")).toBeUndefined();
     expect(
       buildCrmLinks(
-        { contributionId: "11111111-1111-4111-8111-111111111111" } as never,
+        {
+          contactId: null,
+          donorId: null,
+          contributionId: "11111111-1111-4111-8111-111111111111",
+          missionaryId: null,
+          churchId: null,
+          crmPersonId: null,
+          giftId: null,
+        },
         null,
       )[0]?.href,
     ).toBe("/contributions?gift=11111111-1111-4111-8111-111111111111");

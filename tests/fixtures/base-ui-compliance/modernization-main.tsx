@@ -67,4 +67,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(<App />);

@@ -154,11 +154,11 @@ test("keeps the shared tab strip with the selected view as its one tab stop", as
   ]);
   expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[1]]);
 
-  act(() => tabs[1]!.focus());
+  const tab1 = tabs[1];
+  assert.isDefined(tab1);
+  act(() => tab1.focus());
   // Base UI moves roving focus in a microtask after the key press.
   await act(async () => {
-    const tab1 = tabs[1];
-    assert.isDefined(tab1);
     fireEvent.keyDown(tab1, { key: "ArrowRight" });
   });
   expect(document.activeElement).toBe(tabs[2]);

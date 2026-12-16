@@ -1,15 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import type { ComponentProps } from "react";
+
 // next/image validates hostnames against the running app's image config,
 // which does not exist under vitest — pass through to a plain img so the
 // tests assert THIS contract (fail-safe resolution, alt, dimensions), not
 // Next internals.
 vi.mock("next/image", () => ({
-  default: (props: Record<string, unknown>) => {
-    const { priority: _priority, sizes: _sizes, ...imgProps } = props;
+  default: (props: ComponentProps<"img"> & { priority?: boolean }) => {
+    const { priority: _priority, sizes: _sizes, alt, ...imgProps } = props;
 
-    return <img {...(imgProps as Record<string, never>)} />;
+    return <img {...imgProps} alt={alt} />;
   },
 }));
 

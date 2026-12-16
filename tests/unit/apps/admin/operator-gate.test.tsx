@@ -4,23 +4,46 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as Navigation from "next/navigation";
 
-const state = vi.hoisted(() => ({
+interface OperatorState {
+  headers: Headers;
+  user: {
+    id: string;
+    factors?: { id: string; factor_type: string; status: string }[];
+  } | null;
+  list: { data: unknown; error: { code: string; message: string } | null };
+  clientError: Error | null;
+  clients: number;
+  scopes: unknown[];
+  rpcCalls: string[];
+  notFound: number;
+  order: string[];
+}
+
+const state = vi.hoisted((): OperatorState => ({
   headers: new Headers(),
-  user: null as { id: string } | null,
+  user: null,
   list: {
-    data: true as unknown,
-    error: null as null | { code: string; message: string },
+    data: true,
+    error: null,
   },
-  clientError: null as unknown,
+  clientError: null,
   clients: 0,
-  scopes: [] as unknown[],
-  rpcCalls: [] as string[],
+  scopes: [],
+  rpcCalls: [],
   notFound: 0,
-  order: [] as string[],
+  order: [],
 }));
 
 vi.mock("next/headers", () => ({
@@ -41,7 +64,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
 
-    if (state.clientError) {
+    if (state.clientError !== null) {
       throw state.clientError;
     }
 
@@ -157,7 +180,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
 
   it("reads the request once per render through React cache() and rethrows Next.js control flow first", () => {
     const source = read("packages/auth/operator-area-server.ts");
-    expect(source).toMatch(/= cache\(/);
+    expect(source).toContain("= cache(");
     expect(source).toMatch(/catch \((\w+)\) \{\s*unstable_rethrow\(\1\);/);
   });
 
@@ -214,7 +237,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   ])(
     "refuses with notFound() for %s, before any session read",
     async (_label, entries) => {
-      state.headers = new Headers(entries as Record<string, string>);
+      state.headers = new Headers(entries);
       await expectRefused();
       expect(state.clients).toBe(0);
     },
@@ -241,8 +264,9 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   ])(
     "refuses with notFound() when the list answers %s",
     async (_label, answer) => {
-      state.list = answer as typeof state.list;
+      state.list = answer;
       await expectRefused();
+      expect(state.rpcCalls).toContain("caller_is_platform_operator");
     },
   );
 
@@ -250,14 +274,16 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
     state.user = {
       id: "00000000-0000-4000-8000-0000000000b2",
       factors: [{ id: "f1", factor_type: "totp", status: "verified" }],
-    } as unknown as { id: string };
+    };
     state.list = { data: false, error: null };
     await expectRefused();
+    expect(state.rpcCalls).toContain("caller_is_platform_operator");
   });
 
   it("refuses with notFound() when the session client cannot be made", async () => {
     state.clientError = new Error("Supabase client misconfigured");
     await expectRefused();
+    expect(state.rpcCalls).toEqual([]);
   });
 
   it("lets Next.js control flow thrown by a request read pass through", async () => {
@@ -269,6 +295,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
       signal = error;
     }
 
+    assert.instanceOf(signal, Error);
     state.clientError = signal;
     await expect(readOperatorAdmission()).rejects.toBe(signal);
   });

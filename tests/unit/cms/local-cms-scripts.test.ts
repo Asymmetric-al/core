@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   buildLocalEnvValues,
@@ -35,7 +36,7 @@ test("leaves seeded tenant identity intact and selects only ordinary funds", () 
     seed,
     fs.readFileSync("scripts/cms/verify-local.mjs", "utf-8"),
   ]) {
-    expect(source.match(/FROM public\.funds[\s\S]*?ORDER BY/i)?.[0]).toMatch(
+    expect(/FROM public\.funds[\s\S]*?ORDER BY/i.exec(source)?.[0]).toMatch(
       /system_purpose IS NULL/i,
     );
   }
@@ -114,19 +115,23 @@ describe("local CMS setup scripts", () => {
   });
 
   it("encodes the Node range that the installed Payload declares", () => {
-    const payloadManifest = JSON.parse(
-      fs.readFileSync(
-        path.join(
-          process.cwd(),
-          "apps",
-          "admin",
-          "node_modules",
-          "payload",
-          "package.json",
+    const payloadManifest = z
+      .object({ engines: z.object({ node: z.string() }) })
+      .parse(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(
+              process.cwd(),
+              "apps",
+              "admin",
+              "node_modules",
+              "payload",
+              "package.json",
+            ),
+            "utf-8",
+          ),
         ),
-        "utf-8",
-      ),
-    );
+      );
 
     expect(payloadManifest.engines.node).toBe(PAYLOAD_V4_NODE_RANGE);
   });

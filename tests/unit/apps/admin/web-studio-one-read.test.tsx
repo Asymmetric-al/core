@@ -35,7 +35,10 @@ vi.mock(
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -73,7 +76,7 @@ const originalFetch = window.fetch;
 
 beforeAll(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   window.sessionStorage.clear();
 });
 

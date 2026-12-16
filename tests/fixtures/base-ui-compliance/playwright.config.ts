@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./specs",
-  outputDir: resolve(
+  outputDir: path.resolve(
     __dirname,
     "../../../test-results/base-ui-compliance/playwright",
   ),
@@ -21,7 +21,7 @@ export default defineConfig({
     [
       "html",
       {
-        outputFolder: resolve(
+        outputFolder: path.resolve(
           __dirname,
           "../../../test-results/base-ui-compliance/report",
         ),
@@ -74,7 +74,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "node tests/fixtures/base-ui-compliance/server.mjs",
-    cwd: resolve(__dirname, "../../.."),
+    cwd: path.resolve(__dirname, "../../.."),
     url: "http://127.0.0.1:5198",
     reuseExistingServer: false,
     timeout: 60_000,

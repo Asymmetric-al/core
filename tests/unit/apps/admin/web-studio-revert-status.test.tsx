@@ -5,19 +5,26 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { NativeRevertToPublished } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/native-revert-status";
 
-const fixture = vi.hoisted(() => ({
-  info: {} as Record<string, unknown>,
-}));
+interface RevisionInfo {
+  id?: number;
+  collectionSlug?: string;
+  hasPublishedDoc: boolean;
+  unpublishedVersionCount: number;
+  isTrashed: boolean;
+  docPermissions: { update: boolean };
+}
+
+let info: RevisionInfo;
 
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({ useDocumentInfo: () => fixture.info }),
+  () => ({ useDocumentInfo: () => info }),
 );
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fixture.info = {
+  info = {
     id: 13,
     collectionSlug: "pages",
     hasPublishedDoc: true,
@@ -25,6 +32,7 @@ beforeEach(() => {
     isTrashed: false,
     docPermissions: { update: true },
   };
+
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -59,7 +67,7 @@ test.each([
   ["a collection without a slug", { collectionSlug: undefined }],
   ["an unsaved document", { id: undefined }],
 ])("stays out of the bar for %s", (_label, override) => {
-  fixture.info = { ...fixture.info, ...override };
+  info = { ...info, ...override };
   const view = render(<NativeRevertToPublished />);
   expect(view.container.textContent).toBe("");
   expect(fetchMock).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { assert, expect, test } from "vitest";
 
 import { nextConfig } from "../../../../apps/admin/next.config";
 
@@ -12,7 +12,8 @@ import { nextConfig } from "../../../../apps/admin/next.config";
  * `/web-studio/api/media/file/` stays Payload's media route.
  */
 test("no longer sends the old media route anywhere", async () => {
-  const redirects = await nextConfig.redirects!();
+  assert.isDefined(nextConfig.redirects);
+  const redirects = await nextConfig.redirects();
   expect(
     redirects.filter(
       (redirect) =>

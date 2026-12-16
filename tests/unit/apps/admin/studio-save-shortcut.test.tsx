@@ -110,7 +110,11 @@ describe("studio Save shortcut", () => {
     expect(openSaveDialog).not.toHaveBeenCalled();
 
     shellAlert.unmount();
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressSave()).toBe(true);
     expect(openSaveDialog).toHaveBeenCalledOnce();
   });

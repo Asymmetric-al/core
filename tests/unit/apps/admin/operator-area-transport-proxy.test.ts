@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  expectNoSessionRead,
+  NO_SESSION_READS,
   expectSameAs,
   installProxyHarness,
   MODES,
   OPS,
   PROTECTED_CACHE,
   request,
-  stampKey,
   state,
   TENANT,
   USER,
@@ -70,7 +69,7 @@ describe.each(MODES)(
           );
         }
 
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
@@ -92,7 +91,7 @@ describe.each(MODES)(
           );
         }
 
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
@@ -101,7 +100,7 @@ describe.each(MODES)(
       async (transport) => {
         state.user = { id: USER };
         const origin = "https://one.example.test";
-        const stamp = await signFrontStamp(origin, "/admin", stampKey);
+        const stamp = await signFrontStamp(origin, "/admin", state.stampKey);
         await expectSameAs(
           await proxy(
             request(mode, transport, {
@@ -113,7 +112,7 @@ describe.each(MODES)(
           ),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 

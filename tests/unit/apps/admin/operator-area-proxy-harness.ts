@@ -5,21 +5,45 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
-export const state = {
+export const NO_SESSION_READS = {
   clientsBuilt: 0,
   cookieReads: 0,
   getUserCalls: 0,
-  rpcCalls: [] as string[],
-  user: null as { id: string } | null,
+  rpcCalls: [],
+};
+
+interface ProxyState {
+  clientsBuilt: number;
+  cookieReads: number;
+  getUserCalls: number;
+  rpcCalls: string[];
+  user: {
+    id: string;
+    factors?: { id: string; factor_type: string; status: string }[];
+  } | null;
   listAnswer: {
-    data: true as unknown,
-    error: null as null | { code: string; message: string },
+    data: unknown;
+    error: { code: string; message: string } | null;
+  };
+  rpcThrows: boolean;
+  refresh: boolean;
+  stampKey: string;
+}
+
+export const state: ProxyState = {
+  stampKey: "",
+  clientsBuilt: 0,
+  cookieReads: 0,
+  getUserCalls: 0,
+  rpcCalls: [],
+  user: null,
+  listAnswer: {
+    data: true,
+    error: null,
   },
   rpcThrows: false,
   refresh: false,
 };
-
-export let stampKey = "";
 
 export function supabaseSsrModule() {
   return {
@@ -28,11 +52,11 @@ export function supabaseSsrModule() {
       _key: string,
       options: {
         cookies: {
-          getAll(): unknown;
-          setAll(
+          getAll: () => { name: string; value: string }[];
+          setAll: (
             cookies: { name: string; value: string; options?: unknown }[],
             headers?: Record<string, string>,
-          ): void;
+          ) => void;
         };
       },
     ) => {
@@ -128,7 +152,7 @@ export function request(
   const req = new NextRequest(`http://${OPS}${mode.base}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
-    ...(mode.base ? { nextConfig: { basePath: mode.base } } : {}),
+    ...(mode.base ? { nextConfig: { basePath: mode.base } } : undefined),
   });
 
   const cookies = req.cookies;
@@ -144,19 +168,23 @@ export function request(
   return req;
 }
 
-export async function expectSameAs(response: Response, expected: Response) {
-  expect(response.status).toBe(expected.status);
-  expect([...response.headers.entries()].sort()).toEqual(
-    [...expected.headers.entries()].sort(),
-  );
-  expect(await response.text()).toBe("");
+export function sortedHeaders(response: Response) {
+  return [...response.headers.entries()].sort((a, b) => {
+    const left = a.join(",");
+    const right = b.join(",");
+
+    if (left === right) {
+      return 0;
+    }
+
+    return left < right ? -1 : 1;
+  });
 }
 
-export function expectNoSessionRead() {
-  expect(state.clientsBuilt).toBe(0);
-  expect(state.cookieReads).toBe(0);
-  expect(state.getUserCalls).toBe(0);
-  expect(state.rpcCalls).toEqual([]);
+export async function expectSameAs(response: Response, expected: Response) {
+  expect(response.status).toBe(expected.status);
+  expect(sortedHeaders(response)).toEqual(sortedHeaders(expected));
+  expect(await response.text()).toBe("");
 }
 
 export function expectNoAreaHeaders(response: Response) {
@@ -176,9 +204,9 @@ export function installProxyHarness() {
     state.listAnswer = { data: true, error: null };
     state.rpcThrows = false;
     state.refresh = false;
-    stampKey = randomBytes(32).toString("hex").slice(0, 32);
+    state.stampKey = randomBytes(32).toString("hex").slice(0, 32);
     vi.stubEnv("OPERATIONS_NAMES", OPS);
-    vi.stubEnv("FRONT_STAMP_KEY", stampKey);
+    vi.stubEnv("FRONT_STAMP_KEY", state.stampKey);
     vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
   });
 

@@ -66,17 +66,17 @@ function payloadRouter(): RouterAdapterContextValue["router"] {
     </NextRouterAdapter>,
   );
 
-  if (!router) {
+  if (router === null) {
     throw new Error("no router adapter");
   }
 
   return router;
 }
 
-test("keeps a Web Studio page a client navigation", () => {
+test("keeps a Web Studio page a client navigation", async () => {
   const router = payloadRouter();
   router.push("/web-studio/collections/pages/8", { scroll: false });
-  router.replace("/web-studio/collections/pages?page=2");
+  await router.replace("/web-studio/collections/pages?page=2");
 
   expect(next.push).toHaveBeenCalledWith("/web-studio/collections/pages/8", {
     scroll: false,
@@ -96,10 +96,11 @@ test.each([
   ["an empty address", ""],
   ["a relative path", "pages/7"],
   ["a hash", "#columns"],
-])("keeps %s a client navigation", (_label, href) => {
+])("keeps %s a client navigation", async (_label, href) => {
   const router = payloadRouter();
-  router.replace(href, { scroll: false });
+  const replacement = router.replace(href, { scroll: false });
   router.push(href);
+  await replacement;
 
   expect(next.replace).toHaveBeenCalledWith(href, { scroll: false });
   expect(next.push).toHaveBeenCalledWith(href, undefined);
@@ -110,11 +111,12 @@ test.each([
 // stays inside Web Studio loads no document, so Payload's refresh, which its
 // forms and lists call after a save, still reaches the router (slice A turns
 // refresh off only while a document load is in flight).
-test("still refreshes after a navigation that stayed inside Web Studio", () => {
+test("still refreshes after a navigation that stayed inside Web Studio", async () => {
   const router = payloadRouter();
   router.push("/web-studio/collections/pages/8");
-  router.replace("?page=2");
+  const replacement = router.replace("?page=2");
   router.refresh();
+  await replacement;
 
   expect(next.push).toHaveBeenCalledOnce();
   expect(next.replace).toHaveBeenCalledOnce();
@@ -149,9 +151,9 @@ test.each([
   expect(next.push).not.toHaveBeenCalled();
 });
 
-test("replaces the entry when Payload replaces it", () => {
+test("replaces the entry when Payload replaces it", async () => {
   const router = payloadRouter();
-  router.replace("/web-studio/organization?next=%2Fweb-studio");
+  await router.replace("/web-studio/organization?next=%2Fweb-studio");
 
   expect(loads.loadDocument).toHaveBeenCalledExactlyOnceWith(
     "/web-studio/organization?next=%2Fweb-studio",

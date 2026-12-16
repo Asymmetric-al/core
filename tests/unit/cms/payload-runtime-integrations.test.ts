@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
+
 import * as integrations from "../../../apps/admin/src/cms/payload-runtime-integrations";
 import {
   DEFAULT_PAYLOAD_EMAIL_FROM_ADDRESS,
@@ -19,7 +21,7 @@ describe("Payload runtime integrations", () => {
 
     expect(adapterFactory).toBeDefined();
 
-    const adapter = adapterFactory?.({ payload: {} as never });
+    const adapter = adapterFactory?.({ payload: new BasePayload() });
     expect(adapter).toMatchObject({
       defaultFromAddress: DEFAULT_PAYLOAD_EMAIL_FROM_ADDRESS,
       defaultFromName: DEFAULT_PAYLOAD_EMAIL_FROM_NAME,
@@ -34,7 +36,7 @@ describe("Payload runtime integrations", () => {
       RESEND_API_KEY: "re_test_key",
     });
 
-    const adapter = adapterFactory?.({ payload: {} as never });
+    const adapter = adapterFactory?.({ payload: new BasePayload() });
     expect(adapter).toMatchObject({
       defaultFromAddress: "studio@example.test",
       defaultFromName: "Studio",

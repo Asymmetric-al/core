@@ -14,8 +14,6 @@ const state = vi.hoisted(() => ({
   headers: new Headers(),
 }));
 
-vi.mock("server-only", () => ({}));
-
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => ({
     kind: "signed_in",

@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
-const ROOT = path.resolve(__dirname, "../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 
 const send = vi.fn<typeof fetch>();
@@ -31,10 +39,13 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
         continue;
       }
 
-      for (const name of names!.split(",").map((part) => part.trim())) {
-        if (name) {
-          expect(name, file).toMatch(/^type\s/);
-        }
+      assert.isDefined(names);
+
+      for (const name of names
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        expect(name, file).toMatch(/^type\s/);
       }
     }
   });

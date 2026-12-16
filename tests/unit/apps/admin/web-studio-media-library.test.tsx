@@ -59,7 +59,7 @@ function openUpload(
 
 function fill({ file = photo(), alt = "A new well" } = {}) {
   fireEvent.change(screen.getByLabelText("Image file"), {
-    target: { files: file ? [file] : [] },
+    target: { files: [file] },
   });
   fireEvent.change(screen.getByLabelText("Alt text"), {
     target: { value: alt },

@@ -17,10 +17,22 @@ const A_FIN = "00000000-0000-4000-8000-0000000000a2";
 const SECRET = "unit-test-web-studio-choice-load";
 
 const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
+  signedIn: {
+    kind: "signed_in",
+    userId: "",
+    assignments: new Array<ReturnType<typeof row>>(),
+    organizationNames: new Map<string, string>(),
+  },
   headers: new Headers(),
-  set: [] as Record<string, unknown>[],
-  choices: {} as unknown,
+  set: new Array<{ name: string; value: string; path?: string }>(),
+  choices: {
+    kind: "ok",
+    organizations: new Array<{
+      tenantId: string;
+      name: string;
+      options: { subRole: string; assignmentId: string }[];
+    }>(),
+  },
 }));
 
 const loadDocument = vi.hoisted(() => vi.fn());
@@ -31,8 +43,6 @@ const actions = vi.hoisted(() => ({
     load: "/admin/web-studio/collections/pages",
   })),
 }));
-
-vi.mock("server-only", () => ({}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
@@ -46,14 +56,19 @@ vi.mock("next/server", () => ({ connection: async () => undefined }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    set: (cookie: Record<string, unknown>) => state.set.push(cookie),
+    set: (cookie: { name: string; value: string; path?: string }) =>
+      state.set.push(cookie),
   }),
   headers: async () => state.headers,
 }));
 
 class RedirectError extends Error {
-  constructor(public readonly target: string) {
+  readonly target: string;
+
+  constructor(target: string) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 
@@ -67,7 +82,9 @@ vi.mock("next/navigation", () => ({
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/database/document-reload")
+    >()),
     loadDocument,
   }),
 );
@@ -80,9 +97,9 @@ vi.mock(
   }),
 );
 
-const real = await vi.importActual<Record<string, unknown>>(
-  "../../../../apps/admin/app/(auth)/web-studio/organization/actions",
-);
+const real = await vi.importActual<
+  typeof import("../../../../apps/admin/app/(auth)/web-studio/organization/actions")
+>("../../../../apps/admin/app/(auth)/web-studio/organization/actions");
 
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
@@ -115,7 +132,7 @@ function onName(js: boolean) {
   state.headers = new Headers({
     "x-asym-name-tenant": TA,
     "x-asym-name-generation": "7",
-    ...(js ? { "next-action": "choose" } : {}),
+    ...(js ? { "next-action": "choose" } : undefined),
   });
 }
 
@@ -168,13 +185,11 @@ describe("on: the choice's action", () => {
   it("sets the cookie and answers the address to load, under the base path (base: no such action)", async () => {
     onName(true);
 
-    const chooseToLoad = real.chooseWebStudioOrganizationToLoad as
-      | ((state: unknown, data: FormData) => Promise<unknown>)
-      | undefined;
+    const chooseToLoad = real.chooseWebStudioOrganizationToLoad;
 
     expect(chooseToLoad).toBeTypeOf("function");
     await expect(
-      chooseToLoad!(
+      chooseToLoad(
         null,
         form({
           tenant: TA,
@@ -194,10 +209,7 @@ describe("on: the choice's action", () => {
   it("still answers a post without JavaScript with a redirect, a document load already", async () => {
     onName(false);
 
-    const chooseToLoad = real.chooseWebStudioOrganizationToLoad as (
-      state: unknown,
-      data: FormData,
-    ) => Promise<unknown>;
+    const chooseToLoad = real.chooseWebStudioOrganizationToLoad;
 
     expect(chooseToLoad).toBeTypeOf("function");
     await expect(
@@ -211,10 +223,7 @@ describe("on: the choice's action", () => {
   it("sets nothing for a row the person does not hold, and sends them back to the chooser", async () => {
     onName(true);
 
-    const chooseToLoad = real.chooseWebStudioOrganizationToLoad as (
-      state: unknown,
-      data: FormData,
-    ) => Promise<unknown>;
+    const chooseToLoad = real.chooseWebStudioOrganizationToLoad;
 
     expect(chooseToLoad).toBeTypeOf("function");
     await expect(

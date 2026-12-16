@@ -110,7 +110,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const PINNED: DashboardDocument[] = [
+const PINNED: [DashboardDocument, DashboardDocument] = [
   {
     id: 7,
     collectionSlug: "pages",
@@ -516,7 +516,7 @@ test("keeps focus on Retry when the retry fails again", async () => {
 
 test("moves back to the last page when unpinning empties the current one", async () => {
   let pinned: DashboardDocument[] = Array.from({ length: 6 }, (_, index) => ({
-    ...PINNED[0]!,
+    ...PINNED[0],
     id: index + 1,
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,
@@ -604,7 +604,7 @@ test("keeps Previous on a page another session emptied", async () => {
       }
 
       const docs = Array.from({ length: total }, (_, index) => ({
-        ...PINNED[0]!,
+        ...PINNED[0],
         id: index + 1,
         title: `Doc ${index + 1}`,
       }));
@@ -664,7 +664,7 @@ function renderPages({
   loadPage: () => Promise<void>;
 }) {
   const docs = Array.from({ length: total }, (_, index) => ({
-    ...PINNED[0]!,
+    ...PINNED[0],
     id: index + 1,
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,

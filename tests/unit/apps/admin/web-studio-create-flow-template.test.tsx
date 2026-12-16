@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   QueryClient,
@@ -62,8 +63,11 @@ beforeAll(() => {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  Element.prototype.scrollIntoView ??= () => {};
+  };
+
+  if (!Object.hasOwn(Element.prototype, "scrollIntoView")) {
+    Element.prototype.scrollIntoView = () => {};
+  }
 });
 
 afterEach(() => {
@@ -105,7 +109,12 @@ function renderFlow(
     </QueryClientProvider>,
   );
 
-  const form = () => view.container.querySelector("form")!;
+  const form = () => {
+    const element = view.container.querySelector("form");
+    assert.isNotNull(element);
+
+    return element;
+  };
 
   return { create, fetchMock, form, client };
 }
@@ -122,9 +131,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     ).toEqual(["Standard page", "Missionary giving page", "Project page"]);
     fireEvent.click(screen.getByRole("option", { name: "Standard page" }));
     expect(
-      fetchMock.mock.calls.some(([url]) =>
-        String(url).includes("page-templates"),
-      ),
+      fetchMock.mock.calls.some(([url]) => url.includes("page-templates")),
     ).toBe(false);
     expect(
       screen.getByRole("link", { name: "Cancel" }).getAttribute("href"),
@@ -149,7 +156,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const firstCall = create.mock.calls[0];
     assert.isDefined(firstCall);
-    expect(JSON.parse(String(firstCall[1]!.body))).toEqual({
+    expect(JSON.parse(z.string().parse(firstCall[1]?.body))).toEqual({
       starterKey: "standard",
       site: SITE,
       title: "Spring Gala",
@@ -202,7 +209,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const firstCall1 = create.mock.calls[0];
     assert.isDefined(firstCall1);
-    expect(JSON.parse(String(firstCall1[1]!.body))).toEqual({
+    expect(JSON.parse(z.string().parse(firstCall1[1]?.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
       missionaryId: "m-201",
@@ -268,7 +275,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       const ids = control.getAttribute("aria-describedby")?.split(" ") ?? [];
 
       return ids
-        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
         .join(" ");
     };
 

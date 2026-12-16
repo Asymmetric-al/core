@@ -1,11 +1,26 @@
 import { assert, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ ensure: vi.fn(), direct: vi.fn() }));
+type PresentationStep =
+  typeof import("../../../apps/admin/src/cms/site-presentation-step.ts");
+
+type ServicePort =
+  typeof import("../../../apps/admin/src/cms/ports/service-port.ts");
+
+const h = vi.hoisted(() => ({
+  ensure:
+    vi.fn<
+      (
+        payload: { marker?: string },
+        args: Parameters<PresentationStep["ensureSitePresentation"]>[1],
+      ) => Promise<{ id: string }>
+    >(),
+  direct: vi.fn<ServicePort["createSitePresentation"]>(),
+}));
 
 vi.mock(
   "../../../apps/admin/src/cms/site-presentation-step.ts",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<PresentationStep>()),
     ensureSitePresentation: h.ensure,
   }),
 );
@@ -13,7 +28,7 @@ vi.mock(
 vi.mock(
   "../../../apps/admin/src/cms/ports/service-port.ts",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<ServicePort>()),
     createSitePresentation: h.direct,
   }),
 );

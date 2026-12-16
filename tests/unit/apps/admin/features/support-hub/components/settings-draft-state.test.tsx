@@ -19,6 +19,13 @@ import type {
   SupportNotificationPreferences,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
+import type { SupportSettingsAccess } from "../../../../../../../apps/admin/features/support-hub/lib/settings-access";
+
+const access = vi.hoisted((): SupportSettingsAccess => ({
+  agentId: null,
+  canManageAll: true,
+}));
+
 const hooks = vi.hoisted(() => ({
   settings: undefined as SupportInboxSettings | undefined,
   optionState: {
@@ -39,10 +46,7 @@ const hooks = vi.hoisted(() => ({
   preferencesLoading: false,
   preferencesError: false,
   agentsLoading: false,
-  access: { agentId: null, canManageAll: true } as {
-    agentId: string | null;
-    canManageAll: boolean;
-  },
+  access,
   saveSettings: vi.fn().mockResolvedValue({}),
   savePreferences: vi.fn().mockResolvedValue({}),
 }));
@@ -115,8 +119,6 @@ vi.mock(
   }),
 );
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-
 function inboxSettings(
   overrides: Partial<SupportInboxSettings> = {},
 ): SupportInboxSettings {
@@ -164,7 +166,7 @@ function describedText(element: HTMLElement): string {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -205,7 +207,7 @@ describe("Support Hub settings drafts", () => {
     expect(
       screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Alex");
-    hooks.agents = [hooks.agents[1], hooks.agents[0]];
+    hooks.agents = hooks.agents.toReversed();
     rerender(<NotificationPreferencesForm />);
     expect(
       screen.getByRole("combobox", { name: "Agent" }).textContent,
@@ -572,7 +574,7 @@ describe("Support Hub settings drafts", () => {
     for (const name of ["Assignments", "SLA warnings"]) {
       const description = describedText(screen.getByRole("switch", { name }));
       expect(description).toContain("Blair’s For you note");
-      expect(description).not.toMatch(/my/i);
+      expect(description).not.toMatch(/my/i);
     }
   });
 

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 /**
@@ -92,8 +92,8 @@ describe("the admin proxy, as proxy.ts configures it", () => {
       new NextRequest(new URL("/web-studio/collections/pages", ORIGIN)),
     );
 
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/web-studio/organization",
-    );
+    const location = response.headers.get("location");
+    assert.isNotNull(location);
+    expect(new URL(location).pathname).toBe("/web-studio/organization");
   });
 });

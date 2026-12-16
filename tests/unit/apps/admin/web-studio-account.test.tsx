@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
 import { RenderServerComponent } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js";
 
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 
 /*
  * `/web-studio/account` renders the configured `views.account` component
@@ -28,8 +28,8 @@ const payloadConfigSource = readFileSync(
   "utf-8",
 );
 
-const accountComponentPath = payloadConfigSource.match(
-  /account:\s*{\s*Component:\s*"([^"]+)"/,
+const accountComponentPath = /account:\s*{\s*Component:\s*"([^"]+)"/.exec(
+  payloadConfigSource,
 )?.[1];
 
 vi.mock(
@@ -50,11 +50,12 @@ vi.mock(
       // Payload's form reads the collection config from DocumentInfoProvider;
       // outside it this is the TypeError the round 12 route threw.
       const info = React.useContext(DocumentInfoContext);
+      assert.isNotNull(info);
 
       return (
         <main>
           <form data-testid="account-form">
-            {info!.docConfig.fields.length} account fields
+            {info.docConfig.fields.length} account fields
           </form>
         </main>
       );
@@ -91,7 +92,7 @@ vi.mock(
                 components: { views: { account: { Component: string } } };
               };
             };
-            importMap: Record<string, unknown>;
+            importMap: Parameters<typeof RenderServerComponent>[0]["importMap"];
           };
         };
       };
@@ -102,20 +103,17 @@ vi.mock(
       return (
         <client.DocumentInfoContext.Provider value={accountDocumentInfo}>
           <h1 className="doc-header__title">{props.user.email}</h1>
-          {
-            RenderServerComponent({
-              Component:
-                payload.config.admin.components.views.account.Component,
-              Fallback: client.DefaultEditView,
-              importMap: payload.importMap as never,
-              serverProps: {
-                ...props,
-                doc: { email: props.user.email },
-                hasPublishedDoc: false,
-                routeSegments: [],
-              },
-            }) as ReactNode
-          }
+          {RenderServerComponent({
+            Component: payload.config.admin.components.views.account.Component,
+            Fallback: client.DefaultEditView,
+            importMap: payload.importMap,
+            serverProps: {
+              ...props,
+              doc: { email: props.user.email },
+              hasPublishedDoc: false,
+              routeSegments: [],
+            },
+          })}
         </client.DocumentInfoContext.Provider>
       );
     }
@@ -142,12 +140,14 @@ async function renderAccountRoute() {
   }
 
   const [file, exportName] = accountComponentPath.split("#");
+  assert.isDefined(file);
+  assert.isDefined(exportName);
 
   const module = (await import(
-    /* @vite-ignore */ path.join(adminDir, file!)
+    /* @vite-ignore */ path.join(adminDir, file)
   )) as Record<string, ComponentType>;
 
-  const importMap = { [accountComponentPath]: module[exportName!] };
+  const importMap = { [accountComponentPath]: module[exportName] };
 
   const initPageResult = {
     req: {
@@ -169,14 +169,14 @@ async function renderAccountRoute() {
   const view = RenderServerComponent({
     clientProps: { viewType: "account" },
     Component: accountComponentPath,
-    importMap: importMap as never,
+    importMap,
     serverProps: {
       initPageResult,
       params: { segments: ["account"] },
       searchParams: {},
       user: { email: "staff@example.org" },
     },
-  }) as ReactNode;
+  });
 
   return render(view);
 }

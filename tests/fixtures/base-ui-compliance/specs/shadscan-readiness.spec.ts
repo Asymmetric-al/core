@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "./test";
 
 test("shared names, field relationships, pending feedback and Base UI cropper labels work", async ({

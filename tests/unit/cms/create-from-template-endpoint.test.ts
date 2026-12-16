@@ -2,6 +2,15 @@ import { readFileSync } from "node:fs";
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import {
+  isString,
+  isJsonBodyRecord,
+} from "../../../apps/admin/lib/value-guards";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
@@ -128,8 +137,8 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-let handler: (req: unknown) => Promise<Response>;
-let PAGE_STARTERS: { key: string; family: string }[];
+let handler: (typeof import("../../../apps/admin/src/cms/create-from-template-endpoint"))["webStudioCreateFromTemplateEndpoint"]["handler"];
+let PAGE_STARTERS: (typeof import("../../../apps/admin/src/cms/starters"))["PAGE_STARTERS"];
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
@@ -138,13 +147,8 @@ beforeAll(async () => {
   const module =
     await import("../../../apps/admin/src/cms/create-from-template-endpoint");
 
-  handler = module.webStudioCreateFromTemplateEndpoint.handler as (
-    req: unknown,
-  ) => Promise<Response>;
-  ({ PAGE_STARTERS } =
-    (await import("../../../apps/admin/src/cms/starters")) as unknown as {
-      PAGE_STARTERS: typeof PAGE_STARTERS;
-    });
+  handler = module.webStudioCreateFromTemplateEndpoint.handler;
+  ({ PAGE_STARTERS } = await import("../../../apps/admin/src/cms/starters"));
 }, 60_000);
 
 beforeEach(() => {
@@ -161,52 +165,80 @@ const actor = {
   isTenantAdmin: false,
 };
 
-function makeReq({
+async function makeReq({
   body,
   sites = [SEED_SITE],
-  user = actor as Record<string, unknown> | null,
+  user = actor,
   contentType = "application/json",
 }: {
   body: unknown;
   sites?: string[];
-  user?: Record<string, unknown> | null;
+  user?:
+    | (Omit<typeof actor, "staffRole"> & { staffRole: string | null })
+    | null;
   contentType?: string;
 }) {
-  const find = vi.fn(async (options: { collection: string }) => ({
-    docs:
-      options.collection === "site-presentations"
-        ? sites.map((id) => ({ id, tenant: TENANT }))
-        : [],
-  }));
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
 
-  const create = vi.fn(async (options: { data: Record<string, unknown> }) => ({
-    id: "00000000-0000-4000-8000-00000000c0de",
-    ...options.data,
-  }));
+  const find = vi
+    .spyOn(payload, "find")
+    .mockImplementation(async ({ collection }) => {
+      const docs =
+        collection === "site-presentations"
+          ? sites.map((id) => ({ id, tenant: TENANT }))
+          : [];
 
-  const req = Object.assign(
-    new Request(
+      return {
+        docs,
+        hasNextPage: false,
+        hasPrevPage: false,
+        limit: 0,
+        pagingCounter: 1,
+        totalDocs: docs.length,
+        totalPages: 1,
+      };
+    });
+
+  const create = vi
+    .spyOn(payload, "create")
+    .mockImplementation(async ({ data }) => ({
+      id: "00000000-0000-4000-8000-00000000c0de",
+      ...data,
+    }));
+
+  const req = await createPayloadRequest({
+    payload,
+    user,
+    req: new Request(
       "https://admin.test/web-studio/api/web-studio/create-from-template",
       {
         method: "POST",
         headers: { "content-type": contentType, cookie: "sb-token=1" },
-        body: typeof body === "string" ? body : JSON.stringify(body),
+        body: isString(body) ? body : JSON.stringify(body),
       },
     ),
-    { user, payload: { find, create }, context: {}, t: undefined },
-  );
+  });
 
-  return { req: req as never, find, create };
+  return { req, find, create };
 }
 
 async function respond(options: Parameters<typeof makeReq>[0]) {
-  const made = makeReq(options);
+  const made = await makeReq(options);
   const response = await handler(made.req);
+
+  const body: unknown = await response.json();
+
+  if (!isJsonBodyRecord(body)) {
+    throw new Error("Expected a JSON response object");
+  }
 
   return {
     ...made,
     status: response.status,
-    body: (await response.json()) as Record<string, unknown>,
+    body,
   };
 }
 

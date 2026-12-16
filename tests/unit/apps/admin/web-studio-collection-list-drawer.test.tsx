@@ -5,9 +5,17 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { NativeCollectionListView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView";
 
-const fixture = vi.hoisted(() => ({
+import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+
+interface DrawerFixture {
+  isInDrawer: boolean;
+  gridProps: NativeCollectionGridProps | null;
+  hasRecord: boolean;
+}
+
+const fixture = vi.hoisted((): DrawerFixture => ({
   isInDrawer: false,
-  gridProps: null as Record<string, unknown> | null,
+  gridProps: null,
   hasRecord: false,
 }));
 
@@ -41,7 +49,7 @@ vi.mock(
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid",
   () => ({
-    NativeCollectionGrid: (gridProps: Record<string, unknown>) => {
+    NativeCollectionGrid: (gridProps: NativeCollectionGridProps) => {
       fixture.gridProps = gridProps;
 
       return (
@@ -142,7 +150,7 @@ test("skips list controls and focuses the records", () => {
   render(<NativeCollectionListView {...props} />);
   const skip = screen.getByRole("link", { name: "Skip to records" });
   const targetId = skip.getAttribute("href")?.slice(1);
-  const target = targetId ? document.getElementById(targetId) : null;
+  const target = targetId ? document.querySelector(`[id="${targetId}"]`) : null;
   expect(target?.contains(screen.getByTestId("studio-grid"))).toBe(true);
   expect(target?.getAttribute("tabindex")).toBe("-1");
   fireEvent.click(skip);

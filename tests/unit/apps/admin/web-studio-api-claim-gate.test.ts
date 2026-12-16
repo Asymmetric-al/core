@@ -14,6 +14,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { createWebStudioCallerResolver } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
 import {
@@ -131,7 +132,12 @@ function payloadEndpoints(file: string): string[] {
   const text = readFileSync(path.join(payloadRoot, "dist", file), "utf-8");
 
   return [...text.matchAll(/method: '([a-z]+)',\s+path: '([^']+)'/g)].map(
-    ([, method, pathname]) => `${method!.toUpperCase()} ${pathname}`,
+    ([, method, pathname]) => {
+      assert.isDefined(method);
+      assert.isDefined(pathname);
+
+      return `${method.toUpperCase()} ${pathname}`;
+    },
   );
 }
 
@@ -140,9 +146,13 @@ const named = (endpoints: readonly Endpoint[]) =>
 
 describe("the endpoints under Web Studio's REST route, derived from the pinned Payload and Core's config", () => {
   it("are the pinned Payload's own lists", () => {
-    const pinned = JSON.parse(
-      readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
-    ) as { version: string };
+    const pinned = z
+      .object({ version: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
+        ),
+      );
 
     expect(pinned.version).toBe("4.0.0-beta.9");
     expect(
@@ -341,9 +351,9 @@ async function expectRefusal(
   expect(response.headers.get(WEB_STUDIO_REFUSAL_HEADER), label).toBe(refusal);
   expect(response.headers.get("cache-control"), label).toBe("no-store");
 
-  const body = (await response.json()) as {
-    errors: { message: string }[];
-  };
+  const body = z
+    .object({ errors: z.array(z.object({ message: z.string() })) })
+    .parse(await response.json());
 
   const error1 = body.errors[0];
   assert.isDefined(error1);

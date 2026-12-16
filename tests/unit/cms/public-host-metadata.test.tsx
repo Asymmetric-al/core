@@ -10,9 +10,11 @@ const S1 = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
+type MetadataFixture = { headers: Headers; site: typeof SITE | null };
+
+const state = vi.hoisted((): MetadataFixture => ({
   headers: new Headers(),
-  site: null as unknown,
+  site: null,
 }));
 
 const readPublicSite = vi.hoisted(() =>
@@ -386,20 +388,18 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
   it("keeps /no-access metadata neutral on an organization host and keeps Core defaults on Core's host", async () => {
     const { siteConfig } = await import("@asym/config/site");
 
-    const noAccess =
-      (await import("../../../apps/donor/app/no-access/page")) as {
-        generateMetadata?: () => Promise<Record<string, unknown>>;
-        metadata?: Record<string, unknown>;
-      };
+    const noAccess = await import("../../../apps/donor/app/no-access/page");
 
     expect(noAccess.generateMetadata).toBeTypeOf("function");
-    expect(noAccess.metadata).toBeUndefined();
+    expect(
+      "metadata" in noAccess ? noAccess.metadata : undefined,
+    ).toBeUndefined();
 
     state.headers = new Headers({
       host: HOST,
       "x-asym-pathname": "/no-access",
     });
-    const orgMeta = await noAccess.generateMetadata!();
+    const orgMeta = await noAccess.generateMetadata();
     expect(orgMeta).toEqual({
       title: "No access",
       description: "Your account does not have permission to view this page.",
@@ -425,7 +425,7 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       host: "localhost:3168",
       "x-asym-pathname": "/no-access",
     });
-    const coreMeta = await noAccess.generateMetadata!();
+    const coreMeta = await noAccess.generateMetadata();
     expect(coreMeta.title).toBe(`No access | ${siteConfig.name}`);
     expect(coreMeta.applicationName).toBe(siteConfig.name);
     expect(coreMeta.openGraph).toMatchObject({ siteName: siteConfig.name });

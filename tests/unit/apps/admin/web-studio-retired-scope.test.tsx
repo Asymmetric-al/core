@@ -18,7 +18,10 @@ const reloadDocument = vi.hoisted(() => vi.fn());
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -51,13 +54,7 @@ function signInBrowserAs(userId: string) {
 const sent: string[] = [];
 
 const underlyingFetch = vi.fn(async (input: RequestInfo | URL) => {
-  sent.push(
-    typeof input === "string"
-      ? input
-      : input instanceof URL
-        ? input.href
-        : input.url,
-  );
+  sent.push(input instanceof Request ? input.url : input.toString());
 
   return new Response("{}", { status: 200 });
 });
@@ -66,7 +63,7 @@ const originalFetch = window.fetch;
 
 beforeAll(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   window.sessionStorage.clear();
 });
 

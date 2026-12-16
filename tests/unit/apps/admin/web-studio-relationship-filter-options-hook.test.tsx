@@ -8,15 +8,15 @@ type EntityLookup = (args: {
   collectionSlug: string;
 }) => { admin?: { useAsTitle?: string } } | null;
 
-const payload = vi.hoisted(
-  (): {
-    config: { serverURL: string; routes: { api: string } };
-    getEntityConfig: EntityLookup;
-  } => ({
-    config: { serverURL: "", routes: { api: "/api" } },
-    getEntityConfig: () => null,
-  }),
-);
+interface PayloadFixture {
+  config: { serverURL: string; routes: { api: string } };
+  getEntityConfig: EntityLookup;
+}
+
+const payload = vi.hoisted((): PayloadFixture => ({
+  config: { serverURL: "", routes: { api: "/api" } },
+  getEntityConfig: () => null,
+}));
 
 // Payload's client config is the external boundary: its provider needs a full
 // sanitized config, so the hook reads this one instead.
@@ -36,11 +36,14 @@ vi.mock(
  * Payload config with the same relationships must not load them again.
  */
 
-const titles: Record<string, string> = { tenants: "name", users: "email" };
+const titles = new Map([
+  ["tenants", "name"],
+  ["users", "email"],
+]);
 
 function lookupTitles(): EntityLookup {
   return ({ collectionSlug }) => ({
-    admin: { useAsTitle: titles[collectionSlug] },
+    admin: { useAsTitle: titles.get(collectionSlug) },
   });
 }
 
@@ -58,7 +61,7 @@ const authorField = {
 
 const fetchMock = vi.fn(
   async (input: RequestInfo | URL, _init?: RequestInit) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : input.toString();
 
     if (url.includes("/tenants?")) {
       return Response.json({ docs: [{ id: 1, name: "E2E Tenant" }] });
@@ -75,7 +78,9 @@ const fetchMock = vi.fn(
 );
 
 function requestedUrls() {
-  return fetchMock.mock.calls.map(([input]) => String(input));
+  return fetchMock.mock.calls.map(([input]) =>
+    input instanceof Request ? input.url : input.toString(),
+  );
 }
 
 beforeEach(() => {
@@ -108,8 +113,11 @@ test("loads each relationship's documents once, named by the related collection'
 
 test("does not load again when the fields or Payload's config are rebuilt with the same relationships", async () => {
   const { result, rerender } = renderHook(
-    ({ fields }: { fields: readonly unknown[] }) =>
-      useRelationshipFilterOptions(fields),
+    ({
+      fields,
+    }: {
+      fields: Parameters<typeof useRelationshipFilterOptions>[0];
+    }) => useRelationshipFilterOptions(fields),
     { initialProps: { fields: [tenantField] } },
   );
 
@@ -126,8 +134,11 @@ test("does not load again when the fields or Payload's config are rebuilt with t
 
 test("loads again when the relationships change", async () => {
   const { result, rerender } = renderHook(
-    ({ fields }: { fields: readonly unknown[] }) =>
-      useRelationshipFilterOptions(fields),
+    ({
+      fields,
+    }: {
+      fields: Parameters<typeof useRelationshipFilterOptions>[0];
+    }) => useRelationshipFilterOptions(fields),
     { initialProps: { fields: [tenantField] } },
   );
 

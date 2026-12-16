@@ -1,5 +1,5 @@
 import { signSiteChromeProof } from "@asym/auth/release-admission";
-import { Suspense } from "react";
+import { Suspense, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   afterEach,
@@ -18,11 +18,34 @@ const S1 = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
+type ReleaseFixture = {
+  headers: Headers;
+  headerReads: number;
+  page: {
+    title: string;
+    blocks: readonly { blockType: string }[];
+    family?: string;
+    description?: string;
+    summary?: string;
+    content: {
+      root: {
+        type: string;
+        children: {
+          type: string;
+          tag?: string;
+          children: { type: string }[];
+        }[];
+      };
+    } | null;
+  } | null;
+  site: unknown;
+};
+
+const state = vi.hoisted((): ReleaseFixture => ({
   headers: new Headers(),
   headerReads: 0,
-  page: null as unknown,
-  site: null as unknown,
+  page: null,
+  site: null,
 }));
 
 const readPublicRelease = vi.hoisted(() =>
@@ -36,13 +59,7 @@ const readPublicSite = vi.hoisted(() =>
 );
 
 const verifySiteChromeProofSpy = vi.hoisted(() =>
-  vi.fn<
-    (
-      host: string | null | undefined,
-      pathname: string | null | undefined,
-      stamp: string | null | undefined,
-    ) => Promise<boolean>
-  >(),
+  vi.fn<typeof import("@asym/auth/release-admission").verifySiteChromeProof>(),
 );
 
 vi.mock("@asym/auth/release-admission", async (importOriginal) => {
@@ -112,20 +129,8 @@ vi.mock("@asym/api/donate/public-organization-funds", () => ({
   listPublicOrganizationFundsForHost: async () => [],
 }));
 
-const PAGE_MODULE =
-  "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page";
-
-type PageModule = {
-  default: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<ReactElement>;
-  generateMetadata: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<Record<string, unknown>>;
-};
-
-async function loadPage(): Promise<PageModule> {
-  return (await import(PAGE_MODULE)) as PageModule;
+async function loadPage() {
+  return await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 }
 
 const propsFor = (cmsSlug?: string[]) => ({
@@ -694,22 +699,20 @@ describe("the public page draws the release through the block registry", () => {
 });
 
 describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund list, each in a boundary of its own", () => {
-  const ROUTE = "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]";
+  type FrameProps = { children?: ReactNode; fallback?: ReactNode; id?: string };
 
-  type Element = { type: unknown; props: Record<string, unknown> };
+  type Element = ReactElement<FrameProps>;
 
   function elements(node: unknown): Element[] {
     if (Array.isArray(node)) {
       return node.flatMap(elements);
     }
 
-    if (node === null || typeof node !== "object" || !("props" in node)) {
+    if (!isValidElement<FrameProps>(node)) {
       return [];
     }
 
-    const element = node as Element;
-
-    return [element, ...elements(element.props.children)];
+    return [node, ...elements(node.props.children)];
   }
 
   async function tree(cmsSlug?: string[]) {
@@ -719,15 +722,11 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   }
 
   async function parts() {
-    const frames = (await import(`${ROUTE}/release-frames`)) as Record<
-      string,
-      unknown
-    >;
+    const frames =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
 
-    const list = (await import(`${ROUTE}/support-our-ministry`)) as Record<
-      string,
-      unknown
-    >;
+    const list =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
     return {
       WorkerFrame: frames.WorkerFrame,
@@ -776,11 +775,9 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     const kinds = await parts();
     expect(
       all.filter((element) =>
-        [
-          kinds.WorkerFrame,
-          kinds.ProjectFrame,
-          kinds.SupportOurMinistry,
-        ].includes(element.type),
+        [kinds.WorkerFrame, kinds.ProjectFrame, kinds.SupportOurMinistry].some(
+          (kind) => kind === element.type,
+        ),
       ),
     ).toEqual([]);
   });
@@ -824,26 +821,26 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   it("what streams in late comes after everything the page draws, so its arrival moves nothing above it: a frame is the article's last part, the list the page's last", async () => {
     const page = await loadPage();
 
-    const parts = (node: unknown): Element[] =>
-      [(node as Element).props.children]
-        .flat()
-        .filter(
-          (child): child is Element =>
-            child !== null && typeof child === "object" && "props" in child,
-        );
+    const directChildren = (node: unknown): Element[] => {
+      if (!isValidElement<FrameProps>(node)) {
+        throw new Error("Missing page element");
+      }
+
+      return [node.props.children].flat().filter(isValidElement<FrameProps>);
+    };
 
     state.page = { ...ABOUT, family: "missionary" };
 
-    const article = parts(await page.default(propsFor(["about-us"]))).find(
-      (element) => element.type === "article",
-    );
+    const article = directChildren(
+      await page.default(propsFor(["about-us"])),
+    ).find((element) => element.type === "article");
 
-    const lastOfArticle = parts(article).at(-1);
+    const lastOfArticle = directChildren(article).at(-1);
     expect(lastOfArticle?.type).toBe(Suspense);
     expect(lastOfArticle?.props.fallback).toBeNull();
     state.page = ABOUT;
     expect(
-      parts(await page.default(propsFor(undefined))).at(-1)?.props.id,
+      directChildren(await page.default(propsFor(undefined))).at(-1)?.props.id,
     ).toBe("support-our-ministry");
   });
 

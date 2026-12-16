@@ -3,7 +3,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { InboxShortcutHints } from "../../../../../../apps/admin/features/support-hub/components/command/InboxShortcutHints";
 import { useInboxShortcuts } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
@@ -124,13 +132,17 @@ describe("useInboxShortcuts", () => {
 
   it("runs the inbox keys in the open conversation sheet, outside the inbox, but never its typing", () => {
     function InboxWithSheet({
-      handlers,
+      handlers: sheetHandlers,
     }: {
       handlers: SupportShortcutHandlers;
     }) {
       const ref = useRef<HTMLDivElement>(null);
       const sheetRef = useRef<HTMLDivElement>(null);
-      useInboxShortcuts({ containerRef: ref, sheetRef, handlers });
+      useInboxShortcuts({
+        containerRef: ref,
+        sheetRef,
+        handlers: sheetHandlers,
+      });
 
       return (
         <>
@@ -191,11 +203,14 @@ describe("InboxShortcutHints", () => {
     // The visual chord is hidden from assistive technology; the spoken keys are not.
     const palette = items.find((item) =>
       item.textContent?.includes("Open command palette"),
-    )!;
+    );
+
+    assert.isDefined(palette);
 
     const spoken = [...palette.querySelectorAll("*")]
-      .filter((element) => !element.closest('[aria-hidden="true"]'))
-      .map((element) => element.textContent)
+      .flatMap((element) =>
+        element.closest('[aria-hidden="true"]') ? [] : [element.textContent],
+      )
       .join(" ");
 
     expect(spoken).toContain("Control+K");

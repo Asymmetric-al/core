@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { runSupportMacro } from "../../../../../../apps/admin/features/support-hub/lib/macro-runner";
 import type {
@@ -65,6 +73,8 @@ const LABEL: SupportLabel = {
 const CANNED: SupportCannedResponse = {
   id: "canned-1",
   tenantId: "tenant-1",
+  createdAt: CONVERSATION.createdAt,
+  updatedAt: CONVERSATION.updatedAt,
   shortCode: "thx",
   title: "Thanks template",
   ownerAgentId: null,
@@ -77,6 +87,8 @@ function buildMacro(actions: SupportMacro["actions"]): SupportMacro {
     id: "macro-1",
     tenantId: "tenant-1",
     name: "Test macro",
+    createdAt: CONVERSATION.createdAt,
+    updatedAt: CONVERSATION.updatedAt,
     description: null,
     ownerAgentId: null,
     actions,
@@ -91,21 +103,12 @@ function buildLookup(): MacroLookup {
   };
 }
 
-function buildMockMutations(): MacroMutationBag & {
-  spies: {
-    setStatus: ReturnType<typeof vi.fn>;
-    setPriority: ReturnType<typeof vi.fn>;
-    assign: ReturnType<typeof vi.fn>;
-    toggleLabel: ReturnType<typeof vi.fn>;
-    snooze: ReturnType<typeof vi.fn>;
-    addPrivateNote: ReturnType<typeof vi.fn>;
-  };
-} {
+function buildMockMutations() {
   const setStatus = vi.fn(() => Promise.resolve());
   const setPriority = vi.fn(() => Promise.resolve());
   const assign = vi.fn(() => Promise.resolve());
   const toggleLabel = vi.fn(() => Promise.resolve());
-  const snooze = vi.fn(() => Promise.resolve());
+  const snooze = vi.fn<MacroMutationBag["snooze"]>(() => Promise.resolve());
   const addPrivateNote = vi.fn(() => Promise.resolve());
 
   return {
@@ -126,22 +129,18 @@ function buildMockMutations(): MacroMutationBag & {
   };
 }
 
+const fetchSpy = vi.fn<typeof fetch>();
+
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            message: { id: "msg-activity", conversationId: CONVERSATION.id },
-          }),
-          {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          },
-        ),
+  fetchSpy.mockImplementation(async () =>
+    Response.json(
+      {
+        message: { id: "msg-activity", conversationId: CONVERSATION.id },
+      },
+      { status: 201 },
     ),
   );
+  vi.stubGlobal("fetch", fetchSpy);
 });
 
 afterEach(() => {
@@ -185,7 +184,6 @@ describe("runSupportMacro", () => {
   });
 
   it("logs an activity row per action", async () => {
-    const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
     const mutations = buildMockMutations();
 
     const macro = buildMacro([
@@ -236,9 +234,8 @@ describe("runSupportMacro", () => {
     });
     const after = Date.now();
 
-    const args = mutations.spies.snooze.mock.calls[0]?.[0] as {
-      snoozedUntil: string;
-    };
+    const args = mutations.spies.snooze.mock.calls[0]?.[0];
+    assert.isDefined(args);
 
     const target = new Date(args.snoozedUntil).getTime();
     const minTarget = before + 12 * 60 * 60 * 1000;
@@ -270,10 +267,8 @@ describe("runSupportMacro", () => {
       onCannedResponseInsert: onInsert,
     });
 
-    const call = onInsert.mock.calls[0]?.[0] as {
-      text: string;
-      html: string;
-    };
+    const call = onInsert.mock.calls[0]?.[0];
+    assert.isDefined(call);
 
     expect(call.text).toContain("Thank you, Donor Name");
     expect(call.html).toContain("Thank you, Donor Name");
@@ -295,9 +290,9 @@ describe("runSupportMacro", () => {
     });
 
     expect(result.ok).toBe(false);
-    expect(result.outcomes[0]).toMatchObject({
-      status: "failed",
-      message: expect.stringContaining("requires an open composer"),
-    });
+    const outcome = result.outcomes[0];
+    assert.isDefined(outcome);
+    expect(outcome.status).toBe("failed");
+    expect(outcome.message).toContain("requires an open composer");
   });
 });

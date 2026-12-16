@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { GivingTrendCard } from "../../../../apps/admin/features/mission-control/components/giving-trend-card";
 
@@ -39,11 +39,15 @@ const MONTHS = [
 ];
 
 function trend(overrides: Partial<GivingTrend> = {}): GivingTrend {
+  const gifts = new Map([
+    [3, { giftCount: 2, netCents: 650_050 }],
+    [12, { giftCount: 1, netCents: 1200 }],
+  ]);
+
   const months: GivingTrendMonth[] = MONTHS.map((month, index) => ({
     month,
     soFar: index === MONTHS.length - 1,
-    giftCount: index === 3 ? 2 : index === 12 ? 1 : 0,
-    netCents: index === 3 ? 650_050 : index === 12 ? 1200 : 0,
+    ...(gifts.get(index) ?? { giftCount: 0, netCents: 0 }),
   }));
 
   return {
@@ -65,7 +69,9 @@ describe("GivingTrendCard", () => {
       "Period: November 2025 to November 11, 2026 (UTC)",
     );
     const figure = screen.getByRole("figure", { name: "Net giving by month" });
-    const summary = figure.querySelector("figcaption")!.textContent;
+    const caption = figure.querySelector("figcaption");
+    assert.isNotNull(caption);
+    const summary = caption.textContent;
     expect(summary).toContain("February 2026: $6,500.50 from 2 gifts");
     expect(summary).toContain("March 2026: $0.00 from 0 gifts");
     expect(summary).toContain("November 2026 so far: $12.00 from 1 gift");
@@ -82,9 +88,12 @@ describe("GivingTrendCard", () => {
       />,
     );
 
-    const summary = screen
+    const caption = screen
       .getByRole("figure", { name: "Net giving by month" })
-      .querySelector("figcaption")!.textContent;
+      .querySelector("figcaption");
+
+    assert.isNotNull(caption);
+    const summary = caption.textContent;
 
     expect(summary).toContain("CA$6,500.50");
   });
@@ -102,17 +111,22 @@ describe("GivingTrendCard", () => {
       }));
       render(<GivingTrendCard trend={values} />);
 
-      const summary = screen
+      const caption = screen
         .getByRole("figure", { name: "Net giving by month" })
-        .querySelector("figcaption")!.textContent;
+        .querySelector("figcaption");
+
+      assert.isNotNull(caption);
+      const summary = caption.textContent;
 
       expect(summary).toContain(`February 2026: ${expected} from 2 gifts`);
-      expect(chart.render).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: expect.arrayContaining([
-            expect.objectContaining({ net: majorUnits, exact: expected }),
-          ]),
-        }),
+      const lastRender = chart.render.mock.lastCall;
+      assert.isDefined(lastRender);
+      expect(lastRender).toHaveLength(1);
+      expect(lastRender[0]).toHaveProperty(
+        "data",
+        expect.arrayContaining([
+          expect.objectContaining({ net: majorUnits, exact: expected }),
+        ]),
       );
     },
   );

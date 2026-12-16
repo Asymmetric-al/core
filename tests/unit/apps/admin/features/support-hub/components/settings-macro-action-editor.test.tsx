@@ -300,7 +300,8 @@ describe("Macro action editor", () => {
 
     fireEvent.click(button("Add action"));
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
-    const added = onChange.mock.lastCall![0][3]!;
+    const added = onChange.mock.lastCall?.[0][3];
+    assert.isDefined(added);
     expect(button("Reorder action 4: Set status")).toBeTruthy();
 
     fireEvent.click(button("Remove action 1: Set status"));
@@ -492,6 +493,10 @@ describe("Macro action editor for an agent", () => {
 
   it("moves an action the agent names by its label or its value, and saves the same actions in the new order", async () => {
     const rows = createDraftRows(TWO_LABELS);
+    const [urgent, billing, snooze] = rows;
+    assert.isDefined(urgent);
+    assert.isDefined(billing);
+    assert.isDefined(snooze);
     const onChange = vi.fn<(next: Rows) => void>();
     renderWithLookups(
       <>
@@ -507,14 +512,12 @@ describe("Macro action editor for an agent", () => {
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[0], rows[2]]);
     expect(labelsShown()).toEqual(["Billing", "Urgent"]);
     await expect(itemsOf(bridge)).resolves.toEqual([
-      { value: rows[1]!.id, label: "Action 1: Add label Billing" },
-      { value: rows[0]!.id, label: "Action 2: Add label Urgent" },
-      { value: rows[2]!.id, label: "Action 3: Snooze" },
+      { value: billing.id, label: "Action 1: Add label Billing" },
+      { value: urgent.id, label: "Action 2: Add label Urgent" },
+      { value: snooze.id, label: "Action 3: Snooze" },
     ]);
 
-    const row1 = rows[2];
-    assert.isDefined(row1);
-    const byValue = await run(bridge, [row1.id, 1]);
+    const byValue = await run(bridge, [snooze.id, 1]);
     expect(byValue.ok, byValue.error?.message).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[2], rows[0]]);

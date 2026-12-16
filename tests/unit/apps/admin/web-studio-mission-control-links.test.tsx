@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
@@ -148,7 +148,8 @@ test("keeps a link inside Web Studio a client navigation (the control)", () => {
     ),
   );
   const [crumb] = screen.getAllByRole("link", { name: "Web Studio" });
-  expect(loadsDocument(crumb as HTMLElement)).toBe(false);
+  assert.isDefined(crumb);
+  expect(loadsDocument(crumb)).toBe(false);
   expect(fixture.push).toHaveBeenCalledWith("/web-studio", {
     scroll: undefined,
   });

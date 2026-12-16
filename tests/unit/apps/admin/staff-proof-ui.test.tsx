@@ -15,15 +15,15 @@ beforeEach(() => {
   vi.stubGlobal("fetch", send.mockReset());
 });
 
-const credentialsModule = "../../../../apps/admin/app/staff-proof-prompt";
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
 test("offers proof without resending a refused work request", async () => {
-  const { StaffProofPrompt } = await import(credentialsModule);
+  const { StaffProofPrompt } =
+    await import("../../../../apps/admin/app/staff-proof-prompt");
+
   send.mockImplementation(async (path) => {
     if (path === "/api/admin/staff-session/factors") {
       return Response.json({ factors: [] });
@@ -64,7 +64,9 @@ test.each([
 ])(
   "AL-2674: never says the identity is confirmed after %s, and asks again",
   async (_case, body) => {
-    const { StaffProofPrompt } = await import(credentialsModule);
+    const { StaffProofPrompt } =
+      await import("../../../../apps/admin/app/staff-proof-prompt");
+
     send.mockResolvedValueOnce(Response.json(body));
     render(<StaffProofPrompt />);
     fireEvent(window, new Event("asym-staff-proof-required"));

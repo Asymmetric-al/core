@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -33,7 +33,7 @@ describe("shell loading frames", () => {
 
   it("keeps protected content behind the streaming authorization gate", () => {
     const source = readFileSync(
-      join(process.cwd(), "apps/admin/app/(app)/layout.tsx"),
+      path.join(process.cwd(), "apps/admin/app/(app)/layout.tsx"),
       "utf-8",
     );
 

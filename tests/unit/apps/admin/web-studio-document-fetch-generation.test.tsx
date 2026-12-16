@@ -24,17 +24,12 @@ const ORIGINAL_FETCH = window.fetch;
 
 function underlyingFetch() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = input instanceof Request ? input.url : input.toString();
 
     sent.push({ url, headers: new Headers(init?.headers) });
 
     return new Response("{}", { status: 200 });
-  }) as typeof fetch;
+  });
 }
 
 function forgetInstall() {
@@ -62,7 +57,7 @@ async function openStudio(generation: number | undefined) {
         tenantId: TA,
         assignmentId: ROW,
         addressPrefix: "",
-        ...(generation === undefined ? {} : { generation }),
+        ...(generation === undefined ? undefined : { generation }),
       }}
       segment={WEB_STUDIO_SEGMENT}
     >
@@ -161,7 +156,7 @@ describe("the stock API view's link to the REST address", () => {
           tenantId: TA,
           assignmentId: ROW,
           addressPrefix: "",
-          ...(generation === undefined ? {} : { generation }),
+          ...(generation === undefined ? undefined : { generation }),
         }}
         organization={{
           name: "Alpha Mission",

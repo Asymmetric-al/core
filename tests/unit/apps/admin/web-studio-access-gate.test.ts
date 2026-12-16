@@ -17,9 +17,16 @@ const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 
-const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
-  cookie: undefined as string | undefined,
+interface AccessState {
+  signedIn:
+    | ReturnType<typeof signedIn>
+    | { kind: "signed_out" | "unavailable" };
+  cookie?: string;
+}
+
+const state = vi.hoisted((): AccessState => ({
+  signedIn: { kind: "signed_out" },
+  cookie: undefined,
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -40,8 +47,12 @@ vi.mock("next/headers", () => ({
 }));
 
 class RedirectError extends Error {
-  constructor(public readonly target: string) {
+  readonly target: string;
+
+  constructor(target: string) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 

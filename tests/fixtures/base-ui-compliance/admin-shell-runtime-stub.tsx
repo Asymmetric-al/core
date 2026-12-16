@@ -38,14 +38,14 @@ export function useConfig() {
 }
 
 export const toast = {
-  success: () => {},
-  error: () => {},
-  info: () => {},
+  success: () => undefined,
+  error: () => undefined,
+  info: () => undefined,
 };
 
 const preferences = {
   getPreference: async () => undefined,
-  setPreference: async () => {},
+  setPreference: async () => undefined,
 };
 
 export function usePreferences() {

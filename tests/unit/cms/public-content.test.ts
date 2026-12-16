@@ -56,13 +56,16 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
     headersMock.mockClear();
     notFoundMock.mockClear();
     fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           page: { id: "p1", title: "Home", slug: "home" },
           tenant: { slug: "alpha" },
           updates: [{ id: "u1", title: "Published update" }],
-        }),
-        { status: 200 },
+        },
+        {
+          status: 200,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
       ),
     );
     vi.stubGlobal("fetch", fetchMock);

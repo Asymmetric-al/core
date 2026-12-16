@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  assert,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 /**
  * A Web Studio REST call the server refuses (an ended session, no usable
@@ -26,7 +34,10 @@ const reload = vi.hoisted(() => vi.fn());
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,
@@ -47,7 +58,7 @@ const MESSAGE =
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : String(input);
+    const url = input instanceof Request ? input.url : input.toString();
 
     if (url.startsWith("/web-studio/api/") && init?.method === "PATCH") {
       return Response.json(
@@ -71,16 +82,16 @@ beforeAll(async () => {
   // A Web Studio page: the document's scope, which the fetch wrapper reads,
   // is valid inside `/web-studio` only (slice B's segment, at the join).
   window.history.replaceState(null, "", "/web-studio/collections/pages/7");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   ({ WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
 
+afterEach(cleanup);
+
 afterAll(() => {
   window.fetch = originalFetch;
 });
-
-afterEach(cleanup);
 
 function openDocument() {
   render(
@@ -102,7 +113,9 @@ async function save() {
     });
   });
 
-  return response!;
+  assert.isDefined(response);
+
+  return response;
 }
 
 test("says nothing while calls succeed", async () => {
@@ -167,11 +180,12 @@ test("hands Payload a refused autosave without a message, so it raises no toast 
       { method: "PATCH", body: "{}" },
     );
   });
-  expect(autosave!.status).toBe(409);
-  expect(autosave!.headers.get("x-asym-web-studio-refusal")).toBe(
+  assert.isDefined(autosave);
+  expect(autosave.status).toBe(409);
+  expect(autosave.headers.get("x-asym-web-studio-refusal")).toBe(
     "scope_mismatch",
   );
-  await expect(autosave!.json()).resolves.toEqual({ errors: [] });
+  await expect(autosave.json()).resolves.toEqual({ errors: [] });
 
   const explicit = await save();
   await expect(explicit.json()).resolves.toMatchObject({ message: MESSAGE });

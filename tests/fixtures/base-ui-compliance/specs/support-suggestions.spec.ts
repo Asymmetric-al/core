@@ -1,8 +1,18 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
 import type { Locator } from "@playwright/test";
+
+async function optionId(option: Locator) {
+  const id = await option.getAttribute("id");
+
+  if (id === null) {
+    throw new Error("Missing suggestion option id");
+  }
+
+  return id;
+}
 
 async function requireBoundingBox(locator: Locator, message: string) {
   const box = await locator.boundingBox();
@@ -31,14 +41,14 @@ test("real Support mention suggestions keep editor focus, announce the active op
   const first = popup.getByRole("option", { name: "Morgan Care" });
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await first.getAttribute("id"))!,
+    await optionId(first),
   );
   await editor.press("ArrowDown");
   const second = popup.getByRole("option", { name: "Riley Care" });
   await expect(second).toHaveAttribute("aria-selected", "true");
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await second.getAttribute("id"))!,
+    await optionId(second),
   );
   await expect(editor).toBeFocused();
   expect(
@@ -106,7 +116,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   const last = popup.getByRole("option", { name: "Finley Care" });
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await last.getAttribute("id"))!,
+    await optionId(last),
   );
 
   const viewport = await requireBoundingBox(

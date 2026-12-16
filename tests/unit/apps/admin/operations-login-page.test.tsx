@@ -1,6 +1,15 @@
 // @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
@@ -29,7 +38,7 @@ vi.mock("@asym/auth/auth-screen", () => ({
     state.visitor.push(params);
     const next = params.searchParams?.next;
 
-    return { nextPath: typeof next === "string" ? next : null };
+    return { nextPath: Array.isArray(next) ? null : (next ?? null) };
   },
 }));
 
@@ -46,32 +55,18 @@ vi.mock("@asym/ui/components/auth/LoginScreen", () => ({
   },
 }));
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard",
-  () => ({ PayloadClipboardReset: () => null }),
-);
-
 const { default: LoginPage } =
   await import("../../../../apps/admin/app/(auth)/login/page");
 
 const OPS = "ops.test";
 
-type Element = {
-  props: { children: { type: unknown; props: unknown }[] };
-};
-
 async function render(next: string) {
-  const element = (await LoginPage({
-    searchParams: Promise.resolve({ next }),
-  })) as unknown as Element;
+  const page = await LoginPage({ searchParams: Promise.resolve({ next }) });
+  renderToStaticMarkup(page);
+  const screen = state.screen.at(-1);
+  assert.isDefined(screen);
 
-  for (const child of element.props.children) {
-    if (typeof child.type === "function") {
-      (child.type as (props: unknown) => unknown)(child.props);
-    }
-  }
-
-  return state.screen.at(-1)!;
+  return screen;
 }
 
 beforeEach(() => {

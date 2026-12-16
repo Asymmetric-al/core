@@ -17,12 +17,15 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const SECRET = "unit-test-web-studio-entry-on-name";
 
 const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
+  signedIn: {
+    kind: "signed_in",
+    userId: "",
+    assignments: new Array<unknown>(),
+    organizationNames: new Map<string, string>(),
+  },
   cookie: undefined as string | undefined,
   headers: new Headers(),
 }));
-
-vi.mock("server-only", () => ({}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
@@ -42,8 +45,12 @@ vi.mock("next/headers", () => ({
 }));
 
 class RedirectError extends Error {
-  constructor(public readonly target: string) {
+  readonly target: string;
+
+  constructor(target: string) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 

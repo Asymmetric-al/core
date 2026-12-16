@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import PreviewPage, * as previewPage from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page";
 import { createPageLayoutField } from "../../../../apps/admin/src/cms/collections/page-builders";
@@ -24,7 +33,9 @@ vi.mock(
 );
 
 const fixture = vi.hoisted(() => ({
-  auth: vi.fn(),
+  auth: vi.fn<
+    (args: unknown) => Promise<{ user: { id: string; role: string } | null }>
+  >(),
   findByID: vi.fn(),
   user: { id: "editor-1", role: "admin" },
 }));
@@ -92,7 +103,7 @@ function media(alt: string) {
  * preview rendered it. A block type the editor offers with no entry here
  * fails the coverage test below by name.
  */
-const FILLED_BLOCKS: Record<string, { block: object; expectText: string[] }> = {
+const FILLED_BLOCKS = {
   hero: {
     block: {
       blockType: "hero",
@@ -248,17 +259,34 @@ describe("Web Studio private preview page", () => {
   );
 
   it("renders every layout block type the editor offers, from the shared registry (D-18: WP6 part 2b media records carry no file, so no image or image caption shows)", async () => {
-    const editorBlockTypes = (
-      createPageLayoutField() as { blocks: { slug: string }[] }
-    ).blocks.map((block) => block.slug);
+    const field = createPageLayoutField();
+
+    if (field.type !== "blocks") {
+      assert.fail("Expected a blocks field");
+    }
+
+    const editorBlockTypes = z
+      .array(z.object({ slug: z.string() }))
+      .parse(field.blocks)
+      .map((block) => block.slug);
+
+    const fixtures = new Map(Object.entries(FILLED_BLOCKS));
 
     const missingFixtures = editorBlockTypes.filter(
-      (type) => !FILLED_BLOCKS[type],
+      (type) => !fixtures.has(type),
     );
 
     expect(missingFixtures).toEqual([]);
+
+    const examples = editorBlockTypes.map((type) => {
+      const example = fixtures.get(type);
+      assert.isDefined(example, type);
+
+      return { type, ...example };
+    });
     // Every editor block type has a registry entry, and the registry declares
     // nothing the editor cannot author.
+
     expect([...PUBLIC_BLOCK_TYPES].sort()).toEqual(
       [...editorBlockTypes].sort(),
     );
@@ -267,12 +295,12 @@ describe("Web Studio private preview page", () => {
       id: "page-1",
       title: "Every block",
       _status: "draft",
-      layout: editorBlockTypes.map((type) => FILLED_BLOCKS[type]!.block),
+      layout: examples.map(({ block }) => block),
     });
     await renderPreview();
 
-    for (const type of editorBlockTypes) {
-      for (const text of FILLED_BLOCKS[type]!.expectText) {
+    for (const { type, expectText } of examples) {
+      for (const text of expectText) {
         expect(screen.getByText(text), `${type}: ${text}`).toBeTruthy();
       }
     }
@@ -300,9 +328,13 @@ describe("Web Studio private preview page", () => {
     // types included: it filters and dispatches nothing itself.
     await renderPreview();
     expect(registry).toHaveBeenCalledOnce();
-    const handed = registry.mock.calls[0]?.[0] as { blockType: string }[];
+
+    const handed = z
+      .array(z.object({ blockType: z.string() }))
+      .parse(registry.mock.calls[0]?.[0]);
+
     expect(handed.map((block) => block.blockType)).toEqual(
-      layout.map((block) => (block as { blockType: string }).blockType),
+      layout.map((block) => block.blockType),
     );
     cleanup();
 

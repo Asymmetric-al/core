@@ -11,33 +11,42 @@ test("shared page heading and description remain readable on the active surface"
 
   const contrast = await surface.evaluate((node) => {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext("2d")!;
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Missing contrast canvas");
+    }
 
     const luminance = (color: string) => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
 
-      return [...context.getImageData(0, 0, 1, 1).data]
-        .slice(0, 3)
-        .reduce((sum, value, index) => {
-          const channel = value / 255;
+      const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
 
-          return (
-            sum +
-            (channel <= 0.04045
-              ? channel / 12.92
-              : ((channel + 0.055) / 1.055) ** 2.4) *
-              [0.2126, 0.7152, 0.0722][index]!
-          );
-        }, 0);
+      const linear = (value: number) => {
+        const channel = value / 255;
+
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      };
+
+      return (
+        linear(red) * 0.2126 + linear(green) * 0.7152 + linear(blue) * 0.0722
+      );
     };
 
     const background = luminance(getComputedStyle(node).backgroundColor);
 
-    return [node.querySelector("h1")!, node.querySelector("p")!].map(
+    return [node.querySelector("h1"), node.querySelector("p")].map(
       (element) => {
+        if (!element) {
+          throw new Error("Missing heading or description");
+        }
+
         const foreground = luminance(getComputedStyle(element).color);
 
         return (

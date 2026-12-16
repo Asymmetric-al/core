@@ -1,7 +1,15 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
@@ -237,6 +245,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       await proxy(onRequest("/login", { host: " OPS.test\t" })),
       "spelled host",
     );
+    expect(state.lookups).toBe(0);
   });
 
   it.each([
@@ -267,6 +276,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       `${method} ${path}`,
     );
+    expect(state.lookups).toBe(0);
   });
 
   it("refuses an x-forwarded-host that names another host, and an unlisted host (guards)", async () => {
@@ -302,10 +312,12 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
   it("refuses a stamp that names an organization's origin, with no lookup (N5 part 2, AL-2671)", async () => {
     const origin = "https://a.test";
 
+    assert.isDefined(process.env.FRONT_STAMP_KEY);
+
     const stamp = await signFrontStamp(
       origin,
       "/admin",
-      process.env.FRONT_STAMP_KEY!,
+      process.env.FRONT_STAMP_KEY,
     );
 
     const response = await proxy(
@@ -341,9 +353,9 @@ describe.each([
       state.user = { id: USER };
       const response = await proxy(offRequest("/login?next=%2Fdonors"));
       expect(response.status).toBe(307);
-      expect(new URL(response.headers.get("location")!).pathname).toBe(
-        "/donors",
-      );
+      const location = response.headers.get("location");
+      assert.isNotNull(location);
+      expect(new URL(location).pathname).toBe("/donors");
     });
 
     it.each(["/forgot-password", "/register"])(

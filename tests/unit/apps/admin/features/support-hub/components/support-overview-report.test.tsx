@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { OverviewReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
 import { formatSupportDuration } from "../../../../../../../apps/admin/features/support-hub/lib/format-duration";
@@ -30,7 +38,7 @@ function series(
 
 const exportMenu = vi.hoisted(() => vi.fn(() => null));
 
-const SERIES: Record<string, SupportReportSeries> = {
+const SERIES = {
   volume: series("volume", 14, [
     ["2026-11-07", "Nov 7", 0],
     ["2026-11-08", "Nov 8", 14],
@@ -66,7 +74,7 @@ const SERIES: Record<string, SupportReportSeries> = {
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
   () => ({
-    useSupportReport: (slice: string) => ({ data: SERIES[slice] }),
+    useSupportReport: (slice: keyof typeof SERIES) => ({ data: SERIES[slice] }),
   }),
 );
 
@@ -180,7 +188,7 @@ describe("Support overview report", () => {
   });
 
   it("distinguishes no sample from a genuine zero-minute first reply", () => {
-    const original = SERIES["first-response"]!;
+    const original = SERIES["first-response"];
     SERIES["first-response"] = {
       ...original,
       total: 0,
@@ -266,7 +274,8 @@ describe("Support overview report", () => {
       grid = grid.parentElement;
     }
 
-    expect(grid!.className.split(" ")).toContain("items-start");
+    assert.isNotNull(grid);
+    expect(grid.className.split(" ")).toContain("items-start");
   });
 
   it("offers to hide periods with no activity in the selected grouping, keeping them by default", () => {

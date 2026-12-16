@@ -11,7 +11,7 @@ import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
-  rows: [] as Record<string, unknown>[],
+  rows: new Array<ReturnType<typeof row>>(),
   userId: "",
   scope: {
     userId: "",
@@ -21,9 +21,14 @@ const state = vi.hoisted(() => ({
   },
   strategies: [] as {
     name: string;
-    authenticate: (args: never) => Promise<{ user: unknown }>;
+    authenticate: (args: never) => Promise<{ user: object | null }>;
   }[],
-  findByID: vi.fn(),
+  findByID:
+    vi.fn<
+      (args: {
+        user: { tenantId: string; assignmentId: string };
+      }) => Promise<{ id: string; title: string; _status: string } | null>
+    >(),
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => state.headers }));
@@ -43,7 +48,7 @@ async function runStrategies(args: Record<string, unknown>) {
   for (const strategy of state.strategies) {
     const result = await strategy.authenticate(args as never);
 
-    if (result.user) {
+    if (result.user !== null) {
       return result;
     }
   }
@@ -56,7 +61,7 @@ vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
     req,
     user,
   }: {
-    req: Record<string, unknown>;
+    req: { headers: Headers };
     user?: unknown;
   }) => ({ context: {}, ...req, user: user ?? null }),
   executeAuthStrategies: async (args: Record<string, unknown>) =>
@@ -181,7 +186,7 @@ beforeEach(() => {
   state.strategies = [
     {
       name: strategy.name,
-      authenticate: (args) => strategy.authenticate(args),
+      authenticate: async (args) => await strategy.authenticate(args),
     },
   ];
   state.findByID.mockImplementation(
@@ -214,8 +219,7 @@ async function renderPreview() {
 function actedAs() {
   const [call] = state.findByID.mock.calls;
 
-  return (call?.[0] as { user: { assignmentId: string } } | undefined)?.user
-    .assignmentId;
+  return call?.[0].user.assignmentId;
 }
 
 describe("on: a draft preview opens on the name's headers, which carry no claim (F2)", () => {
@@ -245,7 +249,7 @@ describe("on: a draft preview opens on the name's headers, which carry no claim 
 
   it("gives a person of another organization nothing (guard)", async () => {
     await signedInAs(R, [R_DEV], R_DEV);
-    await expect(renderPreview()).rejects.toThrow();
+    await expect(renderPreview()).rejects.toThrow(/redirect:.*login\?next=/);
     expect(state.findByID).not.toHaveBeenCalled();
   });
 });

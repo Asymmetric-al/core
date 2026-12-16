@@ -30,9 +30,8 @@ describe("shell-owned page metadata", () => {
   ])("gives %s a page-specific history and tab title", (path, title) => {
     const source = readFileSync(new URL(path, root), "utf-8");
 
-    const metadata = source.match(
-      /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/,
-    );
+    const metadata =
+      /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/.exec(source);
 
     expect(metadata).not.toBeNull();
     expect(metadata?.[1]).toContain(`title: "${title}"`);

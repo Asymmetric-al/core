@@ -9,13 +9,13 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, assert, describe, expect, it, vi } from "vitest";
 
 import { GridViewMenu } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 import type { GridViewColumn } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
 beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
+  window.matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -24,7 +24,7 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  });
 });
 
 afterEach(() => {
@@ -84,7 +84,12 @@ function StatefulMenu({
         onReorder(order);
         setColumns([
           ...columns.filter((column) => !column.movable),
-          ...order.map((id) => columns.find((column) => column.id === id)!),
+          ...order.map((id) => {
+            const column = columns.find((candidate) => candidate.id === id);
+            assert.isDefined(column);
+
+            return column;
+          }),
         ]);
       }}
     />

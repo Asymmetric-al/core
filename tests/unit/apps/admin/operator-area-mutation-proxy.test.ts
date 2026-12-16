@@ -5,7 +5,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  expectNoSessionRead,
+  NO_SESSION_READS,
   expectSameAs,
   installProxyHarness,
   useMode,
@@ -78,14 +78,14 @@ describe.each(MODES)(
 
     it.each([...UNRECOGNISED, ...RECOGNISED])(
       "%s: the gate classifies %s as the operator API",
-      (_shape, path) => {
+      (_variant, path) => {
         expect(isOperatorApiPath(path)).toBe(true);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: refuses a foreign write to %s before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(
@@ -93,25 +93,25 @@ describe.each(MODES)(
         );
 
         await expectSameAs(response, frontNotFound());
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: refuses a signed-in operator's own write to %s with frontNotFound() before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
         await expectSameAs(
           await proxy(request(mode, path, { method: "POST", headers: OWN })),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: still holds a signed-in operator's read of %s behind the session and the operator list",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
         const response = await proxy(request(mode, path));
         expect(response.status).toBe(200);
@@ -121,7 +121,7 @@ describe.each(MODES)(
 
     it.each(RECOGNISED)(
       "%s: answers a foreign write to %s with the source check's 403 before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(
@@ -129,13 +129,13 @@ describe.each(MODES)(
         );
 
         expect(response.status).toBe(403);
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(RECOGNISED)(
       "%s: still admits a signed-in operator's own write to %s after the session and the operator list",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(

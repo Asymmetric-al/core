@@ -14,7 +14,7 @@ const context: PublicRequestContext = {
 const serializers = [
   {
     name: "canonical API",
-    serialize: (doc: Record<string, unknown>) =>
+    serialize: (doc: ReturnType<typeof pageWithMedia>) =>
       serializePublicPage(context, doc),
   },
 ];

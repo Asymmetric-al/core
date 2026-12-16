@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 /**
  * Payload's server functions in Web Studio (plan 5.2: "A save, upload or
@@ -72,10 +73,10 @@ describe("which server function a Web Studio document may run", () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(failed).toBeInstanceOf(Error);
-    expect(
-      String((failed as Error & { digest?: string }).digest ?? ""),
-    ).not.toMatch(/ASYM_WEB_STUDIO_REFUSAL/);
-    expect((failed as Error).message).toMatch(/try again/i);
+    assert.instanceOf(failed, Error);
+    const { digest } = z.object({ digest: z.string().nullish() }).parse(failed);
+    expect(digest ?? "").not.toMatch(/ASYM_WEB_STUDIO_REFUSAL/);
+    expect(failed.message).toMatch(/try again/i);
   });
 
   it("runs one from a document rendered for the row the cookie selects", async () => {
@@ -104,10 +105,12 @@ describe("which server function a Web Studio document may run", () => {
 
       expect(handler).not.toHaveBeenCalled();
       expect(refused).toBeInstanceOf(Error);
-      expect((refused as Error & { digest?: string }).digest).toBe(
+      assert.instanceOf(refused, Error);
+      expect(refused).toHaveProperty(
+        "digest",
         "ASYM_WEB_STUDIO_REFUSAL;scope_mismatch",
       );
-      expect((refused as Error).message).toBe(
+      expect(refused.message).toBe(
         "This page was opened for a different organization. Reload the page to continue; nothing was saved.",
       );
     },

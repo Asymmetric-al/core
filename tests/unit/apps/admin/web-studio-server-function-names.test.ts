@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative } from "node:path";
+import path from "node:path";
 
-import { expect, test } from "vitest";
+import { assert, expect, test } from "vitest";
 
 /**
  * Web Studio calls Payload's server functions by name. A name the installed
@@ -16,20 +16,20 @@ import { expect, test } from "vitest";
  * (`webStudioServerFunctions`).
  */
 
-const ROOT = join(import.meta.dirname, "../../../..");
+const ROOT = path.join(import.meta.dirname, "../../../..");
 const SOURCES = ["apps/admin/src", "apps/admin/app/(payload)"];
 const CALL = /\bserverFunction\(/g;
 const NAMED_CALL = /\bserverFunction\(\s*\{\s*name:\s*["']([^"']+)["']/g;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
-    const path = join(dir, entry);
+    const file = path.join(dir, entry);
 
-    if (statSync(path).isDirectory()) {
-      return sourceFiles(path);
+    if (statSync(file).isDirectory()) {
+      return sourceFiles(file);
     }
 
-    return /\.(ts|tsx)$/.test(entry) ? [path] : [];
+    return /\.(ts|tsx)$/.test(entry) ? [file] : [];
   });
 }
 
@@ -38,10 +38,18 @@ function calledNames() {
   const called = new Map<string, string[]>();
   const unnamed: string[] = [];
 
-  for (const file of SOURCES.flatMap((dir) => sourceFiles(join(ROOT, dir)))) {
+  for (const file of SOURCES.flatMap((dir) =>
+    sourceFiles(path.join(ROOT, dir)),
+  )) {
     const text = readFileSync(file, "utf-8");
-    const names = [...text.matchAll(NAMED_CALL)].map(([, name]) => name!);
-    const where = relative(ROOT, file);
+
+    const names = [...text.matchAll(NAMED_CALL)].map(([, name]) => {
+      assert.isDefined(name);
+
+      return name;
+    });
+
+    const where = path.relative(ROOT, file);
 
     // A call whose name is not written at the call cannot be checked here.
     if ((text.match(CALL)?.length ?? 0) > names.length) {
@@ -62,7 +70,9 @@ function calledNames() {
  * module is read, not imported: its handlers load Payload's server views.
  */
 function payloadServerFunctions(): Set<string> {
-  const resolve = createRequire(join(ROOT, "apps/admin/package.json")).resolve;
+  const resolve = createRequire(
+    path.join(ROOT, "apps/admin/package.json"),
+  ).resolve;
 
   const text = readFileSync(
     resolve("@payloadcms/ui/utilities/serverFunctionRegistry"),
@@ -75,7 +85,11 @@ function payloadServerFunctions(): Set<string> {
 
   return new Set(
     [...block.matchAll(/^\s*['"]?([a-z][a-z0-9-]*)['"]?\s*:/gm)].map(
-      ([, key]) => key!,
+      ([, key]) => {
+        assert.isDefined(key);
+
+        return key;
+      },
     ),
   );
 }

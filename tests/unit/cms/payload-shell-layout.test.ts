@@ -40,7 +40,7 @@ describe("Payload Web Studio shell layout", () => {
     const styles = readFileSync(PAYLOAD_STYLES_PATH, "utf-8");
 
     const wrapperRuleBody =
-      styles.match(/\\.payload-admin-wrapper\\s*{(?<body>[^}]*)}/)?.groups
+      /\\.payload-admin-wrapper\\s*{(?<body>[^}]*)}/.exec(styles)?.groups
         ?.body ?? "";
 
     expect(wrapperRuleBody).not.toMatch(/min-height\\s*:\\s*100vh/);

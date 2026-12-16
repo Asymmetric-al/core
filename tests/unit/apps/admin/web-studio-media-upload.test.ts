@@ -37,12 +37,13 @@ const SIGNED =
   "https://project.supabase.co/storage/v1/object/upload/sign/cms-media/tmp/t/a?token=tok";
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
 
-const documentFetch = vi.fn<typeof fetch>();
+const documentFetch =
+  vi.fn<(address: string, init?: RequestInit) => Promise<Response>>();
 
 const originalUrl = window.location.href;
 const request = vi.fn<typeof fetch>();
@@ -125,7 +126,7 @@ function happyPath() {
     throw new Error(`unexpected own API call ${path}`);
   });
   documentFetch.mockImplementation(async (input) => {
-    const address = String(input);
+    const address = input;
 
     if (address === SIGNED) {
       return new Response(null, { status: 200 });
@@ -178,17 +179,21 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
       "/api/cms/media/finalize",
       "/web-studio/api/web-studio/media/register",
     ]);
-    expect(upload![0]).toBe(SIGNED);
-    expect(upload![1]).toMatchObject({ method: "PUT", body: file });
-    expect(new Headers(upload![1]!.headers).get("content-type")).toBe(
+    assert.isDefined(upload);
+    assert.isDefined(upload[1]);
+    assert.isDefined(register);
+    assert.isDefined(register[1]);
+    expect(upload[0]).toBe(SIGNED);
+    expect(upload[1]).toMatchObject({ method: "PUT", body: file });
+    expect(new Headers(upload[1].headers).get("content-type")).toBe(
       "image/jpeg",
     );
-    expect(register![0]).toBe("/web-studio/api/web-studio/media/register");
-    expect(register![1]).toMatchObject({
+    expect(register[0]).toBe("/web-studio/api/web-studio/media/register");
+    expect(register[1]).toMatchObject({
       method: "POST",
       credentials: "same-origin",
     });
-    expect(JSON.parse(String(register![1]!.body))).toEqual({
+    expect(JSON.parse(z.string().parse(register[1].body))).toEqual({
       assetId: ASSET,
       alt: "A new well",
       credit: "Field team",
@@ -196,7 +201,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     });
 
     for (const [address] of documentFetch.mock.calls) {
-      expect(String(address)).not.toMatch(/^\/api\//);
+      expect(address).not.toMatch(/^\/api\//);
     }
   });
 
@@ -207,7 +212,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
 
     vi.stubGlobal("fetch", wrapped);
     await uploadMediaFile(photo(), details);
-    expect(wrapped.mock.calls.map(([address]) => String(address))).toContain(
+    expect(wrapped.mock.calls.map(([address]) => address)).toContain(
       "/web-studio/api/web-studio/media/register",
     );
   });
@@ -229,17 +234,21 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
       type: "image/jpeg",
     });
 
-    await expect(uploadMediaFile(big, details)).resolves.toMatchObject({
+    const large = await uploadMediaFile(big, details);
+    expect(large).toMatchObject({
       ok: false,
       stage: "start",
-      message: expect.stringMatching(/15 MB/),
     });
+    assert.isFalse(large.ok);
+    expect(large.message).toMatch(/15 MB/);
     const gif = new File([new Uint8Array([1])], "x.gif", { type: "image/gif" });
-    await expect(uploadMediaFile(gif, details)).resolves.toMatchObject({
+    const unsupported = await uploadMediaFile(gif, details);
+    expect(unsupported).toMatchObject({
       ok: false,
       stage: "start",
-      message: expect.stringMatching(/JPEG, PNG or WebP/),
     });
+    assert.isFalse(unsupported.ok);
+    expect(unsupported.message).toMatch(/JPEG, PNG or WebP/);
     expect(mediaRequests).not.toHaveBeenCalled();
     expect(documentFetch).not.toHaveBeenCalled();
   });
@@ -277,7 +286,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
   it("keeps the asset when registration fails, and a retry only registers again", async () => {
     happyPath();
     documentFetch.mockImplementation(async (input) =>
-      String(input) === SIGNED
+      input === SIGNED
         ? new Response(null, { status: 200 })
         : json(500, { errors: [{ message: "Something went wrong." }] }),
     );
@@ -386,7 +395,7 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
       () => {
         happyPath();
         documentFetch.mockImplementation(async (input) =>
-          String(input) === SIGNED
+          input === SIGNED
             ? new Response(null, { status: 200 })
             : await offline(),
         );
@@ -398,7 +407,7 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
       () => {
         happyPath();
         documentFetch.mockImplementation(async (input) =>
-          String(input) === SIGNED
+          input === SIGNED
             ? new Response(null, { status: 200 })
             : unreadable(200),
         );
@@ -407,11 +416,13 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
     ],
   ])("an upload whose %s fails at that stage", async (_label, arrange, at) => {
     arrange();
-    await expect(uploadMediaFile(photo(), details)).resolves.toMatchObject({
+    const outcome = await uploadMediaFile(photo(), details);
+    expect(outcome).toMatchObject({
       ok: false,
       ...at,
-      message: expect.stringMatching(/\S/),
     });
+    assert.isFalse(outcome.ok);
+    expect(outcome.message).toMatch(/\S/);
   });
 
   it("keeps the asset through a registration retry whose request fails, so the next retry still only registers", async () => {
@@ -426,20 +437,24 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
 
   it("a delete whose file request fails removes nothing and says so", async () => {
     mediaRequests.mockImplementationOnce(offline);
-    await expect(deleteMediaFile(ASSET)).resolves.toMatchObject({
+    const outcome = await deleteMediaFile(ASSET);
+    expect(outcome).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/\S/),
     });
+    assert.isFalse(outcome.ok);
+    expect(outcome.message).toMatch(/\S/);
     expect(documentFetch).not.toHaveBeenCalled();
   });
 
   it("a delete whose record removal fails says so", async () => {
     mediaRequests.mockResolvedValueOnce(json(200, { assetId: ASSET }));
     documentFetch.mockImplementationOnce(offline);
-    await expect(deleteMediaFile(ASSET)).resolves.toMatchObject({
+    const outcome = await deleteMediaFile(ASSET);
+    expect(outcome).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/\S/),
     });
+    assert.isFalse(outcome.ok);
+    expect(outcome.message).toMatch(/\S/);
   });
 });
 

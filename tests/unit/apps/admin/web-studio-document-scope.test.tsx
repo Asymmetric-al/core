@@ -30,12 +30,7 @@ const sent: { url: string; method: string; headers: Headers }[] = [];
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = input instanceof Request ? input.url : input.toString();
 
     const fromRequest = input instanceof Request ? input.headers : undefined;
     sent.push({
@@ -56,7 +51,7 @@ let useWebStudioOrganization: typeof import("../../../../apps/admin/src/cms-ui/w
 beforeAll(async () => {
   // A Web Studio page: its scope is valid inside `/web-studio` only.
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   ({ WebStudioDocument, useWebStudioOrganization } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
@@ -154,7 +149,9 @@ describe("a Web Studio document", () => {
       expect(getDocumentScope()).toBeNull();
       sent.length = 0;
       await window.fetch("/web-studio/api/pages/7", { method: "PATCH" });
-      expect(sent[0]!.headers.get("x-asym-tenant")).toBeNull();
+      const call = sent[0];
+      assert.isDefined(call);
+      expect(call.headers.get("x-asym-tenant")).toBeNull();
     } finally {
       window.history.replaceState(null, "", "/web-studio/collections/pages");
     }

@@ -64,17 +64,18 @@ function base32Secret(): string {
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function factorRow(id: string, name: string) {
   return { id, friendlyName: name, createdAt: "2026-11-20T10:00:00Z" };
+}
+
+function codeField() {
+  const field = document.querySelector('[data-slot="input-otp"]');
+  assert.instanceOf(field, HTMLElement);
+
+  return field;
 }
 
 async function typeCode(field: HTMLElement, code: string) {
@@ -90,6 +91,7 @@ let cookieSetter: PropertyDescriptor | undefined;
 beforeEach(() => {
   secret = base32Secret();
   leaks = [];
+  const captured = leaks;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -101,7 +103,7 @@ beforeEach(() => {
 
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      leaks.push(`console.${method}:${args.map(String).join(" ")}`);
+      captured.push(`console.${method}:${args.map(String).join(" ")}`);
     });
   }
 
@@ -151,8 +153,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function groupedSecret() {
+  const groups = secret.match(/.{1,4}/g);
+  assert.isNotNull(groups);
+
+  return groups.join(" ");
+}
+
 function expectSecretAbsent(html = document.body.innerHTML) {
-  const grouped = secret.match(/.{1,4}/g)!.join(" ");
+  const grouped = groupedSecret();
 
   for (const form of [secret, grouped, secret.toLowerCase()]) {
     expect(html).not.toContain(form);
@@ -241,18 +250,18 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
 
     const key = screen
       .getByRole("group", { name: "Key" })
-      .querySelector("code")!;
+      .querySelector("code");
 
-    expect(key.textContent).toBe(secret.match(/.{1,4}/g)!.join(" "));
+    assert.isNotNull(key);
+
+    expect(key.textContent).toBe(groupedSecret());
     expect(key.hasAttribute("aria-labelledby")).toBe(false);
     expect(key.closest("[data-sentry-block]")).not.toBeNull();
-    const field = document.querySelector('[data-slot="input-otp"]')!;
+    const field = codeField();
     expect(field.hasAttribute("data-sentry-block")).toBe(true);
-    expect(within(field as HTMLElement).getAllByRole("textbox")).toHaveLength(
-      6,
-    );
+    expect(within(field).getAllByRole("textbox")).toHaveLength(6);
 
-    const entry = within(field as HTMLElement).getAllByRole("textbox")[0];
+    const entry = within(field).getAllByRole("textbox")[0];
 
     assert.isDefined(entry);
     expect(entry.getAttribute("autocomplete")).toBe("one-time-code");
@@ -277,10 +286,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "area",
       factors: [factorRow("new-factor", "Authenticator 1")],
     });
-    await typeCode(
-      document.querySelector('[data-slot="input-otp"]') as HTMLElement,
-      "123456",
-    );
+    await typeCode(codeField(), "123456");
     fireEvent.click(
       screen.getByRole("button", { name: "Verify and continue" }),
     );
@@ -316,6 +322,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("keeps the key out of the document once the component unmounts", async () => {
     await openEnrolment();
     cleanup();
+    expect(screen.queryByRole("group", { name: "Key" })).toBeNull();
     expectSecretAbsent();
     expectNothingLeaked();
   });
@@ -353,9 +360,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       ),
     ).toBeTruthy();
 
-    const field = document.querySelector(
-      '[data-slot="input-otp"]',
-    ) as HTMLElement;
+    const field = codeField();
 
     expect(field.hasAttribute("data-sentry-block")).toBe(true);
     expect(within(field).getAllByRole("textbox")).toHaveLength(6);
@@ -363,7 +368,8 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     const pending = deferred<{ ok: true }>();
     mfa.verifyCode.mockReturnValue(pending.promise);
     const verify = screen.getByRole("button", { name: "Verify" });
-    const form = verify.closest("form")!;
+    const form = verify.closest("form");
+    assert.isNotNull(form);
     fireEvent.click(verify);
     fireEvent.click(verify);
     fireEvent.submit(form);
@@ -386,10 +392,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     });
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
-    await typeCode(
-      document.querySelector('[data-slot="input-otp"]') as HTMLElement,
-      "111111",
-    );
+    await typeCode(codeField(), "111111");
     mfa.verifyCode
       .mockResolvedValueOnce({
         ok: false,
@@ -419,9 +422,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
 
-    const field = document.querySelector(
-      '[data-slot="input-otp"]',
-    ) as HTMLElement;
+    const field = codeField();
 
     await typeCode(field, "000000");
     mfa.verifyCode.mockResolvedValueOnce({
@@ -568,12 +569,13 @@ const RATE_LIMITED =
 const MISMATCH =
   "That code did not match. Check that your device's clock is right and enter the current code.";
 
-function codeForm(): { field: HTMLElement; form: HTMLFormElement } {
-  const field = document.querySelector(
-    '[data-slot="input-otp"]',
-  ) as HTMLElement;
+function codeForm() {
+  const field = codeField();
 
-  return { field, form: field.closest("form")! };
+  const form = field.closest("form");
+  assert.isNotNull(form);
+
+  return { field, form };
 }
 
 async function showArea(factors: ReturnType<typeof factorRow>[]) {
@@ -777,10 +779,9 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     await expect(
       screen.findByRole("button", { name: "Set up an authenticator" }),
     ).resolves.toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Sign out" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    assert.instanceOf(signOut, HTMLButtonElement);
+    expect(signOut.disabled).toBe(false);
   });
 });
 
