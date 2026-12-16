@@ -84,6 +84,9 @@ DECLARE
   target UUID;
   entity UUID;
   target_entity UUID;
+  name_key TEXT := CASE WHEN k = 'worker' THEN 'legal_name' ELSE 'name' END;
+  normalized_name TEXT;
+  normalized_alias TEXT;
   level_name TEXT;
   email_key TEXT;
   line JSONB;
@@ -147,10 +150,30 @@ BEGIN
     END IF;
     target := coalesce(binding.target_id, gen_random_uuid());
 
-    IF k <> 'gift' AND (jsonb_typeof(p_input->(CASE WHEN k = 'worker' THEN 'legal_name' ELSE 'name' END)) IS DISTINCT FROM 'string'
-       OR private.normalize_safety_text(p_input->>(CASE WHEN k = 'worker' THEN 'legal_name' ELSE 'name' END)) IS NULL) THEN
-      problem := 'invalid_name';
-      EXIT validate;
+    IF k <> 'gift' THEN
+      IF jsonb_typeof(p_input->name_key) IS DISTINCT FROM 'string' THEN
+        problem := 'invalid_name';
+        EXIT validate;
+      END IF;
+      IF k = 'fund' THEN
+        BEGIN
+          normalized_name := private.normalize_fund_text(p_input->>'name');
+        EXCEPTION WHEN invalid_parameter_value THEN
+          problem := 'fund_text_invalid_characters';
+          EXIT validate;
+        END;
+        IF char_length(normalized_name) NOT BETWEEN 1 AND 160
+           OR private.normalize_safety_text(normalized_name) IS NULL THEN
+          problem := 'invalid_name';
+          EXIT validate;
+        END IF;
+      ELSE
+        normalized_name := private.normalize_safety_text(p_input->>name_key);
+        IF normalized_name IS NULL OR char_length(normalized_name) > 200 THEN
+          problem := 'invalid_name';
+          EXIT validate;
+        END IF;
+      END IF;
     END IF;
     IF k IN ('worker','fund') THEN
       IF p_input->>'legal_entity_id' IS NULL THEN
@@ -171,10 +194,15 @@ BEGIN
           problem := 'invalid_worker';
           EXIT validate;
         END IF;
+        normalized_alias := private.normalize_safety_text(p_input->>'alias');
+        IF char_length(normalized_alias) > 200 THEN
+          problem := 'invalid_name';
+          EXIT validate;
+        END IF;
         IF level_name IN ('restricted','high_risk') AND (
-           private.normalize_safety_text(p_input->>'alias') IS NULL OR
-           lower(private.normalize_safety_text(pg_catalog.normalize(p_input->>'alias','NFKC'))) =
-           lower(private.normalize_safety_text(pg_catalog.normalize(p_input->>'legal_name','NFKC')))) THEN
+           normalized_alias IS NULL OR
+           lower(private.normalize_safety_text(pg_catalog.normalize(normalized_alias,'NFKC'))) =
+           lower(private.normalize_safety_text(pg_catalog.normalize(normalized_name,'NFKC')))) THEN
           problem := 'distinct_alias_required';
           EXIT validate;
         END IF;
