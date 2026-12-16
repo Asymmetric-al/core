@@ -19,7 +19,7 @@ vi.mock("@asym/auth/use-auth", () => ({
 async function load() {
   vi.resetModules();
 
-  return import("../../../../packages/ui/hooks/retained-draft");
+  return await import("../../../../packages/ui/hooks/retained-draft");
 }
 
 afterEach(() => {
