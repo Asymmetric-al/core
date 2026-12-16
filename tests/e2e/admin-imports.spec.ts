@@ -47,15 +47,20 @@ interface Seen {
   body: unknown;
 }
 
+type Answer = Status | { batch_id: string; signedUrl: string } | Refusal;
+
+interface Refusal {
+  refused: number;
+  error?: string;
+}
+
 async function serveImports(
   page: Page,
-  reads: (Status | { refused: number })[],
-  commands: Partial<
-    Record<string, Status | { batch_id: string; signedUrl: string }>
-  > = {},
+  reads: (Status | Refusal)[],
+  commands: Partial<Record<string, Answer | Answer[]>> = {},
 ) {
   const seen: Seen[] = [];
-  let last: Status | { refused: number } = reads[0] ?? status();
+  let last: Status | Refusal = reads[0] ?? status();
 
   await page.route("**/api/admin/crm/imports**", async (route: Route) => {
     const request: Request = route.request();
@@ -93,10 +98,26 @@ async function serveImports(
     }
 
     const method = (body as { method: string }).method;
-    const answer = commands[method];
+    const planned = commands[method];
+
+    const answer = Array.isArray(planned)
+      ? planned.length > 1
+        ? planned.shift()
+        : planned[0]
+      : planned;
 
     if (!answer) {
       await route.fulfill({ status: 409, json: { error: "Not expected" } });
+
+      return;
+    }
+
+    if ("refused" in answer) {
+      await route.fulfill({
+        status: answer.refused,
+        json: { error: answer.error ?? "Import request refused." },
+        headers: { "cache-control": "no-store" },
+      });
 
       return;
     }
@@ -194,21 +215,25 @@ test("A batch in progress is shown as in progress until its counts match", async
   }
 });
 
-test("Another organization's batch shows nothing of it", async ({ page }) => {
-  const seen = await serveImports(page, [{ refused: 404 }]);
+for (const refused of [403, 404]) {
+  test(`Another organization's batch shows nothing of it (${refused})`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(page, [{ refused }]);
 
-  await page.goto(batchPage.toString());
+    await page.goto(batchPage.toString());
 
-  await expect(page.getByText("This import was not found")).toBeVisible();
-  await expect(page.getByRole("status")).toHaveCount(0);
-  await expect(
-    page.getByRole("table", { name: "What the file holds" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Import these records" }),
-  ).toHaveCount(0);
-  expect(seen[0]?.tenant).toBe(DEMO_TENANT_ID);
-});
+    await expect(page.getByText("This import was not found")).toBeVisible();
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(
+      page.getByRole("table", { name: "What the file holds" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Import these records" }),
+    ).toHaveCount(0);
+    expect(seen[0]?.tenant).toBe(DEMO_TENANT_ID);
+  });
+}
 
 test("The file goes straight to storage and its rejected rows block the import", async ({
   page,
@@ -430,4 +455,155 @@ test("An imported batch reverses with a reason inside its window", async ({
       args: { p_batch_id: BATCH_ID, p_reason: "Wrong file" },
     },
   ]);
+});
+
+test("A refused import says so and reads the batch again", async ({ page }) => {
+  const seen = await serveImports(page, [status(), status()], {
+    commit_import: { refused: 409 },
+  });
+
+  await page.goto(batchPage.toString());
+
+  await page
+    .getByLabel("Reason for importing")
+    .fill("Moving from the old system");
+  await page.getByRole("button", { name: "Import these records" }).click();
+
+  await expect(page.getByText("Import request refused.")).toBeVisible();
+
+  await expect
+    .poll(() => {
+      const post = seen.findIndex((request) => request.method === "POST");
+
+      return (
+        post !== -1 && seen.slice(post + 1).some((r) => r.method === "GET")
+      );
+    })
+    .toBe(true);
+});
+
+test("A check that failed to start starts again without storing the file twice", async ({
+  page,
+}) => {
+  const seen = await serveImports(
+    page,
+    [
+      status({
+        state: "validating",
+        phase: "validate",
+        cursor: 0,
+        digest: null,
+        expected: null,
+      }),
+    ],
+    {
+      issue_import_upload: { batch_id: BATCH_ID, signedUrl: STORAGE_URL },
+      start_import_dry_run: [
+        { refused: 503, error: "Import unavailable." },
+        status({
+          state: "validating",
+          phase: "validate",
+          cursor: 0,
+          digest: null,
+          expected: null,
+        }),
+      ],
+    },
+  );
+
+  const stored: string[] = [];
+
+  await page.route(
+    "**/storage/v1/object/upload/sign/core-imports/**",
+    async (route) => {
+      stored.push(route.request().method());
+      await route.fulfill({ status: 200, json: { Key: "input.ndjson" } });
+    },
+  );
+
+  await page.goto(imports.toString());
+
+  await page.getByLabel("Source system").fill("old-crm");
+  await page.getByLabel("Import file").setInputFiles({
+    name: "history.ndjson",
+    mimeType: "application/x-ndjson",
+    buffer: Buffer.from(
+      '{"kind":"donor","source":"old-crm","external_id":"d1","name":"Ada"}\n',
+    ),
+  });
+
+  const start = page.getByRole("button", { name: "Upload and check" });
+  await start.click();
+  await expect(page.getByText("Import unavailable.")).toBeVisible();
+
+  await start.click();
+  await expect(page).toHaveURL(new RegExp(`batch=${BATCH_ID}`));
+
+  expect(stored).toEqual(["PUT"]);
+  expect(
+    seen
+      .filter((request) => request.method === "POST")
+      .map((request) => (request.body as { method: string }).method),
+  ).toEqual([
+    "issue_import_upload",
+    "start_import_dry_run",
+    "start_import_dry_run",
+  ]);
+});
+
+test("A batch stuck while importing stops with a reason", async ({ page }) => {
+  const seen = await serveImports(
+    page,
+    [
+      status({
+        state: "paused",
+        phase: "apply",
+        cursor: 3,
+        problem: "gift_target_unavailable",
+      }),
+    ],
+    {
+      reverse_import: status({
+        state: "reversing",
+        phase: "reverse",
+        cursor: 0,
+      }),
+    },
+  );
+
+  await page.goto(batchPage.toString());
+
+  await expect(page.getByText("gift_target_unavailable")).toBeVisible();
+  await expect(page.getByLabel("Reason for resuming")).toBeVisible();
+
+  await page.getByLabel("Reason for stopping").fill("The fund was closed");
+  await page.getByRole("button", { name: "Stop this import" }).click();
+  await expect(page.getByRole("status")).toContainText("In progress");
+
+  expect(
+    seen
+      .filter((request) => request.method === "POST")
+      .map((request) => request.body),
+  ).toEqual([
+    {
+      method: "reverse_import",
+      args: { p_batch_id: BATCH_ID, p_reason: "The fund was closed" },
+    },
+  ]);
+});
+
+test("A stopped batch says what happened and offers nothing more", async ({
+  page,
+}) => {
+  await serveImports(page, [status({ state: "stopped", actual: EXPECTED })]);
+
+  await page.goto(batchPage.toString());
+
+  await expect(page.locator('[data-slot="badge"]')).toHaveText("Stopped");
+  await expect(
+    page.getByText("This import was stopped", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Import|Resume|Reverse|Stop/ }),
+  ).toHaveCount(0);
 });
