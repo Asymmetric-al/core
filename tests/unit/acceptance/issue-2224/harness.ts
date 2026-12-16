@@ -559,15 +559,15 @@ export class World {
       });
     }
 
-    this.toasts.forEach((t, i) =>
+    this.toasts.forEach((t, i) => {
       els.push({
         id: `toast-${i}`,
         parent: "body",
         text: t,
         css: ["li", "[data-sonner-toast]"],
         visible: true,
-      }),
-    );
+      });
+    });
 
     return els;
   }

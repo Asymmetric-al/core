@@ -61,7 +61,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";

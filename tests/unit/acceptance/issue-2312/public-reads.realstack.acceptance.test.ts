@@ -21,7 +21,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import * as H from "./harness";

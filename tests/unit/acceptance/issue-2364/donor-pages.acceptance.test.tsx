@@ -17,7 +17,7 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => ({
 }));
 
 vi.mock("@stripe/stripe-js", () => ({
-  loadStripe: () => new Promise(() => undefined),
+  loadStripe: () => Promise.race<unknown>([]),
 }));
 
 vi.mock(
@@ -112,7 +112,9 @@ test("#2364 criterion 6: the checkout config read takes only the publishable key
   };
   render(<CheckoutPageClient {...page(false)} />);
   await waitFor(() => expect(read.size).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect([...read].sort()).toEqual([
     "connectedAccountId",
     "publishableKey",
@@ -132,6 +134,8 @@ test("#2364 criterion 6: the checkout config read takes only the publishable key
   };
   render(<CheckoutPageClient {...page(true)} />);
   await waitFor(() => expect(read.size).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect([...read].sort()).toEqual(["error", "guestGivingHost"]);
 });

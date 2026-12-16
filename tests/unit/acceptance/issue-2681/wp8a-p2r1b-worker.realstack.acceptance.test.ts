@@ -463,7 +463,7 @@ describe.skipIf(!ADMIN_URL)(
           release = done;
         });
 
-        const log = vi.fn();
+        const log = vi.fn<(entry: unknown) => void>();
 
         const firstSettled = work(intake, fake, {
           log,
@@ -612,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
         fake.script(
           succeed({ beforeAnswer: () => expireLease(db, intake.operationId) }),
         );
-        const log = vi.fn();
+        const log = vi.fn<(entry: unknown) => void>();
         const first = await work(intake, fake, { log });
         const object = fake.objects()[0]?.id;
         expect(first).toMatchObject({

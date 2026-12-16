@@ -37,7 +37,7 @@ import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import * as pg from "pg";
 import {
   afterAll,
   afterEach,

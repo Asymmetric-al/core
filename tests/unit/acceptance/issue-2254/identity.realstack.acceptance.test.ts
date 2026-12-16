@@ -24,7 +24,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {

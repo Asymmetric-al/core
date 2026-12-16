@@ -173,7 +173,9 @@ describe.skipIf(!ADMIN_URL)(
             }
 
             if (next === "transport_failure") {
-              outstanding.push(() => present.delete(key));
+              outstanding.push(() => {
+                present.delete(key);
+              });
               throw new TypeError("fetch failed: socket hang up");
             }
 

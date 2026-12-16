@@ -100,9 +100,9 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     }
   });
 
-  await new Promise<void>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve()),
-  );
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
   const { port } = server.address() as AddressInfo;
 
   const cwd = mkdtempSync(path.join(tmpdir(), "issue-2419-"));
@@ -146,7 +146,11 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       let stderr = "";
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf-8")));
       child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf-8")));
-      const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
+
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, 45_000);
+
       child.on("error", (error) => {
         clearTimeout(timer);
         reject(error);
@@ -157,7 +161,9 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       });
     });
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
   }
 }
 

@@ -569,9 +569,13 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
       const scope = functionsCovered(statement, "grant");
 
       if (scope === "all") {
-        names.forEach((name) => executable.add(name));
+        names.forEach((name) => {
+          executable.add(name);
+        });
       } else {
-        scope.forEach((name) => executable.add(name));
+        scope.forEach((name) => {
+          executable.add(name);
+        });
       }
     }
 

@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { MIGRATION, POLICIES, migrationBatch } from "./harness";

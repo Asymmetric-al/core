@@ -9,7 +9,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {

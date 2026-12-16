@@ -257,9 +257,15 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query("SET LOCAL statement_timeout='15s'");
 
-      const plans = await nestedPlans(async () => {
-        rows = await run();
-      }).finally(() => db.query("RESET statement_timeout"));
+      let plans: Plan[][];
+
+      try {
+        plans = await nestedPlans(async () => {
+          rows = await run();
+        });
+      } finally {
+        await db.query("RESET statement_timeout");
+      }
 
       const scans = plans
         .flat()

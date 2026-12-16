@@ -356,9 +356,9 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
       socket.destroy();
     });
 
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
     const port = (server.address() as { port: number }).port;
 
     try {
@@ -377,13 +377,15 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
       child.stdout.on("data", (chunk) => (output += String(chunk)));
       child.stderr.on("data", (chunk) => (output += String(chunk)));
 
-      const status = await new Promise<number | null>((resolve) =>
-        child.on("close", resolve),
-      );
+      const status = await new Promise<number | null>((resolve) => {
+        child.on("close", resolve);
+      });
 
       return { status, output, accepted };
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   }
 
@@ -746,7 +748,9 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       socket.destroy();
     });
 
-    await new Promise<void>((resolve) => server.listen(0, "::1", resolve));
+    await new Promise<void>((resolve) => {
+      server.listen(0, "::1", resolve);
+    });
     const port = (server.address() as { port: number }).port;
 
     try {
@@ -763,14 +767,18 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       let output = "";
       child.stdout.on("data", (chunk) => (output += String(chunk)));
       child.stderr.on("data", (chunk) => (output += String(chunk)));
-      await new Promise<number | null>((resolve) => child.on("close", resolve));
+      await new Promise<number | null>((resolve) => {
+        child.on("close", resolve);
+      });
       expect(output).not.toMatch(/ENOTFOUND/);
 
       if (accepted === 0) {
         expect(output).toMatch(/::1|IPv6/i);
       }
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   }, 150_000);
 

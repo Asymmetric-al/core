@@ -30,7 +30,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {

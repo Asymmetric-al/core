@@ -1052,7 +1052,7 @@ async function dispatch(
       }
 
       if (scenarioMatches(state.hang, route, args)) {
-        await new Promise<never>(() => undefined);
+        await Promise.race<never>([]);
       }
 
       if (scenarioMatches(state.rlsEmpty, route, args)) {

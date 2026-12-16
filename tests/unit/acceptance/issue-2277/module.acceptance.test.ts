@@ -73,7 +73,9 @@ describe("issue #2277 criterion 2: no blockers", () => {
       const logged: string[] = [];
       await mod.assertNoReleaseBlockers({
         run: fake.run,
-        log: (line) => logged.push(String(line)),
+        log: (line) => {
+          logged.push(String(line));
+        },
         stage,
       });
       expect(logged).toContain(passLine(stage));
@@ -120,7 +122,9 @@ describe("issue #2277 criterion 3: N blockers", () => {
     try {
       await mod.assertNoReleaseBlockers({
         run: fake.run,
-        log: (line) => logged.push(String(line)),
+        log: (line) => {
+          logged.push(String(line));
+        },
         stage: "pre-flight",
       });
     } catch (error) {

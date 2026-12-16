@@ -119,7 +119,9 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
       return readOnlySupabaseClient({
         migrationsVersion: () => guard.migrationsVersion,
-        onWrite: (call) => guard.calls.push(`supabase:${call}`),
+        onWrite: (call) => {
+          guard.calls.push(`supabase:${call}`);
+        },
         writeErrorPrefix: "#2066 DC7 forbidden write",
       });
     },
@@ -145,7 +147,10 @@ vi.mock("pg", async () => {
     mode: () => "happy",
   });
 
-  state.onWrite = (sql) => guard.calls.push(`pg:${sql}`);
+  state.onWrite = (sql) => {
+    guard.calls.push(`pg:${sql}`);
+  };
+
   const connections = state.connections;
   connections.push = (...items) => {
     guard.pgConnections += items.length;

@@ -176,7 +176,9 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
     ]),
   ];
 
-  written.forEach((file) => strayFiles.add(file));
+  written.forEach((file) => {
+    strayFiles.add(file);
+  });
 
   return { result, written };
 }
