@@ -61,9 +61,12 @@
 --
 -- Grants: docs/security/function-execute-grants/al-2686-wp13-posting.md.
 --
--- Down: after it, imports are off again: every import command refuses with
--- 0A000 imports_disabled and a gift chunk fails on the stub, so a batch
--- still committing loses its leases and pauses with lease_losses_exceeded.
+-- Down: issuing uploads, starting dry runs and committing checked batches
+-- refuse with 0A000 imports_disabled. The gate does not stop existing work.
+-- Administrators can still read and resume batches, stop a paused apply or
+-- reverse a committed batch within its window. Reversal workers still run.
+-- The gift-posting stub rejects any remaining gift chunk. A committing
+-- batch can then lose leases and pause with lease_losses_exceeded.
 -- Gifts already imported stay posted (posted gifts never change) and are
 -- corrected forward by void postings. Roll back the application first, so
 -- no screen offers an import, wait until no batch of private.import_batches
