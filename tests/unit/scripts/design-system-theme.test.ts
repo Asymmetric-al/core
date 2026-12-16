@@ -6,6 +6,7 @@ import tailwindPostcss from "@tailwindcss/postcss";
 import { ESLint } from "eslint";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
+import postcss from "../../../apps/admin/node_modules/postcss";
 
 function compareRuleIds(a: string | null, b: string | null) {
   const left = String(a);
@@ -23,9 +24,11 @@ const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const rootRequire = createRequire(path.join(root, "package.json"));
 
 // PostCSS is owned by the declared Tailwind PostCSS plugin, not a new root dependency.
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
+const pluginRequire = createRequire(
+  rootRequire.resolve("@tailwindcss/postcss"),
 );
+
+assert.strictEqual(pluginRequire("postcss"), postcss);
 
 const toolingRequire = createRequire(
   path.join(root, "tooling/eslint-config/package.json"),

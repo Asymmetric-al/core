@@ -949,9 +949,14 @@ describe("request deadline", () => {
         signals.push(init.signal ?? undefined);
 
         return new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason ?? new Error("aborted")),
-          );
+          init.signal?.addEventListener("abort", () => {
+            const reason: unknown = init.signal?.reason;
+            reject(
+              reason instanceof Error
+                ? reason
+                : new Error("aborted", { cause: reason }),
+            );
+          });
         });
       },
     });

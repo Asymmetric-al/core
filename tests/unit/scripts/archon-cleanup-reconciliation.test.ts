@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -117,7 +117,7 @@ function dockerTransport(steps: DockerStep[]) {
     (executable: string, args: string[], options: unknown) => {
       calls.push({ executable, args, options });
 
-      const child = Object.assign(new EventEmitter(), {
+      const child = Object.assign(new ChildProcess(), {
         stdout: new PassThrough(),
         stderr: new PassThrough(),
         kill: vi.fn(() => true),

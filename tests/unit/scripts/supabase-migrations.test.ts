@@ -83,6 +83,22 @@ const deniedTables = z.object({
   entries: z.array(z.object({ table: z.string() })),
 });
 
+function sessionReaderBody() {
+  const [, definition] = readFileSync(
+    path.join(
+      root,
+      "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
+    ),
+    "utf-8",
+  ).split("AS $$");
+
+  assert.isDefined(definition);
+  const [body] = definition.split("$$;");
+  assert.isDefined(body);
+
+  return body;
+}
+
 function readDeniedTables() {
   return deniedTables.parse(
     JSON.parse(
@@ -418,50 +434,50 @@ function runVerifier(
     // signed-in policy in public, the request-tenant helpers and the published
     // tables. The fake catalog holds the reviewed exceptions as they stand and
     // the four helpers, so a clean run stays clean.
-    policies: policyList
-      .parse(
-        JSON.parse(
-          readFileSync(
-            path.join(root, "docs/security/tenant-policy-exceptions.json"),
-            "utf-8",
+    policies: [
+      ...policyList
+        .parse(
+          JSON.parse(
+            readFileSync(
+              path.join(root, "docs/security/tenant-policy-exceptions.json"),
+              "utf-8",
+            ),
           ),
-        ),
-      )
-      .entries.map((entry) => ({
-        table: entry.table,
-        policy: entry.policy,
-        // Council R3: each pin names its command, roles and kind.
-        cmd: entry.cmd,
-        roles: entry.roles,
-        permissive: entry.permissive,
-        using: entry.using,
-        check: entry.check,
-        // Signed-in users hold SELECT on each excepted table.
-        granted: true,
-        writable: true,
-      }))
-      .concat(
-        KEPT_READS.map((key) => {
-          const [table, policy] = key.split("|");
+        )
+        .entries.map((entry) => ({
+          table: entry.table,
+          policy: entry.policy,
+          // Council R3: each pin names its command, roles and kind.
+          cmd: entry.cmd,
+          roles: entry.roles,
+          permissive: entry.permissive,
+          using: entry.using,
+          check: entry.check,
+          // Signed-in users hold SELECT on each excepted table.
+          granted: true,
+          writable: true,
+        })),
+      ...KEPT_READS.map((key) => {
+        const [table, policy] = key.split("|");
 
-          if (table === undefined || policy === undefined) {
-            throw new Error(`Missing table or policy in kept read: ${key}`);
-          }
+        if (table === undefined || policy === undefined) {
+          throw new Error(`Missing table or policy in kept read: ${key}`);
+        }
 
-          return {
-            table,
-            policy,
-            cmd: "SELECT",
-            roles: ["authenticated"],
-            permissive: true,
-            using:
-              "(tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id))",
-            check: null,
-            granted: true,
-            writable: true,
-          };
-        }),
-      ),
+        return {
+          table,
+          policy,
+          cmd: "SELECT",
+          roles: ["authenticated"],
+          permissive: true,
+          using:
+            "(tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id))",
+          check: null,
+          granted: true,
+          writable: true,
+        };
+      }),
+    ],
     session_reader_callers: sessionReview
       .parse(
         JSON.parse(
@@ -497,15 +513,7 @@ function runVerifier(
         execute_grants: ["postgres", "tenant_guard"],
         root: false,
         search_path: '""',
-        body: readFileSync(
-          path.join(
-            root,
-            "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
-          ),
-          "utf-8",
-        )
-          .split("AS $$")[1]!
-          .split("$$;")[0]!,
+        body: sessionReaderBody(),
       },
     ],
     staff_session_reach: [
@@ -777,7 +785,10 @@ describe(suite, () => {
       let clean: ReturnType<typeof runVerifier>;
       beforeAll(() => {
         clean = runVerifier("clean");
-        expect(clean.status, "clean baseline must pass first").toBe(0);
+
+        if (clean.status !== 0) {
+          throw new Error(`clean baseline must pass first: ${clean.stderr}`);
+        }
       }, VERIFIER_RUN_LIMIT.timeout);
 
       it.each([
@@ -791,6 +802,7 @@ describe(suite, () => {
       ])(
         "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
         (mode, problem) => {
+          expect(clean.status, "clean baseline must pass first").toBe(0);
           const result = runVerifier(mode);
           expect(result.status).not.toBe(0);
           expect(result.stdout).not.toContain("forward Supabase migrations");
@@ -900,9 +912,18 @@ describe(suite, () => {
 
       expect(result.status, result.stderr).toBe(0);
 
-      const files = result.calls.map((args) =>
-        args.includes("-f") ? args[args.indexOf("-f") + 1]! : "",
-      );
+      const files = result.calls.map((args) => {
+        const flag = args.indexOf("-f");
+
+        if (flag === -1) {
+          return "";
+        }
+
+        const file = args[flag + 1];
+        assert.isDefined(file);
+
+        return file;
+      });
 
       const bootstrap = files.findIndex((file) =>
         file.endsWith("scripts/sql/supabase-compat-bootstrap.sql"),

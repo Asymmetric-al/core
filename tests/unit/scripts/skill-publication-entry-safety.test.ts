@@ -156,17 +156,27 @@ async function rename(from,to) {
       expect(result.status).not.toBe(0);
       expect((await lstat(target)).isSymbolicLink()).toBe(true);
       await expect(readlink(target)).resolves.toBe(linked);
-      await expect(
-        readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf-8"),
-      ).resolves.toBe("# Original first skill\n");
-      await expect(
-        readFile(path.join(root, "docs/ai/skills/supabase/keep.txt"), "utf-8"),
-      ).resolves.toBe("original companion\n");
+
+      const originals = [
+        {
+          file: path.join(root, "docs/ai/skills/supabase/SKILL.md"),
+          text: "# Original first skill\n",
+        },
+        {
+          file: path.join(root, "docs/ai/skills/supabase/keep.txt"),
+          text: "original companion\n",
+        },
+      ];
 
       if (kind === "live") {
-        await expect(
-          readFile(path.join(linked, "keep.txt"), "utf-8"),
-        ).resolves.toBe("do not follow or edit\n");
+        originals.push({
+          file: path.join(linked, "keep.txt"),
+          text: "do not follow or edit\n",
+        });
+      }
+
+      for (const { file, text } of originals) {
+        await expect(readFile(file, "utf-8")).resolves.toBe(text);
       }
     },
   );

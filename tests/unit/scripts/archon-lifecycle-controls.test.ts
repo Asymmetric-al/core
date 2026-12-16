@@ -55,7 +55,14 @@ type ControlOptions = {
   identity?: { profileDigest?: string } | null;
 };
 
-function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
+function finishedAs(
+  outcome: string,
+  args: {
+    blocker?: { code: string; route?: string };
+    route?: string;
+    fields?: Partial<WorkItem>;
+  } = {},
+): Doc {
   const claim: ClaimPlan = planClaim(observed(assign()), {
     runId: "run-1",
     assignmentId: ASSIGNMENT,
@@ -86,6 +93,11 @@ const act = (
     by: "ops",
     now: T1,
     installed: { policyRevision: OLD },
+    reason: undefined,
+    runStatus: undefined,
+    limits: undefined,
+    identity: undefined,
+    effects: undefined,
     ...extra,
   });
 

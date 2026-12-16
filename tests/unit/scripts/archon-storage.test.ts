@@ -107,9 +107,18 @@ function fixture() {
 
       return info(node);
     }),
-    statfs: vi.fn(async (_filename: string, _options: unknown) => ({
-      ...stats,
-    })),
+    statfs: vi.fn(
+      async (
+        _filename: string,
+        _options: unknown,
+      ): Promise<
+        Partial<Omit<typeof stats, "bavail">> & {
+          bavail?: bigint | number | string;
+        }
+      > => ({
+        ...stats,
+      }),
+    ),
     open: vi.fn(async (filename: string, flags: number, _mode?: number) => {
       const located = locate(filename);
       let node = located.node;
@@ -478,9 +487,7 @@ describe("factory storage guard", () => {
     { files: 1n << 64n, ffree: 20n },
   ])("refuses invalid or unknown statfs counters: %s", async (patch) => {
     const current = fixture();
-    current.io.statfs.mockResolvedValue(
-      Object.assign({}, current.stats, patch),
-    );
+    current.io.statfs.mockResolvedValue({ ...current.stats, ...patch });
 
     await expect(current.checkStorage(current.request)).resolves.toEqual({
       ok: false,

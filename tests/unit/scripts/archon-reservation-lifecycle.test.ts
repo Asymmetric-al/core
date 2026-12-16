@@ -4,29 +4,25 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
-import { releaseInactiveReservations } from "../../../scripts/archon-factory/pack/.shared/reservations.mjs";
 import {
   createAssignment,
   planClaim,
   planControl,
   planFinish,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
-import { reserveAreas } from "../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs";
-import { releaseStaleReservations } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 
 import type { Mock } from "vitest";
 import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+
+let StateConflict: typeof import("../../../scripts/archon-factory/pack/.shared/archon.mjs").StateConflict;
+let releaseInactiveReservations: typeof import("../../../scripts/archon-factory/pack/.shared/reservations.mjs").releaseInactiveReservations;
+let reserveAreas: typeof import("../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs").reserveAreas;
+let releaseStaleReservations: typeof import("../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs").releaseStaleReservations;
 
 const fixture = vi.hoisted(() => ({
   round: null as Round | null,
   emitted: [] as Emitted[],
 }));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (importOriginal) => await importOriginal(),
-);
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
@@ -195,7 +191,16 @@ async function claim(state: ReturnType<typeof store>, runId: string) {
 
 let materials: string;
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  ({ StateConflict } =
+    await import("../../../scripts/archon-factory/pack/.shared/archon.mjs"));
+  ({ releaseInactiveReservations } =
+    await import("../../../scripts/archon-factory/pack/.shared/reservations.mjs"));
+  ({ reserveAreas } =
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs"));
+  ({ releaseStaleReservations } =
+    await import("../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs"));
   fixture.emitted = [];
   materials = mkdtempSync(path.join(os.tmpdir(), "archon-reservation-"));
   writeFileSync(
@@ -345,7 +350,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       state.archon.put.mockImplementationOnce(async () => {
         throw new Error("Reservation persistence unavailable");
       });
-      vi.resetModules();
 
       await expect(
         import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts"),
@@ -361,7 +365,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     "reacquires $terminal $action $route before dispatch without starting acceptance or build",
     async (resume) => {
       const { state, ledger, claimed } = await resumeFeedback(resume);
-      vi.resetModules();
 
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts").catch(
         (error: unknown) => {
@@ -398,7 +401,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     "parks $terminal $action $route without dispatch when a different issue holds its released area",
     async (resume) => {
       const { state, ledger, claimed } = await resumeFeedback(resume, true);
-      vi.resetModules();
 
       await expect(
         import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts"),
@@ -474,7 +476,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         },
       );
       prepareRound(state);
-      vi.resetModules();
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
       expect(receipt).toBeDefined();
 
@@ -522,7 +523,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         migrations: 12,
       });
     });
-    vi.resetModules();
     await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
 
     expect(fixture.emitted.at(-1)).toMatchObject({
@@ -688,7 +688,6 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       );
       await claim(state, "retry-run");
       const ledger = prepareRound(state, route);
-      vi.resetModules();
       let failure: unknown;
 
       try {

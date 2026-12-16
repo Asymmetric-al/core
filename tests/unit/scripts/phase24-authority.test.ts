@@ -1,5 +1,5 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
-import type { ExecFileException } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
@@ -17,6 +17,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -178,38 +180,42 @@ function run(root: string, extra: Record<string, string> = {}) {
   });
 }
 
-function runConcurrent(root: string) {
-  return new Promise<{ status: number; stdout: string; stderr: string }>(
-    (resolve, reject) => {
-      execFile(
-        process.execPath,
-        [cli, "--root", root, "--json"],
-        {
-          cwd: root,
-          env: environment(),
-          timeout: 20_000,
-          maxBuffer: 4 * 1024 * 1024,
-          encoding: "utf-8",
-          shell: false,
-        },
-        (error: ExecFileException | null, stdout: string, stderr: string) => {
-          if (error === null) {
-            resolve({ status: 0, stdout, stderr });
+const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
+const executeFile = promisify(runFile);
 
-            return;
-          }
+async function runConcurrent(root: string) {
+  try {
+    const { stdout, stderr } = await executeFile(
+      process.execPath,
+      [cli, "--root", root, "--json"],
+      {
+        cwd: root,
+        env: environment(),
+        timeout: 20_000,
+        maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf-8",
+        shell: false,
+      },
+    );
 
-          const status = z.number().safeParse(error.code);
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failure = z
+      .looseObject({
+        code: z.number(),
+        stdout: z.string(),
+        stderr: z.string(),
+      })
+      .safeParse(error);
 
-          if (status.success) {
-            resolve({ status: status.data, stdout, stderr });
-          } else {
-            reject(error);
-          }
-        },
-      );
-    },
-  );
+    if (!failure.success) {
+      throw error;
+    }
+
+    const { code, stdout, stderr } = failure.data;
+
+    return { status: code, stdout, stderr };
+  }
 }
 
 function edit(
@@ -584,12 +590,16 @@ describe("Phase 24 authority through the public read-only CLI", () => {
     const root = checkout();
     const before = filesystemIdentity(root);
 
-    const child = spawn(process.execPath, [cli, "--root", root, "--json"], {
-      cwd: root,
-      env: environment(),
-      stdio: "ignore",
-      shell: false,
-    });
+    const child: ChildProcess = spawn(
+      process.execPath,
+      [cli, "--root", root, "--json"],
+      {
+        cwd: root,
+        env: environment(),
+        stdio: "ignore",
+        shell: false,
+      },
+    );
 
     const signal = await new Promise<NodeJS.Signals | null>(
       (resolve, reject) => {

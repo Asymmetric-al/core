@@ -27,8 +27,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
-
 const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
 const AS_OF = "2026-11-12T12:00:00.000Z";
 

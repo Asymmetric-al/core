@@ -1,8 +1,17 @@
-import { EventEmitter, getEventListeners } from "node:events";
-import { PassThrough, Writable } from "node:stream";
+import { ChildProcess } from "node:child_process";
+import { getEventListeners } from "node:events";
+import { PassThrough } from "node:stream";
 import { finished } from "node:stream/promises";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ProcessError,
@@ -30,36 +39,24 @@ function harness({
 }: ChildSettings = {}) {
   const pid = started ? 4242 : undefined;
   const stdinChunks: string[] = [];
-  let stdinEnded = false;
-
-  const stdin = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      stdinChunks.push(chunk.toString("utf-8"));
-      callback();
-    },
-    final(callback) {
-      stdinEnded = true;
-      callback();
-    },
+  const stdin = new PassThrough();
+  stdin.on("data", (chunk: Buffer) => {
+    stdinChunks.push(chunk.toString("utf-8"));
   });
 
   const signals: string[] = [];
+  const exits: Promise<void>[] = [];
+  onTestFinished(async () => {
+    await Promise.all(exits);
+  });
 
-  const child = Object.assign(new EventEmitter(), {
+  const child = Object.assign(new ChildProcess(), {
     pid,
     stdin,
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     unref: vi.fn(),
-    kill: vi.fn((signal: Signal) => {
-      signals.push(signal);
-
-      if (exitsOn.includes(signal)) {
-        void exit(null, signal);
-      }
-
-      return true;
-    }),
+    kill: vi.fn<(signal: Signal) => boolean>(),
   });
 
   async function exit(code: number | null, signal: string | null = null) {
@@ -74,6 +71,16 @@ function harness({
     );
     child.emit("close", code, signal);
   }
+
+  child.kill.mockImplementation((signal) => {
+    signals.push(signal);
+
+    if (exitsOn.includes(signal)) {
+      exits.push(exit(null, signal));
+    }
+
+    return true;
+  });
 
   const calls: {
     command: string;
@@ -95,7 +102,7 @@ function harness({
     signals,
     calls,
     spawnImpl,
-    stdin: () => ({ chunks: stdinChunks, ended: stdinEnded }),
+    stdin: () => ({ chunks: stdinChunks, ended: stdin.writableFinished }),
   };
 }
 

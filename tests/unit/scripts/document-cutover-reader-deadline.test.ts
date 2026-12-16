@@ -57,6 +57,7 @@ const fakePg = vi.hoisted(() => ({
   ended: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reader must connect and then stall on the selected query so its deadline and close behavior can be checked without opening a database connection.
 vi.mock("pg", () => {
   class Client {
     constructor(config: PgClientConfig) {

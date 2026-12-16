@@ -71,9 +71,41 @@ type Seed = Partial<
 
 type StoreOptions = { leases?: Record<string, Lease> };
 
-type Writer = (value: Dict | null) => Dict | null;
+type ConcurrentChange = {
+  assignment?: unknown;
+  controlReason?: string;
+  mergeHold?: boolean;
+};
 
-type Dict = Record<string, unknown>;
+type Writer = (value: ConcurrentChange | null) => ConcurrentChange | null;
+
+type ItemOverrides = {
+  issue?: number;
+  status?: string;
+  route?: string | null;
+  control?: string;
+  blocker?: unknown;
+  repeats?: unknown;
+  history?: unknown[];
+  round?: number;
+  run?: unknown;
+  head?: string | null;
+  reviews?: unknown;
+  final?: unknown;
+  nativeFaults?: unknown;
+  requests?: unknown[];
+  pr?: unknown;
+};
+
+type IdentityProof =
+  | {
+      owner?: string;
+      profile?: string;
+      provider?: string;
+      profileDigest?: string;
+    }
+  | null
+  | undefined;
 
 const roots: string[] = [];
 
@@ -291,9 +323,13 @@ function harness(seed: Seed = {}, options: StoreOptions = {}) {
   );
   const state = fakeArchon(seed, options);
 
+  const unexpected: string[] = [];
+
   const fetchImpl = vi.fn(
-    async (_url: string, _init?: RequestInit) =>
-      new Response("unexpected", { status: 500 }),
+    async (url: string, _init?: RequestInit): Promise<Response> => {
+      unexpected.push(url);
+      throw new Error("Unexpected control request");
+    },
   );
 
   // executor.mjs removeLabeledContainers for cancel-run's container
@@ -315,7 +351,7 @@ function harness(seed: Seed = {}, options: StoreOptions = {}) {
     }: {
       owner: string;
       expectedDigest: string;
-    }) => ({
+    }): Promise<IdentityProof> => ({
       owner,
       profile: ownerProfile(config.owners, owner),
       provider: "claude",
@@ -327,7 +363,7 @@ function harness(seed: Seed = {}, options: StoreOptions = {}) {
   // branch is not on the remote.
   const readEffects = vi.fn(
     async (_input: {
-      value: Dict;
+      value: ReturnType<typeof workItem>;
     }): Promise<
       { ok: true; remoteHead: string | null } | { ok: false; detail: string }
     > => ({
@@ -336,17 +372,30 @@ function harness(seed: Seed = {}, options: StoreOptions = {}) {
     }),
   );
 
+  const fetchRequest = async (
+    input: RequestInfo | URL,
+    ...init: [options?: RequestInit]
+  ) => {
+    if (!isString(input)) {
+      unexpected.push("non-string request");
+      throw new TypeError("Expected a control request URL");
+    }
+
+    return await fetchImpl(input, ...init);
+  };
+
   const run = async (argv: string[]) => {
     const result: unknown = await runControl(argv, {
       archon: state.archon,
       config,
-      fetchImpl,
+      fetchImpl: fetchRequest,
       removeContainers,
       verifyIdentity,
       readEffects,
       now: () => NOW,
     });
 
+    expect(unexpected).toEqual([]);
     assert(isRecord(result));
 
     return result;
@@ -367,7 +416,7 @@ function harness(seed: Seed = {}, options: StoreOptions = {}) {
 
 const hex = (character: string) => character.repeat(64);
 
-function workItem(overrides: Dict = {}) {
+function workItem(overrides: ItemOverrides = {}) {
   return {
     v: 1,
     issue: 12,
@@ -407,7 +456,7 @@ function workItem(overrides: Dict = {}) {
   };
 }
 
-async function verifiedRecoveryHarness(overrides: Dict = {}) {
+async function verifiedRecoveryHarness(overrides: ItemOverrides = {}) {
   const fixture = harness({
     "core/issues/12": workItem({
       status: "BLOCKED",
@@ -525,7 +574,16 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
   return { ...fixture, release, saveRelease, files, auth, authStatus };
 }
 
-function factoryDoc(overrides: Dict = {}) {
+function factoryDoc(
+  overrides: {
+    mergeHold?: boolean;
+    reason?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    requests?: unknown[];
+    mode?: string;
+  } = {},
+) {
   return {
     v: 1,
     intake: "open",
@@ -539,7 +597,13 @@ function factoryDoc(overrides: Dict = {}) {
   };
 }
 
-function scopeDoc(overrides: Dict = {}) {
+function scopeDoc(
+  overrides: {
+    allowProtected?: Record<number, boolean | string[]>;
+    priorities?: unknown;
+    requests?: unknown[];
+  } = {},
+) {
   return {
     v: 1,
     issues: [12, 13],
@@ -1133,7 +1197,7 @@ describe("issue controls", () => {
       },
     );
 
-    it.each([
+    it.each<[string, IdentityProof, string]>([
       ["no proof", null, "identity-proof-unavailable"],
       [
         "another owner",
@@ -1147,7 +1211,7 @@ describe("issue controls", () => {
       ],
     ])("refuses %s from identity verification", async (_label, proof, code) => {
       const { run, state, verifyIdentity } = moved();
-      verifyIdentity.mockResolvedValue(proof as never);
+      verifyIdentity.mockResolvedValue(proof);
       const before = structuredClone(state.value("core/issues/12"));
       await expect(adopt(run)).resolves.toMatchObject({ ok: false, code });
       expect(state.value("core/issues/12")).toEqual(before);
@@ -1313,13 +1377,10 @@ describe("recovery compatibility proof", () => {
       });
 
       const before = structuredClone(state.value("core/issues/12"));
-      verifyIdentity.mockResolvedValue(proof as never);
-      await expect(
-        run(["issue", "12", "retry", "--request", REQUEST]),
-      ).resolves.toMatchObject({
-        ok: false,
-        code: expect.stringMatching(/^identity-(proof-unavailable|drift)$/),
-      });
+      verifyIdentity.mockResolvedValue(proof);
+      const refusal = await run(["issue", "12", "retry", "--request", REQUEST]);
+      expect(refusal).toMatchObject({ ok: false });
+      expect(refusal.code).toMatch(/^identity-(proof-unavailable|drift)$/);
       expect(state.value("core/issues/12")).toEqual(before);
       expect(state.archon.put).not.toHaveBeenCalled();
     },
@@ -1401,7 +1462,7 @@ describe("recovery compatibility proof", () => {
       profileDigest: hex("a"),
     });
     state.interfere((value) => {
-      assert(value && isRecord(value.assignment));
+      assert(isRecord(value) && isRecord(value.assignment));
 
       return {
         ...value,
@@ -1978,7 +2039,7 @@ describe("allow-protected (I11)", () => {
 });
 
 describe("recover-native", () => {
-  const held = (overrides: Dict = {}) =>
+  const held = (overrides: ItemOverrides = {}) =>
     workItem({
       status: "active",
       route: "repair",
@@ -2289,7 +2350,14 @@ describe("nativeEffects", () => {
   const HEAD = "a".repeat(40);
   const OTHER = "b".repeat(40);
 
-  const read = (value: Dict, remote: string | null | Error) =>
+  const read = (
+    value: {
+      branch: string | null;
+      head?: string;
+      pr?: { number: number; head: string; mergeRequest?: { status: string } };
+    },
+    remote: string | null | Error,
+  ) =>
     nativeEffects({
       config: {},
       value,

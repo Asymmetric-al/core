@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   createTrackedFixtureRows,
@@ -16,6 +17,13 @@ import {
   runFixtureCleanup,
   verifyLocalFixtureTarget,
 } from "../../integration/supabase/client-runtime-checks.mjs";
+
+const cleanupOperations = z.array(
+  z.looseObject({
+    label: z.string(),
+    run: z.function(),
+  }),
+);
 
 const projectId = "asym-modernization-safety";
 
@@ -308,7 +316,9 @@ describe("ambiguous fixture table creation", () => {
       const census = vi.fn(() => expect(fixture.rows.size).toBe(0));
 
       const failures = await runFixtureCleanup([
-        ...fixtureTableCleanupOperations(fixture.admin, journal, table),
+        ...cleanupOperations.parse(
+          fixtureTableCleanupOperations(fixture.admin, journal, table),
+        ),
         { label: "census", run: census },
       ]);
 
@@ -473,7 +483,9 @@ describe("ambiguous fixture user creation", () => {
     let tenantRemoved = false;
 
     const failures = await runFixtureCleanup([
-      ...fixtureAuthUserCleanupOperations(fixture.auth, journal),
+      ...cleanupOperations.parse(
+        fixtureAuthUserCleanupOperations(fixture.auth, journal),
+      ),
       {
         label: "delete-tenant",
         run: async () => {
@@ -565,7 +577,9 @@ describe("ambiguous fixture user creation", () => {
     const census = vi.fn();
 
     const failures = await runFixtureCleanup([
-      ...fixtureAuthUserCleanupOperations(fixture.auth, journal),
+      ...cleanupOperations.parse(
+        fixtureAuthUserCleanupOperations(fixture.auth, journal),
+      ),
       { label: "census", run: census },
     ]);
 

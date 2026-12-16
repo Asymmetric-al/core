@@ -469,35 +469,33 @@ describe("the reviewed definer caller-check exceptions file", () => {
       },
     );
 
+    expect(
+      listing.status !== 0 && process.env.GITHUB_ACTIONS === "true",
+      "CI must have origin/develop",
+    ).toBe(false);
+
     if (listing.status !== 0) {
-      expect(
-        process.env.GITHUB_ACTIONS,
-        "CI must have origin/develop",
-      ).not.toBe("true");
       ctx.skip("no origin/develop in this checkout");
 
       return;
     }
 
     const current = readExceptions().entries;
+    const initial = !listing.stdout.trim();
 
-    if (!listing.stdout.trim()) {
-      expect(current).toHaveLength(12);
-
-      return;
-    }
-
-    const previous = exceptionsDocument.parse(
-      JSON.parse(
-        execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
-          encoding: "utf-8",
-        }),
-      ),
-    ).entries;
+    const previous = initial
+      ? []
+      : exceptionsDocument.parse(
+          JSON.parse(
+            execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
+              encoding: "utf-8",
+            }),
+          ),
+        ).entries;
 
     const allowed = new Set(previous.map((e) => e.function));
     const added = current.filter((e) => !allowed.has(e.function));
-    expect(added).toEqual([]);
+    expect(initial ? current.length : added).toEqual(initial ? 12 : []);
   });
 
   it("holds in evaluateTenantRlsCatalog from CATALOG_RULES_SINCE.DEFINER_CALLER_CHECK onward and skips earlier replays", () => {

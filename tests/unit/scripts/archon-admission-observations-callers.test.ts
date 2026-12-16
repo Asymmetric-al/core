@@ -1,4 +1,15 @@
 import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+
+import {
   afterEach,
   assert,
   beforeEach,
@@ -14,83 +25,67 @@ import {
 } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
-import type * as FileSystem from "node:fs";
+import type * as ChildProcesses from "node:child_process";
 import type { Mock } from "vitest";
-import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
-import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
-import type * as GitHubModule from "../../../scripts/archon-factory/pack/.shared/github.mjs";
-import type * as IntakeLogic from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
+import { createGitHub } from "../../../scripts/archon-factory/pack/.shared/github.mjs";
 
-const state = vi.hoisted(() => ({
-  config: null as FactoryConfig | null,
-  archon: null as FakeArchon | null,
-  github: null as FakeGitHub | RealGitHub | null,
-  writes: new Map<string, string>(),
-  events: [] as string[],
-}));
+function factoryConfig(root: string) {
+  return {
+    version: 1,
+    limits: { admittedIssues: 2 },
+    root,
+    repository: {
+      slug: "Asymmetric-al/core",
+      targetBranch: "develop",
+      remote: "https://example.invalid/core.git",
+      mergeMethod: "merge",
+    },
+    archon: {
+      serviceHome: "/home/admin",
+      home: "/fixture/archon",
+      executable: "/fixture/bin/archon",
+      hostId: "fixture",
+      port: 3190,
+    },
+    git: {
+      executable: "/fixture/bin/git",
+      authorName: "Fixture",
+      authorEmail: "fixture@example.invalid",
+    },
+    github: { executable: "/fixture/bin/gh", configDir: "/profiles/gh" },
+    executor: {
+      docker: "/fixture/bin/docker",
+      image: `sha256:${"f".repeat(64)}`,
+    },
+    owners: {
+      conrad: { profile: "/home/admin/.claude", githubLogin: "conrad" },
+    },
+    defaultEndState: "PR_READY",
+  };
+}
 
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof FileSystem>()),
-  mkdirSync: vi.fn(),
-  writeFileSync: (file: string, data: string) => state.writes.set(file, data),
-}));
+let config: FactoryConfig;
+let archon: FakeArchon;
+let github: FakeGitHub | RealGitHub;
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/config.mjs",
-  async (original) => ({
-    ...(await original<typeof ConfigModule>()),
-    loadConfig: () => state.config,
-    factoryPaths: () => ({
-      runs: "/factory/runs",
-      mirror: "/factory/mirror.git",
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (original) => ({
-    ...(await original<typeof ArchonModule>()),
-    createArchon: () => state.archon,
-  }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  createGitHub: () => state.github,
-  githubToken: async () => "fixture-token",
-}));
+const unexpectedCalls: string[] = [];
+const events: string[] = [];
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
-  serviceNativeIdentity: () => state.events.push("owner"),
+  serviceNativeIdentity: () => events.push("owner"),
   ensureInitialRunIdentity: async () => {
     await Promise.resolve();
-    state.events.push("identity");
+    events.push("identity");
   },
 }));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/git.mjs", () => ({
-  createGit: () => ({ git: async () => ({ code: 1, stdout: "" }) }),
-}));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/runctx.mjs", () => ({
-  writeRunContext: vi.fn(),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-  async (original) => ({
-    ...(await original<typeof IntakeLogic>()),
-    releaseStaleReservations: async () => [],
-    sweepItems: async () => [],
-  }),
-);
 
 const EXIT = new Error("selector fixture exited");
 const MERGE = "2".repeat(40);
 let scope: Scope;
 let documents: Map<string, StoredDocument>;
 let issues: Map<number, IssueFixture>;
+let missingIssue: number | undefined;
 let timelines: Map<number, TimelineEvent[]>;
 let comments: Map<number, IssueComment[]>;
 let dependencies: Map<number, { number: number }[]>;
@@ -101,12 +96,9 @@ let listing: ({ name: string } & StoredDocument)[] | null;
 let output: string;
 let fakeGitHub: FakeGitHub;
 
-type FactoryConfig = {
-  repository: { slug: string; targetBranch: string };
-  github: { executable: string; configDir: string };
-  git: { executable: string };
-  limits: { admittedIssues: number };
-};
+let root: string;
+
+type FactoryConfig = ReturnType<typeof factoryConfig>;
 
 type Scope = {
   v: number;
@@ -165,16 +157,7 @@ type FakeGitHub = Record<
   request: Mock<(method: string, route: string) => Promise<SourceFile>>;
 };
 
-type RealGitHub = ReturnType<typeof GitHubModule.createGitHub>;
-
-type GitHubFactory = {
-  createGitHub: (options: {
-    token: string;
-    repo: string;
-    retries: number;
-    fetchImpl: (address: string, options: RequestInit) => Promise<Response>;
-  }) => RealGitHub;
-};
+type RealGitHub = ReturnType<typeof createGitHub>;
 
 function present<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -259,16 +242,182 @@ function linkPull(target: number, pull = mergedPull(target)) {
   ]);
 }
 
+function issueListing() {
+  return {
+    documents: structuredClone(
+      listing ??
+        [...documents].flatMap(([name, document]) =>
+          /^core\/issues\/\d+$/.test(name) ? [{ name, ...document }] : [],
+        ),
+    ),
+  };
+}
+
+function documentFor(name: string) {
+  return structuredClone(documents.get(name) ?? { value: null, revision: 0 });
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The selector launches Archon, gh and Git during ranking. Supply the scripted state reads and unavailable mirror without accessing a factory or a GitHub account.
+vi.mock("node:child_process", async (original) => {
+  const processes = await original<typeof ChildProcesses>();
+
+  return {
+    ...processes,
+    spawn(executable: string, args: string[]) {
+      const child = Object.assign(new processes.ChildProcess(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+
+      child.stdin.once("finish", () => {
+        const command = [executable, ...args].join(" ");
+        const [group, verb, name] = args;
+
+        if (command === "/fixture/bin/gh auth token --hostname github.com") {
+          child.stdout.end("fixture-token");
+        } else if (
+          executable === "/fixture/bin/git" &&
+          args.includes("show") &&
+          [
+            "refs/remotes/origin/develop:docs/prds/sitestacker-parity/roadmap.md",
+            "refs/remotes/origin/develop:docs/ai/document-authority.md",
+          ].includes(present(args.at(-1)))
+        ) {
+          child.emit("close", 1, null);
+
+          return;
+        } else if (
+          command ===
+          "/fixture/bin/archon state list --prefix core/issues/ --values"
+        ) {
+          events.push("list");
+          child.stdout.end(JSON.stringify(issueListing()));
+        } else if (
+          executable === "/fixture/bin/archon" &&
+          group === "state" &&
+          verb === "get" &&
+          args.length === 3 &&
+          name &&
+          /^(?:core\/(?:factory|scope|reservations|attention|issues\/\d+))$/.test(
+            name,
+          )
+        ) {
+          child.stdout.end(JSON.stringify({ name, ...documentFor(name) }));
+        } else {
+          unexpectedCalls.push(command);
+          child.emit("close", 1, null);
+
+          return;
+        }
+
+        child.emit("close", 0, null);
+      });
+
+      return child;
+    },
+  };
+});
+
+async function githubResponse(address: string, init: RequestInit) {
+  if (!URL.canParse(address)) {
+    unexpectedCalls.push(address);
+    throw new Error("Invalid GitHub request URL");
+  }
+
+  const url = new URL(address);
+  const prefix = "/repos/Asymmetric-al/core/";
+  const route = url.pathname.slice(prefix.length);
+
+  if (
+    url.origin !== "https://api.github.com" ||
+    !url.pathname.startsWith(prefix) ||
+    init.method !== "GET"
+  ) {
+    unexpectedCalls.push(address);
+
+    return new Response(null, { status: 400 });
+  }
+
+  try {
+    const issueRoute =
+      /^issues\/(\d+)(?:\/(comments|timeline|dependencies\/blocked_by))?$/.exec(
+        route,
+      );
+
+    if (
+      issueRoute &&
+      (issues.has(Number(issueRoute[1])) ||
+        (!issueRoute[2] && Number(issueRoute[1]) === missingIssue))
+    ) {
+      const target = Number(issueRoute[1]);
+
+      if (!issueRoute[2]) {
+        return Response.json(await fakeGitHub.issue(target));
+      }
+
+      if (issueRoute[2] === "comments") {
+        return Response.json(await fakeGitHub.issueComments(target));
+      }
+
+      return Response.json(await fakeGitHub.paginate(url.pathname));
+    }
+
+    if (route === "pulls" && url.searchParams.get("state") === "open") {
+      return Response.json(await fakeGitHub.openPulls());
+    }
+
+    const pull = /^pulls\/(\d+)$/.exec(route);
+
+    if (pull && pulls.has(Number(pull[1]))) {
+      return Response.json(await fakeGitHub.pull(Number(pull[1])));
+    }
+
+    const compare = /^compare\/([a-f0-9]{40})\.\.\.(.+)$/.exec(route);
+
+    if (compare && compare[1] === MERGE && compare[2] === "develop") {
+      return Response.json(await fakeGitHub.compare(compare[1], compare[2]));
+    }
+
+    if (
+      route.startsWith("contents/") &&
+      sources.has(decodeURIComponent(route.slice("contents/".length))) &&
+      url.searchParams.get("ref") === "develop"
+    ) {
+      const response = await fakeGitHub.request(
+        init.method,
+        url.pathname + url.search,
+      );
+
+      return Response.json(response.data);
+    }
+  } catch (error) {
+    if (isRecord(error) && error.status === 404) {
+      return new Response(null, { status: 404 });
+    }
+
+    unexpectedCalls.push(address);
+    throw error;
+  }
+
+  unexpectedCalls.push(address);
+
+  return new Response(null, { status: 400 });
+}
+
 beforeEach(() => {
   vi.resetModules();
-  state.writes.clear();
-  state.events = [];
-  state.config = {
-    repository: { slug: "Asymmetric-al/core", targetBranch: "develop" },
-    github: { executable: "/bin/gh", configDir: "/profiles/gh" },
-    git: { executable: "/bin/git" },
-    limits: { admittedIssues: 2 },
-  };
+  unexpectedCalls.length = 0;
+  events.length = 0;
+  root = mkdtempSync(path.join(tmpdir(), "archon-observations-"));
+  config = factoryConfig(
+    root
+      .split(path.sep)
+      .join("/")
+      .replace(/^[A-Za-z]:/, ""),
+  );
+  vi.stubEnv("ARCHON_CLI_COMMAND", JSON.stringify([config.archon.executable]));
+  vi.stubGlobal("fetch", githubResponse);
   scope = {
     v: 1,
     issues: [12, 14],
@@ -289,6 +438,7 @@ beforeEach(() => {
     ["core/scope", { value: scope, revision: 2 }],
     ["core/reservations", { value: { v: 1, areas: {} }, revision: 3 }],
   ]);
+  missingIssue = undefined;
   issues = new Map([
     [12, issue(12)],
     [14, issue(14)],
@@ -301,21 +451,12 @@ beforeEach(() => {
   sources = new Map();
   listing = null;
   output = "";
-  state.archon = {
-    get: vi.fn(async (name: string) =>
-      structuredClone(documents.get(name) ?? { value: null, revision: 0 }),
-    ),
+  archon = {
+    get: vi.fn(async (name: string) => documentFor(name)),
     list: vi.fn(async () => {
-      state.events.push("list");
+      events.push("list");
 
-      return {
-        documents: structuredClone(
-          listing ??
-            [...documents].flatMap(([name, document]) =>
-              /^core\/issues\/\d+$/.test(name) ? [{ name, ...document }] : [],
-            ),
-        ),
-      };
+      return issueListing();
     }),
   };
   fakeGitHub = {
@@ -369,9 +510,9 @@ beforeEach(() => {
       };
     }),
   };
-  state.github = fakeGitHub;
+  github = fakeGitHub;
   vi.stubEnv("WORKFLOW_ID", "select-observations");
-  vi.stubEnv("ARTIFACTS_DIR", "/factory/artifacts");
+  vi.stubEnv("ARTIFACTS_DIR", path.join(root, "artifacts"));
   vi.spyOn(process.stdout, "write").mockImplementation(
     (text: string | Uint8Array) => {
       output += String(text);
@@ -386,17 +527,30 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  rmSync(root, { recursive: true, force: true });
   vi.unstubAllEnvs();
+
+  if (unexpectedCalls.length > 0) {
+    throw new Error(`Unexpected selector calls: ${unexpectedCalls.join(", ")}`);
+  }
 });
 
 async function facts() {
+  const file = path.join(root, "config.json");
+  writeFileSync(file, JSON.stringify(config));
+  vi.stubEnv("CORE_FACTORY_CONFIG", file);
+
   await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/facts.ts"),
   ).rejects.toBe(EXIT);
 
+  expect(unexpectedCalls).toEqual([]);
+
   const ledger: unknown = JSON.parse(
-    present(
-      state.writes.get("/factory/runs/select-observations/eligibility.json"),
+    readFileSync(
+      path.join(root, "runs/select-observations/eligibility.json"),
+      "utf-8",
     ),
   );
 
@@ -431,7 +585,7 @@ function firstDependencyProblems(summaries: unknown) {
 describe("selector admission observations through facts.ts", () => {
   it("awaits native identity before listing or GitHub observations", async () => {
     await facts();
-    expect(state.events.slice(0, 3)).toEqual(["owner", "identity", "list"]);
+    expect(events.slice(0, 3)).toEqual(["owner", "identity", "list"]);
   });
 
   it("blocks multiline prerequisite lists while leaving unrelated work selectable", async () => {
@@ -660,7 +814,7 @@ describe("selector admission observations through facts.ts", () => {
       value: assigned(50, { status: "active" }),
       revision: 5,
     });
-    present(state.config).limits.admittedIssues = 1;
+    present(config).limits.admittedIssues = 1;
     expect((await facts()).frontier).toEqual([]);
   });
 
@@ -728,6 +882,7 @@ describe("selector admission observations through facts.ts", () => {
   });
 
   it("fails closed on mixed classifications that cannot be assigned unambiguously", async () => {
+    missingIssue = 51;
     issues.set(12, issue(12, "Requires #50 and optional #51"));
     issues.set(50, issue(50));
     const ledger = await facts();
@@ -818,201 +973,236 @@ async function observe(
     await import("../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs");
 
   return await observeAdmission({
-    github: state.github,
-    archon: state.archon,
-    config: state.config,
+    github,
+    archon,
+    config,
     candidateAreas,
     ...extra,
   });
 }
 
 describe("fresh admission observation contract", () => {
-  it.each([false, true])(
-    "uses paginated REST adapter responses without network (native unavailable: %s)",
-    async (unavailableNative) => {
-      const { createGitHub } = await vi.importActual<GitHubFactory>(
-        "../../../scripts/archon-factory/pack/.shared/github.mjs",
-      );
+  async function paginatedObservation(unavailableNative: boolean) {
+    const prefix = "/repos/Asymmetric-al/core";
 
-      const prefix = "/repos/Asymmetric-al/core";
+    const calls: {
+      origin: string;
+      pathname: string;
+      ref: string | null;
+      method: string | undefined;
+      version: string | null;
+    }[] = [];
 
-      const calls: {
-        pathname: string;
-        ref: string | null;
-        method: string;
-        version: string;
-      }[] = [];
+    const unexpected: string[] = [];
+    issues.set(50, issue(50, "", { state: "closed" }));
 
-      const unexpected: string[] = [];
-      issues.set(50, issue(50, "", { state: "closed" }));
-
-      const pages = new Map<string, { body: unknown; next?: string }>([
-        [
-          `${prefix}/pulls`,
-          { body: [], next: `${prefix}/pulls?state=open&page=2` },
-        ],
-        [
-          `${prefix}/pulls?page=2`,
-          {
-            body: [
-              {
-                ...mergedPull(14),
-                state: "open",
-                merged: false,
-                head: { ref: "archon/issue-14-round-1" },
-              },
-            ],
-          },
-        ],
-        [
-          `${prefix}/issues/12/dependencies/blocked_by`,
-          {
-            body: [],
-            next: `${prefix}/issues/12/dependencies/blocked_by?page=2`,
-          },
-        ],
-        [
-          `${prefix}/issues/12/dependencies/blocked_by?page=2`,
-          { body: [issue(50)] },
-        ],
-        [
-          `${prefix}/issues/12/comments`,
-          { body: [], next: `${prefix}/issues/12/comments?page=2` },
-        ],
-        [
-          `${prefix}/issues/12/comments?page=2`,
-          {
-            body: [
-              {
-                id: 3,
-                body: "Governing contract: openspec/contracts/fixture.md",
-                html_url: `${present(issues.get(12)).html_url}#issuecomment-3`,
-              },
-            ],
-          },
-        ],
-        [
-          `${prefix}/issues/50/timeline`,
-          { body: [], next: `${prefix}/issues/50/timeline?page=2` },
-        ],
-        [
-          `${prefix}/issues/50/timeline?page=2`,
-          {
-            body: [
-              {
-                event: "cross-referenced",
-                source: {
-                  issue: {
-                    number: 1050,
-                    html_url: `https://github.com/Asymmetric-al/core/pull/1050`,
-                    pull_request: { merged_at: "2026-11-11T00:00:00Z" },
-                  },
+    const pages = new Map<string, { body: unknown; next?: string }>([
+      [
+        `${prefix}/pulls`,
+        { body: [], next: `${prefix}/pulls?state=open&page=2` },
+      ],
+      [
+        `${prefix}/pulls?page=2`,
+        {
+          body: [
+            {
+              ...mergedPull(14),
+              state: "open",
+              merged: false,
+              head: { ref: "archon/issue-14-round-1" },
+            },
+          ],
+        },
+      ],
+      [
+        `${prefix}/issues/12/dependencies/blocked_by`,
+        {
+          body: [],
+          next: `${prefix}/issues/12/dependencies/blocked_by?page=2`,
+        },
+      ],
+      [
+        `${prefix}/issues/12/dependencies/blocked_by?page=2`,
+        { body: [issue(50)] },
+      ],
+      [
+        `${prefix}/issues/12/comments`,
+        { body: [], next: `${prefix}/issues/12/comments?page=2` },
+      ],
+      [
+        `${prefix}/issues/12/comments?page=2`,
+        {
+          body: [
+            {
+              id: 3,
+              body: "Governing contract: openspec/contracts/fixture.md",
+              html_url: `${present(issues.get(12)).html_url}#issuecomment-3`,
+            },
+          ],
+        },
+      ],
+      [
+        `${prefix}/issues/50/timeline`,
+        { body: [], next: `${prefix}/issues/50/timeline?page=2` },
+      ],
+      [
+        `${prefix}/issues/50/timeline?page=2`,
+        {
+          body: [
+            {
+              event: "cross-referenced",
+              source: {
+                issue: {
+                  number: 1050,
+                  html_url: `https://github.com/Asymmetric-al/core/pull/1050`,
+                  pull_request: { merged_at: "2026-11-11T00:00:00Z" },
                 },
               },
-            ],
-          },
-        ],
-        [`${prefix}/pulls/1050`, { body: mergedPull(50) }],
-        [
-          `${prefix}/compare/${MERGE}...develop`,
-          { body: { status: "ahead", merge_base_commit: { sha: MERGE } } },
-        ],
-        [
-          `${prefix}/contents/openspec/contracts/fixture.md`,
-          {
-            body: {
-              type: "file",
-              encoding: "base64",
-              sha: "d".repeat(40),
-              content: Buffer.from("Optional: #51").toString("base64"),
             },
-          },
-        ],
-      ]);
-
-      state.github = createGitHub({
-        token: "fixture-token",
-        repo: "Asymmetric-al/core",
-        retries: 0,
-        fetchImpl: async (address: string, options: RequestInit) => {
-          const url = new URL(address);
-          expect(url.origin).toBe("https://api.github.com");
-          const headers = new Headers(options.headers);
-          calls.push({
-            pathname: url.pathname,
-            ref: url.searchParams.get("ref"),
-            method: present(options.method),
-            version: present(headers.get("x-github-api-version")),
-          });
-
-          if (
-            unavailableNative &&
-            url.pathname === `${prefix}/issues/12/dependencies/blocked_by`
-          ) {
-            return Response.json(
-              { message: "Not Found" },
-              {
-                status: 404,
-              },
-            );
-          }
-
-          const key = `${url.pathname}${url.searchParams.get("page") === "2" ? "?page=2" : ""}`;
-          const page = pages.get(key);
-          let body = page?.body;
-
-          if (!page) {
-            const match = new RegExp(
-              `^${prefix}/issues/(\\d+)(/(?:comments|dependencies/blocked_by))?$`,
-            ).exec(url.pathname);
-
-            if (match && issues.has(Number(match[1]))) {
-              body = match[2] ? [] : issues.get(Number(match[1]));
-            } else {
-              unexpected.push(key);
-            }
-          }
-
-          return Response.json(body ?? [], {
-            status: 200,
-            headers: page?.next
-              ? { link: `<https://api.github.com${page.next}>; rel="next"` }
-              : {},
-          });
+          ],
         },
-      });
-      const fresh = await observe();
-      expect(
-        evaluateEligibility(fresh.input).eligible.map((item) => item.id),
-      ).toEqual(unavailableNative ? [] : ["#12"]);
-      expect(present(fresh.input.items["#12"]).status).toBe(
-        unavailableNative ? "unavailable" : "found",
-      );
-      expect(foundItem(fresh.input, "#14").admission.owner).toBe("conflict");
-      expect(
-        calls.every(
-          (call) => call.method === "GET" && call.version === "2022-11-28",
-        ),
-      ).toBe(true);
-      expect(unexpected).toEqual([]);
+      ],
+      [`${prefix}/pulls/1050`, { body: mergedPull(50) }],
+      [
+        `${prefix}/compare/${MERGE}...develop`,
+        { body: { status: "ahead", merge_base_commit: { sha: MERGE } } },
+      ],
+      [
+        `${prefix}/contents/openspec/contracts/fixture.md`,
+        {
+          body: {
+            type: "file",
+            encoding: "base64",
+            sha: "d".repeat(40),
+            content: Buffer.from("Optional: #51").toString("base64"),
+          },
+        },
+      ],
+    ]);
 
-      if (!unavailableNative) {
-        expect(foundItem(fresh.input, "#50").evidence).toContainEqual(
-          expect.objectContaining({
-            condition: "integrated",
-            source: "https://github.com/Asymmetric-al/core/pull/1050",
-            revision: MERGE,
-          }),
-        );
-        expect(calls).toContainEqual(
-          expect.objectContaining({
-            pathname: `${prefix}/contents/openspec/contracts/fixture.md`,
-            ref: "develop",
-          }),
-        );
-      }
-    },
-  );
+    github = createGitHub({
+      token: "fixture-token",
+      repo: "Asymmetric-al/core",
+      retries: 0,
+      fetchImpl: async (address, options) => {
+        if (options === undefined || address instanceof Request) {
+          unexpected.push("Missing request URL or options");
+          throw new Error("Expected the adapter to pass a URL and options");
+        }
+
+        if (!URL.canParse(address)) {
+          unexpected.push("Invalid URL");
+          throw new Error("Invalid GitHub request URL");
+        }
+
+        const url = new URL(address);
+
+        if (url.origin !== "https://api.github.com") {
+          unexpected.push(url.href);
+          throw new Error("Unexpected GitHub origin");
+        }
+
+        const headers = new Headers(options.headers);
+        calls.push({
+          origin: url.origin,
+          pathname: url.pathname,
+          ref: url.searchParams.get("ref"),
+          method: options.method,
+          version: headers.get("x-github-api-version"),
+        });
+
+        if (
+          unavailableNative &&
+          url.pathname === `${prefix}/issues/12/dependencies/blocked_by`
+        ) {
+          return Response.json(
+            { message: "Not Found" },
+            {
+              status: 404,
+            },
+          );
+        }
+
+        const key = `${url.pathname}${url.searchParams.get("page") === "2" ? "?page=2" : ""}`;
+        const page = pages.get(key);
+        let body = page?.body;
+
+        if (!page) {
+          const match = new RegExp(
+            `^${prefix}/issues/(\\d+)(/(?:comments|dependencies/blocked_by))?$`,
+          ).exec(url.pathname);
+
+          if (match && issues.has(Number(match[1]))) {
+            body = match[2] ? [] : issues.get(Number(match[1]));
+          } else {
+            unexpected.push(key);
+            throw new Error("Unexpected GitHub route");
+          }
+        }
+
+        return Response.json(body ?? [], {
+          status: 200,
+          headers: page?.next
+            ? { link: `<https://api.github.com${page.next}>; rel="next"` }
+            : {},
+        });
+      },
+    });
+    const fresh = await observe();
+
+    return { fresh, calls, unexpected, prefix };
+  }
+
+  it("uses paginated REST adapter responses without network (native unavailable: false)", async () => {
+    const { fresh, calls, unexpected, prefix } =
+      await paginatedObservation(false);
+
+    expect(
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
+    ).toEqual(["#12"]);
+    expect(present(fresh.input.items["#12"]).status).toBe("found");
+    expect(foundItem(fresh.input, "#14").admission.owner).toBe("conflict");
+    expect(
+      calls.every(
+        (call) => call.method === "GET" && call.version === "2022-11-28",
+      ),
+    ).toBe(true);
+    expect(new Set(calls.map((call) => call.origin))).toEqual(
+      new Set(["https://api.github.com"]),
+    );
+    expect(unexpected).toEqual([]);
+    expect(foundItem(fresh.input, "#50").evidence).toContainEqual(
+      expect.objectContaining({
+        condition: "integrated",
+        source: "https://github.com/Asymmetric-al/core/pull/1050",
+        revision: MERGE,
+      }),
+    );
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        pathname: `${prefix}/contents/openspec/contracts/fixture.md`,
+        ref: "develop",
+      }),
+    );
+  });
+
+  it("uses paginated REST adapter responses without network (native unavailable: true)", async () => {
+    const { fresh, calls, unexpected } = await paginatedObservation(true);
+    expect(
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
+    ).toEqual([]);
+    expect(present(fresh.input.items["#12"]).status).toBe("unavailable");
+    expect(foundItem(fresh.input, "#14").admission.owner).toBe("conflict");
+    expect(
+      calls.every(
+        (call) => call.method === "GET" && call.version === "2022-11-28",
+      ),
+    ).toBe(true);
+    expect(new Set(calls.map((call) => call.origin))).toEqual(
+      new Set(["https://api.github.com"]),
+    );
+    expect(unexpected).toEqual([]);
+  });
 
   it("rechecks live PR and dependency changes between ranking and final admission", async () => {
     const ranked = await observe();
@@ -1050,7 +1240,7 @@ describe("fresh admission observation contract", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(state.writes.size).toBe(0);
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("retains capacity for a terminal holder with a live execution lease", async () => {
@@ -1059,7 +1249,7 @@ describe("fresh admission observation contract", () => {
       revision: 5,
       lease: { live: true },
     });
-    present(state.config).limits.admittedIssues = 1;
+    present(config).limits.admittedIssues = 1;
     const fresh = await observe();
     expect(fresh.capacity).toBe(0);
     expect(evaluateEligibility(fresh.input).eligible).toEqual([]);
@@ -1150,12 +1340,13 @@ describe("fresh admission observation contract", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(present(fresh.summaries[0]).dependencyProblems).toContainEqual(
-      expect.objectContaining({
-        code: "unresolved-dependency",
-        source: expect.stringContaining("/blob/develop/"),
-      }),
-    );
+    const problems = present(fresh.summaries[0]).dependencyProblems;
+    expect(
+      problems
+        .filter(isRecord)
+        .filter((problem) => problem.code === "unresolved-dependency")
+        .map((problem) => problem.source),
+    ).toContainEqual(expect.stringContaining("/blob/develop/"));
   });
 
   it("does not substitute merged implementation for a dispatch qualification", async () => {
@@ -1263,12 +1454,13 @@ describe("fresh admission observation contract", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(present(fresh.summaries[0]).dependencyProblems).toContainEqual(
-      expect.objectContaining({
-        code: "governing-source-unavailable",
-        source: expect.stringContaining("openspec/contracts/fixture.md"),
-      }),
-    );
+    const problems = present(fresh.summaries[0]).dependencyProblems;
+    expect(
+      problems
+        .filter(isRecord)
+        .filter((problem) => problem.code === "governing-source-unavailable")
+        .map((problem) => problem.source),
+    ).toContainEqual(expect.stringContaining("openspec/contracts/fixture.md"));
   });
 
   it("does not replace a foreign incorporated contract with a same-named local file", async () => {

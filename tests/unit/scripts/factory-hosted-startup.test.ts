@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { assert, afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { isString, isNumber } from "../helpers/workflow-values";
+import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 
 // Audit attempts, including unsuccessful or caught writes. This is test
 // instrumentation, not the execution sandbox required for independent review.
@@ -16,27 +18,29 @@ const audit = vi.hoisted(() => ({
   installerCalls: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect even caught write attempts and active-home reads while the hosted validator inspects retained files.
 vi.mock("node:fs", async () => {
+  const { isCallable } = await import("../../../packages/ui/lib/guards");
   const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
-  const wrapped: Record<string, unknown> = { ...actual };
+  const wrapped = { ...actual };
 
   const mutations =
     /^(?:appendFile|writeFile|write|writev|mkdir|mkdtemp|rename|rm|rmdir|unlink|copyFile|cp|link|symlink|chmod|chown|lchmod|lchown|fchmod|fchown|truncate|ftruncate|utimes|lutimes|futimes)(?:Sync)?$/;
 
   for (const [name, value] of Object.entries(actual)) {
-    if (typeof value !== "function") {
+    if (!isCallable(value)) {
       continue;
     }
 
-    wrapped[name] = (...args: unknown[]) => {
+    const audited = (...args: unknown[]) => {
       if (audit.active) {
         const flags = args[1];
 
         const writingOpen =
           /^open(?:Sync)?$/.test(name) &&
-          (typeof flags === "string"
+          (isString(flags)
             ? /[wa+]/.test(flags)
-            : typeof flags === "number" &&
+            : isNumber(flags) &&
               Boolean(
                 flags &
                 (actual.constants.O_WRONLY |
@@ -62,56 +66,82 @@ vi.mock("node:fs", async () => {
 
       return Reflect.apply(value, actual, args);
     };
+
+    Object.assign(wrapped, { [name]: audited });
   }
 
-  wrapped.promises = (await import("node:fs/promises")).default;
+  const api = {
+    ...wrapped,
+    promises: (await import("node:fs/promises")).default,
+  };
 
-  return { ...wrapped, default: wrapped };
+  return { ...api, default: api };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record asynchronous mutations and reject write-capable file opens before the validator can alter the hosted fixture.
 vi.mock("node:fs/promises", async () => {
   const actual =
     await vi.importActual<typeof import("node:fs/promises")>(
       "node:fs/promises",
     );
 
-  const wrapped: Record<string, unknown> = { ...actual };
-
-  for (const name of [
-    "appendFile",
-    "writeFile",
-    "mkdir",
-    "mkdtemp",
-    "rename",
-    "rm",
-    "rmdir",
-    "unlink",
-    "copyFile",
-    "cp",
-    "link",
-    "symlink",
-    "chmod",
-    "chown",
-    "truncate",
-    "utimes",
-    "lutimes",
-  ]) {
-    wrapped[name] = (...args: unknown[]) => {
+  function mutation<Args extends unknown[], Result>(
+    name: keyof typeof actual,
+    method: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
       if (audit.active) {
         audit.writes.push(`promises.${name}`);
         throw new Error(`Unexpected filesystem mutation: ${name}`);
       }
 
-      return Reflect.apply(
-        actual[name as keyof typeof actual] as (...args: unknown[]) => unknown,
-        actual,
-        args,
-      );
+      return method.call(actual, ...args);
     };
   }
 
+  function read<Args extends unknown[], Result>(
+    name: keyof typeof actual,
+    method: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
+      if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
+        audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
+      }
+
+      return method.call(actual, ...args);
+    };
+  }
+
+  const wrapped = {
+    ...actual,
+    appendFile: mutation("appendFile", actual.appendFile),
+    writeFile: mutation("writeFile", actual.writeFile),
+    mkdir: mutation("mkdir", actual.mkdir),
+    mkdtemp: mutation("mkdtemp", actual.mkdtemp),
+    rename: mutation("rename", actual.rename),
+    rm: mutation("rm", actual.rm),
+    rmdir: mutation("rmdir", actual.rmdir),
+    unlink: mutation("unlink", actual.unlink),
+    copyFile: mutation("copyFile", actual.copyFile),
+    cp: mutation("cp", actual.cp),
+    link: mutation("link", actual.link),
+    symlink: mutation("symlink", actual.symlink),
+    chmod: mutation("chmod", actual.chmod),
+    chown: mutation("chown", actual.chown),
+    truncate: mutation("truncate", actual.truncate),
+    utimes: mutation("utimes", actual.utimes),
+    lutimes: mutation("lutimes", actual.lutimes),
+    readFile: read("readFile", actual.readFile),
+    stat: read("stat", actual.stat),
+    lstat: read("lstat", actual.lstat),
+    realpath: read("realpath", actual.realpath),
+    access: read("access", actual.access),
+    readdir: read("readdir", actual.readdir),
+    readlink: read("readlink", actual.readlink),
+  };
+
   // A hosted validator has no reason to obtain write-capable FileHandles.
-  wrapped.open = (...args: unknown[]) => {
+  wrapped.open = (...args: Parameters<typeof actual.open>) => {
     if (
       audit.active &&
       args[1] !== undefined &&
@@ -126,26 +156,8 @@ vi.mock("node:fs/promises", async () => {
       audit.activeHomeReads.push(`promises.open: ${String(args[0])}`);
     }
 
-    return Reflect.apply(actual.open, actual, args);
+    return actual.open(...args);
   };
-
-  for (const name of [
-    "readFile",
-    "stat",
-    "lstat",
-    "realpath",
-    "access",
-    "readdir",
-    "readlink",
-  ] as const) {
-    wrapped[name] = (...args: unknown[]) => {
-      if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
-        audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
-      }
-
-      return Reflect.apply(actual[name], actual, args);
-    };
-  }
 
   return { ...wrapped, default: wrapped };
 });
@@ -161,6 +173,7 @@ vi.mock("../../../scripts/factory/install-native.mjs", () => ({
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fail any spawn outside the inspected execute callback so hosted startup cannot launch an installer or an unreviewed command.
 vi.mock("node:child_process", async () => {
   const actual =
     await vi.importActual<typeof import("node:child_process")>(
@@ -308,7 +321,7 @@ async function invoke(
   const execute = (
     command: string,
     args: string[],
-    options: Record<string, unknown>,
+    options: SpawnSyncOptionsWithStringEncoding,
   ) => {
     audit.processes.push([command, ...args].join(" "));
 

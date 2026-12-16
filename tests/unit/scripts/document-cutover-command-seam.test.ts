@@ -61,6 +61,7 @@ vi.mock(
   },
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count and reject Supabase client construction even when injected detectors have a key and no request would follow.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
 

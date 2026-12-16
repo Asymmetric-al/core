@@ -32,8 +32,12 @@ afterEach(async () => {
   }
 });
 
+class JsxExports {
+  declare Example?: ComponentType;
+}
+
 function jsxMarkup(source: string) {
-  const exported: { Example?: ComponentType } = {};
+  const exported = new JsxExports();
 
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -126,19 +130,15 @@ describe("skill scanner context preservation", () => {
       const result = invoke();
       expect(result.status, result.stderr).toBe(0);
 
-      for (const [file, original] of Object.entries(samples)) {
-        const before = path.join(source, file);
-        const after = path.join(destination, file);
+      const { "jsx.tsx": jsxSource, ...scripts } = samples;
+      expect(
+        jsxMarkup(await readFile(path.join(destination, "jsx.tsx"), "utf-8")),
+      ).toBe(jsxMarkup(jsxSource));
 
-        if (file.endsWith(".tsx")) {
-          expect(jsxMarkup(await readFile(after, "utf-8"))).toBe(
-            jsxMarkup(original),
-          );
-        } else {
-          const baseline = execute(before);
-          expect(baseline.exit, baseline.stderr).toBe(0);
-          expect(execute(after)).toEqual(baseline);
-        }
+      for (const file of Object.keys(scripts)) {
+        const baseline = execute(path.join(source, file));
+        expect(baseline.exit, baseline.stderr).toBe(0);
+        expect(execute(path.join(destination, file))).toEqual(baseline);
       }
 
       expect(
@@ -408,17 +408,23 @@ test.each(
     expect(baseline.stderr).toBe("");
     expect(baseline.stdout).toContain(token);
     expect(semantics(path.join(destination, file))).toEqual(baseline);
-    await expect(readFile(path.join(destination, file), "utf-8")).resolves.toBe(
-      content,
-    );
-    await expect(
-      readFile(path.join(destination, "payload.md"), "utf-8"),
-    ).resolves.toBe(markdown);
+
+    const expectedFiles = [
+      { name: file, text: content },
+      { name: "payload.md", text: markdown },
+    ];
 
     if (extension === "yaml") {
+      expectedFiles.push({
+        name: "frontmatter.md",
+        text: `---\n${content}---\n\n# Payload\n`,
+      });
+    }
+
+    for (const { name, text } of expectedFiles) {
       await expect(
-        readFile(path.join(destination, "frontmatter.md"), "utf-8"),
-      ).resolves.toBe(`---\n${content}---\n\n# Payload\n`);
+        readFile(path.join(destination, name), "utf-8"),
+      ).resolves.toBe(text);
     }
 
     for (const control of ["ordinary.sh", "ordinary.yaml"]) {

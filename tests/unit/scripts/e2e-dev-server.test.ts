@@ -14,7 +14,7 @@ import path from "node:path";
 import { assert, describe, expect, it } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
-import { isString } from "../helpers/workflow-values";
+import { isObject, isString } from "../helpers/workflow-values";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const SCRIPT = path.join("scripts", "github", "e2e-dev-server.sh");
@@ -295,8 +295,7 @@ describe("e2e-dev-server.sh", () => {
         server.listen(0, "127.0.0.1", () => {
           const address = server.address();
 
-          const port =
-            typeof address === "object" && address ? address.port : 0;
+          const port = isObject(address) ? address.port : 0;
 
           server.close(() => resolve(port));
         });
@@ -348,7 +347,7 @@ describe("e2e-dev-server.sh", () => {
         server.listen(0, "127.0.0.1", resolve);
       });
       const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
+      const port = isObject(address) ? address.port : 0;
       const dir = mkdtempSync(path.join(tmpdir(), "e2e-dev-server-test-"));
       let sleeperPid = 0;
 
@@ -460,7 +459,8 @@ describe("e2e-dev-server.sh", () => {
 
       try {
         await once(sleeper, "spawn");
-        const pid = sleeper.pid!;
+        const { pid } = sleeper;
+        assert.isDefined(pid);
         expect(alive(pid)).toBe(true);
         const pidfile = path.join(dir, "donor-dev.pid");
         writeFileSync(pidfile, String(pid));

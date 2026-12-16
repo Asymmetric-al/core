@@ -262,10 +262,9 @@ function fixture(route = "review") {
   });
   state.document = { revision: 2, value, lease: { runId: RUN } };
 
-  const entries: Record<string, LedgerEntry> = {
-    "claim-lease": { taken: true },
-    claim: { route },
-  };
+  const entries: Record<string, LedgerEntry> = {};
+  entries["claim-lease"] = { taken: true };
+  entries.claim = { route };
 
   state.round = {
     where,

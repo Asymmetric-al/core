@@ -701,106 +701,101 @@ describe("freezeCandidate", () => {
     };
   }
 
-  it.each([
-    {
-      scenario: "retains unchanged acceptance",
-      hookTest: TEST_TEXT,
-      accepted: true,
-    },
-    {
-      scenario: "refuses semantic assertion weakening",
-      hookTest: "expect(total).toBeDefined();\n",
-      accepted: false,
-    },
-  ])(
-    "$scenario after running the normal hook shim and dependency",
-    async ({ hookTest, accepted }) => {
-      const fixture = setup();
+  async function freezeWithHook(hookTest: string) {
+    const fixture = setup();
 
-      const base = fixture.commitFiles({
-        ".gitignore": "node_modules/\n.husky/_/\n",
-        ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
-      });
+    const base = fixture.commitFiles({
+      ".gitignore": "node_modules/\n.husky/_/\n",
+      ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
+    });
 
-      fixture.run("config", "user.name", "Fixture");
-      fixture.run("config", "user.email", "fixture@example.invalid");
-      const recorded = acceptance(RUN);
-      writeFileSync(
-        `${fixture.repo}/packages/api/src/total.ts`,
-        "export const total = 100;\n",
-      );
-      mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
-        recursive: true,
-      });
-      writeFileSync(
-        `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
-        `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
-          `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
-          'console.log("Running tasks for staged files");\n',
-      );
+    fixture.run("config", "user.name", "Fixture");
+    fixture.run("config", "user.email", "fixture@example.invalid");
+    const recorded = acceptance(RUN);
+    writeFileSync(
+      `${fixture.repo}/packages/api/src/total.ts`,
+      "export const total = 100;\n",
+    );
+    mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
+      recursive: true,
+    });
+    writeFileSync(
+      `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
+      `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
+        `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
+        'console.log("Running tasks for staged files");\n',
+    );
 
-      const receipts: {
-        status: string;
-        exitCode: number | null;
-        stdout: string;
-        stderr: string;
-      }[] = [];
+    const receipts: {
+      status: string;
+      exitCode: number | null;
+      stdout: string;
+      stderr: string;
+    }[] = [];
 
-      const result = await fixture.freeze({
-        route: "initial",
-        value: { base, brief: BRIEF, acceptance: recorded },
-        build: built(),
-        commit: async (files: string[], message: string) => {
-          fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
-          restoreHookShims(fixture.repo);
+    const result = await fixture.freeze({
+      route: "initial",
+      value: { base, brief: BRIEF, acceptance: recorded },
+      build: built(),
+      commit: async (files: string[], message: string) => {
+        fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
+        restoreHookShims(fixture.repo);
 
-          const child = spawnSync(
-            gitExecutable,
-            hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
-              1,
-            ),
-            { cwd: fixture.repo, encoding: "utf-8" },
-          );
+        const child = spawnSync(
+          gitExecutable,
+          hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
+            1,
+          ),
+          { cwd: fixture.repo, encoding: "utf-8" },
+        );
 
-          expect(child.status).toBe(0);
+        expect(child.status).toBe(0);
 
-          const receipt = {
-            status: "passed",
-            exitCode: child.status,
-            stdout: child.stdout,
-            stderr: child.stderr,
-          };
+        const receipt = {
+          status: "passed",
+          exitCode: child.status,
+          stdout: child.stdout,
+          stderr: child.stderr,
+        };
 
-          const evidence = {
-            ...receipt,
-            ...hookEvidence("pre-commit", receipt),
-          };
+        const evidence = {
+          ...receipt,
+          ...hookEvidence("pre-commit", receipt),
+        };
 
-          receipts.push(evidence);
+        receipts.push(evidence);
 
-          return { ...receipt, receipt: evidence };
-        },
-      });
+        return { ...receipt, receipt: evidence };
+      },
+    });
 
-      expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
-      expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
+    expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
+    expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
 
-      if (accepted) {
-        expect(result.stop).toBeUndefined();
-        expect(result.fields).toMatchObject({
-          head: fixture.run("rev-parse", "HEAD"),
-        });
-        expect(result.fields).not.toHaveProperty("acceptance");
-      } else {
-        expect(result).toMatchObject({
-          stop: { entry: { blocked: { code: "candidate-integrity" } } },
-        });
-        expect(result.fields).toBeUndefined();
-      }
+    return { result, fixture, recorded };
+  }
 
-      expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
-    },
-  );
+  it("retains unchanged acceptance after running the normal hook shim and dependency", async () => {
+    const { result, fixture, recorded } = await freezeWithHook(TEST_TEXT);
+    expect(result.stop).toBeUndefined();
+    expect(result.fields).toMatchObject({
+      head: fixture.run("rev-parse", "HEAD"),
+    });
+    expect(result.fields).not.toHaveProperty("acceptance");
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
+
+  it("refuses semantic assertion weakening after running the normal hook shim and dependency", async () => {
+    const { result, recorded } = await freezeWithHook(
+      "expect(total).toBeDefined();\n",
+    );
+
+    expect(result).toMatchObject({
+      stop: { entry: { blocked: { code: "candidate-integrity" } } },
+    });
+    expect(result.fields).toBeUndefined();
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
 
   describe("review-only route", () => {
     const RECOVERY =

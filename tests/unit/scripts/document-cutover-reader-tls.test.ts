@@ -6,8 +6,6 @@
  * CA.
  */
 
-import { createRequire } from "node:module";
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,6 +21,7 @@ const pgCalls = vi.hoisted(() => ({
   failWith: null as string | null,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Capture the reader configuration and fail its first connect with the selected certificate error without contacting a pooler.
 vi.mock("pg", () => {
   class Client {
     constructor(config: unknown) {
@@ -56,9 +55,8 @@ const POOLER = `document_cutover_reader.${REF}:${PASSWORD}@aws-0-us-east-1.poole
 const HOSTED_ENV = { SUPABASE_URL: `https://${REF}.supabase.co` };
 const LOOPBACK_ENV = { SUPABASE_URL: "http://127.0.0.1:54321" };
 
-const ConnectionParameters = createRequire(import.meta.url)(
-  "pg/lib/connection-parameters.js",
-) as new (config: unknown) => { ssl: unknown; host: unknown };
+const { Client: DriverClient } =
+  await vi.importActual<typeof import("pg")>("pg");
 
 function configFor(
   env: Record<string, string>,
@@ -109,7 +107,7 @@ describe("#2067 review 3 — the pg client config for a non-loopback reader", ()
         query_timeout: 35_000,
         ssl: { rejectUnauthorized: true },
       });
-      expect(new ConnectionParameters(config).ssl).toEqual({
+      expect(new DriverClient(config).ssl).toEqual({
         rejectUnauthorized: true,
       });
     },
@@ -134,7 +132,7 @@ describe("#2067 review 3 — the pg client config for a non-loopback reader", ()
     );
 
     expect(config).toMatchObject({ ssl: false });
-    expect(new ConnectionParameters(config).ssl).toBe(false);
+    expect(new DriverClient(config).ssl).toBe(false);
   });
 
   it.each([

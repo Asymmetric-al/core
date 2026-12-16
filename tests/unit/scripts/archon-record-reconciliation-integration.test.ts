@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -189,11 +189,11 @@ function fixture() {
   const ledger: Record<
     string,
     { proceed?: boolean; taken?: boolean; ok?: boolean; cleanup?: object }
-  > = {
-    claim: { proceed: true },
-    "claim-lease": { taken: true },
-    context: { ok: true },
-  };
+  > = {};
+
+  ledger.claim = { proceed: true };
+  ledger["claim-lease"] = { taken: true };
+  ledger.context = { ok: true };
 
   const round = {
     archon,
@@ -227,7 +227,7 @@ function docker(
   steps: { operation: "ps" | "rm"; code?: number; stdout?: string }[],
 ) {
   state.spawn.mockImplementation((_executable: string, args: string[]) => {
-    const child = Object.assign(new EventEmitter(), {
+    const child = Object.assign(new ChildProcess(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
       kill: vi.fn(() => true),

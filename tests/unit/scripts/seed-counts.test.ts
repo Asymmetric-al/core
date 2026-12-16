@@ -149,16 +149,20 @@ describe("the tracked expectation file", () => {
         "public.profiles",
       ],
       ["no counts object", JSON.stringify({ counts: [] }), "counts"],
-      ["malformed JSON", '{"counts": {', null],
     ] as const) {
       const r = run(content);
       expect(r.status, `${label}: ${r.stdout}${r.stderr}`).not.toBe(0);
       expect(r.stdout, label).toBe("");
 
-      if (key) {
-        expect(r.stderr, label).toContain(key);
-      }
+      expect(r.stderr, label).toContain(key);
     }
+
+    const malformed = run('{"counts": {');
+    expect(
+      malformed.status,
+      `malformed JSON: ${malformed.stdout}${malformed.stderr}`,
+    ).not.toBe(0);
+    expect(malformed.stdout, "malformed JSON").toBe("");
   });
 
   it("is the step's only expectation: the workflow names the script, not a number", () => {

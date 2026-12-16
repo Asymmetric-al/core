@@ -1476,9 +1476,9 @@ describe("evaluateTenantRlsCatalog: table grants in public (AL-2674 council roun
       "GRANT_WITHOUT_POLICY donations",
       "GRANT_WITHOUT_POLICY donations",
     ]);
-    expect(result.failures[5]).toMatchObject({
-      detail: expect.stringContaining("anon holds SELECT"),
-    });
+    expect(catalogFailures.parse(result.failures)[5]?.detail).toContain(
+      "anon holds SELECT",
+    );
   });
 
   it("R-W7 MF3: counts a privilege anon or authenticated reaches through roles it can SET ROLE to and then inherits, the owner's included, admits it only by a policy that reaches that API role, and names the chain", () => {
@@ -1514,9 +1514,11 @@ describe("evaluateTenantRlsCatalog: table grants in public (AL-2674 council roun
       expect.objectContaining({
         code: "GRANT_ON_VIEW",
         table: "posted_gift_effective_lines",
-        detail: expect.stringContaining("authenticated > r1 > r2 holds SELECT"),
       }),
     ]);
+    expect(catalogFailures.parse(result.failures)[0]?.detail).toContain(
+      "authenticated > r1 > r2 holds SELECT",
+    );
   });
 });
 
@@ -1556,17 +1558,15 @@ describe("evaluateTenantRlsCatalog: service_role's table privileges and schema C
       "SERVICE_ROLE_UNSAFE_PRIVILEGE donor_view",
       "SERVICE_ROLE_SCHEMA_CREATE authz",
     ]);
-    expect(result.failures[0]).toMatchObject({
-      detail: expect.stringContaining("service_role holds TRUNCATE:"),
-    });
-    expect(result.failures[2]).toMatchObject({
-      detail: expect.stringContaining(
-        "service_role holds REFERENCES on column amount",
-      ),
-    });
-    expect(result.failures[4]).toMatchObject({
-      detail: expect.stringContaining("service_role holds CREATE on schema"),
-    });
+    expect(catalogFailures.parse(result.failures)[0]?.detail).toContain(
+      "service_role holds TRUNCATE:",
+    );
+    expect(catalogFailures.parse(result.failures)[2]?.detail).toContain(
+      "service_role holds REFERENCES on column amount",
+    );
+    expect(catalogFailures.parse(result.failures)[4]?.detail).toContain(
+      "service_role holds CREATE on schema",
+    );
     expect(result.ok).toBe(false);
   });
 
@@ -1811,11 +1811,9 @@ describe("evaluateTenantRlsCatalog: council round 2 (A3)", () => {
       "GRANT_WITHOUT_POLICY donations",
       "GRANT_UNSAFE_PRIVILEGE donations",
     ]);
-    expect(result.failures[3]).toMatchObject({
-      detail: expect.stringContaining(
-        "authenticated holds SELECT on column amount",
-      ),
-    });
+    expect(catalogFailures.parse(result.failures)[3]?.detail).toContain(
+      "authenticated holds SELECT on column amount",
+    );
   });
 });
 
@@ -1835,7 +1833,7 @@ describe("evaluateTenantRlsCatalog: council round 3 (lens 1 I2)", () => {
   const DYNAMIC =
     "DECLARE r jsonb; BEGIN EXECUTE 'select tenant_guard.' || 'acquire_claim($1)' INTO r USING p; RETURN r; END;";
 
-  it.each<[string, Record<string, unknown>, string]>([
+  it.each<[string, WrapperOverrides, string]>([
     ["is SECURITY DEFINER", { definer: true }, "WRAPPER_DEFINER"],
     ["has no fixed search path", { search_path: null }, "WRAPPER_SEARCH_PATH"],
     [
@@ -3535,7 +3533,10 @@ END;
 
   const run = (
     row: ReturnType<typeof human>,
-    list?: { entries: (typeof entry)[]; reviewed: Record<string, unknown> },
+    list?: {
+      entries: (typeof entry)[];
+      reviewed: ReturnType<typeof reviewedFor>;
+    },
   ) =>
     codes(
       evaluateTenantRlsCatalog(
@@ -3955,7 +3956,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       ],
     };
 
-    const failCodes = (snap: Record<string, unknown>) =>
+    const failCodes = (snap: typeof withMutationGrant) =>
       evaluateTenantRlsCatalog(
         snap,
         listed(),
@@ -4252,7 +4253,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       oid: 1000 + idx,
     }));
 
-    const evalSnap = (overrides: Record<string, unknown>) =>
+    const evalSnap = (overrides: {
+      tables?: ReturnType<typeof table>[];
+      posted_tables?: typeof fullPostedTables;
+      posted_triggers?: typeof fullTriggers;
+    }) =>
       evaluateTenantRlsCatalog(
         {
           tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
@@ -4450,7 +4455,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       posted_mutation_grants: [],
     });
 
-    const evalCodes = (snap: Record<string, unknown>, exc = listed()) =>
+    const evalCodes = (snap: ReturnType<typeof baseSnap>, exc = listed()) =>
       evaluateTenantRlsCatalog(
         snap,
         exc,
@@ -4533,7 +4538,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       posted_mutation_grants: [],
     });
 
-    const retirementCodes = (s: Record<string, unknown>, exc = listed()) =>
+    const retirementCodes = (s: ReturnType<typeof snap>, exc = listed()) =>
       evaluateTenantRlsCatalog(
         s,
         exc,
@@ -4616,7 +4621,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       posted_mutation_grants: [],
     });
 
-    const groupCodes = (s: Record<string, unknown>) =>
+    const groupCodes = (s: ReturnType<typeof snap>) =>
       evaluateTenantRlsCatalog(
         s,
         listed(),

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
+import { z } from "zod";
+
 import fixtures from "../../e2e/fixtures/tenant-people.json";
 
 describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => {
@@ -15,10 +17,12 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
     );
 
-    child = spawn(process.execPath, [script], {
+    const running = spawn(process.execPath, [script], {
       env: { ...process.env, SUPABASE_STUB_PORT: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
+
+    child = running;
     baseUrl = await new Promise<string>((resolve, reject) => {
       let stdout = "";
 
@@ -29,7 +33,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
 
       const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
         clearTimeout(timeout);
-        child!.stdout?.off("data", onData);
+        running.stdout?.off("data", onData);
         reject(
           new Error(
             `supabase-stub exited early with code ${code} signal ${signal}`,
@@ -43,27 +47,35 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
 
         if (match) {
           clearTimeout(timeout);
-          child!.stdout?.off("data", onData);
-          child!.off("exit", onExit);
-          resolve(match[1]!);
+          running.stdout?.off("data", onData);
+          running.off("exit", onExit);
+          const address = match[1];
+
+          if (address === undefined) {
+            reject(new Error("supabase-stub did not provide its address"));
+          } else {
+            resolve(address);
+          }
         }
       };
 
-      child!.stdout?.on("data", onData);
-      child!.once("exit", onExit);
+      running.stdout?.on("data", onData);
+      running.once("exit", onExit);
     });
   });
 
   afterAll(async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) {
+    const running = child;
+
+    if (!running || running.exitCode !== null || running.signalCode !== null) {
       return;
     }
 
     const exited = new Promise<void>((resolve) => {
-      child!.once("exit", () => resolve());
+      running.once("exit", () => resolve());
     });
 
-    child.kill();
+    running.kill();
     await exited;
   });
 
@@ -75,7 +87,10 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { access_token: string };
+
+    const body = z
+      .looseObject({ access_token: z.string() })
+      .parse(await res.json());
 
     return body.access_token;
   }
@@ -84,13 +99,13 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     token: string | null,
     headers: Record<string, string> = {},
   ) {
-    const reqHeaders: Record<string, string> = {
+    const reqHeaders = new Headers({
       "content-type": "application/json",
       ...headers,
-    };
+    });
 
     if (token) {
-      reqHeaders.authorization = `Bearer ${token}`;
+      reqHeaders.set("authorization", `Bearer ${token}`);
     }
 
     const res = await fetch(`${baseUrl}/rest/v1/rpc/current_tenant_shell`, {
@@ -99,7 +114,9 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       body: "{}",
     });
 
-    return { status: res.status, body: await res.json() };
+    const body: unknown = await res.json();
+
+    return { status: res.status, body };
   }
 
   it("answers only for an active staff selection matching x-asym-tenant and x-asym-assignment", async () => {

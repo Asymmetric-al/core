@@ -422,6 +422,8 @@ describe("evaluateHook: hook input", () => {
 });
 
 describe("evaluateHook: decision log", () => {
+  const at: unknown = expect.any(String);
+
   it("logs a denial with run, node, tool and reason", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-11T12:00:00.000Z"));
@@ -446,7 +448,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -469,7 +471,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -485,7 +487,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: null,
           node: null,
           tool: "Read",
@@ -586,9 +588,10 @@ describe("guard.mjs as the PreToolUse hook command", () => {
       .split("\n")
       .map((line) => z.looseObject({ at: z.string() }).parse(JSON.parse(line)));
 
+    const at: unknown = expect.any(String);
     expect(lines).toEqual([
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "answer",
         tool: "StructuredOutput",
@@ -596,7 +599,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         reason: "result channel",
       },
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "ghost",
         tool: "StructuredOutput",
@@ -636,6 +639,11 @@ describe("guard.mjs as the PreToolUse hook command", () => {
 
     const output: unknown = child.stdout ? JSON.parse(child.stdout) : null;
     assert.isString(root);
+
+    const permissionDecisionReason: unknown = expect.stringMatching(
+      /^Guard failed; denied: /,
+    );
+
     expect({
       status: child.status,
       output,
@@ -645,9 +653,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: expect.stringMatching(
-            /^Guard failed; denied: /,
-          ),
+          permissionDecisionReason,
         },
       },
     });

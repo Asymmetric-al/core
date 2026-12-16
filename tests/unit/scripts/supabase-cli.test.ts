@@ -338,8 +338,22 @@ describe("guardReset", () => {
     );
   });
 
-  it.each<[string, string | null | Error, RegExp | null]>([
-    ["disposable", "disposable", null],
+  function linkedReset(kind: string | null | Error) {
+    const { seen, deps: d } = deps(kind);
+
+    const run = () =>
+      guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
+
+    return { seen, run };
+  }
+
+  it("reads a linked project's marker through the CLI: disposable", () => {
+    const { seen, run } = linkedReset("disposable");
+    expect(run()).toMatchObject({ kind: "linked" });
+    expect(seen).toEqual(["linked abc"]);
+  });
+
+  it.each<[string, string | null | Error, RegExp]>([
     ["shared", "shared", /is marked shared/],
     ["production", "production", /is marked production/],
     ["missing", null, /has no environment marker/],
@@ -351,21 +365,12 @@ describe("guardReset", () => {
   ])(
     "reads a linked project's marker through the CLI: %s",
     (_n, kind, refusal) => {
-      const { seen, deps: d } = deps(kind);
-
-      const run = () =>
-        guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
-
-      if (refusal) {
-        expect(run).toThrow(
-          new RegExp(
-            `^refusing to reset the linked project abc: .*${refusal.source}`,
-          ),
-        );
-      } else {
-        expect(run()).toMatchObject({ kind: "linked" });
-      }
-
+      const { seen, run } = linkedReset(kind);
+      expect(run).toThrow(
+        new RegExp(
+          `^refusing to reset the linked project abc: .*${refusal.source}`,
+        ),
+      );
       expect(seen).toEqual(["linked abc"]);
     },
   );

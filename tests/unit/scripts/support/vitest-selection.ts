@@ -5,7 +5,9 @@
  * own behaviour instead of a re-implementation of it.
  */
 import { spawn } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { z } from "zod";
 
 import { runUnitTests } from "../../../../scripts/verify/unit-tests.mjs";
@@ -44,12 +46,16 @@ async function resolveOne(args: string[]): Promise<string[]> {
   );
 
   const output = await new Promise<string>((resolve, reject) => {
-    const child = spawn(process.execPath, [RESOLVER, JSON.stringify(args)], {
-      cwd: REPO_ROOT,
-      env,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child: ChildProcessByStdio<null, Readable, Readable> = spawn(
+      process.execPath,
+      [RESOLVER, JSON.stringify(args)],
+      {
+        cwd: REPO_ROOT,
+        env,
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
 
     let stdout = "";
     let stderr = "";

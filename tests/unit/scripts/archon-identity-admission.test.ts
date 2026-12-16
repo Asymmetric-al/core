@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
-import type * as FileSystem from "node:fs";
-import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { writeAdmissionFiles } from "./support/archon-admission-files";
+import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
 import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 
@@ -15,12 +18,32 @@ type Binding = {
 
 const state = vi.hoisted(() => ({
   config: {
-    root: "/srv/core-factory",
-    archon: {},
-    repository: { slug: "Asymmetric-al/core" },
-    github: { executable: "gh" },
-    owners: { conrad: { profile: "/home/admin/.claude" } },
+    version: 1,
+    root: "",
+    archon: {
+      home: "/fixture/archon",
+      executable: "/fixture/archon/bin",
+      hostId: "fixture",
+    },
+    repository: {
+      slug: "Asymmetric-al/core",
+      remote: "fixture",
+      targetBranch: "develop",
+      mergeMethod: "squash",
+    },
+    git: {
+      executable: "/fixture/git",
+      authorName: "Fixture",
+      authorEmail: "fixture@example.invalid",
+    },
+    github: { executable: "/fixture/gh", configDir: "/fixture/github" },
+    executor: { docker: "/fixture/docker", image: `sha256:${"e".repeat(64)}` },
+    owners: {
+      conrad: { profile: "/home/admin/.claude", githubLogin: "conrad" },
+    },
+    defaultEndState: "PR_READY",
   },
+  scope: { v: 1, owner: "conrad", issues: [12], endState: "PR_READY" },
   binding: {
     owner: "conrad",
     profile: "/home/admin/.claude",
@@ -62,28 +85,7 @@ const state = vi.hoisted(() => ({
   storage:
     vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; code: string }>>(),
   put: vi.fn(),
-  write: vi.fn<(...args: unknown[]) => void>(),
 }));
-
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof FileSystem>()),
-  readFileSync: () =>
-    JSON.stringify({
-      frontier: ["#12"],
-      scopeRevision: "b".repeat(64),
-      scopeDocumentRevision: 1,
-      input: state.input,
-    }),
-  writeFileSync: (...args: unknown[]) => state.write(...args),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/config.mjs",
-  async (original) => ({
-    ...(await original<typeof ConfigModule>()),
-    loadConfig: () => state.config,
-  }),
-);
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
@@ -99,19 +101,25 @@ vi.mock(
   async (original) => ({
     ...(await original<typeof ArchonModule>()),
     createArchon: () => ({
-      get: async (name: string) => ({
-        value: name === "core/issues/12" ? null : { owner: "conrad" },
-        revision: 1,
-      }),
+      get: async (name: string) => {
+        if (name === "core/factory") {
+          return { value: { v: 1, intake: "open", mode: "run" }, revision: 1 };
+        }
+
+        if (name === "core/issues/12") {
+          return { value: null, revision: 1 };
+        }
+
+        if (name !== "core/scope") {
+          throw new Error(`Unexpected state read: ${name}`);
+        }
+
+        return { value: state.scope, revision: 1 };
+      },
       put: state.put,
     }),
   }),
 );
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-  sha256: () => "d".repeat(64),
-}));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   githubToken: async () => "fixture-token",
@@ -130,35 +138,31 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../scripts/archon-factory/pack/.shared/proc.mjs", () => ({
-  cleanEnvironment: () => ({}),
-  runProcess: async () => ({
-    code: 0,
-    stdout: JSON.stringify({
-      loggedIn: true,
-      authMethod: "claude.ai",
-      email: "synthetic@example.invalid",
-    }),
-  }),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-  () => ({
-    admissionCheck: () => ({ ok: true, endState: "PR_READY" }),
-  }),
-);
-
 const stopped = new Error("admission fixture stopped");
+
+let root: string;
+let admissionFile: string;
 
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  vi.stubEnv("WORKFLOW_ID", "run-select-identity");
+  root = mkdtempSync(path.join(tmpdir(), "archon-admission-"));
+  state.config.root = root
+    .split(path.sep)
+    .join("/")
+    .replace(/^[A-Za-z]:/, "");
+  state.input.scope.revision = scopeDigest(state.scope);
+
+  const workflow = "run-select-identity";
+  const files = writeAdmissionFiles(state.config, workflow, state.input);
+
+  admissionFile = files.admissionFile;
+  vi.stubEnv("CORE_FACTORY_CONFIG", files.configFile);
+  vi.stubEnv("WORKFLOW_ID", workflow);
   state.read.mockReturnValue(state.binding);
   state.verify.mockResolvedValue(state.binding);
   state.observe.mockResolvedValue({
-    scopeRevision: "b".repeat(64),
+    scopeRevision: state.input.scope.revision,
     scopeDocumentRevision: 1,
     capacity: 1,
     input: structuredClone(state.input),
@@ -174,6 +178,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe("selector admission binding", () => {
@@ -186,13 +191,14 @@ describe("selector admission binding", () => {
       owner: "conrad",
       expectedDigest: state.binding.profileDigest,
     });
+
+    const assignment: unknown = expect.objectContaining({
+      profileDigest: state.binding.profileDigest,
+    });
+
     expect(state.put).toHaveBeenCalledWith(
       "core/issues/12",
-      expect.objectContaining({
-        assignment: expect.objectContaining({
-          profileDigest: state.binding.profileDigest,
-        }),
-      }),
+      expect.objectContaining({ assignment }),
       expect.anything(),
     );
   });
@@ -217,10 +223,7 @@ describe("selector admission binding", () => {
       expect(state.observe).not.toHaveBeenCalled();
       expect(state.storage).not.toHaveBeenCalled();
       expect(state.put).not.toHaveBeenCalled();
-      expect(state.write).toHaveBeenCalledWith(
-        expect.stringContaining("admission.json"),
-        expect.stringContaining(code),
-      );
+      expect(readFileSync(admissionFile, "utf-8")).toContain(code);
     },
   );
 });

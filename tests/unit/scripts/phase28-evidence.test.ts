@@ -79,7 +79,7 @@ describe("Phase 28 historical evidence verification", () => {
   it("rejects a missing captured file", () => {
     const record = capture("capture.txt", "original\n");
     unlinkSync(path.join(root, record.path));
-    expect(() => verifyEvidenceFiles(root, [record])).toThrow();
+    expect(() => verifyEvidenceFiles(root, [record])).toThrow("ENOENT");
   });
 
   it("rejects a present file removed from Git tracking", () => {

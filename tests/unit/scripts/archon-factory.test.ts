@@ -1,6 +1,9 @@
 import { assert, describe, expect, it } from "vitest";
 
-import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import {
+  evaluateEligibility,
+  isRecord,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import type {
   EligibilityInput,
   WorkItem,
@@ -266,7 +269,22 @@ describe("Archon trusted eligibility", () => {
 
   it("requires own admission observations rather than inherited clearances", () => {
     const work = item("core#1");
-    work.admission = Object.create(work.admission);
+
+    function inheritedClearances(
+      value: unknown,
+    ): value is WorkItem["admission"] {
+      return (
+        isRecord(value) &&
+        value.hold === "clear" &&
+        value.owner === "clear" &&
+        value.sharedArea === "clear" &&
+        value.resources === "clear"
+      );
+    }
+
+    const inherited: unknown = Object.create(work.admission);
+    assert(inheritedClearances(inherited));
+    work.admission = inherited;
     expect(evaluateEligibility(input([work])).eligible).toEqual([]);
   });
 

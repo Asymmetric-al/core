@@ -4,6 +4,8 @@
  * empty temp cwd with a minimal explicit env, so developer .env files and the
  * Vitest process env cannot leak in. A local REST stub records requests.
  */
+import type { ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -71,24 +73,28 @@ async function run(
     writeFileSync(path.join(cwd, name), content);
   }
 
-  const childEnv: Record<string, string> = {
+  const baseEnv = {
     PATH: process.env.PATH ?? "",
     HOME: cwd,
     ...env,
   };
 
-  if (withUrl) {
-    childEnv.NEXT_PUBLIC_SUPABASE_URL = `http://127.0.0.1:${port}`;
-  }
+  const childEnv = withUrl
+    ? { ...baseEnv, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${port}` }
+    : baseEnv;
 
   try {
     return await new Promise<Run>((resolve, reject) => {
-      const child = spawn("bun", [SCRIPT], {
-        cwd,
-        env: childEnv,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const child: ChildProcessByStdio<null, Readable, Readable> = spawn(
+        "bun",
+        [SCRIPT],
+        {
+          cwd,
+          env: childEnv,
+          shell: false,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
 
       let stdout = "";
       let stderr = "";
@@ -103,7 +109,7 @@ async function run(
         child.kill("SIGKILL");
       }, 45_000);
 
-      child.on("error", (error) => {
+      child.on("error", (error: Error) => {
         clearTimeout(timer);
         reject(error);
       });

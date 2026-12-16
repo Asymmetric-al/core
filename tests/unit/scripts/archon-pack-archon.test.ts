@@ -372,7 +372,7 @@ describe("put", () => {
     const fake = cli(ok(receipt));
     await expect(
       archonWith(fake).put("core/issues/12", value, {
-        ifRevision: ifRevision as number,
+        ifRevision,
       }),
     ).rejects.toThrow("put requires an explicit ifRevision");
   });

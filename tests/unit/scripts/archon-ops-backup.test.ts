@@ -353,10 +353,11 @@ describe("factory backup: host Git on candidate-writable clones", () => {
 
     expect(issueGit(calls, untrusted)).toEqual([]);
     expect(manifest.complete).toBe(false);
+    const error: unknown = expect.stringMatching(/trusted Git metadata/);
     expect(manifest.failures).toEqual([
       {
         part: "issue-12",
-        error: expect.stringMatching(/trusted Git metadata/),
+        error,
       },
     ]);
     expect(existsSync(`${target}/issue-12.worktree.patch`)).toBe(false);

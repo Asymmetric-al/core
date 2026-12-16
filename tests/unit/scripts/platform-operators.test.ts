@@ -104,7 +104,7 @@ describe("operator script target (the release job's one address check)", () => {
   it.each([
     pooled.replace("verify-full", "require"),
     `${pooled}&sslmode=verify-full`,
-    pooled.split("&sslrootcert=")[0] as string,
+    pooled.slice(0, pooled.indexOf("&sslrootcert=")),
     pooled.replace(encodeURIComponent(ca), "system"),
     pooled.replace(encodeURIComponent(ca), encodeURIComponent(`${ca}.missing`)),
     `${pooled}&sslrootcert=system`,

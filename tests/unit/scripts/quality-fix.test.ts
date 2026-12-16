@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,11 +24,11 @@ import { runFix as fix } from "../../../tooling/quality/fix.mts";
 const directories: string[] = [];
 
 function createFixFixture() {
-  const directory = mkdtempSync(join(tmpdir(), "quality-fix-"));
+  const directory = mkdtempSync(path.join(tmpdir(), "quality-fix-"));
   directories.push(directory);
   symlinkSync(
-    join(root, "node_modules"),
-    join(directory, "node_modules"),
+    path.join(root, "node_modules"),
+    path.join(directory, "node_modules"),
     "junction",
   );
 
@@ -43,8 +43,8 @@ function createFixFixture() {
     ".gitignore",
     "package.json",
   ]) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    copyFileSync(join(root, file), join(directory, file));
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(directory, file));
   }
 
   execFileSync("git", ["init", "--quiet"], { cwd: directory });
@@ -55,7 +55,7 @@ function createFixFixture() {
 function runFix(cwd: string, args: string[], directory = cwd) {
   const result = spawnSync(
     process.execPath,
-    [join(directory, "tooling/quality/fix.mts"), ...args],
+    [path.join(directory, "tooling/quality/fix.mts"), ...args],
     {
       cwd,
       encoding: "utf-8",
@@ -109,8 +109,8 @@ describe("tooling/quality/fix.mts", () => {
     () => {
       const directory = createFixFixture();
       const relative = "packages/lib/src/fix-probe.ts";
-      const target = join(directory, relative);
-      mkdirSync(dirname(target), { recursive: true });
+      const target = path.join(directory, relative);
+      mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(
         target,
         "export const   probe = (x: number) => { let y = x + 1; return y; }\n",
@@ -126,7 +126,7 @@ describe("tooling/quality/fix.mts", () => {
       const recheck = spawnSync(
         process.execPath,
         [
-          join(directory, "tooling/quality/lint.mts"),
+          path.join(directory, "tooling/quality/lint.mts"),
           "--format",
           "json",
           relative,
@@ -147,8 +147,8 @@ describe("tooling/quality/fix.mts", () => {
   it("reports unfixable lint findings once and exits 1", { timeout }, () => {
     const directory = createFixFixture();
     const relative = "packages/lib/src/fix-unfixable.ts";
-    const target = join(directory, relative);
-    mkdirSync(dirname(target), { recursive: true });
+    const target = path.join(directory, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, "const unused = 1;\n\nexport const probe = 2;\n");
 
     const result = runFix(directory, [relative]);
@@ -162,9 +162,9 @@ describe("tooling/quality/fix.mts", () => {
     { timeout },
     () => {
       const directory = createFixFixture();
-      const workspace = join(directory, "apps/admin");
-      const target = join(workspace, "payload-types.ts");
-      const sibling = join(workspace, "sibling-probe.ts");
+      const workspace = path.join(directory, "apps/admin");
+      const target = path.join(workspace, "payload-types.ts");
+      const sibling = path.join(workspace, "sibling-probe.ts");
       const generated = "export   type   PayloadProbe = { id:string }\n";
       mkdirSync(workspace, { recursive: true });
       writeFileSync(target, generated);

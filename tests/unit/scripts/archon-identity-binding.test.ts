@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
+import { getEventListeners } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -453,12 +454,19 @@ describe("installed native Claude launcher", () => {
 
   it("inherits streaming stdio and forwards termination without swallowing child exit", async () => {
     const fixture = launchFixture();
-    const signals = new EventEmitter();
-    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const events = new EventTarget();
+
+    const signals = {
+      on: events.addEventListener.bind(events),
+      off: events.removeEventListener.bind(events),
+    };
+
+    const child = new ChildProcess();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
 
     const spawnImpl = vi.fn(() => {
       queueMicrotask(() => {
-        signals.emit("SIGTERM");
+        events.dispatchEvent(new Event("SIGTERM"));
         child.emit("close", 23, null);
       });
 
@@ -477,8 +485,8 @@ describe("installed native Claude launcher", () => {
         env: fixture.env,
       }),
     );
-    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
-    expect(signals.listenerCount("SIGTERM")).toBe(0);
+    expect(kill).toHaveBeenCalledWith("SIGTERM");
+    expect(getEventListeners(events, "SIGTERM")).toHaveLength(0);
   });
 });
 
@@ -645,11 +653,16 @@ function identityFixture() {
     ]),
   ]);
 
-  const run = vi.fn(async () => ({
-    code: 0,
-    stdout: JSON.stringify(auth),
-    stderr: "",
-  }));
+  const run = vi.fn(
+    async (
+      _command: string[],
+      _options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
+    ) => ({
+      code: 0,
+      stdout: JSON.stringify(auth),
+      stderr: "",
+    }),
+  );
 
   const readFile = (file: string) => {
     if (file.endsWith("/core-factory-release.json")) {
@@ -791,16 +804,17 @@ describe("native identity verification", () => {
     const binding = await fixture.verify();
     expect(binding).toMatchObject(config.nativeIdentity);
     expect(binding.profileDigest).toMatch(/^[a-f0-9]{64}$/);
-    expect(fixture.run).toHaveBeenCalledWith(
+    expect(fixture.run).toHaveBeenCalledOnce();
+    expect(fixture.run.mock.calls[0]).toMatchObject([
       [fixture.release.claudeBinary, "auth", "status", "--json"],
-      expect.objectContaining({
-        env: expect.objectContaining({
+      {
+        env: {
           HOME: "/home/admin",
           CLAUDE_CONFIG_DIR: "/home/admin/.claude",
-        }),
+        },
         timeoutMs: 30_000,
-      }),
-    );
+      },
+    ]);
     expect(JSON.stringify(binding)).not.toContain(fixture.auth.email);
     expect(JSON.stringify(binding)).not.toContain(fixture.auth.orgId);
   });

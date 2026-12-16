@@ -6,7 +6,6 @@ import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/w
 import type * as FileSystem from "node:fs";
 import type { Mock } from "vitest";
 import type * as Git from "../../../scripts/archon-factory/pack/.shared/git.mjs";
-import type * as Readiness from "../../../scripts/archon-factory/pack/.shared/readiness.mjs";
 
 function present<T>(value: T | null): T {
   if (value === null) {
@@ -39,17 +38,12 @@ const state = vi.hoisted(() => ({
   publish:
     vi.fn<(...args: unknown[]) => Promise<{ code: number; stderr: string }>>(),
   remoteHead: vi.fn<(...args: unknown[]) => Promise<string>>(),
-  decide: vi.fn<
-    (...args: unknown[]) => {
-      verdict: string;
-      reasons: string[];
-      integrate?: boolean;
-    }
-  >(),
+  behind: false,
   remove: vi.fn<(...args: unknown[]) => void>(),
   events: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publisher removes and recreates .husky/_ before pushing. Observe every removal so a refused storage probe cannot rewrite the candidate hooks.
 vi.mock("node:fs", async (original) => ({
   ...(await original<typeof FileSystem>()),
   lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => true }),
@@ -100,14 +94,6 @@ vi.mock(
     revParse: async () => "b".repeat(40),
     publishFromOutbox: (...args: unknown[]) => state.publish(...args),
     remoteHead: (...args: unknown[]) => state.remoteHead(...args),
-  }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/readiness.mjs",
-  async (original) => ({
-    ...(await original<typeof Readiness>()),
-    evaluateReadiness: (...args: unknown[]) => state.decide(...args),
   }),
 );
 
@@ -204,7 +190,7 @@ beforeEach(() => {
     return { code: 0, stderr: "" };
   });
   state.remoteHead.mockResolvedValue(HEAD);
-  state.decide.mockReturnValue({ verdict: "MERGE", reasons: [] });
+  state.behind = false;
 
   const value = createAssignment({
     issue: 12,
@@ -223,6 +209,25 @@ beforeEach(() => {
     head: HEAD,
     base: "b".repeat(40),
     branch: "factory/12-fixture",
+    acceptance: { revision: "storage-review" },
+    reviews: {
+      micaiah: {
+        candidate: HEAD,
+        decision: "CLEAR",
+        acceptance: "storage-review",
+      },
+      luke: {
+        candidate: HEAD,
+        decision: "CLEAR",
+        acceptance: "storage-review",
+      },
+    },
+    final: {
+      candidate: HEAD,
+      decision: "PASS",
+      taskStatus: "DONE",
+      acceptanceRevision: "storage-review",
+    },
     pr: { number: 99, head: HEAD },
   });
 
@@ -234,7 +239,8 @@ beforeEach(() => {
 
   const pr = {
     title: "Fixture",
-    head: { sha: HEAD },
+    state: "open",
+    head: { sha: HEAD, ref: "factory/12-fixture" },
     base: { ref: "develop" },
     merged: false,
     mergeable: true,
@@ -242,13 +248,27 @@ beforeEach(() => {
   };
 
   state.github = {
-    pull: vi.fn(async () => structuredClone(pr)),
+    pull: vi.fn(async () =>
+      structuredClone({
+        ...pr,
+        mergeable_state: state.behind ? "behind" : pr.mergeable_state,
+      }),
+    ),
     reviewThreads: vi.fn(async () => []),
     reviews: vi.fn(async () => []),
     issueComments: vi.fn(async () => []),
     checkRuns: vi.fn(async () => []),
     statuses: vi.fn(async () => ({ statuses: [] })),
-    branchProtection: vi.fn(async () => null),
+    branchProtection: vi.fn(async () =>
+      state.behind
+        ? {
+            required_status_checks: {
+              strict: true,
+              checks: [{ context: "CI" }],
+            },
+          }
+        : null,
+    ),
     branchRules: vi.fn(async () => []),
     merge: vi.fn(async () => {
       state.events.push("github-merge");
@@ -289,7 +309,17 @@ beforeEach(() => {
     git: { ok: vi.fn(), git: vi.fn() },
     ledger: { read: () => ({}), write: vi.fn() },
     archon: {
-      get: vi.fn(async () => ({ revision: 1, value: {} })),
+      get: vi.fn(async (name: string) => {
+        if (name === "core/factory") {
+          return { revision: 1, value: { mode: "run", mergeHold: false } };
+        }
+
+        if (name === "core/scope") {
+          return { revision: 1, value: { issues: [12], endState: "MERGED" } };
+        }
+
+        return { revision: 1, value: {} };
+      }),
       put: vi.fn(async () => ({ revision: 2 })),
     },
   };
@@ -397,11 +427,7 @@ describe("fresh storage on the actual publication caller", () => {
 
 describe("storage immediately before readiness writer effects", () => {
   it("blocks the base-writer command on an inode or persistence refusal", async () => {
-    state.decide.mockReturnValue({
-      verdict: "REPAIR",
-      integrate: true,
-      reasons: ["base behind"],
-    });
+    state.behind = true;
     state.guard.mockResolvedValue(refused("STORAGE_INODES_LOW"));
     await expect(readiness()).rejects.toBe(EXIT);
     expect(state.output).toMatchObject({ verdict: "BLOCKED" });
@@ -424,11 +450,7 @@ describe("storage immediately before readiness writer effects", () => {
   });
 
   it("awaits a fresh merge-operation probe immediately before the base writer", async () => {
-    state.decide.mockReturnValue({
-      verdict: "REPAIR",
-      integrate: true,
-      reasons: ["base behind"],
-    });
+    state.behind = true;
     state.run.mockRejectedValue(WRITER);
     let release: (value: ReturnType<typeof ready>) => void = () => {};
 
@@ -494,10 +516,16 @@ describe("storage immediately before readiness writer effects", () => {
   });
 
   it("does not bypass a changed readiness decision", async () => {
-    state.decide
-      .mockReturnValueOnce({ verdict: "MERGE", reasons: [] })
-      .mockReturnValue({ verdict: "WAIT", reasons: ["held"] });
+    present(state.github)
+      .branchProtection.mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        required_status_checks: { checks: [{ context: "CI" }] },
+      });
     await expect(readiness()).rejects.toBe(EXIT);
+    expect(state.output).toMatchObject({ verdict: "WAIT" });
+    expect(state.output?.reason).toContain(
+      "Re-check before merge: check CI missing",
+    );
     expect(state.guard).not.toHaveBeenCalled();
     expect(state.github?.merge).not.toHaveBeenCalled();
   });

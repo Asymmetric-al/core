@@ -253,8 +253,15 @@ describe("ReUI skill refresh staging", () => {
         const token = escaped
           ? JSON.stringify(`Unsafe${unsafe}value`).replaceAll(
               /[\u007F-\uFFFF]/g,
-              (character) =>
-                `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+              (character) => {
+                const point = character.codePointAt(0);
+
+                if (point === undefined) {
+                  throw new Error("Missing Unicode escape character");
+                }
+
+                return `\\u${point.toString(16).padStart(4, "0")}`;
+              },
             )
           : `"Unsafe${unsafe}value"`;
 

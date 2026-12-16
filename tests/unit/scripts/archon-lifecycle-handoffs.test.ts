@@ -267,20 +267,19 @@ describe("freeze hand-offs (boundary #6)", () => {
       status: settled.value.status,
       route: settled.value.route,
       head: settled.value.head,
-      last: settled.value.history.at(-1),
       fired: settled.fired,
     }).toEqual({
       outcome: "continue",
       status: "waiting",
       route: "review",
       head: CANDIDATE,
-      last: expect.objectContaining({
-        route: "repair",
-        outcome: "continue",
-        next: "review",
-        summary: `Node ${node} failed: ${node} crashed`,
-      }),
       fired: [{ route: "review", revision: 12 }],
+    });
+    expect(settled.value.history.at(-1)).toMatchObject({
+      route: "repair",
+      outcome: "continue",
+      next: "review",
+      summary: `Node ${node} failed: ${node} crashed`,
     });
   });
 

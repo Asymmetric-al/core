@@ -659,7 +659,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     ({ column, table, retired }) => {
       const expected = retired ? [table.name] : [];
 
-      const check = (
+      const scan = (
         statement: string,
         w: Wrapper,
         columns: typeof CATALOG | null,
@@ -673,12 +673,14 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             `${finding.kind}@${finding.line} ${finding.table}`,
         );
 
-        expect(found, `${w.label}: ${statement}`).toEqual(
-          expected.map(
+        return {
+          found,
+          context: `${w.label}: ${statement}`,
+          expectedLines: expected.map(
             (owner) =>
               `sql-column@${w.line + statement.split("\n").length - 1} ${owner}`,
           ),
-        );
+        };
       };
 
       it(`binds the physical write target independently of a CTE named ${table.name} for ${column}`, () => {
@@ -693,11 +695,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
               const update = `UPDATE ${table.name} d SET id = d.id ${source}`;
 
               for (const reader of READERS) {
-                check(
+                const { found, context, expectedLines } = scan(
                   `${prefix}, m AS (${update} RETURNING d.*) ${reader.text(table, column, w)}`,
                   w,
                   columns,
                 );
+
+                expect(found, context).toEqual(expectedLines);
               }
             }
 
@@ -707,11 +711,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
               `INSERT INTO ${table.name} AS d (id) VALUES (${w.p})`,
             ]) {
               for (const value of [column, `d.${column}`]) {
-                check(
+                const { found, context, expectedLines } = scan(
                   `${prefix} ${target} RETURNING ${value}${w.into};`,
                   w,
                   columns,
                 );
+
+                expect(found, context).toEqual(expectedLines);
               }
             }
           }
@@ -729,11 +735,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
               const body = `UPDATE public.parties pa SET display_name = pa.display_name FROM ${gap} ${table.qualified} src WHERE pa.id = src.id RETURNING src.*`;
 
               for (const reader of READERS) {
-                check(
+                const { found, context, expectedLines } = scan(
                   `WITH m AS (${body}) ${reader.text(table, column, w)}`,
                   w,
                   columns,
                 );
+
+                expect(found, context).toEqual(expectedLines);
               }
             }
           }
@@ -756,11 +764,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
                   `${local} ${operator} ${outer}`,
                   `${outer} ${operator} ${local}`,
                 ]) {
-                  check(
+                  const { found, context, expectedLines } = scan(
                     `SELECT 1${w.into} FROM ${table.qualified} d WHERE EXISTS (${query});`,
                     w,
                     columns,
                   );
+
+                  expect(found, context).toEqual(expectedLines);
                 }
               }
             }

@@ -113,7 +113,10 @@ describe("targeted shadcn review refresh", () => {
     (failure) => {
       if (failure === "transport") {
         assert.isDefined(input.responses[diffRequest]);
-        delete input.responses[diffRequest];
+
+        if (!Reflect.deleteProperty(input.responses, diffRequest)) {
+          throw new Error("Could not remove the fixture diff response");
+        }
       } else if (failure === "inventory") {
         const preview = input.responses["add dialog --dry-run"];
         assert.isDefined(preview);

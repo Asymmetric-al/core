@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
-import type * as FileSystem from "node:fs";
-import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { writeAdmissionFiles } from "./support/archon-admission-files";
+import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 
 type Storage = {
@@ -21,11 +23,30 @@ type Observation = {
 
 const state = vi.hoisted(() => ({
   config: {
-    root: "/factory",
-    archon: { home: "/native" },
-    repository: { slug: "Asymmetric-al/core" },
-    github: { executable: "gh" },
+    version: 1,
+    root: "",
+    archon: {
+      home: "/native",
+      executable: "/native/archon",
+      hostId: "selector",
+    },
+    repository: {
+      slug: "Asymmetric-al/core",
+      remote: "https://example.invalid/core.git",
+      targetBranch: "develop",
+      mergeMethod: "squash",
+    },
+    git: {
+      executable: "/usr/bin/git",
+      authorName: "Factory",
+      authorEmail: "factory@example.invalid",
+    },
+    github: { executable: "/usr/bin/gh", configDir: "/factory/gh" },
+    executor: { docker: "/usr/bin/docker", image: `sha256:${"d".repeat(64)}` },
+    owners: { conrad: { profile: "/native/conrad", githubLogin: "conrad" } },
+    defaultEndState: "PR_READY",
   },
+  scope: { v: 1, issues: [12], owner: "conrad", endState: "PR_READY" },
   input: {
     scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
     items: {
@@ -53,29 +74,8 @@ const state = vi.hoisted(() => ({
   put: vi.fn<(...args: unknown[]) => Promise<never>>(),
   fire: vi.fn<(...args: unknown[]) => void>(),
   identity: vi.fn<(...args: unknown[]) => Promise<{ profileDigest: string }>>(),
-  writes: [] as string[],
   events: [] as string[],
 }));
-
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof FileSystem>()),
-  readFileSync: () =>
-    JSON.stringify({
-      frontier: ["#12"],
-      scopeRevision: "b".repeat(64),
-      scopeDocumentRevision: 1,
-      input: state.input,
-    }),
-  writeFileSync: (_file: string, data: string) => state.writes.push(data),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/config.mjs",
-  async (original) => ({
-    ...(await original<typeof ConfigModule>()),
-    loadConfig: () => state.config,
-  }),
-);
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
@@ -95,18 +95,25 @@ vi.mock(
   async (original) => ({
     ...(await original<typeof ArchonModule>()),
     createArchon: () => ({
-      get: async (name: string) => ({
-        value: name === "core/issues/12" ? null : { owner: "conrad" },
-        revision: 1,
-      }),
+      get: async (name: string) => {
+        if (name === "core/issues/12") {
+          return { value: null, revision: 1 };
+        }
+
+        if (name === "core/factory") {
+          return { value: { v: 1, mode: "run", intake: "open" }, revision: 1 };
+        }
+
+        if (name === "core/scope") {
+          return { value: state.scope, revision: 1 };
+        }
+
+        throw new Error(`Unexpected selector document: ${name}`);
+      },
       put: (...args: unknown[]) => state.put(...args),
     }),
   }),
 );
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-}));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   githubToken: async () => "fixture-token",
@@ -122,24 +129,31 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
   fireRound: (...args: unknown[]) => state.fire(...args),
 }));
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-  () => ({
-    admissionCheck: () => ({ ok: true, endState: "PR_READY" }),
-  }),
-);
-
 const EXIT = new Error("admission stopped");
+
+let root: string;
+let admissionFile: string;
 
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  state.writes = [];
   state.events = [];
-  vi.stubEnv("WORKFLOW_ID", "select-12");
+  root = mkdtempSync(path.join(tmpdir(), "archon-admission-"));
+  state.config.root = root
+    .split(path.sep)
+    .join("/")
+    .replace(/^[A-Za-z]:/, "");
+  state.input.scope.revision = scopeDigest(state.scope);
+
+  const workflow = "select-12";
+  const files = writeAdmissionFiles(state.config, workflow, state.input);
+
+  admissionFile = files.admissionFile;
+  vi.stubEnv("CORE_FACTORY_CONFIG", files.configFile);
+  vi.stubEnv("WORKFLOW_ID", workflow);
   vi.stubEnv("ARTIFACTS_DIR", "/artifacts/select-12");
   state.observe.mockResolvedValue({
-    scopeRevision: "b".repeat(64),
+    scopeRevision: state.input.scope.revision,
     scopeDocumentRevision: 1,
     capacity: 1,
     input: structuredClone(state.input),
@@ -166,6 +180,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 
@@ -181,12 +196,9 @@ describe("storage at the actual selector assignment boundary", () => {
     await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
     expect(state.put).not.toHaveBeenCalled();
     expect(state.fire).not.toHaveBeenCalled();
-    expect(state.identity.mock.invocationCallOrder[0]).toBeLessThan(
-      state.observe.mock.invocationCallOrder[0],
-    );
-    expect(state.observe.mock.invocationCallOrder[0]).toBeLessThan(
-      state.guard.mock.invocationCallOrder[0],
-    );
+    expect(state.observe).toHaveBeenCalledOnce();
+    expect(state.identity).toHaveBeenCalledBefore(state.observe);
+    expect(state.observe).toHaveBeenCalledBefore(state.guard);
     expect(state.guard).toHaveBeenCalledWith({
       config: state.config,
       operation: "admission",
@@ -196,9 +208,7 @@ describe("storage at the actual selector assignment boundary", () => {
     release({ ok: true, code: "STORAGE_READY" });
     await expect(running).rejects.toBe(EXIT);
     expect(state.put).toHaveBeenCalledOnce();
-    expect(state.guard.mock.invocationCallOrder[0]).toBeLessThan(
-      state.put.mock.invocationCallOrder[0],
-    );
+    expect(state.guard).toHaveBeenCalledBefore(state.put);
     expect(state.events).toEqual(["identity", "put"]);
   });
 
@@ -218,19 +228,9 @@ describe("storage at the actual selector assignment boundary", () => {
     expect(state.put).not.toHaveBeenCalled();
     expect(state.fire).not.toHaveBeenCalled();
 
-    const records = state.writes.map((data) =>
-      z.json().parse(JSON.parse(data)),
-    );
+    const record: unknown = JSON.parse(readFileSync(admissionFile, "utf-8"));
 
-    const refusal = z.object({
-      admitted: z.literal(""),
-      code: z.literal(code),
-      storage: z.object({ code: z.literal(code) }),
-    });
-
-    expect(records.some((record) => refusal.safeParse(record).success)).toBe(
-      true,
-    );
+    expect(record).toMatchObject({ admitted: "", code, storage: { code } });
   });
 
   it("preserves the native identity refusal before any storage probe", async () => {

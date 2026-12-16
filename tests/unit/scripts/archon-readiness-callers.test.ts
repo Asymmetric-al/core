@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -10,7 +13,6 @@ import { publicationGate } from "../../../scripts/archon-factory/pack/deliver/sc
 import { repairRoute } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
 import { sealReview } from "../../../scripts/archon-factory/pack/deliver/scripts/review-logic.mjs";
 
-import type * as FileSystem from "node:fs";
 import type { Mock } from "vitest";
 import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 
@@ -28,7 +30,6 @@ const state = vi.hoisted(() => ({
   github: null as GitHub | null,
   dispose: null as Dispose | null,
   output: null as Output | null,
-  files: new Map<string, string>(),
 }));
 
 vi.mock(
@@ -76,35 +77,7 @@ vi.mock(
   }),
 );
 
-vi.mock("node:fs", async (original) => {
-  const actual = await original<typeof FileSystem>();
-
-  return {
-    ...actual,
-    readFileSync: (...args: ReadArgs) =>
-      state.files.has(String(args[0]))
-        ? state.files.get(String(args[0]))
-        : actual.readFileSync(...args),
-    writeFileSync: (...args: WriteArgs) => {
-      const [file, data] = args;
-
-      if (String(file).startsWith("/materials/")) {
-        state.files.set(
-          String(file),
-          ArrayBuffer.isView(data)
-            ? Buffer.from(
-                data.buffer,
-                data.byteOffset,
-                data.byteLength,
-              ).toString()
-            : data,
-        );
-      } else {
-        actual.writeFileSync(...args);
-      }
-    },
-  };
-});
+const materialDirs: string[] = [];
 
 const HEAD = "1".repeat(40);
 const BASE = "3".repeat(40);
@@ -112,10 +85,6 @@ const MERGE = "2".repeat(40);
 const BEFORE = "acceptance-before";
 const AFTER = "acceptance-corrected";
 const EXIT = new Error("script exited");
-
-type ReadArgs = Parameters<typeof FileSystem.readFileSync>;
-
-type WriteArgs = Parameters<typeof FileSystem.writeFileSync>;
 
 type MergeRequest = {
   head: string;
@@ -314,7 +283,8 @@ function reviews(revision: string) {
 beforeEach(() => {
   state.dispose = null;
   state.output = null;
-  state.files.clear();
+  const materials = mkdtempSync(path.join(tmpdir(), "archon-dispose-"));
+  materialDirs.push(materials);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw EXIT;
   });
@@ -438,7 +408,7 @@ beforeEach(() => {
       },
     },
     limits: { maxFeedbackRounds: 3 },
-    materials: () => "/materials/dispose",
+    materials: () => materials,
     now: () => "2026-11-12T10:00:00Z",
     git: {
       ok: vi.fn(() => {
@@ -467,6 +437,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+
+  for (const directory of materialDirs.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 async function runScript(script: "feedback-facts" | "readiness") {

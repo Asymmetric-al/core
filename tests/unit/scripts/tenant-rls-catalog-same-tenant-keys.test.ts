@@ -503,11 +503,12 @@ describe("the reviewed same-tenant key exceptions", () => {
       },
     );
 
+    expect(
+      listing.status === 0 || process.env.GITHUB_ACTIONS !== "true",
+      "CI must have origin/develop",
+    ).toBe(true);
+
     if (listing.status !== 0) {
-      expect(
-        process.env.GITHUB_ACTIONS,
-        "CI must have origin/develop",
-      ).not.toBe("true");
       ctx.skip("no origin/develop in this checkout");
 
       return;
@@ -515,21 +516,26 @@ describe("the reviewed same-tenant key exceptions", () => {
 
     const { entries } = readExceptions();
 
-    if (!listing.stdout.trim()) {
-      expect(entries, "initial reviewed list").toHaveLength(200);
+    const previous =
+      listing.stdout.trim() === ""
+        ? null
+        : exceptionsDocument.parse(
+            JSON.parse(
+              execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
+                encoding: "utf-8",
+              }),
+            ),
+          );
 
-      return;
-    }
+    const actual =
+      previous === null ? entries.length : additions(previous.entries, entries);
 
-    const previous = exceptionsDocument.parse(
-      JSON.parse(
-        execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
-          encoding: "utf-8",
-        }),
-      ),
-    );
-
-    expect(additions(previous.entries, entries)).toEqual([]);
+    expect(
+      actual,
+      previous === null
+        ? "initial reviewed list"
+        : "new or repurposed exceptions",
+    ).toEqual(previous === null ? 200 : []);
   });
 
   it("gives each exception a reviewed reason and lists it only once", () => {

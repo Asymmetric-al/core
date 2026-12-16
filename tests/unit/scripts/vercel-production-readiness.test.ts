@@ -996,10 +996,11 @@ describe("AL-2681 WP8c fix round R1: the production readiness check names both T
     ] as const) {
       const report = ready({ [key]: value });
       expect(report.ready).toBe(false);
+      const reason: unknown = expect.stringMatching(/testing/);
       expect(report.invalidEnv).toEqual([
         expect.objectContaining({
           key,
-          reason: expect.stringMatching(/testing/),
+          reason,
         }),
       ]);
       expect(JSON.stringify(report)).not.toContain(value);

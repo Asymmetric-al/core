@@ -21,7 +21,7 @@ const RESULT_MARKER = "vitest-run-files:";
 const args = JSON.parse(process.argv[2] ?? "[]");
 
 if (!Array.isArray(args)) {
-  throw new Error("expected a JSON array of arguments");
+  throw new TypeError("expected a JSON array of arguments");
 }
 
 const { filter, options } = parseCLI(["vitest", ...args]);

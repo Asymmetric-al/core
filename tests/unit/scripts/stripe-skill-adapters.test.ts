@@ -26,14 +26,10 @@ async function putRaw(from: string, to: string) {
       continue;
     }
 
-    if (entry.isDirectory()) {
-      await putRaw(path.join(from, entry.name), path.join(to, entry.name));
-    } else {
-      await cp(
-        path.join(from, entry.name),
-        path.join(to, entry.name.replace(/\.raw$/u, "")),
-      );
-    }
+    const origin = path.join(from, entry.name);
+    await (entry.isDirectory()
+      ? putRaw(origin, path.join(to, entry.name))
+      : cp(origin, path.join(to, entry.name.replace(/\.raw$/u, ""))));
   }
 }
 

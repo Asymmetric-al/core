@@ -14,9 +14,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import {
   checkPathCase,
@@ -36,40 +37,40 @@ let script: string;
 const run = (...args: string[]) => invoke(args, repo, script);
 
 const config = (source: string) =>
-  writeFileSync(join(repo, "oxlint.config.mts"), source);
+  writeFileSync(path.join(repo, "oxlint.config.mts"), source);
 
 const sample = (source: string) =>
-  writeFileSync(join(repo, "sample.js"), source);
+  writeFileSync(path.join(repo, "sample.js"), source);
 
 const git = (args: string[], input?: string) =>
   execFileSync("git", args, { cwd: repo, encoding: "utf-8", input });
 
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "quality-launcher-"));
+  repo = mkdtempSync(path.join(tmpdir(), "quality-launcher-"));
   git(["init", "--quiet"]);
-  writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
-  script = join(repo, "tooling/quality/lint.mts");
-  mkdirSync(join(repo, "tooling/quality"), { recursive: true });
+  writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+  script = path.join(repo, "tooling/quality/lint.mts");
+  mkdirSync(path.join(repo, "tooling/quality"), { recursive: true });
   copyFileSync(launcher, script);
-  const modules = join(repo, "node_modules");
-  mkdirSync(join(modules, ".bin"), { recursive: true });
+  const modules = path.join(repo, "node_modules");
+  mkdirSync(path.join(modules, ".bin"), { recursive: true });
   symlinkSync(
-    join(root, "node_modules/oxlint"),
-    join(modules, "oxlint"),
+    path.join(root, "node_modules/oxlint"),
+    path.join(modules, "oxlint"),
     "junction",
   );
 
   if (process.platform === "win32") {
     for (const file of ["oxlint.exe", "oxlint.bunx"]) {
       copyFileSync(
-        join(root, "node_modules/.bin", file),
-        join(modules, ".bin", file),
+        path.join(root, "node_modules/.bin", file),
+        path.join(modules, ".bin", file),
       );
     }
   } else {
     symlinkSync(
-      join(modules, "oxlint/bin/oxlint"),
-      join(modules, ".bin/oxlint"),
+      path.join(modules, "oxlint/bin/oxlint"),
+      path.join(modules, ".bin/oxlint"),
     );
   }
 
@@ -102,10 +103,10 @@ const jsonReport = (diagnostics: object[]) =>
   });
 
 function fakeOxlint(status: number, output: string) {
-  const module = join(repo, "node_modules/oxlint");
-  renameSync(module, join(repo, "node_modules/real-oxlint"));
-  mkdirSync(join(module, "bin"), { recursive: true });
-  const child = join(module, "bin/oxlint");
+  const module = path.join(repo, "node_modules/oxlint");
+  renameSync(module, path.join(repo, "node_modules/real-oxlint"));
+  mkdirSync(path.join(module, "bin"), { recursive: true });
+  const child = path.join(module, "bin/oxlint");
   writeFileSync(
     child,
     `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(output)});process.exitCode = ${status};\n`,
@@ -296,7 +297,7 @@ test.each([
   (_name, ci) => {
     vi.stubEnv("CI", ci);
     sample(`debugger;\nexport const value = "${"a".repeat(1600)}";\n`);
-    writeFileSync(join(repo, "other.js"), "debugger;\n");
+    writeFileSync(path.join(repo, "other.js"), "debugger;\n");
     const result = run("sample.js", "other.js");
     expect(result).toMatchObject({ status: 1 });
     expect(result.output).toContain("File is too long to fit on the screen");
@@ -309,7 +310,7 @@ test.each(["default", "json"])(
   { timeout },
   (format) => {
     sample("export const = 1;");
-    writeFileSync(join(repo, "other.js"), "debugger;");
+    writeFileSync(path.join(repo, "other.js"), "debugger;");
 
     const result = run(
       ...(format === "json" ? ["--format", "json"] : []),
@@ -339,7 +340,12 @@ test(
     sample("debugger;\n");
     const result = invoke(["--format", "json"], tmpdir(), script);
     expect(result.status, result.output).toBe(1);
-    expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
+
+    const report = z
+      .looseObject({ diagnostics: z.array(z.json()) })
+      .parse(JSON.parse(result.stdout));
+
+    expect(report.diagnostics).toContainEqual(
       expect.objectContaining({
         filename: "sample.js",
         code: "eslint(no-debugger)",
@@ -353,10 +359,10 @@ test("applies a safe fix only when --fix is requested", { timeout }, () => {
   const original = "export function test(value) { return { value: value }; }\n";
   sample(original);
   expect(run("sample.js").status).toBe(1);
-  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(original);
+  expect(readFileSync(path.join(repo, "sample.js"), "utf-8")).toBe(original);
   const result = run("--fix", "sample.js");
   expect(result.status, result.output).toBe(0);
-  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(
+  expect(readFileSync(path.join(repo, "sample.js"), "utf-8")).toBe(
     original.replace("value: value", "value"),
   );
 });
@@ -377,7 +383,7 @@ test.for(["default", "json"])(
   "returns 2 for a failed fix write (%s)",
   { timeout },
   (format, { skip }) => {
-    const file = join(repo, "sample.js");
+    const file = path.join(repo, "sample.js");
     config('export default { rules: { "object-shorthand": "error" } };');
     sample("export function test(value) { return { value: value }; }\n");
     chmodSync(file, 0o444);
@@ -442,8 +448,8 @@ test.each([
     }
 
     copyFileSync(
-      join(root, "tests/fixtures/quality/throwing-plugin.mjs"),
-      join(repo, "throw.mjs"),
+      path.join(root, "tests/fixtures/quality/throwing-plugin.mjs"),
+      path.join(repo, "throw.mjs"),
     );
     config(
       'export default { jsPlugins: ["./throw.mjs"], rules: { "fault/crash": "error" } };',
@@ -466,10 +472,10 @@ test("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   const statements = "debugger;\n".repeat(10_000);
 
   for (let index = 0; index < 24; index += 1) {
-    writeFileSync(join(repo, `large-${index}.js`), statements);
+    writeFileSync(path.join(repo, `large-${index}.js`), statements);
   }
 
-  const report = join(repo, "report.json");
+  const report = path.join(repo, "report.json");
   const output = openSync(report, "w");
 
   try {
@@ -493,7 +499,7 @@ test("classifies a JSON report larger than 64 MiB", { timeout }, () => {
 });
 
 test("returns 2 when Oxlint cannot start", { timeout }, () => {
-  unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
+  unlinkSync(path.join(repo, "node_modules/.bin", bin("oxlint")));
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toMatch(/oxlint/i);
@@ -507,7 +513,7 @@ test(
       ["--typed", "sample.js"],
       repo,
       script,
-      join(repo, "missing-backend"),
+      path.join(repo, "missing-backend"),
     );
 
     expect(result.status, result.output).toBe(2);
@@ -516,7 +522,7 @@ test(
 );
 
 test("refuses implicit root suppressions", { timeout }, () => {
-  writeFileSync(join(repo, "oxlint-suppressions.json"), "{}");
+  writeFileSync(path.join(repo, "oxlint-suppressions.json"), "{}");
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.stderr).toContain("oxlint-suppressions.json");
@@ -549,7 +555,7 @@ test(
   "refuses paths through a directory link outside the repository",
   { timeout },
   () => {
-    symlinkSync(tmpdir(), join(repo, "external"), "junction");
+    symlinkSync(tmpdir(), path.join(repo, "external"), "junction");
     const result = run("--fix", "external/would-create.js");
     expect(result.status, result.output).toBe(2);
     expect(result.stderr).toMatch(/outside/i);
@@ -564,11 +570,11 @@ test.each([
   "refuses an external directory link before starting a fix ($tracked, $paths)",
   { timeout },
   ({ tracked, paths }) => {
-    const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "quality-link-target-"));
 
     try {
-      mkdirSync(join(repo, "parent"));
-      symlinkSync(outside, join(repo, "parent/external"), "junction");
+      mkdirSync(path.join(repo, "parent"));
+      symlinkSync(outside, path.join(repo, "parent/external"), "junction");
 
       if (tracked) {
         const blob = git(["hash-object", "-w", "--stdin"], outside).trim();
@@ -580,7 +586,7 @@ test.each([
         ]);
       }
 
-      unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
+      unlinkSync(path.join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", ...paths);
       expect(result.status, result.output).toBe(2);
       expect(result.stderr).toMatch(/outside.*parent[/\\]external/i);
@@ -594,19 +600,19 @@ test(
   "refuses an external file link before starting a fix",
   { timeout },
   (context) => {
-    const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "quality-link-target-"));
 
     try {
       writeFileSync(
-        join(outside, "external.js"),
+        path.join(outside, "external.js"),
         "export const value = { value: value };\n",
       );
-      mkdirSync(join(repo, "selected"));
+      mkdirSync(path.join(repo, "selected"));
 
       try {
         symlinkSync(
-          join(outside, "external.js"),
-          join(repo, "selected/external.js"),
+          path.join(outside, "external.js"),
+          path.join(repo, "selected/external.js"),
           "file",
         );
       } catch (error) {
@@ -621,7 +627,7 @@ test(
         throw error;
       }
 
-      unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
+      unlinkSync(path.join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(2);
       expect(result.stderr).toMatch(/outside.*selected[/\\]external\.js/i);
@@ -635,7 +641,7 @@ test.for(["default", "json"])(
   "returns 2 when Oxlint cannot read a file (%s)",
   { timeout },
   (format, context) => {
-    const file = join(repo, "sample.js");
+    const file = path.join(repo, "sample.js");
     config('export default { rules: { "no-debugger": "error" } };');
     sample("debugger;\n");
     chmodSync(file, 0o000);
@@ -678,25 +684,25 @@ test(
   "refuses a tracked file replaced by an external link",
   { timeout },
   (context) => {
-    const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "quality-link-target-"));
 
     try {
       writeFileSync(
-        join(outside, "external.js"),
+        path.join(outside, "external.js"),
         "export const value = { value: value };\n",
       );
-      mkdirSync(join(repo, "selected"));
+      mkdirSync(path.join(repo, "selected"));
       writeFileSync(
-        join(repo, "selected/tracked.js"),
+        path.join(repo, "selected/tracked.js"),
         "export const kept = 1;\n",
       );
       git(["add", "selected/tracked.js"]);
-      unlinkSync(join(repo, "selected/tracked.js"));
+      unlinkSync(path.join(repo, "selected/tracked.js"));
 
       try {
         symlinkSync(
-          join(outside, "external.js"),
-          join(repo, "selected/tracked.js"),
+          path.join(outside, "external.js"),
+          path.join(repo, "selected/tracked.js"),
           "file",
         );
       } catch (error) {
@@ -711,7 +717,7 @@ test(
         throw error;
       }
 
-      unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
+      unlinkSync(path.join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(2);
       expect(result.stderr).toMatch(/outside.*selected[/\\]tracked\.js/i);
@@ -722,19 +728,18 @@ test(
 );
 
 test("refuses to fix through a supplied link path", { timeout }, () => {
-  const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "quality-link-target-"));
 
   try {
-    writeFileSync(
-      join(repo, ".gitignore"),
-      `node_modules/${String.fromCharCode(10)}hidden/${String.fromCharCode(
-        10,
-      )}`,
+    writeFileSync(path.join(repo, ".gitignore"), "node_modules/\nhidden/\n");
+    mkdirSync(path.join(repo, "hidden"));
+    symlinkSync(outside, path.join(repo, "hidden/external"), "junction");
+    symlinkSync(
+      path.join(repo, "hidden"),
+      path.join(repo, "selected"),
+      "junction",
     );
-    mkdirSync(join(repo, "hidden"));
-    symlinkSync(outside, join(repo, "hidden/external"), "junction");
-    symlinkSync(join(repo, "hidden"), join(repo, "selected"), "junction");
-    unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
+    unlinkSync(path.join(repo, "node_modules/.bin", bin("oxlint")));
     const result = run("--fix", "selected");
     expect(result.status, result.output).toBe(2);
     expect(result.stderr).toMatch(/through a link.*selected/i);
@@ -747,19 +752,23 @@ test(
   "fixes a selected directory without rejecting ignored or out-of-scope links",
   { timeout },
   () => {
-    const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "quality-link-target-"));
 
     try {
-      mkdirSync(join(repo, "selected"));
+      mkdirSync(path.join(repo, "selected"));
       writeFileSync(
-        join(repo, ".gitignore"),
+        path.join(repo, ".gitignore"),
         "node_modules/\nselected/ignored/\n",
       );
-      mkdirSync(join(repo, "selected/ignored"));
-      symlinkSync(outside, join(repo, "selected/ignored/link"), "junction");
-      symlinkSync(outside, join(repo, "unselected"), "junction");
+      mkdirSync(path.join(repo, "selected/ignored"));
+      symlinkSync(
+        outside,
+        path.join(repo, "selected/ignored/link"),
+        "junction",
+      );
+      symlinkSync(outside, path.join(repo, "unselected"), "junction");
       config('export default { rules: { "object-shorthand": "error" } };');
-      const file = join(repo, "selected/example.js");
+      const file = path.join(repo, "selected/example.js");
 
       const original =
         "export function test(value) { return { value: value }; }\n";
@@ -818,8 +827,8 @@ test(
   "wrong-case paths cannot bypass scoped rules for files or directories",
   { timeout },
   () => {
-    mkdirSync(join(repo, "App"));
-    writeFileSync(join(repo, "App", "Page.js"), "debugger;");
+    mkdirSync(path.join(repo, "App"));
+    writeFileSync(path.join(repo, "App", "Page.js"), "debugger;");
     config(
       'export default {categories:{correctness:"off"},overrides:[{files:["App/**/*.js"],rules:{"no-debugger":"error"}}]};',
     );
@@ -842,13 +851,13 @@ test(
   "ignores nested configs and fails on an explicit path that matches no file",
   { timeout },
   () => {
-    const nested = join(repo, "nested");
+    const nested = path.join(repo, "nested");
     mkdirSync(nested);
     writeFileSync(
-      join(nested, ".oxlintrc.json"),
+      path.join(nested, ".oxlintrc.json"),
       '{"rules":{"no-debugger":"off"}}',
     );
-    writeFileSync(join(nested, "sample.js"), "debugger;\n");
+    writeFileSync(path.join(nested, "sample.js"), "debugger;\n");
     const result = invoke(["sample.js"], nested, script);
     expect(result.status, result.output).toBe(1);
     expect(result.stdout).toContain("no-debugger");
@@ -868,8 +877,8 @@ test(
     config(
       'export default { ignorePatterns: ["node_modules/**", "ignored/**"], rules: { "no-debugger": "error" } };',
     );
-    mkdirSync(join(repo, "ignored"));
-    writeFileSync(join(repo, "ignored/sample.js"), "debugger;\n");
+    mkdirSync(path.join(repo, "ignored"));
+    writeFileSync(path.join(repo, "ignored/sample.js"), "debugger;\n");
 
     for (const target of ["ignored", "ignored/sample.js"]) {
       const result = run("--format", "json", target);

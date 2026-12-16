@@ -1,14 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as FileSystem from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+
+import { ProcessError } from "../../../scripts/archon-factory/pack/.shared/proc.mjs";
+import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
+
 import type {
   AdmissionGate,
   EligibilityInput,
   WorkItem,
 } from "../../../scripts/archon-factory/pack/.shared/eligibility";
-import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
-import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import type * as ChildProcesses from "node:child_process";
 
 type Ledger = {
   frontier: string[];
@@ -24,35 +36,116 @@ type Fresh = {
   input: EligibilityInput | null;
 };
 
+function factoryConfig(root: string) {
+  return {
+    version: 1,
+    root,
+    repository: {
+      slug: "Asymmetric-al/core",
+      targetBranch: "develop",
+      remote: "https://example.invalid/core.git",
+      mergeMethod: "merge",
+    },
+    archon: {
+      serviceHome: "/home/admin",
+      home: "/fixture/archon",
+      executable: "/fixture/bin/archon",
+      hostId: "fixture",
+      port: 3190,
+    },
+    git: {
+      executable: "/fixture/bin/git",
+      authorName: "Fixture",
+      authorEmail: "fixture@example.invalid",
+    },
+    github: { executable: "/fixture/bin/gh", configDir: "/profiles/gh" },
+    executor: {
+      docker: "/fixture/bin/docker",
+      image: `sha256:${"f".repeat(64)}`,
+    },
+    owners: {
+      conrad: { profile: "/home/admin/.claude", githubLogin: "conrad" },
+    },
+    defaultEndState: "PR_READY",
+  };
+}
+
+const scope = { v: 1, owner: "conrad", issues: [12], endState: "PR_READY" };
+const revision = scopeDigest(scope);
+
 const state = vi.hoisted(() => ({
-  ledger: null as Ledger | null,
-  config: {
-    root: "/factory",
-    repository: { slug: "Asymmetric-al/core" },
-    github: { executable: "gh" },
-    owners: { conrad: { profile: "/home/admin/.claude" } },
-  },
+  unexpected: new Array<string>(),
   observe: vi.fn<(...args: unknown[]) => Promise<Fresh>>(),
-  put: vi.fn(),
-  write: vi.fn<(...args: unknown[]) => void>(),
+  put: vi.fn<(args: string[], input: unknown) => void>(),
   verify: vi.fn<(...args: unknown[]) => Promise<{ profileDigest: string }>>(),
   storage:
     vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; code: string }>>(),
 }));
 
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof FileSystem>()),
-  readFileSync: () => JSON.stringify(state.ledger),
-  writeFileSync: (...args: unknown[]) => state.write(...args),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The admission script runs gh and an Archon state put on import. Capture the revision and payload without signing in or assigning real work.
+vi.mock("node:child_process", async (original) => {
+  const childProcesses = await original<typeof ChildProcesses>();
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/config.mjs",
-  async (original) => ({
-    ...(await original<typeof ConfigModule>()),
-    loadConfig: () => state.config,
-  }),
-);
+  return {
+    ...childProcesses,
+    spawn(executable: string, args: string[]) {
+      const child = Object.assign(new childProcesses.ChildProcess(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+
+      const command = [executable, ...args].join(" ");
+      let body = "";
+      child.stdin.setEncoding("utf-8");
+      child.stdin.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      child.stdin.once("finish", () => {
+        if (command === "/fixture/bin/gh auth token --hostname github.com") {
+          child.stdout.end("synthetic-fixture");
+        } else if (
+          command ===
+          "/fixture/bin/archon state put core/issues/12 --if-revision 1"
+        ) {
+          state.put(args, JSON.parse(body));
+          child.emit("close", 1, null);
+
+          return;
+        } else if (command === "/fixture/bin/archon state get core/scope") {
+          child.stdout.end(
+            JSON.stringify({ name: "core/scope", value: scope, revision: 1 }),
+          );
+        } else if (command === "/fixture/bin/archon state get core/factory") {
+          child.stdout.end(
+            JSON.stringify({
+              name: "core/factory",
+              value: { v: 1, mode: "run", intake: "open" },
+              revision: 1,
+            }),
+          );
+        } else if (command === "/fixture/bin/archon state get core/issues/12") {
+          child.stdout.end(
+            JSON.stringify({
+              name: "core/issues/12",
+              value: null,
+              revision: 1,
+            }),
+          );
+        } else {
+          state.unexpected.push(command);
+          child.emit("close", 2, null);
+
+          return;
+        }
+
+        child.emit("close", 0, null);
+      });
+
+      return child;
+    },
+  };
+});
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
@@ -64,38 +157,10 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (original) => ({
-    ...(await original<typeof ArchonModule>()),
-    createArchon: () => ({
-      get: async (name: string) => ({
-        value: name === "core/issues/12" ? null : { owner: "conrad" },
-        revision: 1,
-      }),
-      put: state.put,
-    }),
-  }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-}));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  githubToken: async () => "synthetic-fixture",
-  createGitHub: () => ({}),
-}));
-
-vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
   () => ({
     checkFactoryStorage: (...args: unknown[]) => state.storage(...args),
   }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-  () => ({ admissionCheck: () => ({ ok: true, endState: "PR_READY" }) }),
 );
 
 vi.mock(
@@ -104,6 +169,8 @@ vi.mock(
 );
 
 const stopped = new Error("final admission fixture stopped");
+let root: string;
+let runDir: string;
 let ledger: Ledger;
 let fresh: Fresh;
 let freshItems: EligibilityInput["items"];
@@ -113,6 +180,32 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.stubEnv("WORKFLOW_ID", "select-final-check");
+  state.unexpected.length = 0;
+  root = mkdtempSync(path.join(tmpdir(), "archon-admit-"));
+
+  const config = factoryConfig(
+    root
+      .split(path.sep)
+      .join("/")
+      .replace(/^[A-Za-z]:/, ""),
+  );
+
+  const configFile = path.join(root, "config.json");
+  writeFileSync(configFile, JSON.stringify(config));
+  vi.stubEnv("CORE_FACTORY_CONFIG", configFile);
+  vi.stubEnv("ARCHON_CLI_COMMAND", JSON.stringify([config.archon.executable]));
+  vi.stubGlobal("fetch", async () => {
+    state.unexpected.push("fetch");
+    throw new Error("Unexpected admission request");
+  });
+  runDir = path.join(root, "runs/select-final-check");
+  mkdirSync(runDir, { recursive: true });
+  const releaseDir = path.join(root, "control/.archon");
+  mkdirSync(releaseDir, { recursive: true });
+  writeFileSync(
+    path.join(releaseDir, "core-factory-release.json"),
+    JSON.stringify({ policyRevision: "c".repeat(64) }),
+  );
 
   const candidate: WorkItem = {
     id: "#12",
@@ -130,29 +223,27 @@ beforeEach(() => {
   };
 
   const input: EligibilityInput = {
-    scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
+    scope: { revision, approvedIssueIds: ["#12"] },
     items: { "#12": { status: "found", value: candidate } },
   };
 
   ledger = {
     frontier: ["#12"],
-    scopeRevision: "b".repeat(64),
+    scopeRevision: revision,
     scopeDocumentRevision: 1,
     input,
   };
   freshCandidate = structuredClone(candidate);
   freshItems = { "#12": { status: "found", value: freshCandidate } };
   fresh = {
-    scopeRevision: "b".repeat(64),
+    scopeRevision: revision,
     scopeDocumentRevision: 1,
     capacity: 1,
     input: { scope: structuredClone(input.scope), items: freshItems },
   };
-  state.ledger = ledger;
   state.observe.mockImplementation(async () => fresh);
   state.verify.mockResolvedValue({ profileDigest: "a".repeat(64) });
   state.storage.mockResolvedValue({ ok: true, code: "STORAGE_READY" });
-  state.put.mockRejectedValue(stopped);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
@@ -160,14 +251,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
-const run = async () =>
+async function run(failure = stopped) {
+  writeFileSync(path.join(runDir, "eligibility.json"), JSON.stringify(ledger));
   await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
-  ).rejects.toThrow(stopped);
+  ).rejects.toThrow(failure);
+  expect(state.unexpected).toEqual([]);
+}
 
 describe("final admission fresh observation barrier", () => {
   it.each<AdmissionGate>(["owner", "sharedArea", "resources", "hold"])(
@@ -176,10 +272,9 @@ describe("final admission fresh observation barrier", () => {
       freshCandidate.admission[gate] = "conflict";
       await run();
       expect(state.put).not.toHaveBeenCalled();
-      expect(state.write).toHaveBeenCalledWith(
-        expect.stringContaining("admission.json"),
-        expect.stringContaining("admission-changed"),
-      );
+      expect(
+        readFileSync(path.join(runDir, "admission.json"), "utf-8"),
+      ).toContain("admission-changed");
     },
   );
 
@@ -231,30 +326,26 @@ describe("final admission fresh observation barrier", () => {
     fresh.input = null;
     await run();
     expect(state.put).not.toHaveBeenCalled();
-    expect(state.write).toHaveBeenCalledWith(
-      expect.stringContaining("admission.json"),
-      expect.stringContaining("admission-observations-unavailable"),
-    );
+    expect(
+      readFileSync(path.join(runDir, "admission.json"), "utf-8"),
+    ).toContain("admission-observations-unavailable");
   });
 
   it("writes an unchanged eligible choice only after the awaited identity and fresh checks", async () => {
-    await run();
+    await run(
+      new ProcessError(
+        "state put core/issues/12 failed (1); reconcile before retry",
+        { code: 1, stderr: "" },
+      ),
+    );
     expect(state.observe).toHaveBeenCalledOnce();
-    expect(state.verify.mock.invocationCallOrder[0]).toBeLessThan(
-      state.observe.mock.invocationCallOrder[0],
-    );
-    expect(state.observe.mock.invocationCallOrder[0]).toBeLessThan(
-      state.put.mock.invocationCallOrder[0],
-    );
-    expect(state.storage.mock.invocationCallOrder[0]).toBeLessThan(
-      state.put.mock.invocationCallOrder[0],
-    );
-    expect(state.put).toHaveBeenCalledWith(
-      "core/issues/12",
-      expect.objectContaining({
-        assignment: expect.objectContaining({ profileDigest: "a".repeat(64) }),
-      }),
-      { ifRevision: 1 },
-    );
+    expect(state.verify).toHaveBeenCalledBefore(state.observe);
+    expect(state.observe).toHaveBeenCalledBefore(state.put);
+    expect(state.storage).toHaveBeenCalledBefore(state.put);
+    expect(state.put).toHaveBeenCalledOnce();
+    expect(state.put.mock.calls[0]).toMatchObject([
+      ["state", "put", "core/issues/12", "--if-revision", "1"],
+      { assignment: { profileDigest: "a".repeat(64) } },
+    ]);
   });
 });

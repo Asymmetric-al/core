@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, assert, expect, test } from "vitest";
+import { z } from "zod";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const roots: string[] = [];
@@ -58,10 +59,13 @@ function fixture(before: Files, after: Files) {
   }
 
   git("init", "-q");
-  write({
-    ...(existsSync(policy) ? { [policy]: readFileSync(policy) } : {}),
-    ...before,
-  });
+  const defaults: Files = {};
+
+  if (existsSync(policy)) {
+    defaults[policy] = readFileSync(policy);
+  }
+
+  write({ ...defaults, ...before });
   git("add", ".");
   git("commit", "--allow-empty", "-qm", "base");
   const base = git("rev-parse", "HEAD");
@@ -118,7 +122,11 @@ test("reads the protected terms from the trusted policy and checks removed prose
       fixture({ [file]: "A payment guide." }, { [file]: "An overview." }),
     )[0],
   ).toBe("HIGH");
-  const source = JSON.parse(readFileSync(policy, "utf-8"));
+
+  const source = z
+    .looseObject({ guardedTerms: z.array(z.string()) })
+    .parse(JSON.parse(readFileSync(policy, "utf-8")));
+
   source.guardedTerms.push("newly-protected");
   expect(
     classify(
@@ -251,46 +259,45 @@ function runReportStep(
 ) {
   const step = loadWorkflowDocument(
     ".github/workflows/shadscan.yml",
-  ).jobs!.report!.steps!.find((item) => item.id === "review-class")!;
+  ).jobs?.report?.steps?.find((item) => item.id === "review-class");
 
-  const result = spawnSync(
-    "bash",
-    ["-e", "-o", "pipefail", "-c", String(step.run)],
-    {
-      cwd: event.cwd,
-      encoding: "utf-8",
-      env: {
-        ...process.env,
-        BASE_REF: baseRef,
-        BASE_SHA: eventBase,
-        HEAD_SHA: event.head,
-        MERGE_SHA: event.merge,
-        RUNNER_TEMP: event.cwd,
-        GITHUB_STEP_SUMMARY: destination,
-        GIT_TRACE2_EVENT: path.join(event.cwd, "git-trace"),
-      },
+  assert.isDefined(step?.run);
+
+  const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step.run], {
+    cwd: event.cwd,
+    encoding: "utf-8",
+    env: {
+      ...process.env,
+      BASE_REF: baseRef,
+      BASE_SHA: eventBase,
+      HEAD_SHA: event.head,
+      MERGE_SHA: event.merge,
+      RUNNER_TEMP: event.cwd,
+      GITHUB_STEP_SUMMARY: destination,
+      GIT_TRACE2_EVENT: path.join(event.cwd, "git-trace"),
     },
-  );
+  });
 
   expect(result.status, result.stderr).toBe(0);
 
   return result.stdout.trim();
 }
 
-function expectReport(
+function reportSummary(
   event: MergeEvent,
   message: string,
   options?: Parameters<typeof runReportStep>[1],
 ) {
   const notice = runReportStep(event, options);
-  expect(notice).toBe(`::notice title=PR review class::${message}`);
   const summary = readFileSync(path.join(event.cwd, "summary"), "utf-8");
-  const [level, reason] = message.split(" — ");
-  expect(summary).toContain(`### Review class: ${level}`);
+  const [level, ...reasons] = message.split(" — ");
+  const expected = [`### Review class: ${level}`, ...reasons];
 
-  if (reason) {
-    expect(summary).toContain(reason);
+  for (const text of expected) {
+    expect(summary).toContain(text);
   }
+
+  return notice;
 }
 
 test.each(["stack", "production", ""])(
@@ -305,7 +312,10 @@ test.each(["stack", "production", ""])(
     );
 
     const event = checkoutForEvent(remote);
-    expectReport(event, "HIGH — the base is not develop", { baseRef });
+    const message = "HIGH — the base is not develop";
+    expect(reportSummary(event, message, { baseRef })).toBe(
+      `::notice title=PR review class::${message}`,
+    );
 
     for (const name of ["git-trace", "base-review-class.mjs", "loaded"]) {
       expect(existsSync(path.join(event.cwd, name))).toBe(false);
@@ -331,8 +341,8 @@ function revertedWorkflow() {
   return remote;
 }
 
-function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
-  expectReport(event, "HIGH", { eventBase });
+function workflowRevert(event: MergeEvent, eventBase: string) {
+  const notice = reportSummary(event, "HIGH", { eventBase });
 
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: event.cwd, encoding: "utf-8" }).trim();
@@ -344,6 +354,8 @@ function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
   expect(
     git("diff", "--name-only", event.develop, event.merge).split("\n"),
   ).toContain(workflow);
+
+  return notice;
 }
 
 test("finds a workflow revert after develop merges the intervening change", () => {
@@ -358,7 +370,9 @@ test("finds a workflow revert after develop merges the intervening change", () =
     remote.head,
   );
   const develop = remote.git("rev-parse", "HEAD");
-  expectWorkflowRevert(checkoutForEvent(remote, develop, head), remote.base);
+  expect(
+    workflowRevert(checkoutForEvent(remote, develop, head), remote.base),
+  ).toBe("::notice title=PR review class::HIGH");
 });
 
 test("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
@@ -383,10 +397,12 @@ test("finds a workflow revert across a 35-commit side and a short path back to t
     "Merge the long side into the PR",
     side,
   );
-  expectWorkflowRevert(
-    checkoutForEvent(remote, remote.head, remote.git("rev-parse", "HEAD")),
-    remote.head,
-  );
+  expect(
+    workflowRevert(
+      checkoutForEvent(remote, remote.head, remote.git("rev-parse", "HEAD")),
+      remote.head,
+    ),
+  ).toBe("::notice title=PR review class::HIGH");
 });
 
 test("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
@@ -397,7 +413,9 @@ test("fetches the test merge by hash and classifies a simple guide LIGHT", () =>
     ),
   );
 
-  expectReport(event, "LIGHT");
+  expect(reportSummary(event, "LIGHT")).toBe(
+    "::notice title=PR review class::LIGHT",
+  );
   expect(
     execFileSync("git", ["rev-parse", "FETCH_HEAD"], {
       cwd: event.cwd,
@@ -451,13 +469,14 @@ test.each(["absent", "one parent", "wrong second parent", "three parents"])(
       remote.git("update-ref", "refs/pull/1/merge", event.merge);
     }
 
-    expectReport(
-      event,
-      `HIGH — ${
-        kind === "absent"
-          ? "the test merge was not fetched"
-          : "the test merge is not of this head"
-      }`,
+    const message = `HIGH — ${
+      kind === "absent"
+        ? "the test merge was not fetched"
+        : "the test merge is not of this head"
+    }`;
+
+    expect(reportSummary(event, message)).toBe(
+      `::notice title=PR review class::${message}`,
     );
   },
 );
@@ -473,12 +492,18 @@ test.each([
 ])(
   "displays only the first parent's classifier result and tolerates summary failures (%#)",
   (source, expected) => {
-    const step = loadWorkflowDocument(".github/workflows/shadscan.yml").jobs!
-      .report!;
+    const report = loadWorkflowDocument(".github/workflows/shadscan.yml").jobs
+      ?.report;
 
-    expect(step.permissions).toEqual({ contents: "read" });
-    const ci = loadWorkflowDocument(".github/workflows/ci.yml").jobs!;
-    expect(ci["ci-gate"]!.needs).not.toContain("shadscan-report");
+    assert.isDefined(report);
+    expect(report.permissions).toEqual({ contents: "read" });
+
+    const gate = loadWorkflowDocument(".github/workflows/ci.yml").jobs?.[
+      "ci-gate"
+    ];
+
+    assert.isDefined(gate);
+    expect(gate.needs).not.toContain("shadscan-report");
 
     const event = checkoutForEvent(
       fixture(
@@ -487,7 +512,9 @@ test.each([
       ),
     );
 
-    expectReport(event, String(expected));
+    expect(reportSummary(event, expected)).toBe(
+      `::notice title=PR review class::${expected}`,
+    );
 
     for (const destination of ["", event.cwd]) {
       expect(runReportStep(event, { destination })).toContain(

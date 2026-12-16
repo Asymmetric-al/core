@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { isObject, isString } from "../helpers/workflow-values";
 import { listedPrograms } from "../../../scripts/verify/typescript-programs.mts";
 import {
   invoke,
@@ -167,8 +168,7 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
   const report: unknown = JSON.parse(stdout);
 
   if (
-    typeof report !== "object" ||
-    report === null ||
+    !isObject(report) ||
     !("diagnostics" in report) ||
     !Array.isArray(report.diagnostics)
   ) {
@@ -177,18 +177,17 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
 
   return report.diagnostics.map((item: unknown): Diagnostic => {
     if (
-      typeof item !== "object" ||
-      item === null ||
+      !isObject(item) ||
       !("code" in item) ||
       !("filename" in item) ||
-      typeof item.code !== "string" ||
-      typeof item.filename !== "string"
+      !isString(item.code) ||
+      !isString(item.filename)
     ) {
       throw new Error(`Unexpected diagnostic: ${JSON.stringify(item)}`);
     }
 
     const message =
-      "message" in item && typeof item.message === "string" ? item.message : "";
+      "message" in item && isString(item.message) ? item.message : "";
 
     return { code: item.code, filename: toRepoPath(item.filename), message };
   });
