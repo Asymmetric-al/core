@@ -62,7 +62,7 @@ const BASE_DEFINITIONS: Record<string, string> = {
   "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)":
     "0db160f8d121220b81c22fd99310f49e",
   "private.queue_receipt_resend(tenant_guard.command_context,uuid,uuid,uuid,text,text,jsonb)":
-    "239c5146a89f7297fccb7349236ac8a0",
+    "47414c6f93cbc5e2f5e0fff905032578",
   "tenant_guard.auto_post_staged_gift(uuid,uuid)":
     "c49ab7c72d35875774e6ed68d6f74c8d",
   "tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)":
