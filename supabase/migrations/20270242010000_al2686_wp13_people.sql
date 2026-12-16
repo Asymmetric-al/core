@@ -17,8 +17,10 @@
 --    archived person is refused with SQLSTATE 55000.
 -- 4. Replaces public.unreviewed_worker_security_levels so an archived worker
 --    leaves the unreviewed signal.
+-- 5. In tenant_guard.money_apply_payment_event, a retained email on an
+--    archived donor leaves the paid gift unassigned for staff review.
 --
--- Expand only: new functions and triggers, two raising stubs and one reader
+-- Expand only: new functions and triggers, two raising stubs, a reader and a payment command
 -- replaced in place with unchanged signatures, return shapes and grants. No
 -- table, column or grant is dropped, renamed or revoked from an existing
 -- caller. Reversal archives and never erases: rows stay, the Party gains
@@ -56,6 +58,10 @@
 --    AND (
 --          SELECT pg_catalog.strpos(p.prosrc, 'import_archived_at') FROM pg_catalog.pg_proc AS p
 --           WHERE p.oid = 'public.unreviewed_worker_security_levels()'::regprocedure
+--        ) > 0
+--    AND (
+--          SELECT pg_catalog.strpos(p.prosrc, 'archived_donor') FROM pg_catalog.pg_proc AS p
+--           WHERE p.oid = 'tenant_guard.money_apply_payment_event(uuid)'::regprocedure
 --        ) > 0;
 -- Check ends
 -- Expected: true.
@@ -69,6 +75,35 @@
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
+-- DO $guest$
+-- DECLARE
+--   v_definition TEXT := pg_catalog.pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure);
+--   v_before CONSTANT TEXT := $before$            v_via := 'another_login';
+--           ELSIF v_donor_id IS NOT NULL AND NOT EXISTS (
+--             SELECT 1
+--               FROM public.donors AS d
+--               JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+--              WHERE d.tenant_id = v_intake.tenant_id
+--                AND d.id = v_donor_id
+--                AND d.status IS DISTINCT FROM 'archived'
+--                AND p.import_archived_at IS NULL
+--                FOR SHARE OF p
+--           ) THEN
+--             v_donor_id := NULL;
+--             v_donor_name := NULL;
+--             v_via := 'archived_donor';
+--           ELSIF v_donor_id IS NOT NULL THEN
+--             v_via := 'email_match';$before$;
+--   v_after CONSTANT TEXT := $after$            v_via := 'another_login';
+--           ELSIF v_donor_id IS NOT NULL THEN
+--             v_via := 'email_match';$after$;
+-- BEGIN
+--   IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_before)) <> 2 THEN
+--     RAISE EXCEPTION 'Expected exactly one email match branch in tenant_guard.money_apply_payment_event';
+--   END IF;
+--   EXECUTE pg_catalog.replace(v_definition, v_before, v_after);
+-- END
+-- $guest$;
 -- DROP TRIGGER IF EXISTS import_person_touch_ministry_assignment_id ON public.donors;
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.funds;
 -- DROP TRIGGER IF EXISTS import_person_touch_ministry_assignment_id ON public.posts;
@@ -748,6 +783,39 @@ END;
 $$;
 
 ALTER FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) OWNER TO postgres;
+
+-- Keep the unique email candidate out of the new-donor branch. A share lock
+-- on the Party orders this decision with archive_import_person's FOR UPDATE.
+-- Preserve the rest of the payment command and its catalog attributes.
+DO $guest$
+DECLARE
+  v_definition TEXT := pg_catalog.pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure);
+  v_before CONSTANT TEXT := $before$            v_via := 'another_login';
+          ELSIF v_donor_id IS NOT NULL THEN
+            v_via := 'email_match';$before$;
+  v_after CONSTANT TEXT := $after$            v_via := 'another_login';
+          ELSIF v_donor_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1
+              FROM public.donors AS d
+              JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+             WHERE d.tenant_id = v_intake.tenant_id
+               AND d.id = v_donor_id
+               AND d.status IS DISTINCT FROM 'archived'
+               AND p.import_archived_at IS NULL
+               FOR SHARE OF p
+          ) THEN
+            v_donor_id := NULL;
+            v_donor_name := NULL;
+            v_via := 'archived_donor';
+          ELSIF v_donor_id IS NOT NULL THEN
+            v_via := 'email_match';$after$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_before)) <> 2 THEN
+    RAISE EXCEPTION 'Expected exactly one email match branch in tenant_guard.money_apply_payment_event';
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_before, v_after);
+END
+$guest$;
 
 CREATE OR REPLACE FUNCTION private.import_person_latch(
   p_tenant_id UUID,
