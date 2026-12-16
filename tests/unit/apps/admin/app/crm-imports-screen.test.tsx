@@ -307,6 +307,28 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByLabelText("Reason for importing")).toBeNull();
   });
 
+  it("counts an unchanged gift as processed without claiming it was written again", () => {
+    const repeated = { ...SUMMARY, created: 6, unchanged: 1 };
+
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "committed",
+            actual: repeated,
+            expected: repeated,
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Processed" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("row", { name: "Gifts 3 3" })).toBeTruthy();
+    expect(screen.queryByText("Written to Core")).toBeNull();
+  });
+
   it("retires the reversal form at its deadline without waiting for another batch read", () => {
     vi.useFakeTimers();
     const reverse = "Reason for reversing";

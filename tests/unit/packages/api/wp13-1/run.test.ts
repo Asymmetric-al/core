@@ -188,6 +188,31 @@ describe("import schedule", () => {
     expect(db.claim_import_chunk).toHaveBeenCalledOnce();
   });
 
+  it("keeps applying and reversing after yielding a late read with time to write", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(9000);
+
+        return claim;
+      })
+      .mockResolvedValueOnce({ ...claim, phase: "apply", object_key: null })
+      .mockResolvedValueOnce({ ...claim, phase: "reverse", object_key: null });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(store.read).not.toHaveBeenCalled();
+    expect(db.stage_import_chunk).toHaveBeenCalledOnce();
+    expect(db.apply_import_chunk).toHaveBeenCalledOnce();
+    expect(db.reverse_import_chunk).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
+    ).toEqual(["validate", "apply", "reverse", "apply", "reverse"]);
+  });
+
   it.each([11_000, 20_001])(
     "yields a validation claim returned after %i ms without reading or recording progress",
     async (elapsed) => {
