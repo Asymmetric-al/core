@@ -30,6 +30,12 @@ type Request = {
   idempotencyKey?: string;
 };
 
+function requestTimeout(input: Request) {
+  return Math.floor(
+    Math.min(input.timeoutMs, input.remainingMs?.() ?? input.timeoutMs),
+  );
+}
+
 const unverified = {
   result: "refused",
   errorCode: "setup_unverified",
@@ -130,9 +136,7 @@ export function createStripeRecurringAdapter({
   ) {
     const stripeAccount = accountId.parse(input.account);
 
-    const timeout = Math.floor(
-      Math.min(input.timeoutMs, input.remainingMs?.() ?? input.timeoutMs),
-    );
+    const timeout = requestTimeout(input);
 
     check(Number.isSafeInteger(timeout) && timeout > 0);
 
@@ -337,12 +341,24 @@ export function createStripeRecurringAdapter({
 
       const pm = paymentMethodId.parse(method.id);
 
-      const sub = await call(input, (s, o) =>
-        s.subscriptions.update(
-          id,
-          { default_payment_method: pm, proration_behavior: "none" },
-          o,
-        ),
+      const timeoutMs = requestTimeout(input);
+
+      if (timeoutMs < 1) {
+        return { result: "not_performed", errorCode: "lease_budget_spent" };
+      }
+
+      const sub = await call(
+        {
+          account: input.account,
+          idempotencyKey: input.idempotencyKey,
+          timeoutMs,
+        },
+        (s, o) =>
+          s.subscriptions.update(
+            id,
+            { default_payment_method: pm, proration_behavior: "none" },
+            o,
+          ),
       );
 
       check(sub.id === id && sub.default_payment_method === pm);
