@@ -203,10 +203,13 @@ async function watchFocusLoss(page: Page) {
     const readAriaLabel = (element: Element) =>
       element.getAttribute("aria-label");
 
-    const describeNode = (node: EventTarget | null) =>
-      node instanceof Element
-        ? `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`
-        : String(node);
+    const describeNode = (node: EventTarget | null) => {
+      if (!(node instanceof Element)) {
+        return node === null ? "null" : Object.prototype.toString.call(node);
+      }
+
+      return `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`;
+    };
 
     document.addEventListener(
       "focusout",
