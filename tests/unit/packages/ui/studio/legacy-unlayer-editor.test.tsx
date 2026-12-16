@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { getEmailStudioConfig } from "@asym/config/email-studio";
 import {
   act,
   cleanup,
@@ -13,7 +14,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LegacyUnlayerEmailEditor } from "../../../../../packages/ui/components/studio/legacy/UnlayerEmailEditor";
 
-import type { LegacyUnlayerEditorHandle } from "../../../../../packages/ui/components/studio/legacy/UnlayerEmailEditor";
+import type { EmailJsonObject } from "../../../../../packages/email/types";
+import type {
+  LegacyUnlayerEditorHandle,
+  LegacyUnlayerEmailEditorProps,
+} from "../../../../../packages/ui/components/studio/legacy/UnlayerEmailEditor";
+
+interface CapturedOptions {
+  displayMode: string;
+  features: {
+    stockImages?: boolean | { enabled: boolean; safeSearch: boolean };
+  };
+}
+
+type OnSave = NonNullable<LegacyUnlayerEmailEditorProps["onSave"]>;
+
+type OnExport = NonNullable<LegacyUnlayerEmailEditorProps["onExport"]>;
 
 const state = vi.hoisted(() => ({
   deferReady: false,
@@ -23,6 +39,9 @@ const state = vi.hoisted(() => ({
     body: { rows: [{ id: "legacy-row" }], values: {} },
   },
   loadDesign: vi.fn(),
+  readDesign: vi.fn<() => { body: unknown }>(),
+  htmlExtras: vi.fn<() => EmailJsonObject>(),
+  options: vi.fn<(options: CapturedOptions) => void>(),
   exportHtml: vi.fn(),
   saveDesign: vi.fn(),
   addEventListener: vi.fn(),
@@ -37,13 +56,27 @@ vi.mock("next/dynamic", async () => {
 
   const api = {
     loadDesign: state.loadDesign,
-    saveDesign: (callback: (design: unknown) => void) => {
+    saveDesign: (onDesign: (design: unknown) => void) => {
       state.saveDesign();
-      callback(state.design);
+      queueMicrotask(() => onDesign(state.readDesign()));
     },
-    exportHtml: (callback: (result: unknown) => void, options: unknown) => {
+    exportHtml: (onExport: (result: unknown) => void, options: unknown) => {
       state.exportHtml(options);
-      callback({ design: state.design, html: "<p>Legacy template</p>" });
+      queueMicrotask(() =>
+        onExport({
+          design: state.readDesign(),
+          html: "<p>Legacy template</p>",
+          ...state.htmlExtras(),
+        }),
+      );
+    },
+    exportPdf: (onPdf: (result: unknown) => void) => {
+      queueMicrotask(() =>
+        onPdf({
+          design: state.readDesign(),
+          url: "https://cdn.example/out.pdf",
+        }),
+      );
     },
     addEventListener: (type: string, callback: typeof state.listener) => {
       state.addEventListener(type);
@@ -58,6 +91,7 @@ vi.mock("next/dynamic", async () => {
   const Embed = React.forwardRef(function Embed(
     props: {
       editorId: string;
+      options: CapturedOptions;
       onLoad: () => void;
       onReady: (editor: typeof api) => void;
     },
@@ -77,7 +111,8 @@ vi.mock("next/dynamic", async () => {
 
     React.useLayoutEffect(() => {
       state.editorId = props.editorId;
-    }, [props.editorId]);
+      state.options(props.options);
+    }, [props.editorId, props.options]);
 
     React.useEffect(() => {
       onMount();
@@ -91,6 +126,8 @@ vi.mock("next/dynamic", async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.readDesign.mockReturnValue(state.design);
+  state.htmlExtras.mockReturnValue({});
   state.deferReady = false;
   state.listener = undefined;
 });
@@ -98,6 +135,159 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("legacy Unlayer adapter", () => {
+  it.each([
+    {
+      name: "legacy PDF without body values",
+      design: {
+        body: {
+          rows: [
+            {
+              columns: [
+                {
+                  contents: [
+                    { type: "text", values: { text: "Spring report" } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      name: "complete design with root, body and nested metadata",
+      design: {
+        schemaVersion: 16,
+        counters: { u_row: 1 },
+        extensions: { settings: [false, null, { revision: 0 }] },
+        body: {
+          id: "body-1",
+          rows: [
+            { id: "row-1", columns: [{ contents: [], metadata: ["custom"] }] },
+          ],
+          headers: [],
+          footers: [],
+          metadata: { print: { layout: "A4", margins: [0, 12] } },
+          values: { backgroundColor: "#ffffff", custom: [{ label: null }] },
+        },
+      },
+    },
+  ])("round-trips a $name through all exports and save", async ({ design }) => {
+    const ref = createRef<LegacyUnlayerEditorHandle>();
+    const onSave = vi.fn<OnSave>();
+    const onExport = vi.fn<OnExport>();
+    state.readDesign.mockReturnValue(structuredClone(design));
+    render(
+      <LegacyUnlayerEmailEditor
+        mode="document"
+        initialDesign={design}
+        ref={ref}
+        onExport={onExport}
+        onSave={onSave}
+      />,
+    );
+    await waitFor(() =>
+      expect(state.loadDesign).toHaveBeenCalledExactlyOnceWith(design),
+    );
+
+    const result = { design, html: "<p>Legacy template</p>" };
+    await expect(ref.current?.exportHtml()).resolves.toStrictEqual(result);
+    expect(onExport).toHaveBeenCalledExactlyOnceWith(result);
+    await expect(ref.current?.exportPdf()).resolves.toStrictEqual({
+      design,
+      url: "https://cdn.example/out.pdf",
+    });
+    await expect(ref.current?.exportDesign()).resolves.toStrictEqual(design);
+    await expect(ref.current?.saveDesign()).resolves.toStrictEqual(design);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(result);
+  });
+
+  it("preserves the provider's HTML metadata, chunks, font entries and editor options", async () => {
+    const ref = createRef<LegacyUnlayerEditorHandle>();
+
+    const design = {
+      body: {
+        rows: [],
+        values: { backgroundColor: "#ffffff", ignoredFn: () => "skip" },
+      },
+    };
+
+    const extras = {
+      amp: { enabled: false },
+      chunks: {
+        body: "<p>Body</p>",
+        css: ".a{}",
+        js: "console.log(1)",
+        tags: ["p"],
+        fonts: [
+          "https://fonts.example/a.css",
+          { url: "https://fonts.example/b.css" },
+          { value: "Inter, sans-serif", weights: [400, 700] },
+        ],
+      },
+    };
+
+    state.readDesign.mockReturnValue(design);
+    state.htmlExtras.mockReturnValue(structuredClone(extras));
+    render(<LegacyUnlayerEmailEditor ref={ref} />);
+    await waitFor(() => expect(state.loadDesign).toHaveBeenCalledOnce());
+    const exported = await ref.current?.exportHtml();
+    expect(exported).toStrictEqual({
+      design,
+      html: "<p>Legacy template</p>",
+      ...extras,
+    });
+    expect(JSON.stringify(exported?.design)).toBe(
+      '{"body":{"rows":[],"values":{"backgroundColor":"#ffffff"}}}',
+    );
+    await expect(ref.current?.exportPdf()).resolves.toStrictEqual({
+      design,
+      url: "https://cdn.example/out.pdf",
+    });
+    const options = state.options.mock.lastCall?.[0];
+    expect(options?.displayMode).toBe("email");
+    const configured = getEmailStudioConfig().features.stockImages;
+    expect(options?.features.stockImages).toStrictEqual({
+      enabled: configured,
+      safeSearch: true,
+    });
+  });
+
+  it.each(["exportHtml", "exportPdf", "exportDesign", "saveDesign"] as const)(
+    "rejects %s when a delayed provider result cannot be converted",
+    async (method) => {
+      const ref = createRef<LegacyUnlayerEditorHandle>();
+      const onSave = vi.fn<OnSave>();
+      const onExport = vi.fn<OnExport>();
+      state.readDesign.mockReturnValue({ body: null });
+      render(
+        <LegacyUnlayerEmailEditor
+          ref={ref}
+          onExport={onExport}
+          onSave={onSave}
+        />,
+      );
+      await waitFor(() => expect(state.loadDesign).toHaveBeenCalledOnce());
+      await expect(ref.current?.[method]()).rejects.toThrow(
+        "Invalid Unlayer design body",
+      );
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onExport).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects invalid body values instead of dropping them from a saved design", async () => {
+    const ref = createRef<LegacyUnlayerEditorHandle>();
+    const onSave = vi.fn<OnSave>();
+    state.readDesign.mockReturnValue({ body: { rows: [], values: "broken" } });
+    render(<LegacyUnlayerEmailEditor ref={ref} onSave={onSave} />);
+    await waitFor(() => expect(state.loadDesign).toHaveBeenCalledOnce());
+    await expect(ref.current?.saveDesign()).rejects.toThrow(
+      "Invalid Unlayer design values",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("loads a stored design on readiness and preserves the requested editor id", async () => {
     const onReady = vi.fn();
     const onLoad = vi.fn();
@@ -114,6 +304,44 @@ describe("legacy Unlayer adapter", () => {
     expect(onLoad).toHaveBeenCalledOnce();
     expect(state.loadDesign).toHaveBeenCalledWith(state.design);
     expect(state.editorId).toBe("legacy-stored-editor");
+  });
+
+  it("loads the queued design before the initial one and passes later designs through intact", () => {
+    vi.useFakeTimers();
+
+    try {
+      state.deferReady = true;
+      const ref = createRef<LegacyUnlayerEditorHandle>();
+
+      const queued = {
+        revision: 0,
+        body: {
+          rows: [{ columns: [{ contents: [{ type: "custom", data: null }] }] }],
+          print: { margins: [0, 12] },
+        },
+      };
+
+      const later = {
+        body: { rows: [], values: { hidden: false, color: null } },
+        metadata: { region: "south" },
+      };
+
+      render(
+        <LegacyUnlayerEmailEditor ref={ref} initialDesign={state.design} />,
+      );
+      ref.current?.loadDesign(queued);
+      expect(state.loadDesign).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      state.deferReady = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
+      expect(state.loadDesign.mock.calls).toStrictEqual([[queued]]);
+      ref.current?.loadDesign(later);
+      expect(state.loadDesign.mock.calls).toStrictEqual([[queued], [later]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("exports and saves the same legacy design through the neutral handle", async () => {

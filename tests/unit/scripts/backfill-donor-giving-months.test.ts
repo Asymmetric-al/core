@@ -1,8 +1,8 @@
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { processSignals } from "./support/process-signals";
 import {
   DEFAULTS,
   TENANTS_STATEMENT,
@@ -96,7 +96,7 @@ function fakeDatabase(
 async function months(
   argv: string[],
   db: ReturnType<typeof fakeDatabase>,
-  signals = new EventEmitter(),
+  signals = processSignals(),
 ) {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -379,8 +379,8 @@ describe("backfill months loop on a fake database", () => {
   });
 
   it("stops between batches on SIGINT or SIGTERM: no new call, no check, never coverage: complete, and a resume line whose cursor --after-bucket takes", async () => {
-    for (const signal of ["SIGINT", "SIGTERM"]) {
-      const signals = new EventEmitter();
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      const signals = processSignals();
 
       const db = fakeDatabase({
         batches: {
@@ -421,7 +421,7 @@ describe("backfill months loop on a fake database", () => {
   });
 
   it("stops during the end check without printing coverage: complete and gives the months line to check again", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -486,7 +486,7 @@ describe("backfill months loop on a fake database", () => {
   });
 
   it("never prints coverage: complete when a stop arrives during the last organization's check of a --months --all-tenants run, exits 1 and gives the months line to check again", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -526,7 +526,7 @@ describe("backfill months loop on a fake database", () => {
         },
         log: (l: string) => lines.push(l),
         error: (l: string) => lines.push(l),
-        signals: new EventEmitter(),
+        signals: processSignals(),
       },
     );
 

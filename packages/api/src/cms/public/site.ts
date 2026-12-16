@@ -50,7 +50,7 @@ const organizationWebsiteHostRowSchema = z.object({
   host: z.string(),
 });
 
-const menuItem = z.object({ label: z.string(), href: z.unknown() });
+const menuItem = z.object({ label: z.string(), href: z.string() });
 
 const menuBody = z.object({ items: z.array(z.unknown()) });
 

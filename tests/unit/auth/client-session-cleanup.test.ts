@@ -536,15 +536,17 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
 
-    const { RetainedDraftProvider, useRetainedDraft } =
+    const { createDraftResource, RetainedDraftProvider, useRetainedDraft } =
       await import("../../../packages/ui/hooks/retained-draft");
 
     const mod = await import("@asym/auth/client-session");
 
+    const checkoutNote = createDraftResource<{ note: string }>("checkout-note");
+
     let currentDraft!: ReturnType<typeof useRetainedDraft<{ note: string }>>;
 
     function DraftProbe() {
-      currentDraft = useRetainedDraft<{ note: string }>("checkout-note");
+      currentDraft = useRetainedDraft(checkoutNote);
 
       return React.createElement(
         "div",

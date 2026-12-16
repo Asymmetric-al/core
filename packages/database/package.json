@@ -72,6 +72,10 @@
       "types": "./media-address.ts",
       "default": "./media-address.ts"
     },
+    "./missionary-tasks": {
+      "types": "./missionary-tasks.ts",
+      "default": "./missionary-tasks.ts"
+    },
     "./worker-record-state": {
       "types": "./worker-record-state.ts",
       "default": "./worker-record-state.ts"
