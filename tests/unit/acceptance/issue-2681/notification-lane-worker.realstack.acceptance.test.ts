@@ -34,7 +34,7 @@ import {
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { readInteger, readRow } from "./postgres-result";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 const ENDED = {
   createdIn: -3 * 86_400,
@@ -83,6 +83,14 @@ describe.skipIf(!ADMIN_URL)(
       return claimed;
     };
 
+    function notificationIds(value: unknown) {
+      if (!Array.isArray(value)) {
+        throw new TypeError("Expected notification records");
+      }
+
+      return value.map((record: unknown) => readRowId(record));
+    }
+
     const listedDue = async (mine: string[]) => {
       const { data, error } = await supabaseAdmin().rpc(
         "due_eve_notification_records",
@@ -90,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(error).toBeNull();
-      const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+      const ids = notificationIds(data);
 
       return mine.filter((id) => ids.includes(id));
     };
@@ -371,7 +379,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         expect(result).not.toBe("waited");
-        const run = result as Exclude<typeof result, "waited">;
+
+        if (result === "waited") {
+          throw new Error("Notification claim waited");
+        }
+
+        const run = result;
         expect(run.records.map((record) => record.id)).toEqual([free]);
         expect(run.failed).toEqual([]);
         expect(run.skipped).toBe(1);
@@ -655,13 +668,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(result).not.toBe("waited");
         await holder.query("COMMIT");
 
-        const run = result as Exclude<typeof result, "waited">;
+        if (result === "waited") {
+          throw new Error("Notification claim waited");
+        }
+
+        const run = result;
         expect(run.records.map((record) => record.id)).toEqual([kept]);
         expect(run.failed).toEqual([]);
         expect(run.skipped).toBe(1);
         await expect(laneRow(db, kept)).resolves.toMatchObject({
           status: "sending",
-          lease_token: run.records[0]!.leaseToken,
+          lease_token: readRow(run.records[0]).leaseToken,
         });
         await expect(laneRow(db, gone)).resolves.toBeUndefined();
       } finally {
@@ -695,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+        const ids = notificationIds(data);
         expect(ids).toHaveLength(100);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
@@ -733,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+        const ids = notificationIds(data);
         expect(ids).toHaveLength(2000);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
@@ -851,7 +868,7 @@ describe.skipIf(!ADMIN_URL)(
           { p_limit: 2000 },
         );
 
-        expect((data as { id: string }[]).map((a) => a.id)).toContain(id);
+        expect(notificationIds(data)).toContain(id);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
@@ -1044,7 +1061,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT target_id FROM public.eve_retention_lifecycle_events WHERE action = 'records.expired' AND tenant_id = $1 ORDER BY target_id",
             [w.tenant],
           )
-        ).rows.map((row) => row.target_id);
+        ).rows.map((row) => readRow(row).target_id);
 
         expect(lifecycle).toEqual([...gone].sort());
       } finally {

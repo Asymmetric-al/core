@@ -13,6 +13,7 @@ import {
 } from "./eve-human-commands-harness";
 import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
+import { readRows } from "./postgres-result";
 
 type Outcome = { ok: boolean; code?: string; message?: string };
 
@@ -127,12 +128,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const emailEnabled = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
-          [tenant],
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
+            [tenant],
+          )
+        ).rows,
+      );
 
     it("refuses a command whose operator's demotion commits while the command opens, and the command writes nothing", async () => {
       const { tenant, who, ctx } = await committedOperator();

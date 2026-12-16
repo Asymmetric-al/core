@@ -30,7 +30,13 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Side } from "./wp8a-rest2a-harness";
-import { readRowId, readStagedGift } from "./postgres-result";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
@@ -125,17 +131,19 @@ describe.skipIf(!ADMIN_URL)(
     async function rowsOf(tenants: string[], q = db) {
       await role(q, null);
 
-      return (
-        await q.query(
-          `SELECT ${FIGURES} FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])
+      return readRows(
+        (
+          await q.query(
+            `SELECT ${FIGURES} FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])
             ORDER BY tenant_id, donor_id, currency`,
-          [tenants],
-        )
-      ).rows;
+            [tenants],
+          )
+        ).rows,
+      );
     }
 
-    async function rowsOfDonor(tenant: string, donor: string) {
-      return (await rowsOf([tenant])).filter((r) => r.donor_id === donor);
+    async function rowsOfDonor(tenant: string, donorId: string) {
+      return (await rowsOf([tenant])).filter((r) => r.donor_id === donorId);
     }
 
     async function donor(side: Pick<Side, "tenant">, id = randomUUID()) {
@@ -230,26 +238,32 @@ describe.skipIf(!ADMIN_URL)(
       let after: string | null = null;
 
       do {
-        after = (
-          await q.query(
-            "SELECT private.rebuild_donor_giving($1, $2, 200)::text AS last",
-            [tenant, after],
-          )
-        ).rows[0].last as string | null;
+        const cursor: unknown = readRow(
+          (
+            await q.query(
+              "SELECT private.rebuild_donor_giving($1, $2, 200)::text AS last",
+              [tenant, after],
+            )
+          ).rows[0],
+        ).last;
+
+        after = cursor === null ? null : readText(cursor);
       } while (after !== null);
     }
 
     async function coverage(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT complete, expected_keys::int, stored_keys::int, missing_keys::int, extra_keys::int,
+      return readRows(
+        (
+          await db.query(
+            `SELECT complete, expected_keys::int, stored_keys::int, missing_keys::int, extra_keys::int,
                   unready_keys::int, mismatched_keys::int
              FROM private.check_donor_giving_coverage($1)`,
-          [tenant],
-        )
-      ).rows[0];
+            [tenant],
+          )
+        ).rows,
+      )[0];
     }
 
     async function committedFixture() {
@@ -389,23 +403,23 @@ describe.skipIf(!ADMIN_URL)(
       const { tx, partner, attempt: as, caller } = addPartnerHarness(db);
 
       await tx(async (id) => {
-        const before = await rowsOf([id.TB!]);
+        const before = await rowsOf([id.TB]);
 
         const out = await as(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, randomUUID()),
+          partner(id.TA, randomUUID()),
         );
 
         expect(out.code).toBeNull();
-        const created = (out.r as { donorId: string }).donorId;
-        await expect(rowsOf([id.TA!])).resolves.toEqual(
-          expect.arrayContaining([zero(id.TA!, created)]),
+        const created = readText(readRow(out.r).donorId);
+        await expect(rowsOf([id.TA])).resolves.toEqual(
+          expect.arrayContaining([zero(id.TA, created)]),
         );
-        await expect(rowsOfDonor(id.TA!, created)).resolves.toEqual([
-          zero(id.TA!, created),
+        await expect(rowsOfDonor(id.TA, created)).resolves.toEqual([
+          zero(id.TA, created),
         ]);
-        await expect(rowsOf([id.TB!])).resolves.toEqual(before);
+        await expect(rowsOf([id.TB])).resolves.toEqual(before);
       });
     });
 
@@ -432,7 +446,13 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await cad(fx.A);
 
-        const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+        const ids = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ] as const;
+
         const tenants = [fx.A.tenant, fx.B.tenant, fx.A.tenant, fx.B.tenant];
         const parties = ids.map(() => randomUUID());
 
@@ -452,11 +472,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(inserted.rowCount).toBe(4);
 
         const expected = [
-          ...[ids[0]!, ids[2]!].flatMap((d) => [
+          ...[ids[0], ids[2]].flatMap((d) => [
             zero(fx.A.tenant, d, "cad"),
             zero(fx.A.tenant, d, "usd"),
           ]),
-          ...[ids[1]!, ids[3]!].map((d) => zero(fx.B.tenant, d)),
+          ...[ids[1], ids[3]].map((d) => zero(fx.B.tenant, d)),
         ];
 
         await expect(rowsOf([fx.A.tenant, fx.B.tenant])).resolves.toEqual(
@@ -787,15 +807,17 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const triggers = async () =>
-          (
-            await db.query(
-              `SELECT t.tgname AS name, t.tgfoid::regprocedure::text AS fn, t.tgtype::int AS type,
+          readRows(
+            (
+              await db.query(
+                `SELECT t.tgname AS name, t.tgfoid::regprocedure::text AS fn, t.tgtype::int AS type,
                       t.tgenabled::text AS enabled, t.tgnewtable AS new_rows, t.tgoldtable AS old_rows
                  FROM pg_trigger t
                 WHERE t.tgrelid = 'public.donors'::regclass AND NOT t.tgisinternal AND t.tgname ~ 'donor_giving'
                 ORDER BY 1`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
         await expect(triggers()).resolves.toEqual([
           {
@@ -850,10 +872,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 0 }]);
 
-        const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+        const catalog = async () => {
+          const objects = readRow(
+            (
+              await db.query(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'proc ' || p.oid::regprocedure::text || ' ' || pg_get_userbyid(p.proowner) || ' '
                         || COALESCE(p.proacl::text, '') || ' ' || md5(pg_get_functiondef(p.oid))
                    FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.prokind = 'f'
@@ -863,8 +886,16 @@ describe.skipIf(!ADMIN_URL)(
                    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
                   WHERE NOT t.tgisinternal AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
+
+          if (!Array.isArray(objects)) {
+            throw new TypeError("Expected catalog object names");
+          }
+
+          return objects.map((name: unknown) => readText(name));
+        };
 
         const fx = await seedTwoTenants(db);
         const kept = await donor(fx.A);

@@ -19,7 +19,13 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
-import { readRow, readStagedGift } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,
@@ -60,7 +66,7 @@ async function postLineBasedGift(db: Client, side: Side, actor: Staff) {
 
   expect(posted.ok, posted.message).toBe(true);
 
-  return (posted.rows[0]!.posted as { posted_gift_id: string }).posted_gift_id;
+  return readText(readRow(readRow(posted.rows[0]).posted).posted_gift_id);
 }
 
 describe("AL-2681: supersede legacy correction requests migration contract", () => {
@@ -211,8 +217,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(postedChange.ok, postedChange.message).toBe(true);
 
-        const postedRequestId = (postedChange.rows[0]!.answer as { id: string })
-          .id;
+        const postedRequestId = readRowId(readRow(postedChange.rows[0]).answer);
 
         await role(db, null);
 
@@ -268,8 +273,14 @@ describe.skipIf(!ADMIN_URL)(
             AND status = 'pending'`,
         );
 
-        const expectedRequests = beforeCounts.rows[0]!.pending_requests;
-        const expectedTasks = beforeCounts.rows[0]!.dismissible_tasks;
+        const expectedRequests = readInteger(
+          readRow(beforeCounts.rows[0]).pending_requests,
+        );
+
+        const expectedTasks = readInteger(
+          readRow(beforeCounts.rows[0]).dismissible_tasks,
+        );
+
         expect(expectedRequests).toBeGreaterThanOrEqual(3);
         expect(expectedTasks).toBeGreaterThanOrEqual(2);
 

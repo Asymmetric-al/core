@@ -14,6 +14,7 @@ import {
   removeLaneOrgs,
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
+import { readRow, readRows, readText } from "./postgres-result";
 
 const GUARD = {
   claim: "tenant_guard.claim_eve_notification_record(uuid,uuid,integer)",
@@ -249,22 +250,18 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claim.error).toBeNull();
 
-        const claimed = claim.rows[0]?.res as {
-          claimed: boolean;
-          record: { lease_token: string };
-        };
+        const claimed = readRow(claim.rows[0]?.res);
 
         expect(claimed.claimed).toBe(true);
-        expect(claimed.record.lease_token).not.toBe(lease);
+        const currentLease = readText(readRow(claimed.record).lease_token);
+        expect(currentLease).not.toBe(lease);
         const before = await laneRow(db, reclaimed);
 
         const stale = await report(reclaimed, lease);
         expect(stale.error?.code).toBe("55000");
         expect(stale.error?.message).toContain("stale_eve_notification_lease");
         await expect(laneRow(db, reclaimed)).resolves.toEqual(before);
-        expect(
-          (await report(reclaimed, claimed.record.lease_token)).error,
-        ).toBeNull();
+        expect((await report(reclaimed, currentLease)).error).toBeNull();
       },
     );
 
@@ -297,14 +294,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const after = await clock();
 
-      const answer = due.rows[0]?.res as {
-        claimed: boolean;
-        record: { status: string; lease_expires_at: string };
-      };
+      const answer = readRow(due.rows[0]?.res);
 
       expect(answer.claimed).toBe(true);
-      expect(answer.record.status).toBe("sending");
-      const leaseEnds = Date.parse(answer.record.lease_expires_at);
+      const currentRecord = readRow(answer.record);
+      expect(currentRecord.status).toBe("sending");
+      const leaseEnds = Date.parse(readText(currentRecord.lease_expires_at));
       expect(leaseEnds).toBeGreaterThanOrEqual(before + 120_000);
       expect(leaseEnds).toBeLessThanOrEqual(after + 120_000);
     });
@@ -392,7 +387,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("service_role cannot pass an organization: no public function of the lane takes one, the four old signatures are gone, and the guard refuses any organization but the anchor's own", async () => {
-      const publicLane = await db.query(
+      const publicLane = await db.query<{ sig: string; names: string[] }>(
         `SELECT p.oid::regprocedure::text AS sig, coalesce(p.proargnames, '{}') AS names
            FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname = 'public' AND p.proname LIKE '%eve_notification%'`,
@@ -400,10 +395,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(publicLane.rows.length).toBeGreaterThan(0);
 
-      for (const row of publicLane.rows as {
-        sig: string;
-        names: string[];
-      }[]) {
+      for (const row of publicLane.rows) {
         expect({
           sig: row.sig,
           tenantArgs: row.names.filter((name) => name.includes("tenant")),
@@ -415,7 +407,9 @@ describe.skipIf(!ADMIN_URL)(
         [RETIRED],
       );
 
-      expect(retired.rows.every((row) => row.gone === true)).toBe(true);
+      expect(readRows(retired.rows).every((row) => row.gone === true)).toBe(
+        true,
+      );
 
       const recordA = await laneRecord(db, a.tenant);
       const before = await laneRow(db, recordA);

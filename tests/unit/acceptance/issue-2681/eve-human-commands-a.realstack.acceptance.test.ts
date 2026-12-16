@@ -28,7 +28,7 @@ import {
   rowOf,
   runSummary,
 } from "./eve-retention-lane-harness";
-import { readRow, readRowId } from "./postgres-result";
+import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20261224010000_eve_retention_human_commands.sql";
@@ -105,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Record<string, unknown>;
+      return readCommand(a.rows[0]);
     };
 
     const prepare = (
@@ -173,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
           const row = await rowOf(
             db,
             "eve_replay_artifacts",
-            json.artifactId as string,
+            readText(json.artifactId),
           );
 
           expect(row).toMatchObject({
@@ -190,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
               await rowOf(
                 db,
                 "eve_replay_artifacts",
-                debug.artifactId as string,
+                readText(debug.artifactId),
               )
             )?.run_id,
           ).toBe(run);
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(days).toBeGreaterThan(179.9);
           expect(days).toBeLessThan(180.1);
           await expect(
-            lifecycleOf(db, [json.artifactId as string]),
+            lifecycleOf(db, [readText(json.artifactId)]),
           ).resolves.toEqual([
             {
               tenant_id: A,
@@ -220,8 +220,8 @@ describe.skipIf(!ADMIN_URL)(
       it("completes their own pending artifact, and abandons another; a completed artifact cannot be abandoned", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
-          const kept = answer(await prepare(adminA)).artifactId as string;
-          const dropped = answer(await prepare(adminA)).artifactId as string;
+          const kept = readText(answer(await prepare(adminA)).artifactId);
+          const dropped = readText(answer(await prepare(adminA)).artifactId);
 
           expect(answer(await complete(adminA, kept))).toEqual({
             artifactId: kept,
@@ -282,9 +282,9 @@ describe.skipIf(!ADMIN_URL)(
             ["run_summary", run],
           ] as const) {
             const set = answer(await setHold(adminA, scope, target));
-            ids.push(set.holdId as string);
+            ids.push(readText(set.holdId));
             await expect(
-              rowOf(db, "eve_retention_holds", set.holdId as string),
+              rowOf(db, "eve_retention_holds", readText(set.holdId)),
             ).resolves.toMatchObject({
               tenant_id: A,
               hold_type: "legal",
@@ -360,8 +360,9 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { A, adminA } = await world();
 
-          const held = answer(await setHold(adminA, "category", "audit_record"))
-            .holdId as string;
+          const held = readText(
+            answer(await setHold(adminA, "category", "audit_record")).holdId,
+          );
 
           const before = await retentionState(db, A);
 
@@ -392,10 +393,11 @@ describe.skipIf(!ADMIN_URL)(
       it("completes an artifact only with its type, its size and its hash: one missing, or a type not of the artifact's kind, is refused and the artifact stays pending", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
-          const replay = answer(await prepare(adminA)).artifactId as string;
+          const replay = readText(answer(await prepare(adminA)).artifactId);
 
-          const debug = answer(await prepare(adminA, null, "debug"))
-            .artifactId as string;
+          const debug = readText(
+            answer(await prepare(adminA, null, "debug")).artifactId,
+          );
 
           const before = await retentionState(db, A);
 
@@ -437,9 +439,9 @@ describe.skipIf(!ADMIN_URL)(
       it("abandons nothing a hold keeps: an artifact hold or a category hold of A keeps the pending artifact, refused with nothing changed; B's hold on the category keeps nothing of A's", () =>
         inTx(db, async () => {
           const { A, adminA, adminB } = await world();
-          const byArtifact = answer(await prepare(adminA)).artifactId as string;
-          const byCategory = answer(await prepare(adminA)).artifactId as string;
-          const free = answer(await prepare(adminA)).artifactId as string;
+          const byArtifact = readText(answer(await prepare(adminA)).artifactId);
+          const byCategory = readText(answer(await prepare(adminA)).artifactId);
+          const free = readText(answer(await prepare(adminA)).artifactId);
           await hold(db, own(adminB), "category", "replay_artifact");
 
           expect(answer(await abandon(adminA, free))).toEqual({
@@ -476,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
       it("abandoning leaves its own lifecycle record beside the registration, naming A and the caller", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
-          const dropped = answer(await prepare(adminA)).artifactId as string;
+          const dropped = readText(answer(await prepare(adminA)).artifactId);
 
           answer(await abandon(adminA, dropped));
 
@@ -503,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expect(
-            rowOf(db, "eve_retention_holds", set.holdId as string),
+            rowOf(db, "eve_retention_holds", readText(set.holdId)),
           ).resolves.toMatchObject({
             tenant_id: A,
             set_by_profile_id: operator.user,
@@ -692,12 +694,12 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             prepare(adminA, null, "replay", {
               "x-asym-tenant": B,
-              "x-asym-assignment": adminA.assignment!,
+              "x-asym-assignment": adminA.assignment,
             }),
           ).resolves.toMatchObject({ ok: false, code: "42501" });
           await expect(
             prepare(adminA, null, "replay", {
-              "x-asym-assignment": adminA.assignment!,
+              "x-asym-assignment": adminA.assignment,
             }),
           ).resolves.toMatchObject({ ok: false, code: "22004" });
           await expect(retentionState(db, A)).resolves.toEqual(beforeA);
@@ -885,7 +887,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          const shapes: [string, string | null, boolean, boolean][] = [
+          const memberships: [string, string | null, boolean, boolean][] = [
             ["donor", null, false, true],
             ["missionary", null, false, true],
             ...[
@@ -910,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
 
           let compared = 0;
 
-          for (const [roleName, staffRole, flag, live] of shapes) {
+          for (const [roleName, staffRole, flag, live] of memberships) {
             const user = readRowId(
               (
                 await db.query(
@@ -929,14 +931,22 @@ describe.skipIf(!ADMIN_URL)(
               ).rows[0],
             );
 
-            const { rows } = await db.query(
+            const { rows } = await db.query<{
+              now: string[];
+              before: string[];
+            }>(
               `SELECT authz.assignment_capabilities($1) AS now,
                       pg_temp.assignment_capabilities_before($1) AS before`,
               [assignment],
             );
 
-            const now = rows[0].now as string[];
-            const before = rows[0].before as string[];
+            const grants = rows[0];
+
+            if (!grants) {
+              throw new TypeError("Expected both capability lists");
+            }
+
+            const { now, before } = grants;
             const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
             expect(before.includes(RETIRED_CRM_POST), label).toBe(
               live && roleName === "staff" && (staffRole === "finance" || flag),
@@ -948,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
             compared += 1;
           }
 
-          expect(compared).toBe(shapes.length);
+          expect(compared).toBe(memberships.length);
         }));
     });
   },

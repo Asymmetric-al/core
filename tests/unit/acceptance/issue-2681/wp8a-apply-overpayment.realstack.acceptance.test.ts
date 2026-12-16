@@ -18,7 +18,7 @@ import {
   windowEndsIn,
   work,
 } from "./wp8a-p2r2a-harness";
-import { readRowId } from "./postgres-result";
+import { readRowId, readRows } from "./postgres-result";
 
 const paths = [
   { name: "linked intent", match: "linked", effect: "succeeded" },
@@ -80,7 +80,7 @@ async function paymentState(db: Client, tenant: string) {
     [tenant],
   );
 
-  return { tasks, money: { ...payment, accounting: rows[0] } };
+  return { tasks, money: { ...payment, accounting: readRows(rows)[0] } };
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

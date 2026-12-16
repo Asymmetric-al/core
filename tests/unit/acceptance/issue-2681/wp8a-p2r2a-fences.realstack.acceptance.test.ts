@@ -25,7 +25,7 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
-import { readCommand, readRow, readRowId } from "./postgres-result";
+import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -64,7 +64,7 @@ function unqualifiedCalls(definition: string) {
   const names = new Set<string>();
 
   for (const m of body.matchAll(/(^|[^.\w"])([a-z_][a-z0-9_]*)\s*\(/gi)) {
-    const name = m[2]!.toLowerCase();
+    const name = readText(m[2]).toLowerCase();
 
     if (!SQL_WORDS.has(name)) {
       names.add(name);
@@ -158,15 +158,78 @@ describe.skipIf(!ADMIN_URL)(
           ["object", (p) => ({ ...p, object: "Event" })],
           ["created", (p) => ({ ...p, created: (p.created as number) + 1 })],
           ["created as text", (p) => ({ ...p, created: String(p.created) })],
-          ["not a PaymentIntent", (p) => ((pio(p).object = "charge"), p)],
-          ["id not pi_", (p) => ((pio(p).id = "ch_1234"), p)],
-          ["amount 10300.5", (p) => ((pio(p).amount = 10_300.5), p)],
-          ["amount as text", (p) => ((pio(p).amount = "10300"), p)],
-          ["received as text", (p) => ((pio(p).amount_received = "10300"), p)],
-          ["received missing", (p) => (delete pio(p).amount_received, p)],
-          ["currency upper case", (p) => ((pio(p).currency = "USD"), p)],
-          ["object mode", (p) => ((pio(p).livemode = true), p)],
-          ["metadata", (p) => ((pio(p).metadata = null), p)],
+          [
+            "not a PaymentIntent",
+            (p) => {
+              pio(p).object = "charge";
+
+              return p;
+            },
+          ],
+          [
+            "id not pi_",
+            (p) => {
+              pio(p).id = "ch_1234";
+
+              return p;
+            },
+          ],
+          [
+            "amount 10300.5",
+            (p) => {
+              pio(p).amount = 10_300.5;
+
+              return p;
+            },
+          ],
+          [
+            "amount as text",
+            (p) => {
+              pio(p).amount = "10300";
+
+              return p;
+            },
+          ],
+          [
+            "received as text",
+            (p) => {
+              pio(p).amount_received = "10300";
+
+              return p;
+            },
+          ],
+          [
+            "received missing",
+            (p) => {
+              delete pio(p).amount_received;
+
+              return p;
+            },
+          ],
+          [
+            "currency upper case",
+            (p) => {
+              pio(p).currency = "USD";
+
+              return p;
+            },
+          ],
+          [
+            "object mode",
+            (p) => {
+              pio(p).livemode = true;
+
+              return p;
+            },
+          ],
+          [
+            "metadata",
+            (p) => {
+              pio(p).metadata = null;
+
+              return p;
+            },
+          ],
         ];
 
         const got: string[] = [];
@@ -411,11 +474,11 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const defs = (
-          await db.query(
+          await db.query<{ f: string; d: string }>(
             "SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS d FROM pg_proc AS p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1",
             [[...FUNCTIONS, ...TRIGGER_FUNCTIONS]],
           )
-        ).rows as { f: string; d: string }[];
+        ).rows;
 
         expect(defs).toHaveLength(11);
 

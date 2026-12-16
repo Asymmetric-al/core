@@ -204,8 +204,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
 
-        const first = (await s1.query(BEGIN_SQL, beginArgs(request))).rows[0]
-          .r as Record<string, unknown>;
+        const first = readCommand(
+          (await s1.query(BEGIN_SQL, beginArgs(request))).rows[0],
+        );
 
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE service_role");

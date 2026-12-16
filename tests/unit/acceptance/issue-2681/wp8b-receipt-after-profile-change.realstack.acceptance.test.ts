@@ -24,7 +24,7 @@ import type {
   ReceiptFileJobClient,
   ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
-import { readRow, readRowId, readText } from "./postgres-result";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -290,12 +290,14 @@ describe.skipIf(!ADMIN_URL)(
     async function otherFile() {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
-          [otherFileId],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
+            [otherFileId],
+          )
+        ).rows,
+      );
     }
 
     beforeAll(async () => {
@@ -453,13 +455,13 @@ describe.skipIf(!ADMIN_URL)(
           reissue_pending: false,
         },
       ]);
-      const issuedSha = issued.files[0].sha256 as string;
+      const issuedSha = readText(readRow(issued.files[0]).sha256);
 
       const first = await download();
       expect(first.status).toBe(200);
       expect(sha(first.bytes)).toBe(issuedSha);
       expect(first.etag).toBe(`"${issuedSha}"`);
-      expect(first).toHaveLength(String(issued.files[0].byte_size));
+      expect(first).toHaveLength(String(readRow(issued.files[0]).byte_size));
       expect(text(first.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 

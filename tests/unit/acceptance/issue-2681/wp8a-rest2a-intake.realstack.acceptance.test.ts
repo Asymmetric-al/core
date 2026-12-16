@@ -147,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
           livemode: false,
           idempotency_key: `gift:${r.donation_id}:create_payment`,
         });
-        const params = requests[0]!.request_params as Record<string, unknown>;
+        const params = readRow(requests[0]).request_params;
         expect(params).toMatchObject({
           amount: 10_330,
           currency: "usd",
@@ -184,8 +184,9 @@ describe.skipIf(!ADMIN_URL)(
           amount: 2500,
         });
 
-        const params = (await requestsOf(r.donation_id))[0]!
-          .request_params as Record<string, unknown>;
+        const params = readRow(
+          (await requestsOf(r.donation_id))[0],
+        ).request_params;
 
         expect(params).toMatchObject({
           payment_method_types: ["card"],
@@ -555,12 +556,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(inB.donation_id).not.toBe(first.donation_id);
         await role(db, null);
 
-        const logged = (
-          await db.query(
-            "SELECT key_digest, request_digest FROM public.donation_intake_requests WHERE donation_id = $1",
-            [first.donation_id],
-          )
-        ).rows[0] as Record<string, string>;
+        const logged = readRow(
+          (
+            await db.query(
+              "SELECT key_digest, request_digest FROM public.donation_intake_requests WHERE donation_id = $1",
+              [first.donation_id],
+            )
+          ).rows[0],
+        );
 
         expect(logged.key_digest).toMatch(/^[0-9a-f]{64}$/);
         expect(logged.request_digest).toMatch(/^[0-9a-f]{64}$/);

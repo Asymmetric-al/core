@@ -31,7 +31,7 @@ import {
   readText,
 } from "./postgres-result";
 
-const LIST_AND_SUMMARY_READS: Record<string, string[]> = {
+const LIST_AND_SUMMARY_READS = {
   donations: [
     "id",
     "tenant_id",
@@ -206,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         donationId: intake.donationId,
         stagedGiftId: gift.id,
-        postedGiftId: posted.posted_gift_id as string,
+        postedGiftId: readText(posted.posted_gift_id),
       };
     }
 
@@ -290,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, intake);
 
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         const sql =
           "SELECT id, is_fee_cover, created_at FROM public.staged_gift_allocations WHERE staged_gift_id = $1 ORDER BY amount";
@@ -338,11 +338,11 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE SELECT (is_fee_cover) ON public.staged_gift_allocations FROM authenticated;",
         );
 
-        await db.query(down!);
+        await db.query(readText(down));
 
         await expect(readable("is_fee_cover")).resolves.toBe(false);
 
-        for (const column of LIST_AND_SUMMARY_READS.staged_gift_allocations!.filter(
+        for (const column of LIST_AND_SUMMARY_READS.staged_gift_allocations.filter(
           (name) => name !== "is_fee_cover",
         )) {
           await expect(readable(column), column).resolves.toBe(true);
@@ -393,10 +393,10 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const seeded = (
-          await db.query(
+          await db.query<{ tenant_id: string }>(
             "SELECT tenant_id FROM public.donations GROUP BY tenant_id ORDER BY count(*) DESC LIMIT 1",
           )
-        ).rows[0]?.tenant_id as string | undefined;
+        ).rows[0]?.tenant_id;
 
         if (seeded) {
           const seedFinance = await staff(db, { tenant: seeded }, "finance");

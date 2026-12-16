@@ -29,6 +29,7 @@ import {
   readPostedLines,
   readRow,
   readRowId,
+  readText,
 } from "./postgres-result";
 
 const MIGRATION =
@@ -536,7 +537,12 @@ describe.skipIf(!ADMIN_URL)(
           return { rows: collected, pageSizes };
         }
 
-        const last = rows.at(-1)!;
+        const last = rows.at(-1);
+
+        if (!last) {
+          throw new TypeError("Expected a page cursor");
+        }
+
         afterDate = last.gift_date;
         afterGift = last.posted_gift_id;
         afterLine = last.line_number;
@@ -549,13 +555,22 @@ describe.skipIf(!ADMIN_URL)(
       const seen = new Set<string>();
 
       for (let i = 0; i < rows.length; i += 1) {
-        const cur = rows[i]!;
+        const cur = rows[i];
+
+        if (!cur) {
+          throw new TypeError("Expected a ledger row");
+        }
+
         const key = `${cur.posted_gift_id}:${cur.line_number}`;
         expect(seen.has(key), `duplicate row ${key}`).toBe(false);
         seen.add(key);
 
         if (i > 0) {
-          const prev = rows[i - 1]!;
+          const prev = rows[i - 1];
+
+          if (!prev) {
+            throw new TypeError("Expected the previous ledger row");
+          }
 
           const cmp =
             prev.gift_date !== cur.gift_date
@@ -597,14 +612,14 @@ describe.skipIf(!ADMIN_URL)(
       const workerAFund = await createFund(
         side,
         "Worker A Support",
-        fieldA.worker!,
+        readText(fieldA.worker),
       );
 
       const workerBFund = await createFund(side, "Worker B Support", fieldB);
 
-      const donorA = giverA.donor!;
-      const donorB = giverB.donor!;
-      const workerA = fieldA.worker!;
+      const donorA = readText(giverA.donor);
+      const donorB = readText(giverB.donor);
+      const workerA = readText(fieldA.worker);
 
       const ordinary = await post(
         side,
@@ -1161,11 +1176,13 @@ describe.skipIf(!ADMIN_URL)(
         const a = await seedOrganizationLedger(A);
         const b = await seedOrganizationLedger(B);
 
-        const dateBounds = (
-          await db.query(
-            `SELECT (current_date - 14)::text AS d_from, (current_date - 3)::text AS d_to`,
-          )
-        ).rows[0] as { d_from: string; d_to: string };
+        const dateBounds = readRow(
+          (
+            await db.query(
+              `SELECT (current_date - 14)::text AS d_from, (current_date - 3)::text AS d_to`,
+            )
+          ).rows[0],
+        );
 
         const staffChecks: {
           label: string;
@@ -1196,7 +1213,10 @@ describe.skipIf(!ADMIN_URL)(
           {
             label: "orgA finance date range",
             who: a.finance,
-            filter: { from: dateBounds.d_from, to: dateBounds.d_to },
+            filter: {
+              from: readText(dateBounds.d_from),
+              to: readText(dateBounds.d_to),
+            },
           },
           {
             label: "orgA finance donorA + workerA",
@@ -1685,7 +1705,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT count(*)::int AS c FROM public.staff_posted_lines_page(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1000)",
         );
 
-        expect(Number(maxBound[0].c)).toBeGreaterThan(0);
+        expect(Number(readRow(maxBound[0]).c)).toBeGreaterThan(0);
 
         const invertedRange = await read(
           asMember(a.finance),
@@ -1699,10 +1719,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
-        const tinyDonor = (await member(A, "donor")).donor!;
-        const heavyDonor = (await member(A, "donor")).donor!;
-        const decoyDonor = (await member(A, "donor")).donor!;
-        const targetWorker = (await member(A, "missionary")).worker!;
+        const tinyDonor = readText((await member(A, "donor")).donor);
+        const heavyDonor = readText((await member(A, "donor")).donor);
+        const decoyDonor = readText((await member(A, "donor")).donor);
+        const targetWorker = readText((await member(A, "missionary")).worker);
 
         const workerFund = await createFund(
           A,
@@ -1941,8 +1961,8 @@ describe.skipIf(!ADMIN_URL)(
           "staff_posted_lines_page donor @1024",
           staffPageDonor1,
         );
-        expect(staffPageDonor1.summaries[8]!.rowCount).toBe(3);
-        expect(staffPageDonor1.summaries[9]!.rowCount).toBe(10);
+        expect(readRow(staffPageDonor1.summaries[8]).rowCount).toBe(3);
+        expect(readRow(staffPageDonor1.summaries[9]).rowCount).toBe(10);
 
         const staffPageWorker1 = await runPreparedCalls(
           asMember(finance),
@@ -1956,7 +1976,7 @@ describe.skipIf(!ADMIN_URL)(
           "staff_posted_lines_page worker @1024",
           staffPageWorker1,
         );
-        expect(staffPageWorker1.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(staffPageWorker1.summaries[8]).rowCount).toBe(3);
 
         const staffReaderDonor1 = await runPreparedCalls(
           asMember(finance),
@@ -1970,7 +1990,7 @@ describe.skipIf(!ADMIN_URL)(
           "posted_gift_effective_lines_for_staff donor @1024",
           staffReaderDonor1,
         );
-        expect(staffReaderDonor1.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(staffReaderDonor1.summaries[8]).rowCount).toBe(3);
 
         const tenantReaderDonor1 = await runPreparedCalls(
           service,
@@ -1984,7 +2004,7 @@ describe.skipIf(!ADMIN_URL)(
           "posted_gift_effective_lines_for_tenant donor @1024",
           tenantReaderDonor1,
         );
-        expect(tenantReaderDonor1.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(tenantReaderDonor1.summaries[8]).rowCount).toBe(3);
 
         const tenantReaderWorker1 = await runPreparedCalls(
           service,
@@ -1998,7 +2018,7 @@ describe.skipIf(!ADMIN_URL)(
           "posted_gift_effective_lines_for_tenant worker @1024",
           tenantReaderWorker1,
         );
-        expect(tenantReaderWorker1.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(tenantReaderWorker1.summaries[8]).rowCount).toBe(3);
 
         await seedDecoyGifts(A, decoyDonor, 4096);
 
@@ -2014,7 +2034,7 @@ describe.skipIf(!ADMIN_URL)(
           "staff_posted_lines_page donor @5120",
           staffPageDonor2,
         );
-        expect(staffPageDonor2.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(staffPageDonor2.summaries[8]).rowCount).toBe(3);
 
         const staffPageWorker2 = await runPreparedCalls(
           asMember(finance),
@@ -2028,7 +2048,7 @@ describe.skipIf(!ADMIN_URL)(
           "staff_posted_lines_page worker @5120",
           staffPageWorker2,
         );
-        expect(staffPageWorker2.summaries[8]!.rowCount).toBe(3);
+        expect(readRow(staffPageWorker2.summaries[8]).rowCount).toBe(3);
 
         const tinyCheck = await read(
           asMember(finance),
@@ -2046,9 +2066,10 @@ describe.skipIf(!ADMIN_URL)(
     it("restores predecessor reader definitions, owners and grants on Down and reapplies Up cleanly", () =>
       inTx(db, async () => {
         const state = async () =>
-          (
-            await db.query(
-              `SELECT ARRAY(
+          readRow(
+            (
+              await db.query(
+                `SELECT ARRAY(
                         SELECT pg_get_functiondef(p.oid)
                                || '|' || pg_get_userbyid(p.proowner)
                                || '|' || COALESCE(p.proacl::text, '')
@@ -2064,9 +2085,10 @@ describe.skipIf(!ADMIN_URL)(
                          WHERE hp.pronamespace = 'private'::regnamespace
                            AND hp.proname LIKE 'tenant_posted_lines_page%'
                       ) AS private_page_count`,
-              [STAFF_READER, TENANT_READER, STAFF_PAGE, TENANT_PAGE],
-            )
-          ).rows[0];
+                [STAFF_READER, TENANT_READER, STAFF_PAGE, TENANT_PAGE],
+              )
+            ).rows[0],
+          );
 
         await role(db, null);
         const live = await state();
@@ -2083,7 +2105,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const down = downBody();
         expect(down).toBeTruthy();
-        await db.query(down!);
+        await db.query(readText(down));
         await expect(state()).resolves.toEqual({
           readers: prior.readers,
           staff_page: false,

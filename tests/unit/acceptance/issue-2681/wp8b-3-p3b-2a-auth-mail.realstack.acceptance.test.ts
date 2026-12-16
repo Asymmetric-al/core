@@ -52,7 +52,7 @@ import type {
 } from "../../../../packages/api/src/identity/auth-mail-store";
 
 import type { EmailSendResult } from "@asym/email/types";
-import { readRowId, readRows } from "./postgres-result";
+import { readRow, readRowId, readRows } from "./postgres-result";
 
 type IssuerFixture = AuthMailRequest & { anchor: AuthMailAnchor };
 
@@ -332,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    const typed = "chosen-recipient@example.test";
+    const chosenEmail = "chosen-recipient@example.test";
 
     const submitTest = (
       client: ReturnType<typeof serviceClient>,
@@ -344,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
         supabaseAdmin: client as never,
         tenantId,
         askerId,
-        toEmail: typed,
+        toEmail: chosenEmail,
         settingsId,
         sender: {
           apiKey: "fixture-not-a-key",
@@ -367,9 +367,9 @@ describe.skipIf(!ADMIN_URL)(
         [user, [own.tenant, other.tenant]],
       );
 
-      const ownMembership = memberships.rows.find(
-        (r) => r.tenant_id === own.tenant,
-      )!.id;
+      const ownMembership = readRowId(
+        readRows(memberships.rows).find((r) => r.tenant_id === own.tenant),
+      );
 
       const setting = readRowId(
         (
@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(recorder.calls).toHaveLength(1);
       const missingConnection = await submit();
       expect(missingConnection.status).toBe(503);
-      const missingAnswer = await missingConnection.json();
+      const missingAnswer: unknown = await missingConnection.json();
       expect(missingAnswer).toMatchObject({
         success: false,
         code: "delivery_records_unavailable",
@@ -451,8 +451,8 @@ describe.skipIf(!ADMIN_URL)(
         recorder.calls.map((c) => c.options.idempotencyKey).sort(),
       );
       expect(recorder.calls.map((c) => c.options.to)).toEqual([
-        { email: typed },
-        { email: typed },
+        { email: chosenEmail },
+        { email: chosenEmail },
       ]);
       await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
     });
@@ -478,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         rpc.mockClear();
         const response = await submitTest(client, own.tenant, asker, null);
         expect(response.status, label).toBe(503);
-        const body = await response.json();
+        const body: unknown = await response.json();
         expect(body).toMatchObject({
           success: false,
           code: "delivery_records_unavailable",
@@ -600,9 +600,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(records)).not.toContain(s.email);
       expect(JSON.stringify(records)).not.toContain("selector");
       expect(p.calls).toHaveLength(1);
-      expect(p.calls[0]!.options).toMatchObject({
+      expect(readRow(p.calls[0]).options).toMatchObject({
         to: { email: s.email },
-        idempotencyKey: records[0]!.idempotency_key,
+        idempotencyKey: readRow(records[0]).idempotency_key,
         tags: [{ name: "asym_record", value: "1" }],
       });
     });
@@ -1063,7 +1063,7 @@ describe.skipIf(!ADMIN_URL)(
       const records = await recordsOf(db, s.tenant);
       const ofFailed = records.filter((r) => r.source_id === failedOnce);
       expect(ofFailed.map((r) => r.status)).toEqual(["failed", "sent"]);
-      expect(ofFailed[1]!.resend_of).toBe(ofFailed[0]!.id);
+      expect(readRow(ofFailed[1]).resend_of).toBe(readRow(ofFailed[0]).id);
       expect(
         records.filter((r) => r.source_id === unanswered).map((r) => r.status),
       ).toEqual(["submitting"]);
@@ -1112,20 +1112,26 @@ describe.skipIf(!ADMIN_URL)(
         recordId: first.recordId,
       });
       expect(p.calls).toHaveLength(2);
-      expect(p.calls[1]!.options.idempotencyKey).toBe(
-        p.calls[0]!.options.idempotencyKey,
+      const [original, retry] = p.calls;
+
+      if (!original || !retry) {
+        throw new TypeError("Expected the original mail call and retry");
+      }
+
+      expect(retry.options.idempotencyKey).toBe(
+        original.options.idempotencyKey,
       );
-      expect(p.calls[1]!.options).toEqual(p.calls[0]!.options);
-      expect(p.calls[1]!.apiKey).toBe(p.calls[0]!.apiKey);
+      expect(retry.options).toEqual(original.options);
+      expect(retry.apiKey).toBe(original.apiKey);
 
       const after = await recordsOf(db, s.tenant);
       expect(after).toHaveLength(1);
       expect(after[0]).toMatchObject({
         id: first.recordId,
         status: "sent",
-        idempotency_key: before!.idempotency_key,
-        request_digest: before!.request_digest,
-        retry_count: Number(before!.retry_count) + 1,
+        idempotency_key: readRow(before).idempotency_key,
+        request_digest: readRow(before).request_digest,
+        retry_count: Number(readRow(before).retry_count) + 1,
       });
       await expect(press()).resolves.toMatchObject({
         status: "sent",
@@ -1152,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
       const [record] = await recordsOf(db, s.tenant);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const part = provider();
       await runMailPart({
@@ -1170,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await db.query(
         "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       await runMailPart({
         supabaseAdmin: serviceClient(ADMIN_URL) as never,
@@ -1223,9 +1229,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.status).toBe("failed");
         const [record] = await recordsOf(db, s.tenant);
-        expect(String(record!.error_message)).toContain("[address]");
-        expect(String(record!.error_message)).not.toContain("@");
-        expect(String(record!.error_message)).not.toContain("%40");
+        expect(String(readRow(record).error_message)).toContain("[address]");
+        expect(String(readRow(record).error_message)).not.toContain("@");
+        expect(String(readRow(record).error_message)).not.toContain("%40");
         expect(JSON.stringify(outcome)).not.toContain(address);
       },
     );
@@ -1258,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(outcome.status).toBe("failed");
       const [record] = await recordsOf(db, s.tenant);
-      expect(String(record!.error_message)).toContain("[address]");
+      expect(String(readRow(record).error_message)).toContain("[address]");
 
       for (const kept of [
         JSON.stringify(await recordsOf(db, s.tenant)),

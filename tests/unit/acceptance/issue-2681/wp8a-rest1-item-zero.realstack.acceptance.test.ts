@@ -24,7 +24,13 @@ import {
   storeEvent,
   windowEndsIn,
 } from "./wp8a-rest1-harness";
-import { readInteger, readRow, readRowId, readText } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -176,9 +182,7 @@ describe.skipIf(!ADMIN_URL)(
             await mutantCore(filter);
             const mutant = await core(db, fx.A.tenant, event.id);
             expect(
-              mutant.ok
-                ? (mutant.rows[0]!.r as { reason?: string }).reason
-                : mutant.code,
+              mutant.ok ? readCommand(mutant.rows[0]).reason : mutant.code,
             ).not.toBe("unknown_operation");
           }),
       );

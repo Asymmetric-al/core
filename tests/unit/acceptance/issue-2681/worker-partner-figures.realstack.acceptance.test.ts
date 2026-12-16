@@ -171,6 +171,12 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    async function workerMember(side: Side) {
+      const actor = await member(side, "missionary");
+
+      return { ...actor, worker: readText(actor.worker) };
+    }
+
     async function partner(
       side: Side,
       options: {
@@ -213,12 +219,12 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return giver.donor!;
+      return readText(giver.donor);
     }
 
     async function workerForUser(
       side: Side,
-      userId: string,
+      userId: Staff["user"],
       label: string,
     ): Promise<Staff & { worker: string }> {
       await role(db, null);
@@ -411,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT COALESCE(sum(effective_amount_cents),0)::text AS cents FROM public.missionary_posted_effective_lines()",
       );
 
-      return rows[0].cents as string;
+      return readText(readRow(rows[0]).cents);
     }
 
     async function downToBase() {
@@ -419,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const laterDown = downBody(LATER_MIGRATION);
       expect(laterDown).toBeTruthy();
-      await db.query(laterDown!);
+      await db.query(readText(laterDown));
       await db.query(downBody()!);
     }
 
@@ -438,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         donorIds ? [donorIds] : [],
       );
 
-      return new Map(rows.map((row) => [row.id as string, row]));
+      return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
     const withoutId = (row: Record<string, unknown> | undefined) =>
@@ -519,7 +525,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const { A } = await seedTwoTenants(db);
-        const field = await member(A, "missionary");
+        const field = await workerMember(A);
 
         for (const [sql, columns] of [
           ["SELECT * FROM public.missionary_own_partners()", PARTNER_RESULT],
@@ -628,7 +634,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT donor_id FROM private.worker_visible_donor_ids($1::uuid, $2::uuid[]) ORDER BY 1",
               [A.tenant, [shown, restricted, otherOrg, missing, null, shown]],
             )
-          ).rows.map((row) => row.donor_id as string);
+          ).rows.map((row) => readText(readRow(row).donor_id));
 
         await expect(visible()).resolves.toEqual([shown]);
 
@@ -660,11 +666,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
-        const field = await member(A, "missionary");
+        const field = await workerMember(A);
         const fee = await feeFund(db, A);
-        const workerFund = await createFund(A, "Worker fund", field.worker!);
+        const workerFund = await createFund(A, "Worker fund", field.worker);
         const otherFund = await createFund(A, "Other fund", null);
-        const named = await partner(A, { worker: field.worker! });
+        const named = await partner(A, { worker: field.worker });
         const unnamed = await partner(A, { named: false });
         const restricted = await partner(A, { restricted: true });
 
@@ -672,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
           A,
           named,
           [
-            { worker: field.worker!, amount: 4200 },
+            { worker: field.worker, amount: 4200 },
             { fund: workerFund, amount: 1300 },
             { fund: fee, fee: true, amount: 160 },
           ],
@@ -683,11 +689,11 @@ describe.skipIf(!ADMIN_URL)(
         await post(A, unnamed, [{ fund: workerFund, amount: 2500 }], {
           day: 2,
         });
-        await post(A, named, [{ worker: field.worker!, amount: 900 }], {
+        await post(A, named, [{ worker: field.worker, amount: 900 }], {
           day: 2,
           anonymous: true,
         });
-        await post(A, restricted, [{ worker: field.worker!, amount: 6500 }], {
+        await post(A, restricted, [{ worker: field.worker, amount: 6500 }], {
           day: 3,
         });
 
@@ -749,16 +755,16 @@ describe.skipIf(!ADMIN_URL)(
     it("shows the designated figure and never the donor-paid fee: 100.00 with a 3.00 fee shows 100.00, a zero-fee control, partial reversal of each part, full reversal and reinstatement", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
-        const field = await member(A, "missionary");
+        const field = await workerMember(A);
         const fee = await feeFund(db, A);
 
         const withFee = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Fee",
         });
 
         const zeroFee = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Zero",
         });
 
@@ -766,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
           A,
           withFee,
           [
-            { worker: field.worker!, amount: 10_000 },
+            { worker: field.worker, amount: 10_000 },
             { fund: fee, fee: true, amount: 300 },
           ],
           { day: 1 },
@@ -775,7 +781,7 @@ describe.skipIf(!ADMIN_URL)(
         const zeroGift = await post(
           A,
           zeroFee,
-          [{ worker: field.worker!, amount: 10_000 }],
+          [{ worker: field.worker, amount: 10_000 }],
           { day: 2 },
         );
 
@@ -786,7 +792,7 @@ describe.skipIf(!ADMIN_URL)(
           const f = await figures(field);
 
           return [withFee, zeroFee].map((id) => {
-            const row = f.get(id)!;
+            const row = readRow(f.get(id));
 
             return [
               row.total_given,
@@ -842,10 +848,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
-        const field = await member(A, "missionary");
-        const workerFund = await createFund(A, "Worker fund", field.worker!);
+        const field = await workerMember(A);
+        const workerFund = await createFund(A, "Worker fund", field.worker);
         const otherFund = await createFund(A, "Other fund", null);
-        const giver = await partner(A, { worker: field.worker! });
+        const giver = await partner(A, { worker: field.worker });
 
         const stays = await post(
           A,
@@ -875,7 +881,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const pick = async () => {
-          const row = (await figures(field)).get(giver)!;
+          const row = readRow((await figures(field)).get(giver));
 
           return [row.total_given, row.last_gift_date, row.last_gift_amount];
         };
@@ -933,30 +939,30 @@ describe.skipIf(!ADMIN_URL)(
     it("counts protected money in the worker's support but gives it no named figure, row or date: an anonymous gift and a restricted donor read like a partner with no gift", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
-        const field = await member(A, "missionary");
+        const field = await workerMember(A);
 
         const named = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Named",
         });
 
         const anonOnly = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Anon",
         });
 
         const noGifts = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "None",
         });
 
         const restricted = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           restricted: true,
         });
 
         const withheldOwn = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           named: false,
         });
 
@@ -970,36 +976,31 @@ describe.skipIf(!ADMIN_URL)(
           [[restricted, withheldOwn]],
         );
 
-        await post(A, named, [{ worker: field.worker!, amount: 3000 }], {
+        await post(A, named, [{ worker: field.worker, amount: 3000 }], {
           day: 3,
         });
-        await post(A, named, [{ worker: field.worker!, amount: 1100 }], {
+        await post(A, named, [{ worker: field.worker, amount: 1100 }], {
           day: 1,
           anonymous: true,
         });
-        await post(A, anonOnly, [{ worker: field.worker!, amount: 4500 }], {
+        await post(A, anonOnly, [{ worker: field.worker, amount: 4500 }], {
           day: 2,
           anonymous: true,
         });
-        await post(A, restricted, [{ worker: field.worker!, amount: 6500 }], {
+        await post(A, restricted, [{ worker: field.worker, amount: 6500 }], {
           day: 4,
         });
         await post(
           A,
           restrictedElsewhere,
-          [{ worker: field.worker!, amount: 800 }],
+          [{ worker: field.worker, amount: 800 }],
           { day: 5 },
         );
-        await post(
-          A,
-          namedElsewhere,
-          [{ worker: field.worker!, amount: 250 }],
-          {
-            day: 6,
-          },
-        );
+        await post(A, namedElsewhere, [{ worker: field.worker, amount: 250 }], {
+          day: 6,
+        });
 
-        await post(A, anonElsewhere, [{ worker: field.worker!, amount: 350 }], {
+        await post(A, anonElsewhere, [{ worker: field.worker, amount: 350 }], {
           day: 7,
           anonymous: true,
         });
@@ -1029,24 +1030,28 @@ describe.skipIf(!ADMIN_URL)(
           named_to_worker: true,
         });
 
-        const figureColumns = (row: Figures) => [
-          row.total_given,
-          row.first_gift_date,
-          row.last_gift_date,
-          row.last_gift_amount,
-        ];
+        const figureColumns = (figure: Figures | undefined) => {
+          const row = readRow(figure);
 
-        expect(figureColumns(roster.get(anonOnly)!)).toEqual(
-          figureColumns(roster.get(noGifts)!),
+          return [
+            row.total_given,
+            row.first_gift_date,
+            row.last_gift_date,
+            row.last_gift_amount,
+          ];
+        };
+
+        expect(figureColumns(roster.get(anonOnly))).toEqual(
+          figureColumns(roster.get(noGifts)),
         );
-        expect(figureColumns(roster.get(noGifts)!)).toEqual([
+        expect(figureColumns(roster.get(noGifts))).toEqual([
           "0",
           null,
           null,
           null,
         ]);
-        expect(figureColumns(roster.get(restricted)!)).toEqual(
-          figureColumns(roster.get(noGifts)!),
+        expect(figureColumns(roster.get(restricted))).toEqual(
+          figureColumns(roster.get(noGifts)),
         );
         expect(roster.get(restricted)).toMatchObject({
           name: null,
@@ -1071,7 +1076,7 @@ describe.skipIf(!ADMIN_URL)(
           asked.has(anonElsewhere),
           "a donor outside the ministry whose only gift to this worker is anonymous gets no row by id",
         ).toBe(false);
-        expect(figureColumns(asked.get(namedElsewhere)!)).toEqual([
+        expect(figureColumns(asked.get(namedElsewhere))).toEqual([
           null,
           null,
           null,
@@ -1083,33 +1088,33 @@ describe.skipIf(!ADMIN_URL)(
     it("takes the last gift amount from the gift with the higher id on a same-day tie, and sums a gift split over two lines to one worker without its fee", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
-        const field = await member(A, "missionary");
-        const second = await member(A, "missionary");
+        const field = await workerMember(A);
+        const second = await workerMember(A);
         const fee = await feeFund(db, A);
-        const workerFund = await createFund(A, "Worker fund", field.worker!);
+        const workerFund = await createFund(A, "Worker fund", field.worker);
 
         const tied = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Tied",
         });
 
         const split = await partner(A, {
-          worker: field.worker!,
+          worker: field.worker,
           name: "Split",
         });
 
         const lower = "00000000-0000-4000-8000-000000000001";
         const higher = "ffffffff-ffff-4fff-bfff-fffffffffffe";
 
-        await post(A, tied, [{ worker: field.worker!, amount: 900 }], {
+        await post(A, tied, [{ worker: field.worker, amount: 900 }], {
           day: 3,
           id: lower,
         });
-        await post(A, tied, [{ worker: field.worker!, amount: 400 }], {
+        await post(A, tied, [{ worker: field.worker, amount: 400 }], {
           day: 3,
           id: higher,
         });
-        await post(A, tied, [{ worker: field.worker!, amount: 5000 }], {
+        await post(A, tied, [{ worker: field.worker, amount: 5000 }], {
           day: 9,
         });
 
@@ -1117,7 +1122,7 @@ describe.skipIf(!ADMIN_URL)(
           A,
           split,
           [
-            { worker: field.worker!, amount: 3000 },
+            { worker: field.worker, amount: 3000 },
             { fund: workerFund, amount: 1200 },
             { fund: fee, fee: true, amount: 300 },
           ],
@@ -1150,36 +1155,36 @@ describe.skipIf(!ADMIN_URL)(
     it("scopes the partner figures to the caller's worker and organization and refuses anon, service_role, a donor, staff with no worker and a revoked worker with 42501", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
-        const first = await member(A, "missionary");
-        const second = await member(A, "missionary");
+        const first = await workerMember(A);
+        const second = await workerMember(A);
 
         const shared = await partner(A, {
-          worker: first.worker!,
+          worker: first.worker,
           name: "Shared",
         });
 
         const secondOwn = await partner(A, {
-          worker: second.worker!,
+          worker: second.worker,
           name: "Own",
         });
 
-        await post(A, shared, [{ worker: first.worker!, amount: 1200 }], {
+        await post(A, shared, [{ worker: first.worker, amount: 1200 }], {
           day: 1,
         });
-        await post(A, shared, [{ worker: second.worker!, amount: 3400 }], {
+        await post(A, shared, [{ worker: second.worker, amount: 3400 }], {
           day: 2,
         });
-        await post(A, secondOwn, [{ worker: second.worker!, amount: 500 }], {
+        await post(A, secondOwn, [{ worker: second.worker, amount: 500 }], {
           day: 3,
         });
 
         const firstRoster = await figures(first);
         expect([...firstRoster.keys()]).toEqual([shared]);
-        expect(firstRoster.get(shared)!.total_given).toBe("1200");
+        expect(readRow(firstRoster.get(shared)).total_given).toBe("1200");
 
         const secondRoster = await figures(second);
         expect([...secondRoster.keys()]).toEqual([secondOwn]);
-        expect(secondRoster.get(secondOwn)!.total_given).toBe("500");
+        expect(readRow(secondRoster.get(secondOwn)).total_given).toBe("500");
         expect(
           (await figures(second, [shared])).get(shared),
           "private.donor_named_to_worker names a donor only to the worker of their own ministry, so the first worker's partner is not named to the second",
@@ -1218,7 +1223,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const giver = await member(A, "donor");
         const finance = await staff(db, A, "finance");
-        const revoked = await member(A, "missionary");
+        const revoked = await workerMember(A);
         await role(db, null);
         await db.query(
           "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",

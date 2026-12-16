@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
@@ -20,7 +21,7 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest1-harness";
-import type { Fixture } from "./wp8a-rest1-harness";
+import type { Fixture, GiftIntake } from "./wp8a-rest1-harness";
 import {
   matchesContributionSearch,
   summarizeContributions,
@@ -60,10 +61,12 @@ import { policies } from "../../packages/api/projection/fixtures";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import {
+  readBoolean,
   readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -102,6 +105,8 @@ test.runIf(required && !ready)(
   () => expect(ready).toBe(true),
 );
 
+type Reader = "financeA" | "financeB" | "donorA" | "donorB" | "workerA";
+
 type Login = { id: string; email: string; token: string };
 
 describe.skipIf(!ready)(
@@ -110,14 +115,41 @@ describe.skipIf(!ready)(
     const db = new Client({ connectionString: database });
 
     const admin = () =>
-      createClient(url!, service!, {
+      createClient<Database>(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
     let fx: Fixture;
-    const logins: Record<string, Login> = {};
-    const assignments: Record<string, string> = {};
-    const ids: Record<string, string> = {};
+    const logins: Partial<Record<Reader, Login>> = {};
+
+    function loginFor(who: Reader) {
+      const login = logins[who];
+
+      if (!login) {
+        throw new TypeError(`Missing signed-in fixture for ${who}`);
+      }
+
+      return login;
+    }
+
+    let assignments: Record<Reader, string>;
+
+    type ReaderIds = {
+      workerA: string;
+      namedDonor: string;
+      anonDonor: string;
+      donorB: string;
+      feeFund: string;
+      legacyGift: string;
+      inReviewGift: GiftIntake["donationId"];
+      postedNamedGift: GiftIntake["donationId"];
+      postedAnonGift: GiftIntake["donationId"];
+      anonEmail: string;
+    };
+
+    let ids: ReaderIds;
+
+    const postedIds: Partial<Record<"named" | "anon", string>> = {};
 
     async function commit<T>(step: () => Promise<T>) {
       await db.query("BEGIN");
@@ -177,21 +209,19 @@ describe.skipIf(!ready)(
       return { id, email: credentials.email, token };
     }
 
-    function asScopedSession(
-      who: "financeA" | "financeB" | "donorA" | "donorB" | "workerA",
-    ): RequestSessionClient {
+    function asScopedSession(who: Reader): RequestSessionClient {
       const tenant = who.endsWith("A") ? fx.A.tenant : fx.B.tenant;
 
-      return createClient(url!, anon!, {
+      return createClient<Database>(url!, anon!, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
-            Authorization: `Bearer ${logins[who]!.token}`,
+            Authorization: `Bearer ${loginFor(who).token}`,
             "x-asym-tenant": tenant,
-            "x-asym-assignment": assignments[who]!,
+            "x-asym-assignment": assignments[who],
           },
         },
-      }) as unknown as RequestSessionClient;
+      });
     }
 
     beforeAll(async () => {
@@ -212,57 +242,58 @@ describe.skipIf(!ready)(
         );
 
         const feeId = await feeFund(db, fx.A);
-        ids.feeFund = feeId;
 
-        assignments.financeA = readRowId(
-          (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+        assignments = {
+          financeA: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
              VALUES ($1, $2, 'staff', 'finance', true) RETURNING id`,
-              [logins.financeA!.id, fx.A.tenant],
-            )
-          ).rows[0],
-        );
+                [loginFor("financeA").id, fx.A.tenant],
+              )
+            ).rows[0],
+          ),
 
-        assignments.financeB = readRowId(
-          (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+          financeB: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
              VALUES ($1, $2, 'staff', 'finance', true) RETURNING id`,
-              [logins.financeB!.id, fx.B.tenant],
-            )
-          ).rows[0],
-        );
+                [loginFor("financeB").id, fx.B.tenant],
+              )
+            ).rows[0],
+          ),
 
-        assignments.workerA = readRowId(
-          (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+          workerA: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'missionary', true) RETURNING id`,
-              [logins.workerA!.id, fx.A.tenant],
-            )
-          ).rows[0],
-        );
+                [loginFor("workerA").id, fx.A.tenant],
+              )
+            ).rows[0],
+          ),
 
-        assignments.donorA = readRowId(
-          (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+          donorA: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'donor', true) RETURNING id`,
-              [logins.donorA!.id, fx.A.tenant],
-            )
-          ).rows[0],
-        );
+                [loginFor("donorA").id, fx.A.tenant],
+              )
+            ).rows[0],
+          ),
 
-        assignments.donorB = readRowId(
-          (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+          donorB: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'donor', true) RETURNING id`,
-              [logins.donorB!.id, fx.B.tenant],
-            )
-          ).rows[0],
-        );
+                [loginFor("donorB").id, fx.B.tenant],
+              )
+            ).rows[0],
+          ),
+        };
 
         const workerPartyA = readRowId(
           (
@@ -275,15 +306,16 @@ describe.skipIf(!ready)(
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
-          [fx.A.tenant, logins.workerA!.id, workerPartyA],
+          [fx.A.tenant, loginFor("workerA").id, workerPartyA],
         );
-        ids.workerA = readRowId(
+
+        const workerA = readRowId(
           (
             await db.query(
               `INSERT INTO public.missionaries
                (tenant_id, legal_entity_id, profile_id, party_id)
              VALUES ($1, $2, $3, $4) RETURNING id`,
-              [fx.A.tenant, fx.A.entity, logins.workerA!.id, workerPartyA],
+              [fx.A.tenant, fx.A.entity, loginFor("workerA").id, workerPartyA],
             )
           ).rows[0],
         );
@@ -299,9 +331,10 @@ describe.skipIf(!ready)(
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
-          [fx.A.tenant, logins.donorA!.id, donorPartyA],
+          [fx.A.tenant, loginFor("donorA").id, donorPartyA],
         );
-        ids.namedDonor = readRowId(
+
+        const namedDonor = readRowId(
           (
             await db.query(
               `INSERT INTO public.donors
@@ -310,13 +343,12 @@ describe.skipIf(!ready)(
              VALUES ($1, $2, $4, 'Named Donor', $3, 'active', 2500, 1, now(),
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-              [fx.A.tenant, donorPartyA, logins.donorA!.email, ids.workerA],
+              [fx.A.tenant, donorPartyA, loginFor("donorA").email, workerA],
             )
           ).rows[0],
         );
 
         const anonEmail = uniqueEmail("r8-anon");
-        ids.anonEmail = anonEmail;
 
         const anonPartyA = readRowId(
           (
@@ -327,7 +359,7 @@ describe.skipIf(!ready)(
           ).rows[0],
         );
 
-        ids.anonDonor = readRowId(
+        const anonDonor = readRowId(
           (
             await db.query(
               `INSERT INTO public.donors
@@ -336,7 +368,7 @@ describe.skipIf(!ready)(
              VALUES ($1, $2, $4, 'Anonymous Donor', $3, 'active', 0, 0,
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-              [fx.A.tenant, anonPartyA, anonEmail, ids.workerA],
+              [fx.A.tenant, anonPartyA, anonEmail, workerA],
             )
           ).rows[0],
         );
@@ -352,22 +384,24 @@ describe.skipIf(!ready)(
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
-          [fx.B.tenant, logins.donorB!.id, donorPartyB],
+          [fx.B.tenant, loginFor("donorB").id, donorPartyB],
         );
-        ids.donorB = readRowId(
+
+        const donorB = readRowId(
           (
             await db.query(
               `INSERT INTO public.donors
                (tenant_id, party_id, name, email, status, total_given, gift_count)
              VALUES ($1, $2, 'Org B Donor', $3, 'active', 0, 0)
              RETURNING id`,
-              [fx.B.tenant, donorPartyB, logins.donorB!.email],
+              [fx.B.tenant, donorPartyB, loginFor("donorB").email],
             )
           ).rows[0],
         );
 
         await role(db, "postgres");
-        ids.legacyGift = readRowId(
+
+        const legacyGift = readRowId(
           (
             await db.query(
               `INSERT INTO public.donations
@@ -375,51 +409,52 @@ describe.skipIf(!ready)(
                 intake_format, gift_date, created_at)
              VALUES ($1, $2, $3, $4, 2500, 'usd', 'completed', 'legacy_header', CURRENT_DATE, now())
              RETURNING id`,
-              [fx.A.tenant, ids.namedDonor, ids.workerA, fx.A.fund],
+              [fx.A.tenant, namedDonor, workerA, fx.A.fund],
             )
           ).rows[0],
         );
+
         await role(db, null);
 
         const inReview = await giftIntake(db, fx.A, {
           actor: {
-            user: logins.donorA!.id,
-            email: logins.donorA!.email,
+            user: loginFor("donorA").id,
+            email: loginFor("donorA").email,
             confirmed: true,
           },
           contact: {
-            email: logins.donorA!.email,
+            email: loginFor("donorA").email,
             first: "Named",
             last: "Donor",
           },
           lines: [
-            { missionary: ids.workerA, amount: 7000 },
+            { missionary: workerA, amount: 7000 },
             { fund: feeId, amount: 210, fee: true },
           ],
         });
 
         await pay(db, inReview);
-        ids.inReviewGift = inReview.donationId;
+        const inReviewGift = inReview.donationId;
 
         const postedNamed = await giftIntake(db, fx.A, {
           actor: {
-            user: logins.donorA!.id,
-            email: logins.donorA!.email,
+            user: loginFor("donorA").id,
+            email: loginFor("donorA").email,
             confirmed: true,
           },
           contact: {
-            email: logins.donorA!.email,
+            email: loginFor("donorA").email,
             first: "Named",
             last: "Donor",
           },
           lines: [
-            { missionary: ids.workerA, amount: 10_000 },
+            { missionary: workerA, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
 
         await pay(db, postedNamed);
-        ids.postedNamedGift = postedNamed.donationId;
+        const postedNamedGift = postedNamed.donationId;
 
         const postedAnon = await giftIntake(db, fx.A, {
           contact: {
@@ -428,16 +463,29 @@ describe.skipIf(!ready)(
             last: "Donor",
           },
           anonymous: true,
-          lines: [{ missionary: ids.workerA, amount: 5000 }],
+          lines: [{ missionary: workerA, amount: 5000 }],
         });
 
         await pay(db, postedAnon);
-        ids.postedAnonGift = postedAnon.donationId;
+        const postedAnonGift = postedAnon.donationId;
+
+        ids = {
+          feeFund: feeId,
+          workerA,
+          namedDonor,
+          anonDonor,
+          anonEmail,
+          donorB,
+          legacyGift,
+          inReviewGift,
+          postedNamedGift,
+          postedAnonGift,
+        };
 
         const financeCaller = {
-          user: logins.financeA!.id,
+          user: loginFor("financeA").id,
           tenant: fx.A.tenant,
-          assignment: assignments.financeA!,
+          assignment: assignments.financeA,
         };
 
         for (const [label, donationId] of [
@@ -465,7 +513,7 @@ describe.skipIf(!ready)(
           );
 
           expect(approved.ok).toBe(true);
-          ids[`posted_${label}_id`] = readText(
+          postedIds[label] = readText(
             readCommand(approved.rows[0]).posted_gift_id,
           );
         }
@@ -502,13 +550,13 @@ describe.skipIf(!ready)(
       const client = asScopedSession("donorA");
       await expect(
         findOwnDonor(client, {
-          userId: logins.donorA!.id,
+          userId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
         }),
       ).resolves.toEqual({ status: "found", donor: { id: ids.namedDonor } });
       await expect(
         findOwnDonor(client, {
-          userId: logins.donorB!.id,
+          userId: loginFor("donorB").id,
           tenantId: fx.B.tenant,
         }),
       ).resolves.toEqual({ status: "none" });
@@ -527,11 +575,11 @@ describe.skipIf(!ready)(
         [fx.A.tenant, ids.inReviewGift, key],
       );
 
-      const idsToCheck = seeded.rows.map((row) => row.id as string);
+      const idsToCheck = seeded.rows.map(readRowId);
 
       try {
         const unknown = await loadContributionRefundAttemptByProviderReference({
-          supabaseAdmin: admin() as never,
+          supabaseAdmin: admin(),
           tenantId: fx.A.tenant,
           providerReferenceId: key,
         });
@@ -540,24 +588,26 @@ describe.skipIf(!ready)(
 
         const sweep = () =>
           sweepAgedPendingContributionRefunds({
-            supabaseAdmin: admin() as never,
+            supabaseAdmin: admin(),
           });
 
         expect((await sweep()).adopted).toBeGreaterThanOrEqual(26);
 
         const inspect = async () =>
-          (
-            await db.query(
-              `SELECT state,provider_outcome,provider_reference_id,recovery_context->>'needsPerson' AS review,updated_at
+          readRows(
+            (
+              await db.query(
+                `SELECT state,provider_outcome,provider_reference_id,recovery_context->>'needsPerson' AS review,updated_at
              FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND id=ANY($2::uuid[]) ORDER BY id`,
-              [fx.A.tenant, idsToCheck],
-            )
-          ).rows;
+                [fx.A.tenant, idsToCheck],
+              )
+            ).rows,
+          );
 
         const after = await inspect();
         await expect(
           adoptLegacyRefundForReview({
-            supabaseAdmin: admin() as never,
+            supabaseAdmin: admin(),
             attempt: unknown!,
           }),
         ).resolves.toBe(false);
@@ -594,12 +644,12 @@ describe.skipIf(!ready)(
         const { donationId } = await commit(async () => {
           const gift = await giftIntake(db, fx.A, {
             actor: {
-              user: logins.donorA!.id,
-              email: logins.donorA!.email,
+              user: loginFor("donorA").id,
+              email: loginFor("donorA").email,
               confirmed: true,
             },
             contact: {
-              email: logins.donorA!.email,
+              email: loginFor("donorA").email,
               first: "Named",
               last: "Donor",
             },
@@ -613,7 +663,7 @@ describe.skipIf(!ready)(
 
         const key = randomUUID();
         const firstReference = `re_${randomUUID()}`;
-        const supabaseAdmin = admin() as never;
+        const supabaseAdmin = admin();
 
         await db.query(
           "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,NULL,NULL,NULL)",
@@ -647,17 +697,19 @@ describe.skipIf(!ready)(
         const correctionId = finalized.attempt.correctionId!;
 
         const outcome = async () =>
-          (
-            await db.query(
-              `SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction,
+          readRows(
+            (
+              await db.query(
+                `SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction,
                       a.provider_outcome = c.provider_outcome AS outcomes_match, c.provider_outcome->>'referenceId' AS reference,
                       c.id, c.status, c.audit_event_id AS audit, c.failed_at, c.applied_at,
                       (SELECT count(*)::int FROM public.contribution_corrections WHERE tenant_id=$1 AND donation_id=$2) AS corrections
                  FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id
                 WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3`,
-              [fx.A.tenant, donationId, firstReference],
-            )
-          ).rows[0];
+                [fx.A.tenant, donationId, firstReference],
+              )
+            ).rows,
+          )[0];
 
         await db.query(
           "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
@@ -693,10 +745,10 @@ describe.skipIf(!ready)(
     it("T2: a dead pre-dispatch holder releases its approval after an empty provider read", async () => {
       const requestId = randomUUID();
       const tenantId = fx.A.tenant;
-      const donationId = ids.inReviewGift!;
+      const donationId = ids.inReviewGift;
 
       const idempotencyKey = `correction-request-apply/${tenantId}/${requestId}`;
-      const supabaseAdmin = admin() as never;
+      const supabaseAdmin = admin();
 
       const refunds = {
         list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
@@ -770,12 +822,16 @@ describe.skipIf(!ready)(
         const deadline = Date.now() + 5000;
 
         while (!blocked && Date.now() < deadline) {
-          blocked = (
-            await db.query(
-              "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
-              [readRow(aged.rows[0]).pid],
-            )
-          ).rows[0].blocked;
+          blocked = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
+                  [readRow(aged.rows[0]).pid],
+                )
+              ).rows[0],
+            ).blocked,
+          );
         }
 
         await holder.query("COMMIT");
@@ -811,11 +867,11 @@ describe.skipIf(!ready)(
       "F2–F4: a submitted approval recovers through PostgREST (%s)",
       async (mode) => {
         const tenantId = fx.A.tenant;
-        const donationId = ids.inReviewGift!;
+        const donationId = ids.inReviewGift;
         const requestId = randomUUID();
 
         const key = `correction-request-apply/${tenantId}/${requestId}`;
-        const supabaseAdmin = admin() as never;
+        const supabaseAdmin = admin();
 
         const charge = {
           id: "ch_fixture_a4",
@@ -1001,8 +1057,8 @@ describe.skipIf(!ready)(
       "F3: a pending refund from %s is linked before settlement and its correction is updated once",
       async (path) => {
         const tenantId = fx.A.tenant;
-        const donationId = ids.inReviewGift!;
-        const supabaseAdmin = admin() as never;
+        const donationId = ids.inReviewGift;
+        const supabaseAdmin = admin();
 
         const key = randomUUID();
         const ref = `re_${randomUUID()}`;
@@ -1132,7 +1188,7 @@ describe.skipIf(!ready)(
               reconcileAgedClaimedContributionRefundAttempt({
                 supabaseAdmin,
                 attempt: (await read())!,
-                stripe: stripe as never,
+                stripe,
               }),
             ).resolves.toMatchObject({ action: "refund_pending" });
           }
@@ -1142,12 +1198,14 @@ describe.skipIf(!ready)(
           expect(correctionId).toEqual(expect.any(String));
 
           const status = async () =>
-            (
-              await db.query(
-                "SELECT c.status, c.audit_event_id, e.id FROM public.contribution_corrections c JOIN public.contribution_operation_audit_events e ON e.id=c.audit_event_id AND e.correction_id=c.id WHERE c.id=$1",
-                [correctionId],
-              )
-            ).rows;
+            readRows(
+              (
+                await db.query(
+                  "SELECT c.status, c.audit_event_id, e.id FROM public.contribution_corrections c JOIN public.contribution_operation_audit_events e ON e.id=c.audit_event_id AND e.correction_id=c.id WHERE c.id=$1",
+                  [correctionId],
+                )
+              ).rows,
+            );
 
           await expect(status()).resolves.toEqual([
             {
@@ -1162,7 +1220,7 @@ describe.skipIf(!ready)(
               supabaseAdmin,
               tenantId,
               refund: { ...pending, status: "canceled" } as never,
-              stripe: stripe as never,
+              stripe,
             });
 
           await expect(settle()).resolves.toMatchObject({
@@ -1199,20 +1257,20 @@ describe.skipIf(!ready)(
     it("1. donor portal snapshot counts legacy and posted fee-covered gift once at charged amount (10300), excludes in-review gift, and isolates Org B", async () => {
       const snapA = await getDonorPortalSnapshot({
         sessionClient: asScopedSession("donorA"),
-        profileId: logins.donorA!.id,
+        profileId: loginFor("donorA").id,
         tenantId: fx.A.tenant,
       });
 
       const byId = new Map(snapA.donations.map((gift) => [gift.id, gift]));
-      expect(byId.get(ids.legacyGift!)).toMatchObject({
+      expect(byId.get(ids.legacyGift)).toMatchObject({
         status: "Paid",
         amountCents: 2500,
       });
-      expect(byId.get(ids.inReviewGift!)).toMatchObject({
+      expect(byId.get(ids.inReviewGift)).toMatchObject({
         status: "Received",
         amountCents: 7210,
       });
-      expect(byId.get(ids.postedNamedGift!)).toMatchObject({
+      expect(byId.get(ids.postedNamedGift)).toMatchObject({
         status: "Paid",
         amountCents: 10_300,
         refundedAmountCents: 0,
@@ -1223,7 +1281,7 @@ describe.skipIf(!ready)(
 
       const snapB = await getDonorPortalSnapshot({
         sessionClient: asScopedSession("donorB"),
-        profileId: logins.donorB!.id,
+        profileId: loginFor("donorB").id,
         tenantId: fx.B.tenant,
       });
 
@@ -1259,9 +1317,9 @@ describe.skipIf(!ready)(
     it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and updates donorRelationships", async () => {
       const portalA = await getMissionaryPortalSnapshot({
         sessionClient: asScopedSession("workerA"),
-        profileId: logins.workerA!.id,
+        profileId: loginFor("workerA").id,
         tenantId: fx.A.tenant,
-        assignmentId: assignments.workerA!,
+        assignmentId: assignments.workerA,
       });
 
       expect(portalA.support.giftCount).toBe(3);
@@ -1270,19 +1328,19 @@ describe.skipIf(!ready)(
         portalA.recentGifts.map((gift) => [gift.id, gift]),
       );
 
-      expect(giftsById.get(ids.legacyGift!)).toMatchObject({
+      expect(giftsById.get(ids.legacyGift)).toMatchObject({
         amountCents: 2500,
         donorId: ids.namedDonor,
       });
-      expect(giftsById.get(ids.posted_named_id!)).toMatchObject({
+      expect(giftsById.get(postedIds.named!)).toMatchObject({
         amountCents: 10_000,
         donorId: ids.namedDonor,
       });
-      expect(giftsById.get(ids.posted_anon_id!)).toMatchObject({
+      expect(giftsById.get(postedIds.anon!)).toMatchObject({
         amountCents: 5000,
         donorId: null,
       });
-      expect(giftsById.has(ids.inReviewGift!)).toBe(false);
+      expect(giftsById.has(ids.inReviewGift)).toBe(false);
 
       const namedRel = portalA.donorRelationships.find(
         (d) => d.id === ids.namedDonor,
@@ -1300,8 +1358,8 @@ describe.skipIf(!ready)(
       const since = "2020-01-01T00:00:00.000Z";
 
       const serviceHistory = await readMissionaryGiftHistory(
-        admin() as never,
-        ids.workerA!,
+        admin(),
+        ids.workerA,
         since,
         { tenantId: fx.A.tenant },
       );
@@ -1316,14 +1374,14 @@ describe.skipIf(!ready)(
           }))
           .sort((a, b) => b.amount - a.amount),
       ).toEqual([
-        { id: ids.posted_named_id, amount: 10_000, donor: ids.namedDonor },
-        { id: ids.posted_anon_id, amount: 5000, donor: null },
+        { id: postedIds.named, amount: 10_000, donor: ids.namedDonor },
+        { id: postedIds.anon, amount: 5000, donor: null },
         { id: ids.legacyGift, amount: 2500, donor: ids.namedDonor },
       ]);
 
       const staffHistoryA = await readMissionaryGiftHistory(
-        asScopedSession("financeA") as never,
-        ids.workerA!,
+        asScopedSession("financeA"),
+        ids.workerA,
         since,
         { useStaffReader: true },
       );
@@ -1335,8 +1393,8 @@ describe.skipIf(!ready)(
       expect(staffHistoryA.data).toHaveLength(3);
 
       const staffHistoryB = await readMissionaryGiftHistory(
-        asScopedSession("financeB") as never,
-        ids.workerA!,
+        asScopedSession("financeB"),
+        ids.workerA,
         since,
         { useStaffReader: true },
       );
@@ -1431,7 +1489,7 @@ describe.skipIf(!ready)(
       const detailA = await getAdminCrmDonorDetail({
         sessionClient: asScopedSession("financeA"),
         tenantId: fx.A.tenant,
-        donorId: ids.namedDonor!,
+        donorId: ids.namedDonor,
         isTenantAdministrator: false,
       });
 
@@ -1475,7 +1533,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
-          donorId: ids.namedDonor!,
+          donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),
       ).rejects.toMatchObject({ status: 404 });
@@ -1529,7 +1587,7 @@ describe.skipIf(!ready)(
 
           const guestIntake = await giftIntake(db, fx.A, {
             contact: {
-              email: logins.donorA!.email,
+              email: loginFor("donorA").email,
               first: "Pat",
               last: "Spouse",
             },
@@ -1544,23 +1602,25 @@ describe.skipIf(!ready)(
           await role(db, null);
 
           const holdRows = (
-            await db.query(
+            await db.query<{
+              id: string;
+              reason: string;
+              resolved_at: Date | null;
+            }>(
               `SELECT id, reason, resolved_at
                  FROM public.staged_gift_holds
                 WHERE tenant_id = $1 AND staged_gift_id = $2`,
               [fx.A.tenant, heldStagedGiftId],
             )
-          ).rows as {
-            id: string;
-            reason: string;
-            resolved_at: string | null;
-          }[];
+          ).rows;
 
           expect(holdRows.map((h) => h.reason)).toContain("name_mismatch");
-          holdId = holdRows.find((h) => h.reason === "name_mismatch")!.id;
+          holdId = readRowId(
+            holdRows.find((h) => h.reason === "name_mismatch"),
+          );
         });
 
-        const spouseClient = createClient(url!, anon!, {
+        const spouseClient = createClient<Database>(url!, anon!, {
           auth: { persistSession: false, autoRefreshToken: false },
           global: {
             headers: {
@@ -1569,11 +1629,11 @@ describe.skipIf(!ready)(
               "x-asym-assignment": spouseAssignmentId,
             },
           },
-        }) as unknown as RequestSessionClient;
+        });
 
         const holderBefore = await getDonorPortalSnapshot({
           sessionClient: asScopedSession("donorA"),
-          profileId: logins.donorA!.id,
+          profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
         });
 
@@ -1592,9 +1652,9 @@ describe.skipIf(!ready)(
 
         await commit(async () => {
           const financeCaller = {
-            user: logins.financeA!.id,
+            user: loginFor("financeA").id,
             tenant: fx.A.tenant,
-            assignment: assignments.financeA!,
+            assignment: assignments.financeA,
           };
 
           await role(db, null);
@@ -1637,7 +1697,7 @@ describe.skipIf(!ready)(
 
         const holderAfter = await getDonorPortalSnapshot({
           sessionClient: asScopedSession("donorA"),
-          profileId: logins.donorA!.id,
+          profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
         });
 
@@ -1689,8 +1749,8 @@ describe.skipIf(!ready)(
       const exported = serializeAdminCrmReportCsv(
         groupsA,
         {
-          assignmentId: assignments.financeA!,
-          userId: logins.financeA!.id,
+          assignmentId: assignments.financeA,
+          userId: loginFor("financeA").id,
           tenantId: fx.A.tenant,
           revision: "v1",
           membershipRole: "staff",
@@ -1705,7 +1765,7 @@ describe.skipIf(!ready)(
       );
 
       expect(exported.csv).not.toContain("Anonymous Donor");
-      expect(exported.csv).not.toContain(ids.anonDonor!);
+      expect(exported.csv).not.toContain(ids.anonDonor);
       expect(exported.csv).toContain("Named Donor");
       expect(exported.groupIds).toEqual([`donors:${ids.namedDonor}`]);
       expect(exported.anonymousGroups).toBe(1);
@@ -1715,13 +1775,13 @@ describe.skipIf(!ready)(
       const tenantId = fx.A.tenant;
 
       const finance = {
-        user: logins.financeA!.id,
+        user: loginFor("financeA").id,
         tenant: tenantId,
-        assignment: assignments.financeA!,
+        assignment: assignments.financeA,
       };
 
       const manager = await commit(() => staff(db, fx.A, "admin"));
-      const owner = logins.donorA!;
+      const owner = loginFor("donorA");
 
       const { donationId, pi, target, workerId } = await commit(async () => {
         const workerId = await worker(db, fx.A, "standard");
@@ -1778,7 +1838,7 @@ describe.skipIf(!ready)(
         original = 10_000,
       ) => {
         const detail = await loadContributionDetailFromSupabase({
-          supabaseAdmin: admin() as never,
+          supabaseAdmin: admin(),
           tenantId,
           contributionId: id,
           postedClient: asScopedSession("financeA"),
@@ -1787,18 +1847,18 @@ describe.skipIf(!ready)(
         const crm = await getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeA"),
           tenantId,
-          donorId: ids.namedDonor!,
+          donorId: ids.namedDonor,
           isTenantAdministrator: false,
         });
 
         const hub = await listAdminContributions(
-          asScopedSession("financeA") as never,
+          asScopedSession("financeA"),
           tenantId,
           parseAdminContributionsParams(new URLSearchParams("limit=100")),
         );
 
-        const row = hub.rows.find((gift) => gift.id === id)!;
-        const history = crm.giftHistory.find((gift) => gift.id === id)!;
+        const row = hub.rows.find((gift) => gift.id === id);
+        const history = crm.giftHistory.find((gift) => gift.id === id);
         expect(detail.original.amountCents).toBe(original);
         expect(detail.effective.amountCents).toBe(amount);
 
@@ -1810,7 +1870,17 @@ describe.skipIf(!ready)(
         };
 
         expect.soft(detail.shared, "Detail").toMatchObject(expected);
+
+        if (!row) {
+          throw new TypeError("Expected the Hub gift");
+        }
+
         expect.soft(row.shared, "Hub").toMatchObject(expected);
+
+        if (!history) {
+          throw new TypeError("Expected the CRM history gift");
+        }
+
         expect.soft(history.shared, "CRM").toMatchObject(expected);
         expect.soft(row.amountGross).toBe(original);
         expect.soft(row.amount).toBe(amount);
@@ -1831,7 +1901,7 @@ describe.skipIf(!ready)(
         expect
           .soft(hubSummary.refunded)
           .toEqual(refunded ? [{ currencyCode: "USD", cents: refunded }] : []);
-        const year = Number(history.giftDate.slice(0, 4));
+        const year = Number(readText(history.giftDate).slice(0, 4));
 
         const chart = crmGivingByYear(
           { giftHistory: [history], giftHistoryTruncated: false },
@@ -1996,7 +2066,7 @@ describe.skipIf(!ready)(
       const snapshot = (who: "donorA" | "donorB") =>
         getDonorPortalSnapshot({
           sessionClient: asScopedSession(who),
-          profileId: logins[who]!.id,
+          profileId: loginFor(who).id,
           tenantId: who === "donorA" ? tenantId : fx.B.tenant,
         });
 
@@ -2046,7 +2116,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
-          donorId: ids.namedDonor!,
+          donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),
       ).rejects.toMatchObject({ status: 404 });

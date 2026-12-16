@@ -150,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         if (sides.length > 0) {
-          const tenants = sides.map((side) => side.tenant);
+          const tenants = sides.map((entry) => entry.tenant);
           await db.query(
             "DELETE FROM public.eve_notification_records WHERE tenant_id=ANY($1::uuid[])",
             [tenants],
@@ -211,7 +211,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(record)).not.toContain(s.email);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const part = provider();
       await mailPart(mailDeps(ADMIN_URL, part.send));
@@ -221,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await db.query(
         "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const later = provider();
       await mailPart(mailDeps(ADMIN_URL, later.send));
@@ -443,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const records = await recordsOf(db, s.tenant);
       expect(records).toHaveLength(2);
-      expect(records[0]!.consent).toEqual(records[1]!.consent);
+      expect(readRow(records[0]).consent).toEqual(readRow(records[1]).consent);
     });
 
     it.each([
@@ -678,8 +678,14 @@ describe.skipIf(!ADMIN_URL)(
         success: true,
       });
       expect(p.calls).toHaveLength(1);
-      expect(p.calls[0]!.options.to).toMatchObject({ email: s.email });
-      expect(p.calls[0]!.options.idempotencyKey).toBe(
+      const [call] = p.calls;
+
+      if (!call) {
+        throw new TypeError("Expected a provider call");
+      }
+
+      expect(call.options.to).toMatchObject({ email: s.email });
+      expect(call.options.idempotencyKey).toBe(
         `eve-notification/${s.tenant}/${notification}`,
       );
       await expect(recordsOf(db, s.tenant)).resolves.toEqual([

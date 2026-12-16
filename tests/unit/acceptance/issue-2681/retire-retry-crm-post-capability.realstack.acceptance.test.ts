@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { readRow, readRowId, readText } from "./postgres-result";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -25,7 +26,7 @@ const PREDECESSOR_COMMENT =
   "packages/auth/capabilities/bundles.ts (AL-2675; AL-2678 adds the missionary's " +
   "partners.add; AL-2681 adds eve.manage to the tenant-administrator grant).";
 
-type Shape = {
+type MembershipCase = {
   label: string;
   role: "donor" | "missionary" | "staff";
   staffRole: string | null;
@@ -35,7 +36,7 @@ type Shape = {
 
 const SUBROLES = ["finance", "mobilizer", "development", "hr", "member_care"];
 
-const SHAPES: Shape[] = [
+const MEMBERSHIP_CASES: MembershipCase[] = [
   {
     label: "member:donor",
     role: "donor",
@@ -85,7 +86,7 @@ function downBody() {
 
   expect(match, "a Down block between -- BEGIN; and -- COMMIT;").not.toBe(null);
 
-  return match![1]!.replaceAll(/^-- ?/gm, "");
+  return readText(match?.[1]).replaceAll(/^-- ?/gm, "");
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -112,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function seedShapes() {
+    async function seedMemberships() {
       const tenant = randomUUID();
       const ids = new Map<string, string>();
 
@@ -121,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, `al2681-retire-crm-post-${tenant}`],
       );
 
-      for (const shape of SHAPES) {
+      for (const membership of MEMBERSHIP_CASES) {
         const user = randomUUID();
         await db.query("insert into auth.users (id) values ($1)", [user]);
         await db.query("delete from authz.memberships where user_id = $1", [
@@ -131,10 +132,16 @@ describe.skipIf(!ADMIN_URL)(
         const row = await db.query<{ id: string }>(
           `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
            values ($1, $2, $3, $4, $5) returning id`,
-          [user, tenant, shape.role, shape.staffRole, shape.isTenantAdmin],
+          [
+            user,
+            tenant,
+            membership.role,
+            membership.staffRole,
+            membership.isTenantAdmin,
+          ],
         );
 
-        ids.set(shape.label, row.rows[0]!.id);
+        ids.set(membership.label, readRowId(row.rows[0]));
       }
 
       return ids;
@@ -143,13 +150,19 @@ describe.skipIf(!ADMIN_URL)(
     async function capabilities(ids: Map<string, string>) {
       const held = new Map<string, string[]>();
 
-      for (const shape of SHAPES) {
+      for (const membership of MEMBERSHIP_CASES) {
         const result = await db.query<{ caps: string[] }>(
           "select authz.assignment_capabilities($1::uuid) as caps",
-          [ids.get(shape.label)],
+          [ids.get(membership.label)],
         );
 
-        held.set(shape.label, result.rows[0]!.caps);
+        const grants = result.rows[0];
+
+        if (!grants) {
+          throw new TypeError("Expected assignment capabilities");
+        }
+
+        held.set(membership.label, grants.caps);
       }
 
       return held;
@@ -176,15 +189,12 @@ describe.skipIf(!ADMIN_URL)(
         [FUNCTION],
       );
 
-      return result.rows[0] as Record<string, unknown> & {
-        definition: string;
-        comment: string;
-      };
+      return readRow(result.rows[0]);
     }
 
     it("no assignment of any role or sub-role holds contributions.retry_crm_post, with or without the tenant administrator flag", () =>
       inTx(async () => {
-        const held = await capabilities(await seedShapes());
+        const held = await capabilities(await seedMemberships());
 
         for (const label of [
           "staff:finance",
@@ -197,8 +207,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(held.has(label), label).toBe(true);
         }
 
-        for (const shape of SHAPES) {
-          expect(held.get(shape.label), shape.label).not.toContain(RETIRED);
+        for (const membership of MEMBERSHIP_CASES) {
+          expect(held.get(membership.label), membership.label).not.toContain(
+            RETIRED,
+          );
         }
 
         expect(held.get("staff:finance")).toEqual(
@@ -258,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes only the two retired rows, and Down restores the predecessor exactly before Up reapplies", () =>
       inTx(async () => {
-        const ids = await seedShapes();
+        const ids = await seedMemberships();
         const liveCatalog = await catalog();
         const liveHeld = await capabilities(ids);
         const down = downBody();
@@ -268,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
         const priorCatalog = await catalog();
         const priorHeld = await capabilities(ids);
 
-        const priorLines = priorCatalog.definition.split("\n");
+        const priorLines = readText(priorCatalog.definition).split("\n");
 
         expect(
           priorLines
@@ -284,11 +296,18 @@ describe.skipIf(!ADMIN_URL)(
         const { definition: _l, comment: _lc, ...liveMarks } = liveCatalog;
         expect(priorMarks).toEqual(liveMarks);
 
-        for (const shape of SHAPES) {
-          const prior = priorHeld.get(shape.label)!;
-          const now = liveHeld.get(shape.label)!;
-          expect(prior.includes(RETIRED), shape.label).toBe(shape.heldRetired);
-          expect(now, shape.label).toEqual(
+        for (const membership of MEMBERSHIP_CASES) {
+          const prior = priorHeld.get(membership.label);
+          const now = liveHeld.get(membership.label);
+
+          if (!prior) {
+            throw new TypeError("Expected previous capabilities");
+          }
+
+          expect(prior.includes(RETIRED), membership.label).toBe(
+            membership.heldRetired,
+          );
+          expect(now, membership.label).toEqual(
             prior.filter((capability) => capability !== RETIRED),
           );
         }

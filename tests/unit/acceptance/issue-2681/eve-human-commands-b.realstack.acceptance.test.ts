@@ -24,7 +24,7 @@ import {
   runSummary,
 } from "./eve-retention-lane-harness";
 import { Replay } from "../issue-2674/privileges-harness";
-import { readRow } from "./postgres-result";
+import { readRow, readRows, readText } from "./postgres-result";
 
 const DECISION_SUMMARY =
   "notification.configuration_updated succeeded. Rationale: A platform owner changed an app-owned notification setting.. Policy: eve-email-discord-notifications-v1 (updated). Risk: External operator delivery configuration. Follow-up: Pause or disable the channel in Mission Control..";
@@ -75,7 +75,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who, options.headers ?? null);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal: options.aal ?? "aal2",
       });
 
@@ -135,13 +135,13 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Record<string, unknown>;
+      return readRow(a.rows[0]).r;
     };
 
     async function notificationState(tenant: string) {
       const rows = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows.map(
-          (r: { row: Record<string, unknown> }) => r.row,
+        readRows((await db.query(sql, [tenant])).rows).map((r) =>
+          readRow(r.row),
         );
 
       return {
@@ -426,10 +426,10 @@ describe.skipIf(!ADMIN_URL)(
 
           const elsewhere = {
             "x-asym-tenant": B,
-            "x-asym-assignment": opA.assignment!,
+            "x-asym-assignment": opA.assignment,
           };
 
-          const nowhere = { "x-asym-assignment": opA.assignment! };
+          const nowhere = { "x-asym-assignment": opA.assignment };
 
           for (const [headers, code] of [
             [elsewhere, "42501"],
@@ -496,7 +496,7 @@ describe.skipIf(!ADMIN_URL)(
             options = {
               headers: {
                 "x-asym-tenant": A,
-                "x-asym-assignment": opB.assignment!,
+                "x-asym-assignment": opB.assignment,
               },
             };
           }
@@ -788,9 +788,9 @@ describe.skipIf(!ADMIN_URL)(
       it("another organization's administrator finds no such artifact; its own administrator's abandon keeps the row, due now, with its record; it can then be neither completed nor downloaded; the next retention run is handed its file and marks it expired (D-18, AL-2910 under ADR-0241:23: both administrators are verified operators on an aal2 session)", () =>
         inTx(db, async () => {
           const { A, opA: adminA, opB } = await world();
-          const prepared = answer(await prepare(adminA));
-          const id = prepared.artifactId as string;
-          const path = prepared.storagePath as string;
+          const prepared = readRow(answer(await prepare(adminA)));
+          const id = readText(prepared.artifactId);
+          const path = readText(prepared.storagePath);
           const registered = await rowOf(db, "eve_replay_artifacts", id);
 
           for (const refused of [

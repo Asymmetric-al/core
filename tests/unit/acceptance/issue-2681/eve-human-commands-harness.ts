@@ -67,7 +67,7 @@ export async function caller(
   db: pg.Client,
   tenant: string,
   kind: CallerKind,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const user = randomUUID();
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
@@ -127,7 +127,7 @@ export async function onOperatorList(db: pg.Client, who: Caller) {
 export async function verifiedOperator(
   db: pg.Client,
   tenant: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const who = await caller(db, tenant, "admin");
   await onOperatorList(db, who);
 
@@ -245,14 +245,14 @@ export async function laneAdminCaller(
   db: pg.Client,
   tenant: string,
   profile: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const assignment = (
-    await db.query(
+    await db.query<{ id: string }>(
       `SELECT id FROM authz.memberships
         WHERE user_id = $1 AND tenant_id = $2 AND is_active AND is_tenant_admin`,
       [profile, tenant],
     )
-  ).rows[0]?.id as string | undefined;
+  ).rows[0]?.id;
 
   if (!assignment) {
     throw new Error("the lane administrator has no live row");
@@ -265,7 +265,7 @@ export async function laneOperatorCaller(
   db: pg.Client,
   tenant: string,
   profile: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const who = await laneAdminCaller(db, tenant, profile);
   await onOperatorList(db, who);
 

@@ -361,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const bodies = (
-          await db.query(
+          await db.query<{ f: string; def: string }>(
             `SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS def
                FROM pg_proc AS p
               WHERE p.oid IN (
@@ -372,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
                 'public.record_provider_operation_result(uuid,integer,jsonb)'::regprocedure)
               ORDER BY 1`,
           )
-        ).rows as { f: string; def: string }[];
+        ).rows;
 
         expect(bodies).toHaveLength(5);
 

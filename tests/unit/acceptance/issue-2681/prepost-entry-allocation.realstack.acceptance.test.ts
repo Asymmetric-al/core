@@ -29,6 +29,7 @@ import {
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -56,7 +57,7 @@ function extractDownSql(sql: string) {
     sql,
   );
 
-  if (!match) {
+  if (match?.[1] === undefined) {
     throw new Error("Missing Down begins / Down ends block");
   }
 
@@ -65,6 +66,14 @@ function extractDownSql(sql: string) {
     .map((line) => line.replace(/^\s*--\s?/, ""))
     .join("\n")
     .trim();
+}
+
+function receiptLines(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected an array of receipt lines");
+  }
+
+  return readRows(value);
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -78,7 +87,7 @@ describe.skipIf(!ADMIN_URL)(
     const readSource = "select * from private.current_receipt_source($1,$2)";
 
     const source = async (tenant: string, gift: string) =>
-      (await db.query(readSource, [tenant, gift])).rows;
+      readRows((await db.query(readSource, [tenant, gift])).rows);
 
     const withheld = (decision: string) => [
       { decision, facts_id: null, facts_version: null },
@@ -97,7 +106,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`${r.code} ${r.message}`);
       }
 
-      return r.rows[0].r as Record<string, unknown>;
+      return readCommand(r.rows[0]);
     }
 
     async function asGuard<T>(
@@ -279,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.side.tenant, s.stageId],
       );
 
-      for (const hold of rows) {
+      for (const hold of readRows(rows)) {
         outcomeOf(
           await asCaller(
             db,
@@ -341,9 +350,17 @@ describe.skipIf(!ADMIN_URL)(
           [s.side.tenant, s.stageId, eligibility],
         );
 
+        const inserted = readRow(rows[0]);
+        const gift = readText(inserted.gift_id);
+        const ids = inserted.line_ids;
+
+        if (ids !== null && !Array.isArray(ids)) {
+          throw new TypeError("Expected posted line IDs");
+        }
+
         return {
-          gift: rows[0].gift_id as string,
-          lineIds: rows[0].line_ids as string[],
+          gift,
+          lineIds: ids === null ? null : ids.map((id: unknown) => readText(id)),
         };
       });
     }
@@ -379,12 +396,16 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         ).receipt_number;
 
-        const baseLines = (
-          await db.query("select private.receipt_fact_lines($1,$2) lines", [
-            s.side.tenant,
-            s.stageId,
-          ])
-        ).rows[0].lines as Record<string, unknown>[];
+        const baseLines = receiptLines(
+          readRow(
+            (
+              await db.query("select private.receipt_fact_lines($1,$2) lines", [
+                s.side.tenant,
+                s.stageId,
+              ])
+            ).rows[0],
+          ).lines,
+        );
 
         const byLine = new Map(
           netRows.map((r) => [r.line_number, r.net_amount_cents]),
@@ -435,32 +456,36 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function entriesOf(tenant: string, gift: string) {
-      return (
-        await db.query(
-          `select l.line_number, e.posted_gift_line_id, e.entry_kind,
+      return readRows(
+        (
+          await db.query(
+            `select l.line_number, e.posted_gift_line_id, e.entry_kind,
                   e.source_key, e.amount_delta_cents::int cents
              from public.posted_gift_entries e
              join public.posted_gift_lines l
                on l.tenant_id=e.tenant_id and l.id=e.posted_gift_line_id
             where e.tenant_id=$1 and e.posted_gift_id=$2
             order by e.created_at, e.entry_kind, l.line_number, e.source_key`,
-          [tenant, gift],
-        )
-      ).rows;
+            [tenant, gift],
+          )
+        ).rows,
+      );
     }
 
     async function factsOf(tenant: string, gift: string) {
-      return (
-        await db.query(
-          `select id, facts_version, fact_reason, receipt_number::int receipt_number,
+      return readRows(
+        (
+          await db.query(
+            `select id, facts_version, fact_reason, receipt_number::int receipt_number,
                   total_amount_cents::int total, tax_deductible_amount_cents::int deductible,
                   lines_snapshot
              from public.gift_receipt_facts
             where tenant_id=$1 and posted_gift_id=$2
             order by facts_version`,
-          [tenant, gift],
-        )
-      ).rows;
+            [tenant, gift],
+          )
+        ).rows,
+      );
     }
 
     async function functionMeta(sig: string) {
@@ -478,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
         [sig],
       );
 
-      return rows[0];
+      return readRows(rows)[0];
     }
 
     it("enforces owner, volatility, search_path, and least-privilege grants on all four helpers", () =>
@@ -606,8 +631,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const { gift, lineIds } = await insertPostedHeaderAndLines(s);
 
+        if (lineIds === null) {
+          throw new TypeError("Expected lines on the split gift");
+        }
+
         const netRows = await asGuard(A.tenant, async () => {
-          const { rows } = await db.query(
+          const { rows } = await db.query<{
+            line_number: number;
+            net_amount_cents: number;
+            original_amount_cents: number;
+            posted_gift_line_id: string;
+            is_fee_cover: boolean;
+            fund_id: string;
+            missionary_id: string | null;
+          }>(
             `select posted_gift_line_id, line_number, fund_id, missionary_id,
                     is_fee_cover, original_amount_cents::int, net_amount_cents::int
                from private.finalize_preposted_gift_effects($1,$2)`,
@@ -643,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
         const v1 = await writeNetInitialFactsAndMarkPosted(s, gift, netRows);
         expect(v1.netTotal).toBe(6500);
         const controlFacts = await factsOf(B.tenant, control.gift);
-        expect(v1.receiptNumber).toBe(controlFacts[0].receipt_number);
+        expect(v1.receiptNumber).toBe(readRow(controlFacts[0]).receipt_number);
         await expect(source(A.tenant, gift)).resolves.toEqual([
           { decision: "current", facts_id: v1.factId, facts_version: 1 },
         ]);
@@ -684,17 +721,21 @@ describe.skipIf(!ADMIN_URL)(
         expect(facts[1]).toMatchObject({
           facts_version: 2,
           fact_reason: "dispute",
-          receipt_number: facts[0].receipt_number,
+          receipt_number: readRow(facts[0]).receipt_number,
           total: 10_000,
           deductible: 10_000,
         });
         expect(
-          facts[1].lines_snapshot.map(
-            (l: { amount_cents: number }) => l.amount_cents,
+          receiptLines(readRow(facts[1]).lines_snapshot).map(
+            (l) => l.amount_cents,
           ),
         ).toEqual([6000, 3900, 100]);
         await expect(source(A.tenant, gift)).resolves.toEqual([
-          { decision: "current", facts_id: facts[1].id, facts_version: 2 },
+          {
+            decision: "current",
+            facts_id: readRow(facts[1]).id,
+            facts_version: 2,
+          },
         ]);
 
         await expect(entriesOf(A.tenant, gift)).resolves.toEqual(
@@ -810,7 +851,11 @@ describe.skipIf(!ADMIN_URL)(
           [3, "dispute", 10_000],
         ]);
         await expect(source(B.tenant, posted.gift)).resolves.toEqual([
-          { decision: "current", facts_id: facts[2].id, facts_version: 3 },
+          {
+            decision: "current",
+            facts_id: readRow(facts[2]).id,
+            facts_version: 3,
+          },
         ]);
       }));
 
@@ -842,11 +887,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const { gift, lineIds } = await insertPostedHeaderAndLines(s);
 
+        if (lineIds === null) {
+          throw new TypeError("Expected lines on the split gift");
+        }
+
         const netRows = await asGuard(
           A.tenant,
           async () =>
             (
-              await db.query(
+              await db.query<{
+                line_number: number;
+                net_amount_cents: number;
+                original_amount_cents: number;
+                posted_gift_line_id: string;
+              }>(
                 "select posted_gift_line_id, line_number, original_amount_cents::int, net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
                 [A.tenant, gift],
               )
@@ -898,8 +952,8 @@ describe.skipIf(!ADMIN_URL)(
           [2, "refund", 10_000, 9500],
         ]);
         expect(
-          facts[1].lines_snapshot.map(
-            (l: { amount_cents: number }) => l.amount_cents,
+          receiptLines(readRow(facts[1]).lines_snapshot).map(
+            (l) => l.amount_cents,
           ),
         ).toEqual([6000, 3900, 100]);
         expect(
@@ -936,7 +990,11 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
         await expect(source(A.tenant, gift)).resolves.toEqual([
-          { decision: "current", facts_id: facts[1].id, facts_version: 2 },
+          {
+            decision: "current",
+            facts_id: readRow(facts[1]).id,
+            facts_version: 2,
+          },
         ]);
         await expect(factsOf(B.tenant, control.gift)).resolves.toHaveLength(1);
       }));
@@ -1080,7 +1138,12 @@ describe.skipIf(!ADMIN_URL)(
           A.tenant,
           async () =>
             (
-              await db.query(
+              await db.query<{
+                line_number: number;
+                net_amount_cents: number;
+                original_amount_cents: number;
+                is_fee_cover: boolean;
+              }>(
                 "select line_number, is_fee_cover, original_amount_cents::int, net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
                 [A.tenant, tieGift],
               )
@@ -1180,16 +1243,26 @@ describe.skipIf(!ADMIN_URL)(
         const { gift: namedGift, lineIds: namedLineIds } =
           await insertPostedHeaderAndLines(sNamed);
 
+        if (namedLineIds === null) {
+          throw new TypeError("Expected named lines");
+        }
+
         await db.query(
           "update private.gift_refunds set named_lines=$2 where tenant_id=$1 and refund_id=$3",
-          [A.tenant, { [namedLineIds[0]]: 6000 }, namedRefund.id],
+          [A.tenant, { [String(namedLineIds[0])]: 6000 }, namedRefund.id],
         );
 
         const namedNet = await asGuard(
           A.tenant,
           async () =>
             (
-              await db.query(
+              await db.query<{
+                line_number: number;
+                net_amount_cents: number;
+                original_amount_cents: number;
+                posted_gift_line_id: string;
+                is_fee_cover: boolean;
+              }>(
                 "select posted_gift_line_id, line_number, is_fee_cover, original_amount_cents::int, net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
                 [A.tenant, namedGift],
               )
@@ -1261,15 +1334,15 @@ describe.skipIf(!ADMIN_URL)(
           "issuer_tax_id_missing",
         );
 
-        const ineligNet = await asGuard(
-          A.tenant,
-          async () =>
+        const ineligNet = await asGuard(A.tenant, async () =>
+          readRows(
             (
               await db.query(
                 "select line_number, net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
                 [A.tenant, ineligGift],
               )
             ).rows,
+          ),
         );
 
         expect(ineligNet).toEqual([
@@ -1516,15 +1589,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("savepoint rollback_atomicity");
         const { gift: rollGift } = await insertPostedHeaderAndLines(sRoll);
 
-        const rolled = await asGuard(
-          B.tenant,
-          async () =>
+        const rolled = await asGuard(B.tenant, async () =>
+          readRows(
             (
               await db.query(
                 "select net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
                 [B.tenant, rollGift],
               )
             ).rows,
+          ),
         );
 
         expect(rolled.map((r) => r.net_amount_cents)).toEqual([4800, 3120, 80]);

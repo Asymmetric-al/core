@@ -32,7 +32,13 @@ import {
   untilLockWait,
 } from "./eve-retention-lane-harness";
 import type { LaneOrg } from "./eve-retention-lane-harness";
-import { readInteger, readRow } from "./postgres-result";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const GUARD = {
   auditEvent: "tenant_guard.expire_eve_audit_event(uuid,uuid)",
@@ -120,7 +126,13 @@ describe.skipIf(!ADMIN_URL)(
       const answer = await service(sql);
       expect(answer.error).toBeNull();
 
-      return (answer.rows[0]?.res as { id: string }[]).map((row) => row.id);
+      const listedRecords = answer.rows[0]?.res;
+
+      if (!Array.isArray(listedRecords)) {
+        throw new TypeError("Expected expired records");
+      }
+
+      return listedRecords.map((record: unknown) => readRowId(record));
     }
 
     beforeAll(async () => {
@@ -339,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
               : "SELECT public.expire_eve_run_summary($1) AS res",
             [id],
           )
-        ).rows[0]?.res as Record<string, unknown>;
+        ).rows[0]?.res;
 
       await expect(expire("audit_event", eventA)).resolves.toMatchObject({
         tenant_id: a.tenant,
@@ -439,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
             [id],
           )
-        ).rows[0]?.res as Record<string, unknown>;
+        ).rows[0]?.res;
 
       const claimedA = await claim(artifactA);
       expect(claimedA).toMatchObject({
@@ -482,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const released = await service(
         "SELECT public.release_eve_replay_artifact_deletion($1, $2::timestamptz) AS res",
-        [releasedA, claimedReleased.deletion_started_at],
+        [releasedA, readRow(claimedReleased).deletion_started_at],
       );
 
       expect(released.rows[0]?.res).toMatchObject({
@@ -653,7 +665,11 @@ describe.skipIf(!ADMIN_URL)(
         const set = await setHold(orphaned);
 
         await expect(
-          rowOf(db, "eve_retention_holds", set.rows[0]?.r.holdId as string),
+          rowOf(
+            db,
+            "eve_retention_holds",
+            readText(readCommand(set.rows[0]).holdId),
+          ),
         ).resolves.toMatchObject({
           tenant_id: a.tenant,
           scope_type: "run_summary",
@@ -690,11 +706,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.error).toBeNull();
 
-      const counts = answer.rows[0]?.res as {
-        auditEvents: number;
-        runSummaries: number;
-        referenced: number;
-      };
+      const counts = readRow(answer.rows[0]?.res);
 
       expect(Object.keys(counts).sort()).toEqual([
         "auditEvents",
@@ -931,12 +943,7 @@ describe.skipIf(!ADMIN_URL)(
       const first = await enqueue(foundA.finding, "discord", null, seed);
       expect(first.error).toBeNull();
 
-      const created = first.rows[0]?.res as {
-        tenant_id: string;
-        finding_id: string;
-        created: boolean;
-        notification_id: string;
-      };
+      const created = readRow(first.rows[0]?.res);
 
       expect(created).toMatchObject({
         tenant_id: a.tenant,
@@ -944,7 +951,11 @@ describe.skipIf(!ADMIN_URL)(
         created: true,
       });
       await expect(
-        rowOf(db, "eve_notification_records", created.notification_id),
+        rowOf(
+          db,
+          "eve_notification_records",
+          readText(created.notification_id),
+        ),
       ).resolves.toMatchObject({
         tenant_id: a.tenant,
         finding_id: foundA.finding,
@@ -1262,8 +1273,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer).not.toBe("waited");
 
-        const counts = (answer as { rows: { res: Record<string, number> }[] })
-          .rows[0]!.res;
+        if (answer === "waited") {
+          throw new Error("Unowned expiry waited");
+        }
+
+        const counts = readRow(answer.rows[0]?.res);
 
         expect(counts.referenced).toBeGreaterThanOrEqual(1);
         await holder.query("COMMIT");
@@ -1404,7 +1418,7 @@ describe.skipIf(!ADMIN_URL)(
             waited: false,
           });
           expect(
-            (answer as { rows: { res: unknown }[] }).rows[0]?.res,
+            answer === "waited" ? answer : answer.rows[0]?.res,
           ).toMatchObject({ tenant_id: a.tenant, ...busy });
         }
       } finally {
@@ -1630,7 +1644,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("each guard function belongs to tenant_guard as a definer, each wrapper and list is a postgres invoker, the unowned step a postgres definer, all with an empty search path; no public function takes an organization, and the old signatures are gone", async () => {
       const rows = (
-        await db.query(
+        await db.query<{
+          sig: string;
+          owner: string | null;
+          definer: boolean | null;
+          config: string[] | null;
+          result: string | null;
+          names: string[];
+        }>(
           `SELECT s.sig, pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer,
                   p.proconfig AS config, pg_get_function_result(p.oid) AS result,
                   coalesce(p.proargnames, '{}') AS names
@@ -1639,14 +1660,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY s.sig`,
           [LANE],
         )
-      ).rows as {
-        sig: string;
-        owner: string;
-        definer: boolean;
-        config: string[];
-        result: string;
-        names: string[];
-      }[];
+      ).rows;
 
       expect(
         rows.map(({ sig, owner, definer, config, result }) => ({

@@ -1,3 +1,4 @@
+import { readRowId } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -94,5 +95,5 @@ export async function storedMailChange(
     throw new Error("Address-change fixture did not finish both links");
   }
 
-  return { id: result.rows[0]!.id, current, fresh };
+  return { id: readRowId(result.rows[0]), current, fresh };
 }

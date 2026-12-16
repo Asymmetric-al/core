@@ -137,12 +137,16 @@ export async function hold(
 }
 
 export async function rowOf(db: pg.Client, table: string, id: string) {
-  return (
-    await db.query(
-      `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
-      [id],
-    )
-  ).rows[0]?.row as Record<string, unknown> | undefined;
+  const row = readRows(
+    (
+      await db.query(
+        `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
+        [id],
+      )
+    ).rows,
+  )[0];
+
+  return row === undefined ? undefined : readRow(row.row);
 }
 
 export async function lifecycleOf(db: pg.Client, targets: string[]) {

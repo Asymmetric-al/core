@@ -25,7 +25,13 @@ import {
 } from "../../../../scripts/release/migration-heads.mjs";
 import { Replay } from "../issue-2674/privileges-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
-import { readInteger, readRow, readRowId, readText } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
@@ -228,7 +234,12 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{
+          links: number;
+          audits: number;
+          raw_triggers: number;
+          donation_keys: number;
+        }>(
           `SELECT (SELECT count(*)::int FROM public.account_links) AS links,
                   (SELECT count(*)::int FROM public.audit_logs) AS audits,
                   (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
@@ -240,13 +251,11 @@ describe.skipIf(!ADMIN_URL)(
     async function tried(pid: number) {
       for (let i = 0; i < 200; i += 1) {
         const r = (
-          await db.query(
+          await db.query<{ wait_event: string | null; blockers: number }>(
             "SELECT wait_event, cardinality(pg_catalog.pg_blocking_pids(pid)) AS blockers FROM pg_catalog.pg_stat_activity WHERE pid = $1",
             [pid],
           )
-        ).rows[0] as
-          | { wait_event: string | null; blockers: number }
-          | undefined;
+        ).rows[0];
 
         if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
           return true;
@@ -769,8 +778,12 @@ describe.skipIf(!ADMIN_URL)(
             sharedDonor.user,
           ],
         );
-        await expectSecondDonorRefused(db, w.A.tenant, claimer.party!);
-        await expectSecondDonorRefused(db, w.A.tenant, sharedWorker.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(claimer.party));
+        await expectSecondDonorRefused(
+          db,
+          w.A.tenant,
+          readText(sharedWorker.party),
+        );
         const second = randomUUID();
         await db.query(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Second Party')",
@@ -803,22 +816,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const audits = async () =>
-          (
-            await db.query(
-              "SELECT user_id, resource_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action = 'account_link_catch_up' ORDER BY created_at, id",
-              [w.A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT user_id, resource_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action = 'account_link_catch_up' ORDER BY created_at, id",
+                [w.A.tenant],
+              )
+            ).rows,
+          );
 
         await db.query(catchUp());
 
         const links = async (user: string) =>
-          (
-            await db.query(
-              "SELECT party_id, linked_via FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
-              [w.A.tenant, user],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT party_id, linked_via FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
+                [w.A.tenant, user],
+              )
+            ).rows,
+          );
 
         await expect(links(unlinked.user)).resolves.toEqual([
           { party_id: unlinked.party, linked_via: "profile_backfill" },
@@ -909,7 +926,7 @@ describe.skipIf(!ADMIN_URL)(
                     unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(priv)
               WHERE has_table_privilege(r.name, 'public.stripe_raw_events', p.priv)`,
           )
-        ).rows.map((r) => r.grant as string);
+        ).rows.map((r) => readText(readRow(r).grant));
 
         expect(held).toEqual([]);
         await expect(as(null, insert)).resolves.toMatch(
@@ -1081,10 +1098,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const r of (
-          await db.query(
+          await db.query<{ t: string }>(
             "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
           )
-        ).rows as { t: string }[]) {
+        ).rows) {
           await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
         }
 
@@ -1186,7 +1203,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const fnState = async (name: string) =>
           (
-            await db.query(
+            await db.query<{
+              definition: string;
+              owner: string;
+              acl: string[];
+            }>(
               `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                       pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                       ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
@@ -1196,70 +1217,90 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0] ?? null;
 
+        function aclOf(row: unknown) {
+          const { acl } = readRow(row);
+
+          if (!Array.isArray(acl)) {
+            throw new TypeError("Expected an array of access privileges");
+          }
+
+          return acl.map(readText);
+        }
+
         const savedAcl = async (
           acl: string | null,
           owner: string,
           kind: string,
         ) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await db.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE($1::aclitem[], pg_catalog.acldefault($3::"char", $2::regrole))) AS x ORDER BY 1) AS acl`,
-              [acl, owner, kind],
-            )
-          ).rows[0].acl as string[];
+                [acl, owner, kind],
+              )
+            ).rows[0],
+          );
 
         const tableAcl = async (table: string) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await db.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_class AS c WHERE c.oid = $1::regclass`,
-              [table],
-            )
-          ).rows[0].acl as string[];
+                [table],
+              )
+            ).rows[0],
+          );
 
         const columnAcls = async () =>
-          (
-            await db.query(
-              `SELECT a.attname::text AS name,
+          readRows(
+            (
+              await db.query(
+                `SELECT a.attname::text AS name,
                       ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(a.attacl) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_attribute AS a
                 WHERE a.attrelid = 'public.donations'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY 1`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
         const columnSet = async (acl: string | null) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await db.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode($1::aclitem[]) AS x ORDER BY 1) AS acl`,
-              [acl],
-            )
-          ).rows[0].acl as string[];
+                [acl],
+              )
+            ).rows[0],
+          );
 
         const keyDef = async (table: string, name: string) =>
           (
-            await db.query(
+            await db.query<{ def: string }>(
               "SELECT pg_catalog.pg_get_constraintdef(oid) AS def FROM pg_catalog.pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
               [table, name],
             )
           ).rows[0]?.def ?? null;
 
         const added = async () =>
-          (
-            await db.query(
-              `SELECT (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
+          readRows(
+            (
+              await db.query(
+                `SELECT (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
                       (pg_catalog.to_regprocedure('private.stripe_raw_events_sealed()') IS NOT NULL) AS seal,
                       (pg_catalog.to_regclass('private.wp8b_contract_down') IS NOT NULL) AS record,
                       (pg_catalog.to_regclass('public.donations_tenant_id_id_key') IS NOT NULL) AS donation_index,
                       (SELECT count(*)::int FROM pg_catalog.pg_constraint WHERE conname = 'donation_saga_outbox_donation_same_tenant_fk') AS donation_keys,
                       (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.donation_saga_outbox'::regclass AND tgname LIKE 'donation_saga_outbox_legacy_%') AS legacy_triggers,
                       (pg_catalog.to_regprocedure('private.donation_saga_outbox_legacy_frozen()') IS NOT NULL) AS legacy_freeze`,
-            )
-          ).rows[0];
+              )
+            ).rows,
+          )[0];
 
         const postState = async () => ({
           dropped: await Promise.all(DROPPED.map((name) => fnState(name))),
@@ -1287,16 +1328,16 @@ describe.skipIf(!ADMIN_URL)(
         const before = await postState();
 
         const saved = (
-          await db.query(
+          await db.query<{
+            kind: string;
+            name: string;
+            definition: string | null;
+            owner: string | null;
+            acl: string | null;
+          }>(
             "SELECT kind, name, definition, owner, acl FROM private.wp8b_contract_down ORDER BY kind, name",
           )
-        ).rows as {
-          kind: string;
-          name: string;
-          definition: string | null;
-          owner: string | null;
-          acl: string | null;
-        }[];
+        ).rows;
 
         const of = (kind: string) => saved.filter((r) => r.kind === kind);
         expect(
@@ -1346,9 +1387,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const row of [...of("function"), ...of("replaced")]) {
           const now = await fnState(row.name);
           expect(now, row.name).not.toBeNull();
-          expect(now!.definition, row.name).toBe(row.definition);
-          expect(now!.owner, row.name).toBe(row.owner);
-          expect(now!.acl, row.name).toEqual(
+          expect(readRow(now).definition, row.name).toBe(row.definition);
+          expect(readRow(now).owner, row.name).toBe(row.owner);
+          expect(readRow(now).acl, row.name).toEqual(
             await savedAcl(row.acl, row.owner!, "f"),
           );
         }

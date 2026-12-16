@@ -67,10 +67,11 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query("SELECT status FROM public.donations WHERE id = $1", [
-          donationId,
-        ])
-      ).rows[0]?.status as string;
+        await db.query<{ status: string }>(
+          "SELECT status FROM public.donations WHERE id = $1",
+          [donationId],
+        )
+      ).rows[0]?.status;
     };
 
     it("C1 (:1137): the same event twice: the second claim is terminal; the entry called again with the same attempt returns the stored outcome with replayed: true; the money rows' digest is unchanged", () =>

@@ -16,12 +16,16 @@ import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
 import { createOrReuseDispatchRequest } from "../../../../packages/api/src/workflows/ledger";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
-import type { WorkflowDispatchInput } from "../../../../packages/api/src/workflows/dispatch";
-import { readRow, readRowId } from "./postgres-result";
+import type {
+  WorkflowDispatchInput,
+  WorkflowDispatchResult,
+} from "../../../../packages/api/src/workflows/dispatch";
+import { readRow, readRowId, readRows } from "./postgres-result";
 
 const wire = vi.hoisted(() => ({
   client: undefined as unknown,
-  dispatch: vi.fn(),
+  dispatch:
+    vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
   verify: vi.fn(),
 }));
 
@@ -71,7 +75,7 @@ const tracked =
     return inFlight;
   };
 
-let caseEnded = Promise.withResolvers<void>();
+let caseEnded = Promise.withResolvers<undefined>();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
@@ -83,7 +87,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   let db: Client;
   let client: ReturnType<typeof serviceClient>;
 
-  const owners = [randomUUID(), randomUUID()];
+  const owners = [randomUUID(), randomUUID()] as const;
   beforeAll(async () => {
     replay = await openMailReplay(ADMIN_URL);
     db = new Client({ connectionString: replay.url });
@@ -119,11 +123,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       error: null,
     });
     wire.verify.mockReset();
-    caseEnded.resolve();
-    caseEnded = Promise.withResolvers<void>();
+    caseEnded.resolve(undefined);
+    caseEnded = Promise.withResolvers<undefined>();
   });
   afterEach(async () => {
-    caseEnded.resolve();
+    caseEnded.resolve(undefined);
 
     while (running.size > 0) {
       await Promise.allSettled([...running]);
@@ -202,16 +206,18 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     ]);
 
   const ledger = async () =>
-    (
-      await db.query(
-        "SELECT tenant_id, subject_id, idempotency_key, status, dispatch_attempts FROM public.workflow_dispatch_requests ORDER BY subject_id",
-      )
-    ).rows;
+    readRows(
+      (
+        await db.query(
+          "SELECT tenant_id, subject_id, idempotency_key, status, dispatch_attempts FROM public.workflow_dispatch_requests ORDER BY subject_id",
+        )
+      ).rows,
+    );
 
   it(
     "a scan that acquired its claim after another handoff completed rechecks the ledger",
     tracked(async () => {
-      const mail = await store(owners[0]!);
+      const mail = await store(owners[0]);
       await createOrReuseDispatchRequest(client as never, {
         tenantId: mail.tenant,
         productArea: "email",
@@ -220,14 +226,14 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         idempotencyKey: `inbound-email/${mail.email}`,
       });
 
-      const waiting = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
+      const waiting = Promise.withResolvers<undefined>();
+      const resume = Promise.withResolvers<undefined>();
 
       const staleClient = {
         ...client,
         rpc: async (name: string, args: Record<string, unknown>) => {
           if (name === "acquire_workflow_work_claim") {
-            waiting.resolve();
+            waiting.resolve(undefined);
             await resume.promise;
           }
 
@@ -246,7 +252,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         ]);
         await scan();
       } finally {
-        resume.resolve();
+        resume.resolve(undefined);
         await stale;
       }
 
@@ -260,8 +266,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "dispatches once when two scans both discover the same unlinked message",
     tracked(async () => {
-      const mail = await store(owners[0]!);
-      const finish = Promise.withResolvers<void>();
+      const mail = await store(owners[0]);
+      const finish = Promise.withResolvers<undefined>();
       wire.dispatch.mockImplementationOnce(async () => {
         await finish.promise;
 
@@ -301,7 +307,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           failed: 0,
         });
       } finally {
-        finish.resolve();
+        finish.resolve(undefined);
         await settled;
       }
 
@@ -322,16 +328,16 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "a webhook still running when its case ends is finished before the next case starts",
     tracked(async () => {
-      const mail = await store(owners[0]!);
+      const mail = await store(owners[0]);
       const ended = caseEnded.promise;
-      const atStore = Promise.withResolvers<void>();
+      const atStore = Promise.withResolvers<undefined>();
       wire.client = new Proxy(client, {
         get: (target, key) =>
           key === "rpc"
             ? async (name: string, args: Record<string, unknown>) => {
                 if (name === "mail_inbound_store") {
                   wire.client = client;
-                  atStore.resolve();
+                  atStore.resolve(undefined);
                   await ended;
                 }
 
@@ -354,7 +360,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "dispatches a stored message with no ledger request and a second scan sends nothing",
     tracked(async () => {
-      const mail = await store(owners[0]!);
+      const mail = await store(owners[0]);
       expect(mail.stored).toBe(true);
       await expect(ledger()).resolves.toEqual([]);
       await scan();
@@ -375,8 +381,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "dispatches stored provider IDs at and beyond the ledger key length limit",
     tracked(async () => {
-      const fits = await store(owners[0]!, "💌".repeat(242));
-      const longer = await store(owners[0]!, "a".repeat(243));
+      const fits = await store(owners[0], "💌".repeat(242));
+      const longer = await store(owners[0], "a".repeat(243));
       await scan();
       await scan();
       expect(sent()).toEqual([
@@ -405,8 +411,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "takes each owner from its stored message and leaves a held envelope alone",
     tracked(async () => {
-      const a = await store(owners[0]!);
-      const b = await store(owners[1]!);
+      const a = await store(owners[0]);
+      const b = await store(owners[1]);
       const held = await storeMail(randomUUID());
 
       expect(held.data.stored).toBe(false);
@@ -436,7 +442,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it(
     "dispatches equal-time messages in id order on separate runs at the chosen limit",
     tracked(async () => {
-      const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
+      const pair = [await store(owners[0]), await store(owners[1])].sort(
         (a, b) => a.id.localeCompare(b.id),
       );
 
@@ -490,7 +496,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   ])(
     "preserves the $path delivery when releasing its claim fails",
     tracked(async ({ deliver }) => {
-      const mail = await store(owners[0]!);
+      const mail = await store(owners[0]);
       const rpc = client.rpc;
 
       const releaseFailure = vi
@@ -546,11 +552,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       const messages = [];
 
       for (let i = 0; i < 26; i++) {
-        messages.push(await store(owners[i % 2]!));
+        messages.push(await store(owners[i % 2 === 0 ? 0 : 1]));
       }
 
       const due = await createOrReuseDispatchRequest(client as never, {
-        tenantId: owners[0]!,
+        tenantId: owners[0],
         productArea: "workflows",
         workflowName: "workflows/smoke.requested",
         subject: { type: "smoke", id: randomUUID() },
@@ -563,13 +569,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         due.request.tenantId,
         due.request.subject.id,
       ]);
-      expect(sent()).not.toContainEqual([
-        messages[25]!.tenant,
-        messages[25]!.id,
-      ]);
+      const excess = readRow(messages[25]);
+      expect(sent()).not.toContainEqual([excess.tenant, excess.id]);
       await scan();
       expect(sent()).toHaveLength(27);
-      expect(sent()).toContainEqual([messages[25]!.tenant, messages[25]!.id]);
+      expect(sent()).toContainEqual([excess.tenant, excess.id]);
     }),
   );
 
@@ -595,13 +599,13 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   ])(
     "dispatches once when a $path overlaps an in-flight handoff",
     tracked(async ({ overlap }) => {
-      const mail = await store(owners[0]!);
+      const mail = await store(owners[0]);
 
-      const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
 
       wire.dispatch.mockImplementationOnce(async () => {
-        entered.resolve();
+        entered.resolve(undefined);
         await release.promise;
 
         return { dispatched: true, eventIds: ["first"], error: null };
@@ -618,7 +622,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
 
         await overlap(mail);
       } finally {
-        release.resolve();
+        release.resolve(undefined);
         await first;
       }
 
@@ -677,12 +681,14 @@ test.runIf(ADMIN_URL)(
       replay.apply(migration);
 
       const pointer = async (id: string) =>
-        (
-          await db.query(
-            "SELECT initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE id=$1",
-            [id],
-          )
-        ).rows[0].request;
+        readRow(
+          (
+            await db.query(
+              "SELECT initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE id=$1",
+              [id],
+            )
+          ).rows[0],
+        ).request;
 
       await expect(pointer(linked.id)).resolves.toBe(request);
       await expect(pointer(missing.id)).resolves.toBeNull();

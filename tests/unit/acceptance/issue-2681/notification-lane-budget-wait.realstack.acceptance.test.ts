@@ -15,6 +15,7 @@ import {
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
+import { readRows } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";
 
@@ -105,7 +106,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const waitsForWindow = async (id: string) =>
       (
-        await db.query(
+        await db.query<{ waits: boolean | null }>(
           `SELECT r.next_attempt_at > pg_catalog.clock_timestamp()
                   AND (extract(epoch FROM r.next_attempt_at)::numeric % b.window_seconds) < 5 AS waits
              FROM public.eve_notification_records AS r,
@@ -115,15 +116,17 @@ describe.skipIf(!ADMIN_URL)(
               AND b.scope_id = 'operator-notifications'`,
           [id],
         )
-      ).rows[0]?.waits as boolean | undefined;
+      ).rows[0]?.waits;
 
     beforeAll(async () => {
       await db.connect();
-      saved = (
-        await db.query(
-          "SELECT release_enabled, emergency_off, policy_status, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
-        )
-      ).rows[0] as Record<string, unknown>;
+      saved = readRows(
+        (
+          await db.query(
+            "SELECT release_enabled, emergency_off, policy_status, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
+          )
+        ).rows,
+      )[0];
       await db.query(
         "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready', kill_switch_state = $1::jsonb WHERE id = 'global'",
         [JSON.stringify(OPEN_SWITCHES)],

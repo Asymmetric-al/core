@@ -214,6 +214,8 @@ describe.skipIf(!ADMIN_URL)(
       return { donationId: intake.donationId, pi: paid.pi, event: paid.event };
     }
 
+    const runResult = (row: unknown) => readRow(readRow(row).page);
+
     const queue = async (who: Staff) => {
       const page = await asCaller(
         db,
@@ -223,7 +225,13 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(page.ok, page.message).toBe(true);
 
-      return page.rows[0].r.items as Record<string, unknown>[];
+      const items = readCommand(page.rows[0]).items;
+
+      if (!Array.isArray(items)) {
+        throw new TypeError("Expected parked provider work items");
+      }
+
+      return readRows(items);
     };
 
     const resolve = (
@@ -323,7 +331,9 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        const byKind = (kind: string) => cases.find((c) => c.kind === kind)!;
+        const byKind = (kind: string) =>
+          readRow(cases.find((c) => c.kind === kind));
+
         expect(byKind("refund_missing_in_core").provider_object).toMatchObject({
           id: refund.id,
           object: "refund",
@@ -622,7 +632,7 @@ describe.skipIf(!ADMIN_URL)(
           "effect_missing_in_core",
           "effect_missing_at_provider",
         ]) {
-          const c = cases.find((v) => v.kind === kind)!;
+          const c = readRow(cases.find((v) => v.kind === kind));
           expect(items).toContainEqual(
             expect.objectContaining({
               id: c.id,
@@ -724,11 +734,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const cases = await casesOf(f.A.tenant);
-        const inCore = cases.find((c) => c.kind === "effect_missing_in_core")!;
 
-        const atProvider = cases.find(
-          (c) => c.kind === "effect_missing_at_provider",
-        )!;
+        const inCore = readRow(
+          cases.find((c) => c.kind === "effect_missing_in_core"),
+        );
+
+        const atProvider = readRow(
+          cases.find((c) => c.kind === "effect_missing_at_provider"),
+        );
 
         const finance = await staff(db, f.A, "finance");
 
@@ -738,16 +751,16 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (await resolve(finance, atProvider.id as string, "abandon")).code,
+          (await resolve(finance, readRowId(atProvider), "abandon")).code,
         ).toBe("42501");
         expect(
-          (await resolve(f.foreign, atProvider.id as string, "abandon")).code,
+          (await resolve(f.foreign, readRowId(atProvider), "abandon")).code,
         ).toBe("P0002");
         expect(
           (
             await resolve(
               f.admin,
-              atProvider.id as string,
+              readRowId(atProvider),
               "abandon",
               undefined,
               null,
@@ -759,16 +772,15 @@ describe.skipIf(!ADMIN_URL)(
           ).ok,
         ).toBe(false);
         expect(
-          (await resolve(f.admin, atProvider.id as string, "abandon", "ok"))
-            .code,
+          (await resolve(f.admin, readRowId(atProvider), "abandon", "ok")).code,
         ).toBe("22023");
         expect(
-          (await resolve(f.admin, atProvider.id as string, "adopt")).code,
+          (await resolve(f.admin, readRowId(atProvider), "adopt")).code,
         ).toBe("55000");
 
         const dismissed = await resolve(
           f.admin,
-          atProvider.id as string,
+          readRowId(atProvider),
           "abandon",
           "Stripe holds no such payment",
         );
@@ -781,7 +793,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           resolve(
             f.admin,
-            atProvider.id as string,
+            readRowId(atProvider),
             "abandon",
             "Stripe holds no such payment",
           ),
@@ -792,7 +804,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const adopted = await resolve(
           f.admin,
-          inCore.id as string,
+          readRowId(inCore),
           "adopt",
           "Provider listing shows the collection",
           [{ fund_id: f.A.fund, amount: 10_300 }],
@@ -993,7 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
           listed_at: Date.now() / 1000,
         });
 
-        const openCase = (await casesOf(f.A.tenant))[0]!;
+        const openCase = readRow((await casesOf(f.A.tenant))[0]);
 
         const exhausted = await storeEvent(db, f.A, {
           type: "charge.dispute.created",
@@ -1031,16 +1043,18 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET LOCAL session_replication_role = origin");
 
         const runs = async () =>
-          (
-            await db.query(
-              "select id,run_type,status,checked_counts,findings,finished_at is not null finished from public.giving_reconciliation_runs where tenant_id=$1 order by created_at",
-              [f.A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "select id,run_type,status,checked_counts,findings,finished_at is not null finished from public.giving_reconciliation_runs where tenant_id=$1 order by created_at",
+                [f.A.tenant],
+              )
+            ).rows,
+          );
 
         const page = await asCaller(db, finance, runPage, [null]);
         expect(page.ok, page.message).toBe(true);
-        const result = readRow(page.rows[0]).page;
+        const result = runResult(page.rows[0]);
 
         expect(result.runId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -1060,7 +1074,9 @@ describe.skipIf(!ADMIN_URL)(
             items: [{ postedGiftId: f.gift }],
           },
         });
-        expect(result.invariants.agedReservations).toMatchObject({ count: 0 });
+        expect(readRow(result.invariants).agedReservations).toMatchObject({
+          count: 0,
+        });
 
         const recorded = await runs();
         expect(recorded).toEqual([
@@ -1074,10 +1090,10 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const second = await asCaller(db, finance, runPage, [null]);
-        expect(second.rows[0].page.runId).not.toBe(result.runId);
+        expect(runResult(second.rows[0]).runId).not.toBe(result.runId);
         await expect(runs()).resolves.toHaveLength(2);
         expect(
-          (await asCaller(db, f.foreign, runPage, [null])).rows[0].page
+          runResult((await asCaller(db, f.foreign, runPage, [null])).rows[0])
             .invariants,
         ).toMatchObject({ openCases: { count: 0 } });
       }));
@@ -1123,7 +1139,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const page = await asCaller(db, finance, runPage, [null]);
         expect(page.ok, page.message).toBe(true);
-        expect(page.rows[0].page.invariants.agedReservations).toMatchObject({
+        expect(
+          readRow(runResult(page.rows[0]).invariants).agedReservations,
+        ).toMatchObject({
           count: 1,
           items: [{ operationId: op }],
         });

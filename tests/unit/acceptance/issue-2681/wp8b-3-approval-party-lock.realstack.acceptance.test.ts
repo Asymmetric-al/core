@@ -172,12 +172,16 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       );
 
-      return rows.flatMap((row) =>
-        (row.lines_snapshot as Record<string, unknown>[]).map((line) => ({
+      return rows.flatMap(({ lines_snapshot: lines }) => {
+        if (!Array.isArray(lines)) {
+          throw new TypeError("Expected receipt lines");
+        }
+
+        return readRows(lines).map((line) => ({
           missionary_id: line.missionary_id,
           label: line.label,
-        })),
-      );
+        }));
+      });
     }
 
     async function twoSessions(fn: (a: Client, r: Client) => Promise<void>) {
@@ -241,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(holds).toHaveLength(1);
-        expect(holds[0]!.reason).toBe("restricted_worker");
+        expect(readRow(holds[0]).reason).toBe("restricted_worker");
 
         await a.query("BEGIN");
         outcomeOf(
@@ -268,12 +272,18 @@ describe.skipIf(!ADMIN_URL)(
 
     it("resolving a restricted_worker hold opens a covering hold when another worker on the gift was restricted while the first hold was open, and serializes with concurrent restriction", () =>
       twoSessions(async (a, r) => {
+        if (!fx) {
+          throw new TypeError("Expected the two-tenant fixture");
+        }
+
+        const { A } = fx;
+
         const makeWorker = async (name: string) => {
           const party = randomUUID();
           await db.query(
             `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
                VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
-            [party, fx!.A.tenant, name],
+            [party, A.tenant, name],
           );
 
           const workerId = readRowId(
@@ -281,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
               await db.query(
                 `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
                  VALUES ($1, $2, $3) RETURNING id`,
-                [fx!.A.tenant, fx!.A.entity, party],
+                [A.tenant, A.entity, party],
               )
             ).rows[0],
           );
@@ -291,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
               await db.query(
                 `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
                  VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-                [fx!.A.tenant, fx!.A.entity, FREE_TEXT, workerId],
+                [A.tenant, A.entity, FREE_TEXT, workerId],
               )
             ).rows[0],
           );
@@ -303,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
         const w1 = await makeWorker("First legal name");
         const w2 = await makeWorker("Second legal name");
 
-        const intake = await giftIntake(db, fx!.A, {
+        const intake = await giftIntake(db, A, {
           lines: [
             { fund: w1.fund, amount: 1500 },
             { fund: w2.fund, amount: 2000 },
@@ -333,7 +343,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(openBefore).toHaveLength(1);
-        expect(openBefore[0]!.details).toEqual({ missionary_ids: [w1.worker] });
+        expect(readRow(openBefore[0]).details).toEqual({
+          missionary_ids: [w1.worker],
+        });
 
         await a.query("BEGIN");
 
@@ -363,8 +375,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(openAfterFirst).toHaveLength(1);
-        expect(openAfterFirst[0]!.id).not.toBe(openBefore[0]!.id);
-        expect(openAfterFirst[0]!.details).toEqual({
+        expect(readRow(openAfterFirst[0]).id).not.toBe(
+          readRow(openBefore[0]).id,
+        );
+        expect(readRow(openAfterFirst[0]).details).toEqual({
           missionary_ids: [w1.worker, w2.worker].sort(),
         });
 
@@ -376,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
         const w3 = await makeWorker("Third legal name");
 
-        const raceIntake = await giftIntake(db, fx!.A, {
+        const raceIntake = await giftIntake(db, A, {
           lines: [
             { fund: w1.fund, amount: 1200 },
             { fund: w3.fund, amount: 1800 },
@@ -436,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(postRaceOpen).toHaveLength(1);
-        expect(postRaceOpen[0]!.details).toEqual({
+        expect(readRow(postRaceOpen[0]).details).toEqual({
           missionary_ids: [w1.worker, w3.worker].sort(),
         });
 

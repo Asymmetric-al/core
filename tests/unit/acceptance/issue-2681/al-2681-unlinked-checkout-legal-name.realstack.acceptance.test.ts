@@ -33,7 +33,13 @@ import type {
   Giver,
   Side,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
-import { readRow, readRows, readStagedGift, readText } from "./postgres-result";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -174,11 +180,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }
 
-      const partyId = (
-        await db.query("SELECT party_id FROM public.donors WHERE id = $1", [
-          donorId,
-        ])
-      ).rows[0].party_id as string;
+      const partyId = readText(
+        readRow(
+          (
+            await db.query("SELECT party_id FROM public.donors WHERE id = $1", [
+              donorId,
+            ])
+          ).rows[0],
+        ).party_id,
+      );
 
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
@@ -209,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return listed.rows.map((r) => r.id as string);
+      return listed.rows.map((r) => readRowId(r));
     }
 
     async function postedAndFacts(stagedGiftId: string) {
@@ -343,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(settled.donor).toBe(donorId);
 
           const staged = readStagedGift(
-            await giftOf(db, begun.donation_id as string),
+            await giftOf(db, readText(begun.donation_id)),
           );
 
           await expect(autoPost(staged.id)).resolves.toMatchObject({
@@ -394,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(settled.donor).toBe(existingId);
 
         const staged = readStagedGift(
-          await giftOf(db, begun.donation_id as string),
+          await giftOf(db, readText(begun.donation_id)),
         );
 
         expect(staged.donor_match_status).toBe("matched");
@@ -423,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
         await settledDonor(db, w.A, mismatchedBegun);
 
         const mismatchedStaged = readStagedGift(
-          await giftOf(db, mismatchedBegun.donation_id as string),
+          await giftOf(db, readText(mismatchedBegun.donation_id)),
         );
 
         expect(reasons(await holdsOf(db, mismatchedStaged.id))).toEqual([
@@ -464,16 +474,18 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const donorRow = (
-          await db.query("SELECT name FROM public.donors WHERE id = $1", [
-            settled.donor,
-          ])
-        ).rows[0] as { name: string | null };
+        const donorRow = readRow(
+          (
+            await db.query("SELECT name FROM public.donors WHERE id = $1", [
+              settled.donor,
+            ])
+          ).rows[0],
+        );
 
         expect(donorRow.name).toBe("Grace Hopper");
 
         const staged = readStagedGift(
-          await giftOf(db, begun.donation_id as string),
+          await giftOf(db, readText(begun.donation_id)),
         );
 
         await expect(holdsOf(db, staged.id)).resolves.toEqual([]);
@@ -530,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const staged = readStagedGift(
-            await giftOf(db, begun.donation_id as string),
+            await giftOf(db, readText(begun.donation_id)),
           );
 
           await expect(holdsOf(db, staged.id)).resolves.toEqual([]);
@@ -625,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
         await settledDonor(db, w.A, anonBegun);
 
         const anonStaged = readStagedGift(
-          await giftOf(db, anonBegun.donation_id as string),
+          await giftOf(db, readText(anonBegun.donation_id)),
         );
 
         const anonPosted = await autoPost(anonStaged.id);
@@ -661,7 +673,7 @@ describe.skipIf(!ADMIN_URL)(
         await settledDonor(db, w.A, begun);
 
         const staged = readStagedGift(
-          await giftOf(db, begun.donation_id as string),
+          await giftOf(db, readText(begun.donation_id)),
         );
 
         await expect(autoPost(staged.id)).resolves.toMatchObject({
@@ -696,15 +708,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(rollbackSql);
 
-        const constraint = (
-          await db.query(
-            `SELECT c.convalidated,
+        const constraint = readRow(
+          (
+            await db.query(
+              `SELECT c.convalidated,
                     pg_catalog.pg_get_constraintdef(c.oid) AS def
                FROM pg_catalog.pg_constraint AS c
               WHERE c.conrelid = 'public.staged_gift_holds'::regclass
                 AND c.conname = 'staged_gift_holds_reason_check'`,
-          )
-        ).rows[0] as { convalidated: boolean; def: string };
+            )
+          ).rows[0],
+        );
 
         expect(constraint.convalidated).toBe(true);
         expect(constraint.def).toContain("donor_legal_name_missing");

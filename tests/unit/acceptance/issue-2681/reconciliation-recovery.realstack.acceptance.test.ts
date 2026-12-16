@@ -133,9 +133,11 @@ const migration = (name: string) =>
     .replace(/^\s*COMMIT;\s*$/m, "");
 
 const bodyOf = (file: string, fn: string) =>
-  new RegExp(
-    `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
-  ).exec(migration(file))![1]!;
+  readText(
+    new RegExp(
+      `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+    ).exec(migration(file))?.[1],
+  );
 
 describe.skipIf(!ADMIN_URL)(
   "provider reconciliation recovery: settled refund attempts no longer hide a refund, a late event after a snapshot adoption is stale, each reversal keeps its own case and a dismissal holds, snapshot adoption waits for an account's event writes, and a reversal page names where it continues from",
@@ -362,9 +364,9 @@ describe.skipIf(!ADMIN_URL)(
       const found = (await casesOf(side.tenant)).find(
         (c) =>
           c.kind === "effect_missing_in_core" && c.payment_object_id === pi,
-      )!;
+      );
 
-      return { pi, caseId: found.id as string, donationId: intake.donationId };
+      return { pi, caseId: readRowId(found), donationId: intake.donationId };
     }
 
     async function snapshotAdopted(side: Side, admin: Staff) {
@@ -389,12 +391,14 @@ describe.skipIf(!ADMIN_URL)(
     async function donationRow(id: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return readRows(
+        (
+          await db.query(
+            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
+            [id],
+          )
+        ).rows,
+      )[0];
     }
 
     async function localRefund(
@@ -424,11 +428,19 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const opened = (r: Outcome) =>
-      (r.opened as Record<string, unknown>[] | undefined)?.map((c) => [
-        c.kind,
-        c.reversal_id ?? c.payment_object_id,
-      ]);
+    const opened = (r: Outcome) => {
+      const cases = r.opened;
+
+      if (cases !== undefined && cases !== null && !Array.isArray(cases)) {
+        throw new TypeError("Expected opened cases");
+      }
+
+      return cases?.map((item: unknown) => {
+        const c = readRow(item);
+
+        return [c.kind, c.reversal_id ?? c.payment_object_id];
+      });
+    };
 
     it("a finalized failed or canceled refund attempt that names a refund the provider lists as succeeded no longer hides it; a claimed attempt or one finalized as local_update_failed or pending still does, and nothing else changes", () =>
       inTx(async () => {
@@ -474,8 +486,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opened(compared)?.sort()).toEqual(
           [
-            ["refund_missing_in_core", listed[0]!.id],
-            ["refund_missing_in_core", listed[1]!.id],
+            ["refund_missing_in_core", readRowId(listed[0])],
+            ["refund_missing_in_core", readRowId(listed[1])],
           ].sort(),
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
@@ -582,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
           cases
             .map((c) => [
               c.kind,
-              (c.provider_object as { id: string }).id,
+              readRow(c.provider_object).id,
               c.payment_object_id,
             ])
             .sort(),
@@ -633,11 +645,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const firstCase = (await casesOf(A.tenant)).find(
           (c) => c.kind === "refund_mismatch",
-        )!;
+        );
 
         const dismissed = await resolve(
           admin,
-          firstCase.id as string,
+          readRowId(firstCase),
           "abandon",
           "Refund reviewed at Stripe",
         );
@@ -692,9 +704,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         expect(
-          casesA.find(
-            (c) => (c.provider_object as { id: string }).id === second.id,
-          ),
+          casesA.find((c) => readRow(c.provider_object).id === second.id),
         ).toMatchObject({ resolved_at: null, resolution: null });
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
       }));
@@ -848,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const open of await casesOf(A.tenant)) {
           const dismissed = await resolve(
             admin,
-            open.id as string,
+            readRowId(open),
             "abandon",
             "Null-amount reversal reviewed at Stripe",
           );

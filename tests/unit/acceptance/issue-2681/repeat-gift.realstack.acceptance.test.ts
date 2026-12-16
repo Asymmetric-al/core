@@ -31,11 +31,12 @@ import {
   twoSessions,
   work,
 } from "./wp8a-rest2a-harness";
-import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
+import type { GiftRequest } from "./wp8a-rest2a-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 import {
   readBoolean,
   readCommand,
+  readInteger,
   readRow,
   readRows,
   readText,
@@ -68,7 +69,7 @@ async function eventTime(client: Client, agoSeconds = 0) {
     "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
   );
 
-  return Number(clock.rows[0]!.seconds) - agoSeconds;
+  return Number(readRow(clock.rows[0]).seconds) - agoSeconds;
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -142,7 +143,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Outcome;
+      return readCommand(a.rows[0]);
     };
 
     const refusal = (a: Awaited<ReturnType<typeof asService>>) =>
@@ -352,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
             key: randomUUID(),
             lines: r.lines,
             contact: guestContact(),
-          } as GiftRequest,
+          },
           "succeeded",
           120,
         );
@@ -375,7 +376,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
-        await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(linked.party));
         await expect(
           check(db, { ...r, key: randomUUID() }),
         ).resolves.toMatchObject({
@@ -392,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(
         const r = signed(w.hostsA.home, w.A.fund, linked);
         await expect(check(db, r)).resolves.toEqual({ state: "clear" });
         await role(db, null);
-        await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(linked.party));
         await expect(check(db, r)).resolves.toEqual({ state: "clear" });
         const sending = begun(await begin(db, { ...r, key: randomUUID() }));
         await claim(db, sending.operation_id);
@@ -819,8 +820,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
 
-        const paused = (await s1.query(CHECK, checkArgs(r))).rows[0]
-          .r as Outcome;
+        const paused = readCommand(
+          (await s1.query(CHECK, checkArgs(r))).rows[0],
+        );
 
         await s1.query("COMMIT");
         expect(paused).toMatchObject({ outcome: "match_found" });
@@ -1112,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           const a = await asCaller(db, who, read, [made.donation_id], headers);
 
-          return a.ok ? (a.rows[0]!.n as number) : a.code;
+          return a.ok ? readInteger(readRow(a.rows[0]).n) : a.code;
         };
 
         await expect(seen(admin)).resolves.toBe(1);
@@ -1125,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(0);
 
         await role(db, null);
-        await expectSecondDonorRefused(db, w.A.tenant, login.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(login.party));
 
         for (const bad of [
           { ...r, key: randomUUID(), lines: [{ fund: w.A.fund, amount: 10 }] },
@@ -1547,7 +1549,7 @@ describe.skipIf(!ADMIN_URL)(
         const login = await donorLogin(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, login);
         await role(db, null);
-        await expectSecondDonorRefused(db, w.A.tenant, login.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(login.party));
 
         const huge = checkArgs({ ...r, fee: 100_000_000_000_000_000 });
         expect(refusal(await asService(db, CHECK, huge))).toMatch(/^22023 /);

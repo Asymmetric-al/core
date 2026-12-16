@@ -25,6 +25,7 @@ import {
   readCommand,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -32,6 +33,14 @@ import {
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
+function receiptLines(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected an array of receipt lines");
+  }
+
+  return readRows(value);
+}
 
 describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   const db = new Client({ connectionString: ADMIN_URL });
@@ -42,7 +51,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   const read = "select * from private.current_receipt_source($1,$2)";
 
   const source = async (tenant: string, gift: string) =>
-    (await db.query(read, [tenant, gift])).rows;
+    readRows((await db.query(read, [tenant, gift])).rows);
 
   const withheld = (decision: string) => [
     { decision, facts_id: null, facts_version: null },
@@ -58,7 +67,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       throw new Error(`${r.code} ${r.message}`);
     }
 
-    return r.rows[0].r as Record<string, unknown>;
+    return readCommand(r.rows[0]);
   }
 
   async function split(side: Side, missionary?: string, firstAmount = 6000) {
@@ -213,7 +222,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     );
 
     expect(rows).toHaveLength(version);
-    const head = rows[version - 1];
+    const head = readRow(rows[version - 1]);
     const total = cents.reduce((n, c) => n + c, 0);
     expect(head).toMatchObject({
       fact_reason: reason,
@@ -223,10 +232,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       deductible: total,
     });
     expect(
-      head.lines_snapshot.map((l: { amount_cents: number }) => l.amount_cents),
+      receiptLines(head.lines_snapshot).map((l) => l.amount_cents),
     ).toEqual(cents);
 
-    return head.id as string;
+    return readText(head.id);
   }
 
   async function current(
@@ -361,12 +370,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const id = await change(f, "dispute", 5000, "needs_response");
 
       const reserve = async () =>
-        (
-          await db.query(
-            "select status, reserved_cents::int cents from public.gift_disputes where tenant_id=$1 and dispute_id=$2",
-            [f.A.tenant, id],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select status, reserved_cents::int cents from public.gift_disputes where tenant_id=$1 and dispute_id=$2",
+              [f.A.tenant, id],
+            )
+          ).rows,
+        );
 
       await expect(reserve()).resolves.toEqual([
         { status: "open", cents: 5000 },
@@ -554,14 +565,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
 
         const id = await snapshot(f, version, reason, [cents]);
 
-        const fact = (
-          await db.query(
-            `select lines_snapshot->0 as line, exists(select 1 from private.receipt_reissues q
+        const fact = readRow(
+          (
+            await db.query(
+              `select lines_snapshot->0 as line, exists(select 1 from private.receipt_reissues q
           where q.previous_facts_id=f.id and q.completed_at is null) pending
           from public.gift_receipt_facts f where f.id=$1`,
-            [id],
-          )
-        ).rows[0];
+              [id],
+            )
+          ).rows[0],
+        );
 
         expect(fact).toMatchObject({
           line: { fund_id: fund, missionary_id: missionary, label: null },
@@ -570,9 +583,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         decisions.push(await source(A.tenant, f.gift));
 
         if (version === 1) {
-          const { label: _label, ...unlabeled } = fact.line;
+          const firstLine = readRow(fact.line);
+          const { label: _label, ...unlabeled } = firstLine;
 
-          for (const line of [unlabeled, { ...fact.line, label: false }]) {
+          for (const line of [unlabeled, { ...firstLine, label: false }]) {
             await db.query("savepoint bad_label");
             await copyInitial(f, { lines_snapshot: [line] });
             await expect(source(A.tenant, f.gift)).resolves.toEqual(
@@ -596,12 +610,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const other = await existingDonor(db, f.A, { name: "Second Donor" });
       await current(f, 1, "initial", gross);
 
-      const original = (
-        await db.query(
-          "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
-          [f.gift],
-        )
-      ).rows[0];
+      const original = receiptLines(
+        readRow(
+          (
+            await db.query(
+              "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
+              [f.gift],
+            )
+          ).rows[0],
+        ).lines_snapshot,
+      );
 
       const versions = [
         null,
@@ -615,13 +633,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         { tax_deductible_amount_cents: 9999 },
         {
           fact_reason: "worker_restricted",
-          lines_snapshot: [...original.lines_snapshot].reverse(),
+          lines_snapshot: [...original].reverse(),
         },
         {
           fact_reason: "void",
           total_amount_cents: 0,
           tax_deductible_amount_cents: 0,
-          lines_snapshot: original.lines_snapshot.map((line: object) => ({
+          lines_snapshot: original.map((line: object) => ({
             ...line,
             amount_cents: 0,
           })),
@@ -802,12 +820,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const f = await fixture();
       const donor = await existingDonor(db, f.A, { name: "Other Giver" });
 
-      const lines = (
-        await db.query(
-          "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
-          [f.gift],
-        )
-      ).rows[0].lines_snapshot;
+      const lines = receiptLines(
+        readRow(
+          (
+            await db.query(
+              "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
+              [f.gift],
+            )
+          ).rows[0],
+        ).lines_snapshot,
+      );
 
       for (const patch of [
         { donor_id: donor },

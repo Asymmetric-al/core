@@ -156,12 +156,14 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-        const legacyGift = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id, intake_format",
-            [fx.A.tenant, legacy],
-          )
-        ).rows[0] as { id: string; intake_format: string };
+        const legacyGift = readRow(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id, intake_format",
+              [fx.A.tenant, legacy],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         expect(legacyGift.intake_format).toBe("legacy_header");

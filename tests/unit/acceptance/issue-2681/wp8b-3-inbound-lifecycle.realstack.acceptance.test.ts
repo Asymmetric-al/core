@@ -32,12 +32,16 @@ import {
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../packages/api/src/workflows/events";
 import { inboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
-import type { WorkflowDispatchInput } from "../../../../packages/api/src/workflows/dispatch";
-import { readRow, readRowId } from "./postgres-result";
+import type {
+  WorkflowDispatchInput,
+  WorkflowDispatchResult,
+} from "../../../../packages/api/src/workflows/dispatch";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 const wire = vi.hoisted(() => ({
   client: undefined as unknown,
-  dispatch: vi.fn(),
+  dispatch:
+    vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
   verify: vi.fn(),
   body: vi.fn(),
   attachments: vi.fn(),
@@ -133,7 +137,7 @@ const tracked =
     return inFlight;
   };
 
-let caseEnded = Promise.withResolvers<void>();
+let caseEnded = Promise.withResolvers<undefined>();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
@@ -208,11 +212,11 @@ describe.skipIf(!ADMIN_URL)(
         source: "fixture",
       });
       wire.settings.mockReset().mockResolvedValue(connection);
-      caseEnded.resolve();
-      caseEnded = Promise.withResolvers<void>();
+      caseEnded.resolve(undefined);
+      caseEnded = Promise.withResolvers<undefined>();
     });
     afterEach(async () => {
-      caseEnded.resolve();
+      caseEnded.resolve(undefined);
 
       while (running.size > 0) {
         await Promise.allSettled([...running]);
@@ -280,7 +284,9 @@ describe.skipIf(!ADMIN_URL)(
         }) as never,
       );
 
-      return { status: response.status, body: await response.json() };
+      const body: unknown = await response.json();
+
+      return { status: response.status, body };
     });
 
     const scan = tracked((limit?: number, afterDueAt?: Date) =>
@@ -305,19 +311,21 @@ describe.skipIf(!ADMIN_URL)(
 
     const link = async (id: string) =>
       (
-        await db.query(
+        await db.query<{ link: string | null }>(
           "SELECT initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
           [id],
         )
-      ).rows[0]?.link as string | null;
+      ).rows[0]?.link;
 
     const ledger = async (id: string) =>
-      (
-        await db.query(
-          "SELECT id, idempotency_key, status FROM public.workflow_dispatch_requests WHERE subject_id = $1 ORDER BY created_at, idempotency_key",
-          [id],
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "SELECT id, idempotency_key, status FROM public.workflow_dispatch_requests WHERE subject_id = $1 ORDER BY created_at, idempotency_key",
+            [id],
+          )
+        ).rows,
+      );
 
     const provider = () =>
       wire.body.mock.calls.length +
@@ -416,14 +424,14 @@ describe.skipIf(!ADMIN_URL)(
       tracked(async () => {
         const mail = await store(held);
         const ended = caseEnded.promise;
-        const atStore = Promise.withResolvers<void>();
+        const atStore = Promise.withResolvers<undefined>();
         wire.client = new Proxy(client, {
           get: (target, key) =>
             key === "rpc"
               ? async (name: string, args: Record<string, unknown>) => {
                   if (name === "mail_inbound_store") {
                     wire.client = client;
-                    atStore.resolve();
+                    atStore.resolve(undefined);
                     await ended;
                   }
 
@@ -468,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email/${before.email}`,
           `inbound-email-resume/${before.id}/1`,
         ]);
-        await expect(link(before.id)).resolves.toBe(resumed[1]!.id);
+        await expect(link(before.id)).resolves.toBe(readRow(resumed[1]).id);
         expect((await ledger(quiet.id)).map((r) => r.idempotency_key)).toEqual([
           `inbound-email/${quiet.email}`,
         ]);
@@ -534,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const resumeKeys = async (id: string) =>
       (await ledger(id))
-        .map((r) => r.idempotency_key as string)
+        .map((r) => readText(r.idempotency_key))
         .filter((key) => key.startsWith("inbound-email-resume/"));
 
     it(
@@ -716,7 +724,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const supportRows = async (owner: string) =>
       (
-        await db.query(
+        await db.query<{ messages: number; conversations: number }>(
           `SELECT (SELECT count(*)::int FROM public.support_messages WHERE tenant_id = $1) AS messages,
                   (SELECT count(*)::int FROM public.support_conversations WHERE tenant_id = $1) AS conversations`,
           [owner],
@@ -812,7 +820,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(run.error).toMatchObject({
               message: expect.stringContaining("inbound_tenant_status_failed"),
             });
-            failure = new Error(run.error!.message);
+            failure = new Error(readText(readRow(run.error).message));
           }
 
           expect(wire.route).toHaveBeenCalledTimes(attempts);
@@ -887,8 +895,8 @@ describe.skipIf(!ADMIN_URL)(
         await status(held, "active");
         await scan(undefined, new Date(Date.now() + 120_000));
         expect(sent()).toHaveLength(2);
-        expect(sent()[1]!.dispatchRequestId).not.toBe(
-          initial!.dispatchRequestId,
+        expect(readRow(sent()[1]).dispatchRequestId).not.toBe(
+          readRow(initial).dispatchRequestId,
         );
         expect((await work(initial!)).result).toEqual({ superseded: true });
         expect(provider()).toBe(0);
@@ -983,13 +991,13 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const claim = await client.rpc("acquire_workflow_work_claim", params);
-        expect(claim.data.acquired).toBe(true);
+        expect(readRow(claim.data).acquired).toBe(true);
         await webhook(mail);
         await expect(link(mail.id)).resolves.toBeNull();
         expect(sent()).toHaveLength(0);
         await client.rpc("release_workflow_work_claim", {
           p_tenant_id: held,
-          p_claim_id: claim.data.claim_id,
+          p_claim_id: readRow(claim.data).claim_id,
           p_status: "released",
         });
         await webhook(mail);
@@ -1007,12 +1015,17 @@ describe.skipIf(!ADMIN_URL)(
         const mail = await store(held);
         await webhook(mail);
         const [run] = sent();
+
+        if (!run) {
+          throw new TypeError("Expected the first dispatch");
+        }
+
         await recordInboundProcessingFailure(
           client as never,
           {
             tenantId: held,
             inboundEmailRowId: mail.id,
-            dispatchRequestId: run!.dispatchRequestId,
+            dispatchRequestId: run.dispatchRequestId,
           },
           `${code}: fixture`,
         );
@@ -1113,7 +1126,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(link(mail.id)).resolves.toBe(resumeId);
         expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
 
-        const loser = await db.query(
+        const loser = await db.query<{ id: string; next_attempt_at: Date }>(
           `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
          VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id, next_attempt_at`,
           [
@@ -1181,7 +1194,7 @@ describe.skipIf(!ADMIN_URL)(
         const mail = await store(held);
         await held_(mail);
 
-        const orphan = await db.query(
+        const orphan = await db.query<{ id: string; next_attempt_at: Date }>(
           `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
          VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id, next_attempt_at`,
           [
@@ -1226,12 +1239,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(resume).toMatchObject({ status: "failed" });
-        await expect(link(mail.id)).resolves.toBe(resume!.id);
+        await expect(link(mail.id)).resolves.toBe(readRow(resume).id);
         const answer = await webhook(mail);
         expect(answer.body).toMatchObject({ dispatch: "dispatched" });
         expect(sent().map((e) => e.dispatchRequestId)).toEqual([
-          resume!.id,
-          resume!.id,
+          readRow(resume).id,
+          readRow(resume).id,
         ]);
       }),
     );
@@ -1264,21 +1277,31 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(lost);
         await webhook(failed);
         const [one, two] = sent();
+
+        if (!one) {
+          throw new TypeError("Expected the lost-message dispatch");
+        }
+
         await recordInboundProcessingFailure(
           client as never,
           {
             tenantId: held,
             inboundEmailRowId: lost.id,
-            dispatchRequestId: one!.dispatchRequestId,
+            dispatchRequestId: one.dispatchRequestId,
           },
           "inbound_tenant_status_failed: fixture",
         );
+
+        if (!two) {
+          throw new TypeError("Expected the failed-message dispatch");
+        }
+
         await recordInboundProcessingFailure(
           client as never,
           {
             tenantId: held,
             inboundEmailRowId: failed.id,
-            dispatchRequestId: two!.dispatchRequestId,
+            dispatchRequestId: two.dispatchRequestId,
           },
           "inbound_body_retrieval_failed: fixture",
         );
@@ -1288,11 +1311,17 @@ describe.skipIf(!ADMIN_URL)(
           [[lost.id, failed.id]],
         );
 
-        const byId = Object.fromEntries(rows.rows.map((r) => [r.id, r]));
-        expect(byId[lost.id]).toMatchObject({ body: "pending", link: null });
-        expect(byId[failed.id]).toMatchObject({
+        const byId = new Map(
+          readRows(rows.rows).map((row) => [readRowId(row), row]),
+        );
+
+        expect(byId.get(lost.id)).toMatchObject({
+          body: "pending",
+          link: null,
+        });
+        expect(byId.get(failed.id)).toMatchObject({
           body: "failed",
-          link: two!.dispatchRequestId,
+          link: two.dispatchRequestId,
         });
         await scan();
         expect(subjects().slice(2)).toEqual([[held, lost.id]]);

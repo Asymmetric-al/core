@@ -31,13 +31,15 @@ export function r2aMigration(name: (typeof R2A_FILES)[number]) {
   const pattern = new RegExp(`^\\d{14}_wp8a2_r2a_${name}\\.sql$`);
   const names = readdirSync(MIGRATIONS).filter((n) => pattern.test(n));
 
-  if (names.length !== 1) {
+  const [file] = names;
+
+  if (names.length !== 1 || file === undefined) {
     throw new Error(`expected one migration matching ${pattern}`);
   }
 
   return {
-    name: names[0]!,
-    text: readFileSync(join(MIGRATIONS, names[0]!), "utf-8"),
+    name: file,
+    text: readFileSync(join(MIGRATIONS, file), "utf-8"),
   };
 }
 
@@ -58,12 +60,12 @@ export async function feeFund(db: pg.Client, side: Side) {
   await role(db, null);
 
   const existing = (
-    await db.query(
+    await db.query<{ id: string }>(
       `SELECT id FROM public.funds
         WHERE legal_entity_id = $1 AND system_purpose = 'fee_cover'`,
       [side.entity],
     )
-  ).rows[0] as { id: string } | undefined;
+  ).rows[0];
 
   if (existing) {
     return existing.id;
@@ -205,7 +207,7 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
   const amount = e.amount ?? 10_300;
 
-  const payload: Record<string, unknown> = {
+  const payload = {
     id,
     object: "event",
     api_version: "2026-10-28.acacia",
@@ -236,7 +238,7 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
 export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   const stripeEventId = `evt_${randomUUID().replaceAll("-", "")}`;
   const base = eventPayload(side, e, stripeEventId);
-  const created = base.created as number;
+  const created = base.created;
 
   const payload = e.payload
     ? e.payload(JSON.parse(JSON.stringify(base)) as Record<string, unknown>)
@@ -272,7 +274,7 @@ export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   );
 
   await role(db, null);
-  const object = (base.data as { object: { id: string } }).object;
+  const { object } = base.data;
 
   return { id, stripeEventId, pi: object.id, payload };
 }
@@ -442,12 +444,12 @@ export async function syncLease(db: pg.Client, side: Side) {
   await role(db, null);
 
   return (
-    await db.query(
+    await db.query<{ sync_lease_event_id: string | null }>(
       `SELECT sync_lease_event_id FROM public.payment_provider_accounts
         WHERE tenant_id = $1 AND provider_account_id = $2`,
       [side.tenant, side.account],
     )
-  ).rows[0]?.sync_lease_event_id as string | null;
+  ).rows[0]?.sync_lease_event_id;
 }
 
 export const succeeded = (pi: string, amount = 10_300, metadata = {}) => ({

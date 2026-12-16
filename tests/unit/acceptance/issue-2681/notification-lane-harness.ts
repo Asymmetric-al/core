@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
+import { readInteger, readRow, readRows } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -140,25 +141,29 @@ export async function laneRecord(
 }
 
 export async function laneRow(db: pg.Client, id: string) {
-  return (
-    await db.query(
-      "SELECT to_jsonb(r) AS row FROM public.eve_notification_records AS r WHERE r.id = $1",
-      [id],
-    )
-  ).rows[0]?.row as Record<string, unknown> | undefined;
+  const row = readRows(
+    (
+      await db.query(
+        "SELECT to_jsonb(r) AS row FROM public.eve_notification_records AS r WHERE r.id = $1",
+        [id],
+      )
+    ).rows,
+  )[0];
+
+  return row === undefined ? undefined : readRow(row.row);
 }
 
 export async function laneAttempts(db: pg.Client, id: string) {
   return (
-    await db.query(
+    await db.query<{
+      tenant_id: string;
+      attempt_number: number;
+      status: string;
+    }>(
       "SELECT tenant_id, attempt_number, status FROM public.eve_notification_attempts WHERE notification_id = $1 ORDER BY attempt_number",
       [id],
     )
-  ).rows as {
-    tenant_id: string;
-    attempt_number: number;
-    status: string;
-  }[];
+  ).rows;
 }
 
 export type RoleAnswer = {
@@ -253,7 +258,7 @@ export async function untilLockWait(
       [`%${fn}%`],
     );
 
-    if ((rows[0] as { n: number }).n > 0) {
+    if (readInteger(readRow(rows[0]).n) > 0) {
       return true;
     }
 

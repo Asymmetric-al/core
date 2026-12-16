@@ -20,6 +20,7 @@ import { runEveRetentionExpiry } from "../../../../packages/api/src/eve/retentio
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -191,8 +192,8 @@ describe.skipIf(!ADMIN_URL)(
         },
         failedSteps: ["artifacts"],
       });
-      expect(result.unowned!.auditEvents).toBeGreaterThanOrEqual(1);
-      expect(result.unowned!.runSummaries).toBeGreaterThanOrEqual(1);
+      expect(readRow(result.unowned).auditEvents).toBeGreaterThanOrEqual(1);
+      expect(readRow(result.unowned).runSummaries).toBeGreaterThanOrEqual(1);
       expect(result.expiredArtifacts).toBeGreaterThanOrEqual(1);
       expect(result.releasedArtifacts).toBeGreaterThanOrEqual(1);
     });

@@ -168,9 +168,9 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
 
-          const applied = (await s1.query(APPLY_SQL, [eventId])).rows[0].r as {
-            status: string;
-          };
+          const applied = readCommand(
+            (await s1.query(APPLY_SQL, [eventId])).rows[0],
+          );
 
           expect(applied.status).toBe("disconnected");
           const pending = claimIn(s2, gift.operation_id);
@@ -215,10 +215,9 @@ describe.skipIf(!ADMIN_URL)(
           const eventId = await accountClosedEvent(db, fx.A);
           await role(db, "service_role");
 
-          const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
-            task_id: string;
-            status: string;
-          };
+          const applied = readCommand(
+            (await db.query(APPLY_SQL, [eventId])).rows[0],
+          );
 
           await role(db, null);
           expect(applied.status).toBe("disconnected");
@@ -283,9 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             applied: "committed",
           });
 
-          const task = applied.ok
-            ? (applied.rows[0]!.r as { task_id: string }).task_id
-            : null;
+          const task = applied.ok ? readCommand(applied.rows[0]).task_id : null;
 
           const links = (
             await db.query(

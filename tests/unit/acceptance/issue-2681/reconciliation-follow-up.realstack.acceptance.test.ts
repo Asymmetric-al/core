@@ -258,12 +258,14 @@ describe.skipIf(!ADMIN_URL)(
     async function passesOf(accountRow: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT kind, cursor FROM private.provider_comparison_passes WHERE account_id=$1 ORDER BY kind",
-          [accountRow],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "SELECT kind, cursor FROM private.provider_comparison_passes WHERE account_id=$1 ORDER BY kind",
+            [accountRow],
+          )
+        ).rows,
+      );
     }
 
     async function paidGift(side: Side, ageDays: number) {
@@ -360,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query("RELEASE SAVEPOINT follow_up_tick");
 
-          return { data: r.rows[0].r as unknown, error: null };
+          return { data: readRow(r.rows[0]).r, error: null };
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT follow_up_tick");
           const err = error as { code?: string; message?: string };
@@ -833,12 +835,12 @@ describe.skipIf(!ADMIN_URL)(
         const stateB = await everythingOf(B.tenant);
 
         await expect(
-          resolve(admin, wrong.id as string, "abandon", "Stripe holds none", {
+          resolve(admin, readRowId(wrong), "abandon", "Stripe holds none", {
             event: other.event.id,
           }),
         ).resolves.toMatchObject({ ok: false, code: "22023" });
         await expect(
-          resolve(admin, wrong.id as string, "adopt", "Stripe holds none", {
+          resolve(admin, readRowId(wrong), "adopt", "Stripe holds none", {
             event: other.event.id,
             lines: [{ fund_id: A.fund, amount: 10_300 }],
           }),
@@ -849,7 +851,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          plainCase.id as string,
+          readRowId(plainCase),
           "abandon",
           "Stripe holds no such payment",
         );
@@ -860,7 +862,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const named = await resolve(
           admin,
-          ownCase.id as string,
+          readRowId(ownCase),
           "abandon",
           "Signed event reviewed",
           { event: own.event.id },
@@ -926,7 +928,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const adopted = await resolve(
         admin,
-        inCore.id as string,
+        readRowId(inCore),
         "adopt",
         "Provider listing shows the collection",
         { lines: [{ fund_id: side.fund, amount: 10_300 }] },
@@ -1005,12 +1007,14 @@ describe.skipIf(!ADMIN_URL)(
     async function donationRow(id: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return readRows(
+        (
+          await db.query(
+            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
+            [id],
+          )
+        ).rows,
+      )[0];
     }
 
     it("a webhook-paid gift and a pending intake with no adoption meet a signed cancel exactly as before", () =>

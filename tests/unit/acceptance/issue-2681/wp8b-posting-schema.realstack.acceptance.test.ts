@@ -1,3 +1,4 @@
+import { readRow, readRows, readText } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -178,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         for (const table of POSTED_IMMUTABLE_TABLES) {
           const triggers = (
-            await db.query(
+            await db.query<{ tgname: string; tgenabled: string; def: string }>(
               `SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) AS def
                  FROM pg_trigger AS t
                  JOIN pg_class AS c ON c.oid = t.tgrelid
@@ -189,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY t.tgname`,
               [table],
             )
-          ).rows as { tgname: string; tgenabled: string; def: string }[];
+          ).rows;
 
           const mutate = triggers.find((t) =>
             /BEFORE (?:UPDATE OR DELETE|DELETE OR UPDATE)/i.test(t.def),
@@ -197,9 +198,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const trunc = triggers.find((t) => /BEFORE TRUNCATE/i.test(t.def));
           expect(mutate, `${table} row refusal trigger`).toBeDefined();
-          expect(mutate!.tgenabled).toBe("A");
+          expect(readRow(mutate).tgenabled).toBe("A");
           expect(trunc, `${table} truncate refusal trigger`).toBeDefined();
-          expect(trunc!.tgenabled).toBe("A");
+          expect(readRow(trunc).tgenabled).toBe("A");
         }
       }));
 
@@ -517,11 +518,9 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const readSnapshot = async () => {
           const r = await queryTenantRlsCatalog(db);
-          const raw = Object.values(r.rows[0]!)[0];
+          const raw = Object.values(readRow(r.rows[0]))[0];
 
-          return typeof raw === "string"
-            ? JSON.parse(raw)
-            : (raw as Record<string, unknown>);
+          return readRow(typeof raw === "string" ? JSON.parse(raw) : raw);
         };
 
         const probeBody = buildPostedImmutabilityProbe()
@@ -537,16 +536,17 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET LOCAL search_path = private, public");
         const privatePathSnap = await readSnapshot();
 
-        const privatePathTriggers = (
-          privatePathSnap.posted_triggers as {
-            trigger: string;
-            function: string;
-          }[]
-        )
+        const { posted_triggers: triggers } = privatePathSnap;
+
+        if (!Array.isArray(triggers)) {
+          throw new TypeError("Expected a catalog of posted triggers");
+        }
+
+        const privatePathTriggers = readRows(triggers)
           .filter(
             (t) =>
-              t.trigger.endsWith("_no_mutate") ||
-              t.trigger.endsWith("_no_truncate"),
+              readText(t.trigger).endsWith("_no_mutate") ||
+              readText(t.trigger).endsWith("_no_truncate"),
           )
           .map((t) => t.function);
 

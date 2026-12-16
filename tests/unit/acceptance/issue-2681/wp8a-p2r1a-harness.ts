@@ -90,10 +90,10 @@ export async function attempt(
   await db.query("SAVEPOINT r1a_attempt");
 
   try {
-    const result = await db.query(sql, params);
+    const result = await db.query<Row>(sql, params);
     await db.query("RELEASE SAVEPOINT r1a_attempt");
 
-    return { ok: true, rows: result.rows as Row[] };
+    return { ok: true, rows: result.rows };
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT r1a_attempt");
     const e = error as pg.DatabaseError;
@@ -272,12 +272,12 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
         continue;
       }
 
-      const found = await db.query(
+      const found = await db.query<{ tenant_id: string }>(
         `SELECT DISTINCT tenant_id FROM ${immutable} WHERE tenant_id = ANY($1::uuid[])`,
         [tenants],
       );
 
-      for (const r of found.rows as { tenant_id: string }[]) {
+      for (const r of found.rows) {
         pinned.add(r.tenant_id);
       }
     }
@@ -453,7 +453,7 @@ export async function replica(
   await db.query("SET LOCAL session_replication_role = replica");
 
   try {
-    const rows = (await db.query(sql, params)).rows as Row[];
+    const rows = (await db.query<Row>(sql, params)).rows;
     await db.query("SET LOCAL session_replication_role = origin");
     await db.query("RELEASE SAVEPOINT r1a_replica");
 
@@ -716,12 +716,12 @@ export function pgQueryClient(db: pg.Client, roleName: string) {
           const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
           const limit = limitTo === null ? "" : ` LIMIT ${limitTo}`;
 
-          const result = await db.query(
+          const result = await db.query<Row>(
             `SELECT ${columns} FROM public.${ident(table)}${where}${orderBy}${limit}`,
             params,
           );
 
-          return { data: result.rows as Row[], error: null };
+          return { data: result.rows, error: null };
         } catch (error) {
           return { data: null, error: { message: (error as Error).message } };
         } finally {

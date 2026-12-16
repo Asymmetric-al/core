@@ -1,3 +1,4 @@
+import { readInteger, readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
 import { randomUUID } from "node:crypto";
@@ -486,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantId],
       );
 
-      return res.rows[0]!.n;
+      return readInteger(readRow(res.rows[0]).n);
     }
 
     function spyMail() {
@@ -1000,8 +1001,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(sink.calls).toHaveLength(0);
       const logs = await recordsOf(db, s.tenant);
       expect(logs).toHaveLength(1);
-      expect(logs[0]!.status).toBe("pending");
-      expect(logs[0]!.resend_message_id).toBeNull();
+      expect(readRow(logs[0]).status).toBe("pending");
+      expect(readRow(logs[0]).resend_message_id).toBeNull();
     });
   },
 );

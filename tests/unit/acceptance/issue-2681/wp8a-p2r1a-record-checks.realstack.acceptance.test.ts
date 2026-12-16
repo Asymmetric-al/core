@@ -734,13 +734,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("C9 (finding 6; narrowed by R1b, record :1062): a provider-row check or the legacy check whose clauses the NULL matrix above does not each refuse is written '<kind test> OR (<predicate>) IS TRUE', so a NULL in any clause refuses; the attempts and window checks leave this form test because the matrix refuses a NULL in each of their clauses (max_attempts and attempt_count; first_sent_at), and the ten others stay (D-18, AL-2681 rest PR 1: the park reason's two checks join them in the same form, twelve)", async () => {
       const defs = (
-        await db.query(
+        await db.query<{ conname: string; def: string }>(
           `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
             WHERE conrelid = 'public.donation_saga_outbox'::regclass AND contype = 'c'
               AND conname NOT IN ('donation_saga_outbox_amount_check', 'donation_saga_outbox_kind_check', 'donation_saga_outbox_status_check')
             ORDER BY conname COLLATE "C"`,
         )
-      ).rows as { conname: string; def: string }[];
+      ).rows;
 
       expect(defs.map((d) => d.conname)).toEqual([
         "donation_saga_outbox_attempts_check",

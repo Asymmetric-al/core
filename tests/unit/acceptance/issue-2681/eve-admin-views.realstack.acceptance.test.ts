@@ -15,6 +15,7 @@ import { loadEveGovernanceAdminView } from "../../../../packages/api/src/eve/gov
 import { loadEveRetentionAdminView } from "../../../../packages/api/src/eve/retention/store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { readRow } from "./postgres-result";
 
 const MONTH = 30 * 86_400;
 
@@ -116,15 +117,22 @@ describe.skipIf(!ADMIN_URL)(
         await lifecycleEvent(db, null, "records.expired", -5),
       );
 
-      const createdAt = async (id: string) =>
-        new Date(
+      const createdAt = async (id: string) => {
+        const created = readRow(
           (
             await db.query(
               "SELECT created_at FROM public.eve_retention_lifecycle_events WHERE id = $1",
               [id],
             )
-          ).rows[0].created_at as string,
-        ).toISOString();
+          ).rows[0],
+        ).created_at;
+
+        if (!(created instanceof Date)) {
+          throw new TypeError("Expected a lifecycle timestamp");
+        }
+
+        return created.toISOString();
+      };
 
       const viewA = await loadEveRetentionAdminView({
         supabaseAdmin: service(),

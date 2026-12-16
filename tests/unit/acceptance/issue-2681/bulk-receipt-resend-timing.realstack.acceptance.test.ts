@@ -16,6 +16,7 @@ import {
   staff,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest2a-harness";
+import { readRow, readText } from "./postgres-result";
 
 const MEASURE = process.env.AL2681_MEASURE_BULK_RESEND === "1";
 const ITEMS = 1000;
@@ -37,12 +38,16 @@ async function postedGift(db: Client, side: Side, finance: Staff) {
     throw new Error(`no staged gift for ${intake.donationId}`);
   }
 
-  const revision = (
-    await db.query(
-      "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-      [gift.id],
-    )
-  ).rows[0].updated_at as string;
+  const revision = readText(
+    readRow(
+      (
+        await db.query(
+          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+          [gift.id],
+        )
+      ).rows[0],
+    ).updated_at,
+  );
 
   outcomeOf(
     await asCaller(
@@ -120,9 +125,11 @@ describe.runIf(Boolean(ADMIN_URL) && MEASURE)(
         await db.query("COMMIT");
       }
 
-      const timeout = (
-        await db.query(
-          `SELECT coalesce(
+      const timeout = readText(
+        readRow(
+          (
+            await db.query(
+              `SELECT coalesce(
                     (SELECT setting FROM pg_catalog.pg_db_role_setting s,
                             LATERAL unnest(s.setconfig) AS setting
                       WHERE s.setrole = 'authenticated'::regrole
@@ -130,8 +137,10 @@ describe.runIf(Boolean(ADMIN_URL) && MEASURE)(
                       LIMIT 1),
                     'statement_timeout=' || current_setting('statement_timeout')
                   ) AS setting`,
-        )
-      ).rows[0].setting as string;
+            )
+          ).rows[0],
+        ).setting,
+      );
 
       const runs: { callMs: number; callAndCommitMs: number }[] = [];
 

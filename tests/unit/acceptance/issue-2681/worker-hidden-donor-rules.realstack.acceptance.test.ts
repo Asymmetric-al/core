@@ -22,6 +22,7 @@ import {
   readPostedLines,
   readRow,
   readRowId,
+  readRows,
   readText,
 } from "./postgres-result";
 
@@ -215,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return giver.donor!;
+      return readText(giver.donor);
     }
 
     async function workerForUser(
@@ -489,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
     async function totals(who: Staff) {
       return new Map(
         (await followers(who)).map((row) => [
-          row.id as string,
+          readRowId(row),
           row.donor_total_given as string,
         ]),
       );
@@ -502,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
         [donorIds],
       );
 
-      return new Map(rows.map((row) => [row.id as string, row]));
+      return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
     async function page(who: Staff) {
@@ -518,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT t.* FROM (VALUES (1)) AS v(x) LEFT JOIN LATERAL (${sql} LIMIT 0) AS t ON TRUE`,
       );
 
-      return Object.keys(rows[0]!);
+      return Object.keys(readRow(rows[0]));
     }
 
     const without = (row: Row | undefined, keys: string[]) =>
@@ -626,7 +627,10 @@ describe.skipIf(!ADMIN_URL)(
             [schema, name],
           );
 
-          expect(counted[0].n, `${schema}.${name} has one overload`).toBe(1);
+          expect(
+            readRow(counted[0]).n,
+            `${schema}.${name} has one overload`,
+          ).toBe(1);
         }
 
         expect(
@@ -737,7 +741,7 @@ describe.skipIf(!ADMIN_URL)(
         const labels = (rows: Row[]) =>
           new Map(
             rows.map((row) => [
-              row.posted_gift_id as string,
+              readText(row.posted_gift_id),
               [row.donor_id, row.designation],
             ]),
           );
@@ -761,15 +765,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(lines).toHaveLength(4);
-        expect(Object.keys(lines[0]!)).toEqual(READER_COLUMNS);
+        expect(Object.keys(readRow(lines[0]))).toEqual(READER_COLUMNS);
         expect(
           new Map(
-            lines.map((row) => [row.posted_gift_id as string, row.donor_id]),
+            lines.map((row) => [readText(row.posted_gift_id), row.donor_id]),
           ),
         ).toEqual(
           new Map(
             firstPage.map((row) => [
-              row.posted_gift_id as string,
+              readText(row.posted_gift_id),
               row.donor_id,
             ]),
           ),
@@ -994,15 +998,17 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           await role(db, null);
 
-          return (
-            await db.query(
-              `SELECT donor_id, given_cents::text AS given_cents, first_date::text AS first_date,
+          return readRows(
+            (
+              await db.query(
+                `SELECT donor_id, given_cents::text AS given_cents, first_date::text AS first_date,
                       last_date::text AS last_date, last_cents::text AS last_cents
                  FROM private.worker_visible_donor_figures($1::uuid, $2::uuid, $3::uuid[])
                 ORDER BY donor_id`,
-              [tenant, worker, ids],
-            )
-          ).rows;
+                [tenant, worker, ids],
+              )
+            ).rows,
+          );
         };
 
         const everyone = [
@@ -1315,7 +1321,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const expectedOrder = [...rows]
-          .map((row) => [row.created_at as string, row.id as string] as const)
+          .map((row) => [row.created_at as string, readRowId(row)] as const)
           .sort(([a, x], [b, y]) =>
             a === b ? (x < y ? -1 : 1) : a < b ? 1 : -1,
           )

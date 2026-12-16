@@ -216,7 +216,7 @@ export function serviceClient(url: string, session?: SessionContext) {
         });
 
         const response = mode
-          ? selectResult(result.rows, mode)
+          ? selectResult(readRows(result.rows), mode)
           : { data: null, error: null };
 
         return counted ? { ...response, count: result.rowCount } : response;
@@ -268,7 +268,7 @@ export function serviceClient(url: string, session?: SessionContext) {
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
 
-          const found = (await c.query(sql, values)).rows as Row[];
+          const found = readRows((await c.query(sql, values)).rows);
 
           if (!counted) {
             return { rows: found, count: undefined };
@@ -324,8 +324,10 @@ export function serviceClient(url: string, session?: SessionContext) {
           return embed
             ? [
                 {
-                  name: embed[1]!,
-                  cols: embed[2]!.split(",").map((c) => c.trim()),
+                  name: readText(embed[1]),
+                  cols: readText(embed[2])
+                    .split(",")
+                    .map((c) => c.trim()),
                 },
               ]
             : [];
@@ -384,9 +386,9 @@ export function serviceClient(url: string, session?: SessionContext) {
 
         return chain;
       },
-      range(from: number, to: number) {
-        offset = from;
-        limit = to - from + 1;
+      range(start: number, to: number) {
+        offset = start;
+        limit = to - start + 1;
 
         return chain;
       },
@@ -452,7 +454,7 @@ export function serviceClient(url: string, session?: SessionContext) {
 
         if (signatures.some((sig) => sig.returns_set)) {
           return (
-            await c.query(
+            await c.query<Row>(
               `SELECT * FROM public.${ident(name)}(${args})`,
               values,
             )
@@ -461,7 +463,7 @@ export function serviceClient(url: string, session?: SessionContext) {
 
         return (
           (
-            await c.query(
+            await c.query<{ res: unknown }>(
               `SELECT public.${ident(name)}(${args}) AS res`,
               values,
             )

@@ -38,9 +38,11 @@ import { waitsOn } from "../issue-2678/harness";
 import type { EveLaunchManifestDocument } from "../../../../packages/api/src/eve/launch-readiness/types";
 import {
   readBoolean,
+  readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readText,
 } from "./postgres-result";
 
@@ -107,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who, options.headers ?? null);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal: options.aal ?? "aal2",
       });
 
@@ -152,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Record<string, unknown>;
+      return readCommand(a.rows[0]);
     };
 
     async function governance() {
@@ -357,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return attested.rows[0]!.r as string;
+      return readText(readRow(attested.rows[0]).r);
     }
 
     const activate = async (
@@ -403,8 +405,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function launchState(tenant: string) {
       const rows = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows.map(
-          (r: { row: Record<string, unknown> }) => r.row,
+        readRows((await db.query(sql, [tenant])).rows).map((r) =>
+          readRow(r.row),
         );
 
       return {
@@ -584,16 +586,16 @@ describe.skipIf(!ADMIN_URL)(
           answer(await grantPermission(opA, opA.user, "release.activate"));
 
           expect(
-            answer(await review(opA, manifest.id as string, "release")),
+            answer(await review(opA, readText(manifest.id), "release")),
           ).toMatchObject({
             manifestId: manifest.id,
             reviewerProfileId: opA.user,
             reviewerRole: "release",
             decision: "approved",
           });
-          answer(await review(opA2, manifest.id as string, "security"));
+          answer(await review(opA2, readText(manifest.id), "security"));
 
-          const ready = (await launchState(A)).manifests[0]!;
+          const ready = readRow((await launchState(A)).manifests[0]);
           expect(ready.status).toBe("ready");
           const activated = answer(await activate(opA, ready, target));
           expect(activated).toEqual({
@@ -607,7 +609,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(
             answer(
-              await closeCanary(opA, activated.launchId as string, "completed"),
+              await closeCanary(opA, readText(activated.launchId), "completed"),
             ),
           ).toEqual({ launchId: activated.launchId, status: "completed" });
 
@@ -718,7 +720,9 @@ describe.skipIf(!ADMIN_URL)(
                 '{"mode": "emergency_off", "reason": "Incident drill"}',
             }),
           ]);
-          expect(inB.records[0]!.close_audit_id).toBe(inA.audit[0]!.id);
+          expect(readRow(inB.records[0]).close_audit_id).toBe(
+            readRow(inA.audit[0]).id,
+          );
 
           answer(await releaseControl(opA, "clear_emergency"));
           await expect(governance()).resolves.toMatchObject({
@@ -829,14 +833,14 @@ describe.skipIf(!ADMIN_URL)(
           const humanElsewhere = {
             headers: {
               "x-asym-tenant": B,
-              "x-asym-assignment": adminA.assignment!,
+              "x-asym-assignment": adminA.assignment,
             },
           };
 
           const operatorElsewhere = {
             headers: {
               "x-asym-tenant": B,
-              "x-asym-assignment": opA.assignment!,
+              "x-asym-assignment": opA.assignment,
             },
           };
 
@@ -928,7 +932,7 @@ describe.skipIf(!ADMIN_URL)(
             options = {
               headers: {
                 "x-asym-tenant": A,
-                "x-asym-assignment": opB.assignment!,
+                "x-asym-assignment": opB.assignment,
               },
             };
           }
@@ -947,7 +951,7 @@ describe.skipIf(!ADMIN_URL)(
           const governed = await governance();
 
           const refusals = [
-            await review(who, manifest.id as string, "release", options),
+            await review(who, readText(manifest.id), "release", options),
             await activate(who, manifest, target, options),
           ];
 
@@ -980,9 +984,9 @@ describe.skipIf(!ADMIN_URL)(
       await grantRow(world.A, world.opA2.user, "release.review");
       await grantRow(world.A, world.opA.user, "release.activate");
       await grantRow(world.A, world.opA2.user, "release.activate");
-      answer(await review(world.opA, created.id as string, "release"));
-      answer(await review(world.opA2, created.id as string, "security"));
-      const manifest = (await launchState(world.A)).manifests[0]!;
+      answer(await review(world.opA, readText(created.id), "release"));
+      answer(await review(world.opA2, readText(created.id), "security"));
+      const manifest = readRow((await launchState(world.A)).manifests[0]);
       expect(manifest.status).toBe("ready");
 
       return { target, manifest };
@@ -1210,7 +1214,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             });
             await expect(
-              review(opA, manifest.id as string, "release"),
+              review(opA, readText(manifest.id), "release"),
             ).resolves.toMatchObject({
               ok: false,
               code: "55000",
@@ -1272,11 +1276,13 @@ describe.skipIf(!ADMIN_URL)(
             stateVersion: governed.version + 1,
           });
 
-          const audit = (await launchState(w.A)).audit.find(
-            (row) => row.action === "launch.activated",
-          )!;
+          const audit = readRow(
+            (await launchState(w.A)).audit.find(
+              (row) => row.action === "launch.activated",
+            ),
+          );
 
-          expect(JSON.parse(audit.evidence_summary as string)).toMatchObject({
+          expect(JSON.parse(readText(audit.evidence_summary))).toMatchObject({
             deploymentId: "dpl-eve-c",
             attestationId: fresh,
           });
@@ -1332,7 +1338,11 @@ describe.skipIf(!ADMIN_URL)(
               ).expires;
 
               pending = activate(w.opA, manifest, target, { attestation: id });
-              await waitsOn(locker, waiter, held.rows[0].pid);
+              await waitsOn(
+                locker,
+                waiter,
+                readInteger(readRow(held.rows[0]).pid),
+              );
               expect(
                 (
                   await locker.query(
@@ -1449,7 +1459,11 @@ describe.skipIf(!ADMIN_URL)(
               ).deadline;
 
               pending = closeCanary(w.opA, launchId, "completed");
-              await waitsOn(locker, waiter, held.rows[0].pid);
+              await waitsOn(
+                locker,
+                waiter,
+                readInteger(readRow(held.rows[0]).pid),
+              );
               expect(
                 (
                   await locker.query(
@@ -2032,8 +2046,8 @@ describe.skipIf(!ADMIN_URL)(
 
       async function budgetState(tenant: string) {
         const rows = async (sql: string) =>
-          (await db.query(sql, [tenant])).rows.map(
-            (r: { row: Record<string, unknown> }) => r.row,
+          readRows((await db.query(sql, [tenant])).rows).map((r) =>
+            readRow(r.row),
           );
 
         return {
@@ -2087,7 +2101,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
           expect(
-            JSON.parse(after.audit[0]!.evidence_summary as string),
+            JSON.parse(readText(readRow(after.audit[0]).evidence_summary)),
           ).toMatchObject({
             overrideId: id,
             justification: "One-hour emergency allowance.",
@@ -2155,7 +2169,7 @@ describe.skipIf(!ADMIN_URL)(
             options = {
               headers: {
                 "x-asym-tenant": B,
-                "x-asym-assignment": adminA.assignment!,
+                "x-asym-assignment": adminA.assignment,
               },
             };
           }

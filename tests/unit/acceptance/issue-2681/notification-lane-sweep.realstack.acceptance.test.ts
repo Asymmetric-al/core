@@ -28,7 +28,7 @@ import {
 import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
-import { readRow } from "./postgres-result";
+import { readRow, readRows } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-sweep-token";
 
@@ -176,19 +176,19 @@ describe.skipIf(!ADMIN_URL)(
 
     const sessionOrg = async (id: string, attempt = 1) =>
       (
-        await db.query(
+        await db.query<{ tenant_id: string | null }>(
           "SELECT tenant_id FROM public.eve_session_ownership WHERE session_id = $1",
           [`notification:${id}:${attempt}`],
         )
-      ).rows[0]?.tenant_id as string | undefined;
+      ).rows[0]?.tenant_id;
 
     const auditOrgs = async (id: string) =>
       (
-        await db.query(
+        await db.query<{ tenant_id: string | null }>(
           "SELECT DISTINCT tenant_id FROM public.eve_audit_events WHERE target = $1",
           [`notification:${id}`],
         )
-      ).rows.map((row) => row.tenant_id as string | null);
+      ).rows.map((row) => row.tenant_id);
 
     const mailOrg = async (label: string) => {
       const made = await org(label, null);
@@ -377,18 +377,22 @@ describe.skipIf(!ADMIN_URL)(
           { tenant_id: b.tenant, attempt_number: 1, status: "terminal_failed" },
         ]);
 
-        const audits = (
-          await db.query(
-            "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
-            [`notification:${foreign}`],
-          )
-        ).rows as { tenant_id: string; action: string; written: string }[];
+        const audits = readRows(
+          (
+            await db.query(
+              "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
+              [`notification:${foreign}`],
+            )
+          ).rows,
+        );
 
         expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
           [b.tenant, "notification.delivery_failed"],
         ]);
-        expect(audits[0]!.written).not.toContain("workflow:");
-        expect(audits[0]!.written).not.toContain("deterministic checks");
+        expect(readRow(audits[0]).written).not.toContain("workflow:");
+        expect(readRow(audits[0]).written).not.toContain(
+          "deterministic checks",
+        );
 
         http.calls.length = 0;
         await runEveNotificationSweep();
@@ -497,12 +501,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(call.tenantId).toBe(owners.get(id));
           expect(call.sessionId).toBe(`notification:${id}:1`);
 
-          const owner = (
-            await db.query(
-              "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
-              [call.sessionId],
-            )
-          ).rows[0];
+          const owner = readRows(
+            (
+              await db.query(
+                "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
+                [call.sessionId],
+              )
+            ).rows,
+          )[0];
 
           expect(owner).toEqual({
             tenant_id: owners.get(id),
@@ -559,11 +565,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const states = (
-          await db.query(
+          await db.query<{ status: string; n: number }>(
             "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
             [backlog],
           )
-        ).rows as { status: string; n: number }[];
+        ).rows;
 
         const pending = states.find((row) => row.status === "pending")?.n ?? 0;
 
@@ -590,12 +596,16 @@ describe.skipIf(!ADMIN_URL)(
           [session, tenant, actor],
         );
 
-        return (
-          await db.query(
-            "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
-            [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
-          )
-        ).rows[0].res as { decision: string; reason: string };
+        return readRow(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
+                [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
+              )
+            ).rows[0],
+          ).res,
+        );
       };
 
       await db.query("BEGIN");

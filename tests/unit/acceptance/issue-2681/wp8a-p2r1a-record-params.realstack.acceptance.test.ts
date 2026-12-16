@@ -1,3 +1,4 @@
+import { readText } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -334,15 +335,18 @@ describe.skipIf(!ADMIN_URL)(
     it("C13: the parameter rule pins its source: its metadata keys are the five fee keys and the two asym_* keys; card and wallet are paid by card and ach by us_bank_account; other values and free text are refused (D-18, AL-2681 part C-2a: the legacy writer that held these keys and this mapping is retired, so they are written here)", () =>
       inTx(db, async () => {
         const def = (
-          await db.query(
+          await db.query<{ def: string }>(
             "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.donation_saga_outbox'::regclass AND conname = 'donation_saga_outbox_request_params_check'",
           )
-        ).rows[0]?.def as string;
+        ).rows[0]?.def;
 
         expect(def).toBeTruthy();
 
-        const arrays = [...def.matchAll(/ARRAY\[([^\]]+)\]/g)].map((m) =>
-          [...m[1]!.matchAll(/'([^']+)'::text/g)].map((k) => k[1]!),
+        const arrays = [...readText(def).matchAll(/ARRAY\[([^\]]+)\]/g)].map(
+          (m) =>
+            [...readText(m[1]).matchAll(/'([^']+)'::text/g)].map((k) =>
+              readText(k[1]),
+            ),
         );
 
         const metadataKeys = arrays.find((keys) =>
