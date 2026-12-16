@@ -10,6 +10,8 @@ import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
 
+const pageSize = 50;
+
 function stripe() {
   return createSetupAdapter(
     createStripeClient(
@@ -24,8 +26,16 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
     async ({ request, auth, sessionClient }, context) => {
       const client = commandClient(sessionClient);
 
-      const rpc: DonorRecurringRpc = (name, args) =>
-        client.rpc(name as never, args as never);
+      const after =
+        action === "list"
+          ? z.uuid().nullable().parse(request.nextUrl.searchParams.get("after"))
+          : null;
+
+      const rpc: DonorRecurringRpc = (name, args) => {
+        const query = client.rpc(name as never, args as never);
+
+        return after ? query.setHeader("x-asym-recurring-after", after) : query;
+      };
 
       const portal = donorRecurring({
         tenantId: auth.tenantId,
@@ -37,7 +47,14 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
       });
 
       if (action === "list") {
-        return NextResponse.json({ commitments: await portal.list() });
+        const rows = await portal.list(pageSize + 1);
+        const commitments = rows.slice(0, pageSize);
+
+        return NextResponse.json({
+          commitments,
+          nextCursor:
+            rows.length > pageSize ? commitments.at(-1)?.group_id : null,
+        });
       }
 
       const groupId = z.uuid().parse((await context?.params)?.groupId);

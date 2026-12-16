@@ -38,6 +38,14 @@ const amountStatus = {
     "We couldn’t confirm the amount change. The last confirmed amount is shown. Contact the organization before trying again.",
 };
 
+const cardStatus = {
+  pending: "Your card change is pending.",
+  succeeded: "Card updated for future gifts.",
+  failed: "The card change failed. Your previous card is still in use.",
+  uncertain:
+    "We couldn’t confirm the card change. Contact the organization before trying again.",
+};
+
 const setupSchema = z.object({
   setupId: z.uuid(),
   setupIntentId: z.string(),
@@ -192,7 +200,7 @@ function Controls({
   donorId: string;
   gift: Gift;
   wallet: boolean;
-  notify: (text: string) => void;
+  notify: (kind: Edit["kind"] | null) => void;
 }) {
   const mutation = useMonthlyChange(donorId, gift.group_id);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -207,7 +215,7 @@ function Controls({
     setSetup(null);
     setAmount("");
     setError("");
-    notify("");
+    notify(null);
   }
 
   if (gift.ctrl_state !== "managed") {
@@ -248,11 +256,12 @@ function Controls({
   }
 
   if (!edit) {
+    const uncertain =
+      gift.amount_change === "uncertain" || gift.card_change === "uncertain";
+
     return (
       <div className="flex flex-wrap gap-2">
-        {wallet ||
-        gift.amount_change === "pending" ||
-        gift.amount_change === "uncertain"
+        {wallet || gift.amount_change === "pending" || uncertain
           ? null
           : gift.lines.map((line) =>
               line.is_fee_cover ? null : (
@@ -268,9 +277,11 @@ function Controls({
                 </Button>
               ),
             )}
-        {gift.amount_change === "uncertain" ? null : (
+        {uncertain || gift.card_change === "pending" ? null : (
           <Button variant="outline" onClick={() => choose({ kind: "card" })}>
-            Change card
+            {gift.card_change === "failed"
+              ? "Retry card change"
+              : "Change card"}
           </Button>
         )}
         {wallet ? null : (
@@ -365,11 +376,7 @@ function Controls({
       }
 
       close();
-      notify(
-        line
-          ? "Amount change requested."
-          : "Stop requested. Allow time for the provider to confirm.",
-      );
+      notify(line ? "amount" : "cancel");
     } catch {
       setError(
         "We couldn’t confirm this change. Reload your gift before trying again.",
@@ -391,7 +398,7 @@ function Controls({
       },
     });
     close();
-    notify("Card change requested for future gifts.");
+    notify("card");
   }
 
   return (
@@ -450,9 +457,16 @@ function MonthlyGift({
   donorId: string;
   wallet: boolean;
 }) {
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Edit["kind"] | null>(null);
   const stopFailed = gift.status === "stop_pending" && gift.stop_failed;
-  const update = gift.amount_change ? amountStatus[gift.amount_change] : notice;
+
+  const amountUpdate = gift.amount_change
+    ? amountStatus[gift.amount_change]
+    : notice === "amount" && "Amount change requested.";
+
+  const cardUpdate = gift.card_change
+    ? cardStatus[gift.card_change]
+    : notice === "card" && "Card change requested for future gifts.";
 
   return (
     <Card>
@@ -498,7 +512,7 @@ function MonthlyGift({
             ) : null}
           </div>
           <Controls
-            key={`${gift.revision}-${gift.amount_change}-${gift.stop_failed}`}
+            key={`${gift.revision}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
             gift={gift}
             donorId={donorId}
             wallet={wallet}
@@ -510,9 +524,13 @@ function MonthlyGift({
             </p>
           ) : null}
           {gift.status === "active" || gift.status === "past_due" ? (
-            <p role="status" className="empty:sr-only">
-              {update}
-            </p>
+            <div role="status" className="grid gap-2 empty:sr-only">
+              {amountUpdate ? <p>{amountUpdate}</p> : null}
+              {cardUpdate ? <p>{cardUpdate}</p> : null}
+              {notice === "cancel" ? (
+                <p>Stop requested. Allow time for the provider to confirm.</p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </CardContent>
@@ -535,7 +553,7 @@ export function MonthlyGifts({
     DonorCommitment.array().parse(rows),
   );
 
-  if (query.isError) {
+  if (query.isError && !query.isFetchNextPageError) {
     return (
       <>
         {children}
@@ -555,9 +573,13 @@ export function MonthlyGifts({
     );
   }
 
-  if (query.isPending || !query.data.length) {
+  if (query.isPending || !query.data?.length) {
     return children;
   }
+
+  const nextLabel = query.isFetchNextPageError
+    ? "Try again"
+    : "Show more monthly gifts";
 
   return (
     <>
@@ -569,6 +591,24 @@ export function MonthlyGifts({
           wallet={wallet}
         />
       ))}
+      {query.isFetchNextPageError ? (
+        <p role="alert" className="text-sm text-destructive">
+          We couldn’t load more monthly gifts.
+        </p>
+      ) : null}
+      {query.hasNextPage ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={query.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            query.fetchNextPage().catch(() => undefined);
+          }}
+        >
+          {query.isFetchingNextPage ? "Loading more…" : nextLabel}
+        </Button>
+      ) : null}
       {hasLegacy ? (
         <>
           <h2 className="text-lg font-semibold">

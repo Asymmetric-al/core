@@ -216,9 +216,9 @@ export function donorRecurring({
   }
 
   return {
-    async list() {
+    async list(limit = 50) {
       return DonorCommitment.array().parse(
-        await call("donor_recurring_commitments", { p_limit: 50 }),
+        await call("donor_recurring_commitments", { p_limit: limit }),
       );
     },
     async amount(groupId: string, body: unknown) {
