@@ -22,14 +22,7 @@ import {
 import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 
-const toastMocks = vi.hoisted(() => ({
-  error: vi.fn(),
-  success: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: toastMocks,
-}));
+import { toast } from "sonner";
 
 const postedAction = z.looseObject({
   expectedStagedGiftUpdatedAt: z.string(),
@@ -167,19 +160,44 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   let fetchDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.spyOn(toast, "error");
+    vi.spyOn(toast, "success");
     fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   });
 
   afterEach(() => {
     cleanup();
     getQueryClient().clear();
+    const requests = vi.mocked(fetch).mock;
     vi.restoreAllMocks();
 
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
       Reflect.deleteProperty(globalThis, "fetch");
+    }
+
+    for (const [url, init] of requests.calls) {
+      const method = init?.method ?? "GET";
+
+      if (
+        !(
+          method === "GET" &&
+          url === `/api/admin/contribution-operations/${DONATION_ID}`
+        ) &&
+        !(
+          method === "POST" &&
+          url === "/api/admin/contribution-operations/actions"
+        )
+      ) {
+        throw new Error("Unexpected contribution request");
+      }
+    }
+
+    for (const result of requests.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
     }
   });
 
@@ -267,7 +285,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     finish();
 
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/another person changed this gift/i),
       );
     });
@@ -406,7 +424,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     fireEvent.click(approveButton);
 
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
+      expect(toast.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
     });
 
     const invalidatedKeys = invalidateSpy.mock.calls.map(

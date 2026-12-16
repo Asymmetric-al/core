@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
   cleanup,
@@ -31,12 +31,24 @@ import type { ComponentType } from "react";
  * keeps loading pages, money is integer cents, and every control is honest.
  */
 
-const route = vi.hoisted(() => ({
+import { useMemo, useSyncExternalStore } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  readCrmUrlState,
+  writeCrmUrlState,
+} from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
+import { toast } from "sonner";
+
+const route = {
   search: "",
   listeners: new Set<() => void>(),
   push: vi.fn(),
   replace: vi.fn(),
-}));
+};
 
 type Grid = ReturnType<
   typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
@@ -49,11 +61,48 @@ type IncompleteGridState = Omit<GridState, "rows"> & {
   rows: Pick<CrmGridRow, "id" | "displayName">[];
 };
 
-const grid = vi.hoisted(() => ({
-  hook: vi.fn<() => GridState | IncompleteGridState>(),
-}));
+let grid: GridState | IncompleteGridState;
+let detailStatus: number | null;
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
+let pending: ReturnType<typeof Promise.withResolvers<Response>>;
+const recordRequests = vi.fn<(url: string) => void>();
+const details = vi.fn<(id: string) => void>();
 
-const detail = vi.hoisted(() => ({ hook: vi.fn() }));
+const router = {
+  push: route.push,
+  replace: route.replace,
+  bfcacheId: "crm",
+  refresh: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function subscribe(listener: () => void) {
+  route.listeners.add(listener);
+
+  return () => {
+    route.listeners.delete(listener);
+  };
+}
+
+function Workspace() {
+  const search = useSyncExternalStore(subscribe, () => route.search);
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+
+  return (
+    <AppRouterContext.Provider value={router}>
+      <PathnameContext.Provider value="/crm">
+        <SearchParamsContext.Provider value={searchParams}>
+          <QueryProvider>
+            <CrmWorkspace />
+          </QueryProvider>
+        </SearchParamsContext.Provider>
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
 // WP2b, AL-2675: the donor report is an own-API download that carries the
 // document's tenant and assignment, not a link (a page load carries no
@@ -112,70 +161,131 @@ async function expectDonorReportDownload(control: HTMLElement) {
   }
 }
 
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if ((init.method ?? "GET") !== "GET") {
+    throw new Error("Unexpected CRM write");
+  }
 
-  return {
-    usePathname: () => "/crm",
-    useRouter: () => ({ push: route.push, replace: route.replace }),
-    useSearchParams: () => {
-      const search = useSyncExternalStore(
-        (listener) => {
-          route.listeners.add(listener);
+  if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
+    return Response.json({
+      tableId: "crm.giftHistory",
+      schemaVersion: 1,
+      user: null,
+      tenantDefault: null,
+    });
+  }
 
-          return () => {
-            route.listeners.delete(listener);
-          };
-        },
-        () => route.search,
-      );
+  if (
+    path === "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+  ) {
+    return Response.json({ tableId: "crm.giftHistory", views: [] });
+  }
 
-      return new URLSearchParams(search);
-    },
-  };
+  if (path === "/api/admin/crm/reports/export?slice=donors") {
+    return await reportRequest(path, init);
+  }
+
+  if (path.startsWith("/api/admin/crm/records?")) {
+    recordRequests(path);
+
+    if (grid.isLoading || path.includes("after=")) {
+      return await pending.promise;
+    }
+
+    if (grid.tableError) {
+      return Response.json({ error: grid.tableError.message }, { status: 500 });
+    }
+
+    return Response.json({
+      rows: grid.rows,
+      hasMore: grid.hasMore,
+      nextCursor: grid.hasMore ? "next" : null,
+    });
+  }
+
+  const record = /^\/api\/admin\/crm\/records\/(record-\d+|d-1|gone)$/.exec(
+    path,
+  )?.[1];
+
+  if (record) {
+    details(record);
+
+    return detailStatus === null
+      ? await pending.promise
+      : Response.json({ error: "Failed" }, { status: detailStatus });
+  }
+
+  throw new Error(`Unexpected CRM request: ${path}`);
 });
 
-vi.mock("@asym/database/hooks", () => ({
-  useAdminCrmTagOptions: () => ({ data: [] }),
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: ["admin", "attention"],
-  useAdminCrmRecordsInfiniteGrid: grid.hook,
-  useAdminCrmRecordDetail: detail.hook,
-}));
+function seed(next: GridState | IncompleteGridState) {
+  grid = next;
+  const address = new URLSearchParams(route.search);
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
+  if (next.columnFilters.length || next.sorting[0]?.id !== "lastTouchAt") {
+    route.search = writeCrmUrlState(address, {
+      columnFilters: next.columnFilters,
+      sorting: next.sorting,
+      view: "table",
+    }).toString();
+  }
 
-// The drawer and gift overlay have their own suites; keep this one on the grid.
-vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
-  DetailDrawer: ({
-    contact,
-    open,
-    onClose,
-    onClosed,
-  }: {
-    contact: CrmGridRow;
-    open?: boolean;
-    onClose: () => void;
-    onClosed?: () => void;
-  }) => (
-    <div
-      role="dialog"
-      aria-label="Donor details"
-      data-open={String(open ?? true)}
-    >
-      {contact.displayName}
-      <button type="button" onClick={onClose}>
-        Close drawer
-      </button>
-      <button type="button" onClick={onClosed}>
-        Finish closing
-      </button>
-    </div>
-  ),
-}));
+  const { columnFilters: filters, sorting } = readCrmUrlState(
+    new URLSearchParams(route.search),
+  );
+
+  const queryKey = [
+    "admin",
+    "crm",
+    "records",
+    "infinite",
+    { filters, sorting },
+  ];
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (next.isLoading) {
+    query.reset();
+
+    return;
+  }
+
+  client.setQueryData(queryKey, {
+    pages: [
+      {
+        rows: next.rows,
+        hasMore: next.hasMore,
+        nextCursor: next.hasMore ? "next" : null,
+      },
+    ],
+    pageParams: [null],
+  });
+
+  if (next.tableError) {
+    query.setState({
+      status: "error",
+      error: next.tableError,
+      errorUpdatedAt: Date.now(),
+      errorUpdateCount: 1,
+    });
+  }
+}
+
+function currentList() {
+  return client
+    .getQueryCache()
+    .findAll({
+      queryKey: ["admin", "crm", "records", "infinite"],
+      type: "active",
+    })
+    .map((query) => query.queryKey.at(-1));
+}
+
+function addressState() {
+  return readCrmUrlState(new URLSearchParams(window.location.search));
+}
 
 function makeRow(index: number, overrides: Partial<CrmGridRow> = {}) {
   const number = String(index + 1).padStart(2, "0");
@@ -243,10 +353,6 @@ function gridState(
     hasMore: false,
     isFetchingMore: false,
     isLoading: false,
-    loadMore: vi.fn(),
-    onFiltersChange: vi.fn<Grid["onFiltersChange"]>(),
-    onRefresh: vi.fn().mockResolvedValue(undefined),
-    onSortingChange: vi.fn(),
     rows: SIXTY_ROWS,
     sorting: [{ id: "lastTouchAt", desc: true }],
     tableError: null,
@@ -262,11 +368,7 @@ const clientHeight = Object.getOwnPropertyDescriptor(
 );
 
 function renderWorkspace() {
-  return render(
-    <QueryProvider>
-      <CrmWorkspace />
-    </QueryProvider>,
-  );
+  return render(<Workspace />);
 }
 
 function requiredParent(element: HTMLElement) {
@@ -298,7 +400,18 @@ describe("CRM records workspace", () => {
           },
         }),
     );
-    vi.stubGlobal("fetch", reportRequest);
+    pending = Promise.withResolvers<Response>();
+    client.clear();
+    client.setQueryData(["admin-crm-tag-options"], []);
+    client.setDefaultOptions({
+      queries: {
+        ...client.getDefaultOptions().queries,
+        retry: false,
+        retryOnMount: false,
+        retryDelay: 0,
+      },
+    });
+    vi.stubGlobal("fetch", transport);
     route.search = "";
     route.push.mockImplementation((url: string) => {
       route.search = url.split("?")[1] ?? "";
@@ -314,8 +427,8 @@ describe("CRM records workspace", () => {
         listener();
       }
     });
-    grid.hook.mockReturnValue(gridState());
-    detail.hook.mockReturnValue({ data: undefined, dataUpdatedAt: 0 });
+    seed(gridState());
+    detailStatus = null;
     // A desktop viewport: wide enough for the full default column set.
     vi.stubGlobal(
       "matchMedia",
@@ -359,7 +472,18 @@ describe("CRM records workspace", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    vi.clearAllMocks();
+    client.clear();
+    client.setDefaultOptions(defaults);
+    pending.resolve(Response.json({}));
+    toast.dismiss();
+    window.history.replaceState(null, "", "/crm");
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
+    }
+
     route.listeners.clear();
   });
 
@@ -374,7 +498,7 @@ describe("CRM records workspace", () => {
   });
 
   it("reports an incomplete CRM record and leaves missing contact and money fields blank", async () => {
-    grid.hook.mockReturnValue({
+    seed({
       ...gridState(),
       rows: [{ id: "r1", displayName: "Ada" }],
       hasIncompleteRows: true,
@@ -405,7 +529,7 @@ describe("CRM records workspace", () => {
   });
 
   it("counts loaded records while more remain to load", async () => {
-    grid.hook.mockReturnValue(gridState({ hasMore: true }));
+    seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
 
@@ -419,7 +543,7 @@ describe("CRM records workspace", () => {
   });
 
   it("says the count once when every record is loaded", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         columnFilters: [{ id: "displayName", value: "Record person 01" }],
         rows: [makeRow(0)],
@@ -444,48 +568,48 @@ describe("CRM records workspace", () => {
       columnFilters: [{ id: "displayName", value: "Record" }],
     });
 
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
     const reset = await screen.findByRole("button", { name: "Reset" });
     // The search box has its own clear ×; Reset says what it does.
     expect(reset.textContent?.trim()).toBe("Reset");
     fireEvent.click(reset);
-    expect(state.onFiltersChange).toHaveBeenCalledWith([]);
+    expect(addressState().columnFilters).toEqual([]);
   });
 
   it("keeps the desktop Tags slot while search is active and tags are pending", async () => {
     const columnFilters = [{ id: "displayName", value: "Record" }];
-    grid.hook.mockReturnValue(
-      gridState({ rows: [], isLoading: true, columnFilters }),
-    );
+    seed(gridState({ rows: [], isLoading: true, columnFilters }));
     const view = renderWorkspace();
     const reset = await screen.findByRole("button", { name: "Reset" });
     const filters = within(requiredParent(reset));
     const tags = filters.getByText("Tags");
     expect(filters.queryByRole("button", { name: "Tags" })).toBeNull();
 
-    grid.hook.mockReturnValue(
+    seed(
       gridState({ rows: [makeRow(0, { tags: ["Volunteer"] })], columnFilters }),
     );
-    view.rerender(
-      <QueryProvider>
-        <CrmWorkspace />
-      </QueryProvider>,
-    );
+    view.rerender(<Workspace />);
 
-    expect(filters.getByRole("button", { name: "Tags" })).toBe(tags);
+    await expect(filters.findByRole("button", { name: "Tags" })).resolves.toBe(
+      tags,
+    );
     expect(filters.getByRole("button", { name: "Reset" })).toBe(reset);
   });
 
   it("loads the next page when the end of the loaded records is reached", async () => {
     const state = gridState({ hasMore: true });
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
-    await waitFor(() => expect(state.loadMore).toHaveBeenCalledWith());
+    await waitFor(() =>
+      expect(recordRequests).toHaveBeenCalledWith(
+        expect.stringContaining("after=next"),
+      ),
+    );
   });
 
   it("formats lifetime giving from integer cents", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, {
@@ -501,7 +625,7 @@ describe("CRM records workspace", () => {
   });
 
   it("distinguishes an unnamed assignment from an empty Owner cell", async () => {
-    grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+    seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     const table = await screen.findByRole("table");
     const header = within(table).getByText("Owner").closest("th");
@@ -541,7 +665,7 @@ describe("CRM records workspace", () => {
       scroll: false,
     });
     expect(
-      screen.getByRole("dialog", { name: "Donor details" }).textContent,
+      screen.getByRole("dialog", { name: /^Record person / }).textContent,
     ).toContain("Record person 01");
   });
 
@@ -562,7 +686,7 @@ describe("CRM records workspace", () => {
   });
 
   it("does not repeat an organization's name as its own subline", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, {
@@ -582,7 +706,7 @@ describe("CRM records workspace", () => {
   });
 
   it("replaces the generic load failure with a cause-neutral next step", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [],
         tableError: new Error("Failed to load CRM records (500)"),
@@ -607,7 +731,7 @@ describe("CRM records workspace", () => {
   }
 
   it("disables the donor report while records cannot load, and says why", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [],
         tableError: new Error("Failed to load CRM records (500)"),
@@ -626,7 +750,7 @@ describe("CRM records workspace", () => {
   it("keeps the donor report when the CRM list is empty", async () => {
     // The report is built on the server from donations, including ones with
     // no donor record, so an empty CRM list does not mean an empty report.
-    grid.hook.mockReturnValue(gridState({ rows: [] }));
+    seed(gridState({ rows: [] }));
     renderWorkspace();
     await screen.findByText("No CRM records");
     expect(
@@ -635,7 +759,7 @@ describe("CRM records workspace", () => {
   });
 
   it("keeps the donor report when a later page fails but records are loaded", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [makeRow(0)],
         tableError: new Error("Failed to load CRM records (500)"),
@@ -649,7 +773,7 @@ describe("CRM records workspace", () => {
 
   it("keeps the donor report when only a search or filter is empty", async () => {
     // The report ignores search and filters, so it still has rows to export.
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [],
         columnFilters: [{ id: "displayName", value: "nobody" }],
@@ -666,9 +790,7 @@ describe("CRM records workspace", () => {
   });
 
   it("names a dropped connection only when the browser reports one", async () => {
-    grid.hook.mockReturnValue(
-      gridState({ rows: [], tableError: new TypeError("Failed to fetch") }),
-    );
+    seed(gridState({ rows: [], tableError: new TypeError("Failed to fetch") }));
     renderWorkspace();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Check your connection, then retry.");
@@ -746,7 +868,7 @@ describe("CRM records workspace", () => {
       ).toBeTruthy();
       expect(route.replace).not.toHaveBeenCalled();
       expect(
-        screen.queryByRole("dialog", { name: "Donor details" }),
+        screen.queryByRole("dialog", { name: /^Record person / }),
       ).toBeNull();
       fireEvent.keyDown(menu, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -763,7 +885,7 @@ describe("CRM records workspace", () => {
     });
 
     it("labels an unnamed owner on phone cards and omits an empty owner", async () => {
-      grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+      seed(gridState({ rows: ownerRows() }));
       renderWorkspace();
       const list = await screen.findByRole("list", { name: "CRM records" });
       const cards = within(list).getAllByRole("listitem");
@@ -780,7 +902,7 @@ describe("CRM records workspace", () => {
     });
 
     it("gives a long record name its own line, apart from the status badge", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [
             makeRow(0, {
@@ -808,7 +930,7 @@ describe("CRM records workspace", () => {
     });
 
     it("orders the card's line as the table does: type, owner, then the title", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [
             makeRow(0, {
@@ -850,7 +972,7 @@ describe("CRM records workspace", () => {
 
     it("offers server sorting on phones, where the table headers are gone", async () => {
       const state = gridState();
-      grid.hook.mockReturnValue(state);
+      seed(state);
       renderWorkspace();
 
       const sort = await screen.findByRole("combobox", {
@@ -864,14 +986,14 @@ describe("CRM records workspace", () => {
       });
       fireEvent.click(screen.getByRole("option", { name: "Name: A–Z" }));
       await waitFor(() =>
-        expect(state.onSortingChange).toHaveBeenCalledWith([
+        expect(addressState().sorting).toEqual([
           { id: "displayName", desc: false },
         ]),
       );
     });
 
     it("keeps the phone sort and count together as tags and Reset become available", async () => {
-      grid.hook.mockReturnValue(gridState({ rows: [], isLoading: true }));
+      seed(gridState({ rows: [], isLoading: true }));
       const view = renderWorkspace();
 
       const sort = await screen.findByRole("combobox", {
@@ -881,17 +1003,13 @@ describe("CRM records workspace", () => {
       expect(screen.queryByRole("button", { name: "Tags" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [makeRow(0, { tags: ["Volunteer"] })],
           columnFilters: [{ id: "displayName", value: "Volunteer" }],
         }),
       );
-      view.rerender(
-        <QueryProvider>
-          <CrmWorkspace />
-        </QueryProvider>,
-      );
+      view.rerender(<Workspace />);
 
       const count = await screen.findByText("1 record");
       const tags = screen.getByRole("button", { name: "Tags" });
@@ -909,7 +1027,7 @@ describe("CRM records workspace", () => {
         lastTouchAt: "2026-10-31T12:00:00.000Z",
       });
 
-      grid.hook.mockReturnValue(gridState({ rows: [row] }));
+      seed(gridState({ rows: [row] }));
       const view = renderWorkspace();
 
       let card = within(
@@ -922,17 +1040,13 @@ describe("CRM records workspace", () => {
       expect(card.textContent).toContain("Updated Oct 31, 2026");
       expect(card.textContent).toContain("Owner: Priya Nair");
 
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [row],
           sorting: [{ id: "lastGiftAt", desc: true }],
         }),
       );
-      view.rerender(
-        <QueryProvider>
-          <CrmWorkspace />
-        </QueryProvider>,
-      );
+      view.rerender(<Workspace />);
       card = within(
         screen.getByRole("list", { name: "CRM records" }),
       ).getAllByRole("listitem")[0];
@@ -942,7 +1056,7 @@ describe("CRM records workspace", () => {
     });
 
     it("says a record has no gift yet when sorted by last gift", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [makeRow(0, { lastGiftAt: null })],
           sorting: [{ id: "lastGiftAt", desc: true }],
@@ -962,11 +1076,11 @@ describe("CRM records workspace", () => {
 
     it("keeps refresh and the donor report on phones as named icon buttons", async () => {
       const state = gridState();
-      grid.hook.mockReturnValue(state);
+      seed(state);
       renderWorkspace();
       const refresh = await screen.findByRole("button", { name: "Refresh" });
       fireEvent.click(refresh);
-      expect(state.onRefresh).toHaveBeenCalledOnce();
+      expect(recordRequests).toHaveBeenCalledOnce();
 
       const report = screen.getByRole("button", {
         name: "Export donor report",
@@ -1034,7 +1148,7 @@ describe("CRM records workspace", () => {
     });
 
     it("includes an unnamed owner in the record button when the Owner column is hidden", async () => {
-      grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+      seed(gridState({ rows: ownerRows() }));
       renderWorkspace();
       await waitFor(() => recordButtons());
       expect(headers()).not.toContain("Owner");
@@ -1049,7 +1163,7 @@ describe("CRM records workspace", () => {
     });
 
     it("moves the hidden type and owner under the record name", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [
             makeRow(0, {
@@ -1104,7 +1218,7 @@ describe("CRM records workspace", () => {
     });
 
     it("does not repeat a type kept in its column for sorting", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           rows: [makeRow(0, { recordType: "Church" })],
           sorting: [{ id: "recordType", desc: false }],
@@ -1118,7 +1232,7 @@ describe("CRM records workspace", () => {
     });
 
     it("shows a filtered column, so filtered rows carry their cue", async () => {
-      grid.hook.mockReturnValue(
+      seed(
         gridState({
           columnFilters: [{ id: "portalAccessLabel", value: ["linked"] }],
           rows: [makeRow(0, { portalAccessLabel: "linked" })],
@@ -1150,7 +1264,7 @@ describe("CRM records workspace", () => {
   });
 
   it("skips past the board's search and filters to its first card", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, {
@@ -1184,7 +1298,7 @@ describe("CRM records workspace", () => {
   });
 
   it("keeps the filtered desktop toolbar to one row, with no spacer gap", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [makeRow(0)],
         columnFilters: [{ id: "displayName", value: "Record" }],
@@ -1232,17 +1346,16 @@ describe("CRM records workspace", () => {
   it("applies a Support Hub ?email= link as the record search", async () => {
     route.search = "email=alice%40example.org";
     const state = gridState();
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
-    await waitFor(() =>
-      expect(state.onFiltersChange).toHaveBeenCalledWith(expect.any(Function)),
-    );
 
-    const firstCall = state.onFiltersChange.mock.calls[0];
-    assert.isDefined(firstCall);
+    const next = await waitFor(() => {
+      const filters = addressState().columnFilters;
+      expect(filters).toHaveLength(1);
 
-    const [update] = firstCall;
-    const next = Array.isArray(update) ? update : update([]);
+      return filters;
+    });
+
     expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
   });
 
@@ -1268,12 +1381,12 @@ describe("CRM records workspace", () => {
         "q=hale&status=at_risk&sort=displayName&dir=asc&view=board";
       renderWorkspace();
 
-      expect(grid.hook).toHaveBeenCalledWith({
-        initialColumnFilters: [
+      expect(currentList()).toContainEqual({
+        filters: [
           { id: "displayName", value: "hale" },
           { id: "lifecycleStatus", value: ["at_risk"] },
         ],
-        initialSorting: [{ id: "displayName", desc: false }],
+        sorting: [{ id: "displayName", desc: false }],
       });
       await expect(
         screen.findByRole("region", { name: /^Active/ }),
@@ -1283,14 +1396,25 @@ describe("CRM records workspace", () => {
     it("writes list changes to the address and keeps the open donor", async () => {
       const replaceState = followReplaceState();
       route.search = "donor=record-01";
-      grid.hook.mockReturnValue(
-        gridState({
-          columnFilters: [{ id: "displayName", value: "hale" }],
-          sorting: [{ id: "lifetimeGiving", desc: true }],
-        }),
-      );
       renderWorkspace();
 
+      const search = await screen.findByRole("searchbox", {
+        name: "Search CRM records",
+        hidden: true,
+      });
+
+      fireEvent.change(search, { target: { value: "hale" } });
+
+      const sort = screen.getByRole("button", {
+        name: /^Lifetime giving/,
+        hidden: true,
+      });
+
+      fireEvent.click(sort);
+      await waitFor(() => expect(route.search).toContain("dir=asc"));
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Lifetime giving/, hidden: true }),
+      );
       await waitFor(() =>
         expect(replaceState).toHaveBeenLastCalledWith(
           null,
@@ -1299,18 +1423,24 @@ describe("CRM records workspace", () => {
         ),
       );
       fireEvent.click(
-        screen.getByRole("button", { name: "Show CRM kanban view" }),
+        screen.getByRole("button", {
+          name: "Show CRM kanban view",
+          hidden: true,
+        }),
       );
       await waitFor(() => expect(route.search).toContain("view=board"));
       // Writing the address does not echo back into the list state.
-      const latest = grid.hook.mock.results.at(-1);
-      assert.isDefined(latest);
-
-      if (latest.type !== "return") {
-        throw new Error("Grid hook did not return a result");
-      }
-
-      expect(latest.value.onFiltersChange).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          {
+            filters: [{ id: "displayName", value: "hale" }],
+            sorting: [{ id: "lifetimeGiving", desc: true }],
+          },
+        ]),
+      );
+      expect(
+        recordRequests.mock.calls.filter(([url]) => url.includes("q=hale")),
+      ).toHaveLength(1);
     });
 
     // Council round 2, AR1: the route path has no tenant prefix; the address
@@ -1321,11 +1451,11 @@ describe("CRM records workspace", () => {
 
       try {
         const replaceState = followReplaceState();
-        grid.hook.mockReturnValue(
-          gridState({ columnFilters: [{ id: "displayName", value: "hale" }] }),
-        );
         renderWorkspace();
-
+        fireEvent.change(
+          await screen.findByRole("searchbox", { name: "Search CRM records" }),
+          { target: { value: "hale" } },
+        );
         await waitFor(() =>
           expect(replaceState).toHaveBeenLastCalledWith(
             null,
@@ -1341,7 +1471,7 @@ describe("CRM records workspace", () => {
 
     it("follows Back and Forward to another list state", async () => {
       const state = gridState();
-      grid.hook.mockReturnValue(state);
+      seed(state);
       renderWorkspace();
       await screen.findByRole("searchbox", { name: "Search CRM records" });
 
@@ -1354,13 +1484,11 @@ describe("CRM records workspace", () => {
       });
 
       await waitFor(() =>
-        expect(state.onFiltersChange).toHaveBeenLastCalledWith([
-          { id: "displayName", value: "back" },
-        ]),
+        expect(currentList()).toContainEqual({
+          filters: [{ id: "displayName", value: "back" }],
+          sorting: [{ id: "lastGiftAt", desc: false }],
+        }),
       );
-      expect(state.onSortingChange).toHaveBeenLastCalledWith([
-        { id: "lastGiftAt", desc: false },
-      ]);
       await expect(
         screen.findByRole("region", { name: /^Active/ }),
       ).resolves.toBeTruthy();
@@ -1368,20 +1496,9 @@ describe("CRM records workspace", () => {
   });
 
   describe("a linked record that can't be loaded", () => {
-    function failedDetail(status: number) {
-      return {
-        data: undefined,
-        dataUpdatedAt: 0,
-        isError: true,
-        error: Object.assign(new Error("Failed"), { status }),
-        isFetching: false,
-        refetch: vi.fn(),
-      };
-    }
-
     it("says so, without naming a cause it can't know, and Dismiss clears the link", async () => {
       route.search = "donor=gone&q=hale";
-      detail.hook.mockReturnValue(failedDetail(404));
+      detailStatus = 404;
       renderWorkspace();
 
       const alert = await screen.findByRole("alert");
@@ -1399,23 +1516,24 @@ describe("CRM records workspace", () => {
 
     it("offers Retry when the read failed for another reason", async () => {
       route.search = "donor=d-1";
-      const failed = failedDetail(500);
-      detail.hook.mockReturnValue(failed);
+      detailStatus = 500;
       renderWorkspace();
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).not.toMatch(/removed/);
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-      expect(failed.refetch).toHaveBeenCalledWith();
+      expect(details.mock.calls).toEqual(
+        Array.from({ length: 5 }, () => ["d-1"]),
+      );
     });
 
     it("keeps showing a loaded record when only its refresh fails", async () => {
       route.search = "donor=record-01";
-      detail.hook.mockReturnValue(failedDetail(500));
+      detailStatus = 500;
       renderWorkspace();
 
       await expect(
-        screen.findByRole("dialog", { name: "Donor details" }),
+        screen.findByRole("dialog", { name: /^Record person / }),
       ).resolves.toBeTruthy();
       expect(screen.queryByText("Couldn't open that record")).toBeNull();
     });
@@ -1424,30 +1542,42 @@ describe("CRM records workspace", () => {
   it("keeps the record drawer mounted while it animates closed", async () => {
     route.search = "donor=record-01";
     renderWorkspace();
-    const drawer = await screen.findByRole("dialog", { name: "Donor details" });
-    expect(drawer.dataset.open).toBe("true");
+
+    const drawer = await screen.findByRole("dialog", {
+      name: /^Record person /,
+    });
+
+    expect(drawer.hasAttribute("data-open")).toBe(true);
 
     fireEvent.click(
-      within(drawer).getByRole("button", { name: "Close drawer" }),
+      within(drawer).getByRole("button", { name: "Close CRM record details" }),
     );
     expect(route.replace).toHaveBeenLastCalledWith("/crm", { scroll: false });
     // Still on screen, closed, with the record it showed.
-    const closing = screen.getByRole("dialog", { name: "Donor details" });
-    expect(closing.dataset.open).toBe("false");
+    const closing = drawer;
+    expect(closing.isConnected).toBe(true);
+    expect(closing.hasAttribute("data-closed")).toBe(true);
     expect(closing.textContent).toContain("Record person 01");
 
-    fireEvent.click(
-      within(closing).getByRole("button", { name: "Finish closing" }),
-    );
-    expect(screen.queryByRole("dialog", { name: "Donor details" })).toBeNull();
+    await act(async () => {
+      fireEvent.transitionEnd(closing);
+    });
+    await waitFor(() => expect(closing.isConnected).toBe(false));
+    expect(
+      screen.queryByRole("dialog", { name: /^Record person / }),
+    ).toBeNull();
   });
 
   it("opens a record chosen while another is still closing", async () => {
     route.search = "donor=record-01";
     renderWorkspace();
-    const drawer = await screen.findByRole("dialog", { name: "Donor details" });
+
+    const drawer = await screen.findByRole("dialog", {
+      name: /^Record person /,
+    });
+
     fireEvent.click(
-      within(drawer).getByRole("button", { name: "Close drawer" }),
+      within(drawer).getByRole("button", { name: "Close CRM record details" }),
     );
 
     act(() => {
@@ -1457,20 +1587,22 @@ describe("CRM records workspace", () => {
         listener();
       }
     });
-    const reopened = screen.getByRole("dialog", { name: "Donor details" });
-    expect(reopened.dataset.open).toBe("true");
+    const reopened = screen.getByRole("dialog", { name: /^Record person / });
+    expect(reopened.hasAttribute("data-open")).toBe(true);
     expect(reopened.textContent).toContain("Record person 02");
     // A late completion from the first close changes nothing.
-    fireEvent.click(
-      within(reopened).getByRole("button", { name: "Finish closing" }),
-    );
+    await act(async () => {
+      fireEvent.transitionEnd(reopened);
+    });
     expect(
-      screen.getByRole("dialog", { name: "Donor details" }).dataset.open,
-    ).toBe("true");
+      screen
+        .getByRole("dialog", { name: /^Record person / })
+        .hasAttribute("data-open"),
+    ).toBe(true);
   });
 
   it("shows the active server search in the search box", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         columnFilters: [{ id: "displayName", value: "alice@example.org" }],
       }),
@@ -1486,7 +1618,7 @@ describe("CRM records workspace", () => {
 
   it("only offers sorting on fields the records API can sort", async () => {
     const state = gridState();
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
     await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
     const table = screen.getByRole("table");
@@ -1496,7 +1628,9 @@ describe("CRM records workspace", () => {
     fireEvent.click(
       within(table).getByRole("button", { name: /^Lifetime giving/ }),
     );
-    expect(state.onSortingChange).toHaveBeenCalledWith(expect.any(Function));
+    expect(addressState().sorting).toEqual([
+      { id: "lifetimeGiving", desc: false },
+    ]);
   });
 
   it("shows an inline error with a working Retry", async () => {
@@ -1505,40 +1639,38 @@ describe("CRM records workspace", () => {
       tableError: new Error("CRM records are unavailable."),
     });
 
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("CRM records are unavailable.");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(state.onRefresh).toHaveBeenCalledOnce();
+    expect(recordRequests).toHaveBeenCalledOnce();
     // Retry is the one way to try again; no Refresh beside it.
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   });
 
   it("gives the board the table's Refresh and donor report", async () => {
     const state = gridState();
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(within(board).getByRole("button", { name: "Refresh" }));
-    expect(state.onRefresh).toHaveBeenCalledOnce();
+    expect(recordRequests).toHaveBeenCalledOnce();
     await expectDonorReportDownload(
       within(board).getByRole("button", { name: "Export donor report" }),
     );
   });
 
   it("keeps the board's count, Load more, Refresh and report together at the row's end", async () => {
-    grid.hook.mockReturnValue(gridState({ hasMore: true }));
+    route.search = "view=board";
+    seed(gridState({ hasMore: true }));
     renderWorkspace();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
-    );
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = within(board).getByText("60 loaded");
+    const count = await within(board).findByText("60 loaded");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
@@ -1552,7 +1684,7 @@ describe("CRM records workspace", () => {
   });
 
   it("leaves only Retry on the board when records can't load", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [],
         tableError: new Error("CRM records are unavailable."),
@@ -1568,13 +1700,13 @@ describe("CRM records workspace", () => {
   });
 
   it("shows an honest empty state", async () => {
-    grid.hook.mockReturnValue(gridState({ rows: [] }));
+    seed(gridState({ rows: [] }));
     renderWorkspace();
     await expect(screen.findByText("No CRM records")).resolves.toBeTruthy();
   });
 
   it("reserves No owner on the board for records without an assignment", async () => {
-    grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+    seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
@@ -1595,7 +1727,7 @@ describe("CRM records workspace", () => {
   });
 
   it("groups loaded records by status on the kanban board and opens them", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, {
@@ -1628,7 +1760,7 @@ describe("CRM records workspace", () => {
   });
 
   it("puts every spelling of a status in one board lane", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, { lifecycleStatus: "at_risk" }),
@@ -1654,7 +1786,7 @@ describe("CRM records workspace", () => {
   });
 
   it("tells phone viewers which board lanes are off to the side", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         rows: [
           makeRow(0, { lifecycleStatus: "active" }),
@@ -1678,9 +1810,7 @@ describe("CRM records workspace", () => {
   });
 
   it("gives a one-lane board no sideways cue", async () => {
-    grid.hook.mockReturnValue(
-      gridState({ rows: [makeRow(0, { lifecycleStatus: "active" })] }),
-    );
+    seed(gridState({ rows: [makeRow(0, { lifecycleStatus: "active" })] }));
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
@@ -1697,7 +1827,7 @@ describe("CRM records workspace", () => {
       ],
     });
 
-    grid.hook.mockReturnValue(state);
+    seed(state);
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
@@ -1712,11 +1842,7 @@ describe("CRM records workspace", () => {
     fireEvent.click(within(board).getByRole("button", { name: /^Status/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Inactive/ }));
 
-    const lastCall = state.onFiltersChange.mock.lastCall;
-    assert.isDefined(lastCall);
-    const [update] = lastCall;
-    const next = Array.isArray(update) ? update : update(state.columnFilters);
-
+    const next = addressState().columnFilters;
     expect(next).toEqual(
       expect.arrayContaining([
         { id: "recordType", value: ["Organization", "Church"] },
@@ -1727,7 +1853,7 @@ describe("CRM records workspace", () => {
     fireEvent.click(
       within(board).getByRole("button", { name: "Clear search and filters" }),
     );
-    expect(state.onFiltersChange).toHaveBeenLastCalledWith([]);
+    expect(addressState().columnFilters).toEqual([]);
   });
 
   it("titles the board under the page heading before its status columns", async () => {
@@ -1744,7 +1870,7 @@ describe("CRM records workspace", () => {
   });
 
   it("says board column counts cover loaded records while more pages exist", async () => {
-    grid.hook.mockReturnValue(
+    seed(
       gridState({
         hasMore: true,
         rows: [

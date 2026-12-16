@@ -10,31 +10,19 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
-const mocks = vi.hoisted(() => ({
-  query: vi.fn(),
-  auth: vi.fn(),
-  metrics: vi.fn(),
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../packages/database/hooks/missionary-portal";
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: mocks.query,
-  usePendingFollowRequestCount: () => ({ data: 0 }),
-}));
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (
+    (init.method ?? "GET") === "GET" &&
+    path === "/api/missionaries/explicit-fixture/metrics?months=25"
+  ) {
+    return Response.json({ currency: "USD", donations: [] });
+  }
 
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../packages/lib/hooks/use-locale-format");
-
-  return {
-    useAuth: mocks.auth,
-    useDonationMetrics: mocks.metrics,
-    useLocaleFormat,
-  };
+  throw new Error(`Unexpected dashboard request: ${path}`);
 });
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
 
 beforeAll(() => {
   const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
@@ -59,7 +47,14 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
 });
 
 type Update = {
@@ -94,32 +89,23 @@ const creationUpdates = [
 ] satisfies [Update, Update];
 
 function setup(updates: Update[] = creationUpdates) {
-  mocks.query.mockReturnValue({
-    data: {
-      support: null,
-      tasks: [],
-      ministryUpdates: updates.map(update),
-    },
-    isLoading: false,
-    error: null,
-    refetch: vi.fn(),
+  vi.stubGlobal("fetch", transport);
+  const client = getQueryClient();
+  client.setQueryData(["missionary", "portal"], {
+    support: null,
+    tasks: [],
+    ministryUpdates: updates.map(update),
   });
-  const metric = { total: 0, change: 0, trend: "neutral", data: [] };
-  mocks.metrics.mockReturnValue({
-    thisMonth: metric,
-    lastMonth: metric,
-    yearToDate: metric,
-    monthlyBreakdown: [],
-    isLoading: true,
-    error: null,
-  });
+  client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 0);
 }
 
 function dashboard() {
   return (
-    <MotionProvider>
-      <DashboardHome missionaryId="explicit-fixture" />
-    </MotionProvider>
+    <QueryProvider>
+      <MotionProvider>
+        <DashboardHome missionaryId="explicit-fixture" />
+      </MotionProvider>
+    </QueryProvider>
   );
 }
 
@@ -165,7 +151,7 @@ describe("dashboard ministry update creation timestamps", () => {
     expect(
       within(container).getAllByText("Jan 6", { exact: true }),
     ).toHaveLength(2);
-    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("hydrates the UTC dates before switching creation instants to the visitor's dates", async () => {

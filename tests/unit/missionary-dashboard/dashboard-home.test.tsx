@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,43 +10,113 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
-const mocks = vi.hoisted(() => ({
-  query: vi.fn(),
-  followRequests: vi.fn(),
-  auth: vi.fn(),
-  metrics: vi.fn(),
-  refetch: vi.fn(),
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: mocks.query,
-  usePendingFollowRequestCount: mocks.followRequests,
-}));
+function session(id: string) {
+  const email = "staff@example.test";
 
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../packages/lib/hooks/use-locale-format");
+  return Response.json({
+    user: { id: "user-1", email },
+    profile: {
+      id,
+      user_id: "user-1",
+      email,
+      first_name: null,
+      last_name: null,
+      display_name: null,
+      avatar_url: null,
+    },
+  });
+}
 
-  return {
-    useAuth: mocks.auth,
-    useDonationMetrics: mocks.metrics,
-    useLocaleFormat,
-  };
+const portal = ["missionary", "portal"];
+const metricRequests = vi.fn<(id: string) => void>();
+const sessionRequests = vi.fn<() => void>();
+const refetch = vi.fn<() => void>();
+let signingIn = false;
+let metricFailure: Error | null = null;
+let pending: ReturnType<typeof Promise.withResolvers<Response>>;
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
+
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if ((init.method ?? "GET") === "GET") {
+    if (path === "/api/auth/session?profile=1") {
+      sessionRequests();
+
+      return signingIn ? await pending.promise : session("auth-fixture");
+    }
+
+    if (path === "/api/missionary/portal") {
+      refetch();
+
+      return await pending.promise;
+    }
+
+    for (const id of ["auth-fixture", "explicit-fixture"]) {
+      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+        metricRequests(id);
+
+        if (metricFailure) {
+          return Response.json(
+            {
+              error: metricFailure.message,
+              code: "code" in metricFailure ? metricFailure.code : undefined,
+            },
+            {
+              status:
+                "status" in metricFailure && metricFailure.status === 409
+                  ? 409
+                  : 503,
+            },
+          );
+        }
+
+        return Response.json({
+          currency: "USD",
+          donations: [12_500, 30_000, 207_500].map((amount, index) => ({
+            id: String(index),
+            amount,
+            created_at: new Date(2026, 10 - index, 5, 12).toISOString(),
+            currency: "USD",
+            status: "completed",
+            donation_type: "one_time",
+          })),
+        });
+      }
+    }
+  }
+
+  throw new Error(`Unexpected dashboard request: ${path}`);
 });
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
+function failedQuery(key: readonly string[], error: Error) {
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey: key }));
 
-vi.mock("next/image", () => ({
-  default: ({ src, alt }: { src: string; alt: string }) => (
-    <img src={src} alt={alt} />
-  ),
-}));
+  query.setState({
+    status: "error",
+    error,
+    errorUpdatedAt: Date.now(),
+    errorUpdateCount: 1,
+    fetchStatus: "idle",
+    data: undefined,
+  });
+}
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -71,9 +142,36 @@ beforeAll(() => {
   });
 });
 
+beforeEach(() => {
+  vi.setSystemTime(new Date(2026, 10, 15, 12));
+  signingIn = false;
+  metricFailure = null;
+  pending = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", transport);
+  client.setDefaultOptions({
+    queries: {
+      ...client.getDefaultOptions().queries,
+      retry: false,
+      retryOnMount: false,
+    },
+  });
+  client.setQueryData(followers, 2);
+});
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  client.clear();
+  client.setDefaultOptions(defaults);
+  pending.resolve(Response.json({}));
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
+
   vi.restoreAllMocks();
 });
 
@@ -177,56 +275,37 @@ function setup(
     isLoading?: boolean;
   } = {},
 ) {
-  mocks.query.mockReturnValue({
-    data: snapshot,
-    isLoading: false,
-    error: null,
-    refetch: mocks.refetch,
-    ...overrides,
-  });
-  mocks.followRequests.mockReturnValue({ data: 2 });
-  mocks.auth.mockReturnValue({
-    profile: { id: "auth-fixture" },
-    loading: false,
-  });
-
-  const metric = (total: number) => ({
-    total,
-    change: null,
-    trend: "neutral",
-    data: [],
-  });
-
-  mocks.metrics.mockReturnValue({
-    currency: "USD",
-    thisMonth: metric(12_500),
-    lastMonth: metric(30_000),
-    yearToDate: metric(250_000),
-    monthlyBreakdown: [],
-    isLoading: false,
-    error: null,
-  });
+  if (overrides.error) {
+    failedQuery(portal, overrides.error);
+  } else if (!overrides.isLoading) {
+    client.setQueryData(portal, overrides.data ?? snapshot);
+  }
 }
 
 const defaultProps = { missionaryId: "explicit-fixture" };
 
-function show(
+async function show(
   props: React.ComponentProps<typeof DashboardHome> = defaultProps,
 ) {
-  return render(
+  const view = render(
     <MotionProvider>
       <DashboardHome
         {...props}
         belowHeaderSlot={<p>Inserted dashboard content</p>}
       />
     </MotionProvider>,
+    { wrapper: QueryProvider },
   );
+
+  await act(async () => {});
+
+  return view;
 }
 
 describe("missionary home", () => {
-  it("greets the missionary and offers the two things they do most", () => {
+  it("greets the missionary and offers the two things they do most", async () => {
     setup();
-    show({});
+    await show({});
     expect(
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
     ).toBeTruthy();
@@ -242,9 +321,9 @@ describe("missionary home", () => {
     expect(screen.queryByText(/Download Report/i)).toBeNull();
   });
 
-  it("shows monthly support against the goal in plain words", () => {
+  it("shows monthly support against the goal in plain words", async () => {
     setup();
-    show();
+    await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
     // Exact amounts always show cents, like the donor app.
     expect(within(card).getByText("$2,000.00")).toBeTruthy();
@@ -268,7 +347,7 @@ describe("missionary home", () => {
     expect(totals?.classList.contains("grid-cols-2")).toBe(true);
     expect(totals?.classList.contains("@2xl/support:grid-cols-4")).toBe(true);
     expect(totals?.className).not.toMatch(/\b(?:sm|md|lg|xl):grid-cols-4\b/);
-    expect(mocks.metrics).toHaveBeenCalledWith("explicit-fixture");
+    expect(metricRequests).toHaveBeenCalledWith("explicit-fixture");
   });
 
   it.each([
@@ -276,9 +355,9 @@ describe("missionary home", () => {
     { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
   ])(
     "keeps monthly support visible when the partner count is $count",
-    ({ data, count }) => {
+    async ({ data, count }) => {
       setup({ data });
-      show();
+      await show();
 
       const card = within(
         screen.getByRole("region", { name: "Monthly support" }),
@@ -295,14 +374,14 @@ describe("missionary home", () => {
     },
   );
 
-  it("celebrates a reached goal without overfilling the meter", () => {
+  it("celebrates a reached goal without overfilling the meter", async () => {
     setup({
       data: {
         ...snapshot,
         support: { ...snapshot.support, recurringMonthlyCents: 750_000 },
       },
     });
-    show();
+    await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(
       within(card).getByText("You’ve reached your monthly goal."),
@@ -312,11 +391,11 @@ describe("missionary home", () => {
     );
   });
 
-  it("explains an unavailable goal comparison without a settings link", () => {
+  it("explains an unavailable goal comparison without a settings link", async () => {
     setup({
       data: { ...snapshot, support: { ...snapshot.support, goalCents: 0 } },
     });
-    show();
+    await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(within(card).queryByRole("meter")).toBeNull();
     expect(
@@ -327,7 +406,7 @@ describe("missionary home", () => {
     expect(within(card).queryByRole("link")).toBeNull();
   });
 
-  it("says no partner has committed yet instead of an unavailable amount", () => {
+  it("says no partner has committed yet instead of an unavailable amount", async () => {
     setup({
       data: {
         ...snapshot,
@@ -339,7 +418,7 @@ describe("missionary home", () => {
         },
       },
     });
-    show();
+    await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(
       within(card).getByText("No partners have committed monthly support yet."),
@@ -349,16 +428,10 @@ describe("missionary home", () => {
     expect(within(card).queryByRole("meter")).toBeNull();
   });
 
-  it("says the giving totals couldn't load instead of showing $0", () => {
+  it("says the giving totals couldn't load instead of showing $0", async () => {
     setup();
-    const retry = vi.fn();
-    mocks.metrics.mockReturnValue({
-      ...mocks.metrics(),
-      thisMonth: { total: 0, change: null, trend: "neutral", data: [] },
-      error: new Error("Local fixture failure"),
-      retry,
-    });
-    show();
+    metricFailure = new Error("Local fixture failure");
+    await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(within(card).getByRole("alert").textContent).toContain(
       "We couldn’t load your giving totals.",
@@ -366,16 +439,16 @@ describe("missionary home", () => {
     expect(within(card).queryByText("$0.00")).toBeNull();
     expect(within(card).queryByText("This month so far")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
-    expect(retry).toHaveBeenCalledOnce();
+    expect(metricRequests).toHaveBeenCalledTimes(2);
     const chart = screen.getByRole("region", { name: "Giving by month" });
-    expect(
-      within(chart).getByText("We couldn’t load your giving chart."),
-    ).toBeTruthy();
+    await expect(
+      within(chart).findByText("We couldn’t load your giving chart."),
+    ).resolves.toBeTruthy();
   });
 
-  it("puts urgent work before the totals in reading order", () => {
+  it("puts urgent work before the totals in reading order", async () => {
     setup();
-    show();
+    await show();
     const support = screen.getByRole("region", { name: "Monthly support" });
     const needsYou = screen.getByRole("region", { name: "Needs you" });
     expect(
@@ -384,9 +457,9 @@ describe("missionary home", () => {
     ).toBeTruthy();
   });
 
-  it("lists what needs the missionary, each with an action", () => {
+  it("lists what needs the missionary, each with an action", async () => {
     setup();
-    show();
+    await show();
     const card = screen.getByRole("region", { name: "Needs you" });
     expect(within(card).getByText("1 overdue task")).toBeTruthy();
     expect(within(card).getByText("Oldest: Call partner")).toBeTruthy();
@@ -401,9 +474,9 @@ describe("missionary home", () => {
     ).toBe("/tasks");
   });
 
-  it("shows recent gifts with the partner's name and the latest published updates", () => {
+  it("shows recent gifts with the partner's name and the latest published updates", async () => {
     setup();
-    show();
+    await show();
     const gifts = screen.getByRole("region", { name: "Recent gifts" });
     expect(within(gifts).getByText("Taylor Nguyen")).toBeTruthy();
     expect(within(gifts).getByText("$50.00")).toBeTruthy();
@@ -415,38 +488,36 @@ describe("missionary home", () => {
     expect(within(updates).queryByText("Unfinished draft")).toBeNull();
   });
 
-  it("keeps the inserted slot and retry callback in the error state", () => {
+  it("keeps the inserted slot and retry callback in the error state", async () => {
     setup({ error: new Error("Local fixture failure"), data: undefined });
-    show();
+    await show();
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(screen.getByText("Inserted dashboard content")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
-  it("uses the signed-in identity when no explicit id is provided", () => {
+  it("uses the signed-in identity when no explicit id is provided", async () => {
     setup();
-    show({});
-    expect(mocks.auth).toHaveBeenCalledOnce();
-    expect(mocks.metrics).toHaveBeenCalledWith("auth-fixture");
+    await show({});
+    expect(sessionRequests).toHaveBeenCalledOnce();
+    expect(metricRequests).toHaveBeenCalledWith("auth-fixture");
   });
 
-  it("waits for sign-in instead of asking for anyone else's numbers", () => {
+  it("waits for sign-in instead of asking for anyone else's numbers", async () => {
     setup();
-    mocks.auth.mockReturnValue({ profile: null, loading: true });
-    show({});
+    signingIn = true;
+    await show({});
 
-    for (const [id] of mocks.metrics.mock.calls) {
-      expect(id).toBe("");
-    }
-
+    expect(sessionRequests).toHaveBeenCalledOnce();
+    expect(metricRequests).not.toHaveBeenCalled();
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(within(card).queryByText("$125.00")).toBeNull();
   });
 
-  it("uses the same page header as the other missionary pages", () => {
+  it("uses the same page header as the other missionary pages", async () => {
     setup();
-    const { container } = show();
+    const { container } = await show();
     expect(
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
     ).toBeTruthy();
@@ -473,40 +544,33 @@ describe("missionary home", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   };
 
-  it("fix round C5: when only the gift history answers that the sign-in is not connected, the page shows the one notice, not a retry card, and offers nothing that would be refused (red: the totals' Try again under Add partner and Write an update)", () => {
+  it("fix round C5: when only the gift history answers that the sign-in is not connected, the page shows the one notice, not a retry card, and offers nothing that would be refused (red: the totals' Try again under Add partner and Write an update)", async () => {
     setup();
-    mocks.metrics.mockReturnValue({
-      ...mocks.metrics(),
-      error: NOT_SET_UP,
-      retry: vi.fn(),
-    });
-    show();
+    metricFailure = NOT_SET_UP;
+    await show();
     expect(notice()).toBeTruthy();
     offersNothingRefused();
   });
 
-  it("WP7 1d, issue 2835 item 3: when only the follow-request count answers it, Home shows the one notice and offers nothing that would be refused (red: Home with Add partner and Write an update)", () => {
+  it("WP7 1d, issue 2835 item 3: when only the follow-request count answers it, Home shows the one notice and offers nothing that would be refused (red: Home with Add partner and Write an update)", async () => {
     setup();
-    mocks.followRequests.mockReturnValue({
-      data: undefined,
-      error: NOT_SET_UP,
-    });
-    show();
+    failedQuery(followers, NOT_SET_UP);
+    await show();
     expect(notice()).toBeTruthy();
     offersNothingRefused();
   });
 
-  it("fix round C5: when the portal answers it, the notice comes with no subtitle and no action link (red: Add partner and Write an update above the notice)", () => {
+  it("fix round C5: when the portal answers it, the notice comes with no subtitle and no action link (red: Add partner and Write an update above the notice)", async () => {
     setup({ data: undefined, error: NOT_SET_UP });
-    show();
+    await show();
     expect(notice()).toBeTruthy();
     offersNothingRefused();
     expect(screen.getByText("Inserted dashboard content")).toBeTruthy();
   });
 
-  it("fix round C5: an empty polite live region is on the page while it loads, and the same element says the sentence once the answer arrives (red: the sentence mounts with its own status region)", () => {
+  it("fix round C5: an empty polite live region is on the page while it loads, and the same element says the sentence once the answer arrives (red: the sentence mounts with its own status region)", async () => {
     setup({ isLoading: true, data: undefined });
-    const view = show();
+    const view = await show();
     const region = screen.getByTestId("worker-record-status");
     expect(region.getAttribute("role")).toBe("status");
     expect(region.textContent).toBe("");
@@ -526,7 +590,7 @@ describe("missionary home", () => {
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 
-  const showAgain = (view: ReturnType<typeof show>) =>
+  const showAgain = (view: Awaited<ReturnType<typeof show>>) =>
     view.rerender(
       <MotionProvider>
         <DashboardHome
@@ -538,12 +602,9 @@ describe("missionary home", () => {
 
   it("2884 F7: when the answer replaces a Home in use, focus goes to the notice and the status region stays quiet, so the sentence is said once (red: focus is left on nothing)", async () => {
     setup();
-    const view = show();
+    const view = await show();
     screen.getByRole("link", { name: "Add partner" }).focus();
-    mocks.followRequests.mockReturnValue({
-      data: undefined,
-      error: NOT_SET_UP,
-    });
+    failedQuery(followers, NOT_SET_UP);
     showAgain(view);
     await waitFor(() => expect(document.activeElement).toBe(notice()));
     expect(screen.getByTestId("worker-record-status").textContent).toBe("");
@@ -551,7 +612,7 @@ describe("missionary home", () => {
 
   it("2884 F7: after a Try again that meets the answer, focus goes to the notice (red: focus is left on nothing)", async () => {
     setup({ error: new Error("Local fixture failure"), data: undefined });
-    const view = show();
+    const view = await show();
     const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus();
     fireEvent.click(retry);
@@ -562,7 +623,7 @@ describe("missionary home", () => {
 
   it("2884 F7: on a first load the notice takes no focus and the status region says the sentence", async () => {
     setup({ isLoading: true, data: undefined });
-    const view = show();
+    const view = await show();
     setup({ data: undefined, error: NOT_SET_UP });
     showAgain(view);
     await new Promise((resolve) => {
@@ -573,9 +634,9 @@ describe("missionary home", () => {
     expect(screen.getByTestId("worker-record-status").textContent).not.toBe("");
   });
 
-  it("names the busy loading group while keeping the inserted content", () => {
+  it("names the busy loading group while keeping the inserted content", async () => {
     setup({ isLoading: true, data: undefined });
-    show();
+    await show();
     expect(
       screen
         .getByRole("group", { name: "Loading your home page" })
@@ -588,11 +649,11 @@ describe("missionary home", () => {
 describe("Home currency containment", () => {
   it.each([null, "JPY"])(
     "does not compare commitments with an unknown or different goal currency %s",
-    (goalCurrency) => {
+    async (goalCurrency) => {
       setup({
         data: { ...snapshot, support: { ...snapshot.support, goalCurrency } },
       });
-      show();
+      await show();
       const card = screen.getByRole("region", { name: "Monthly support" });
       expect(within(card).queryByRole("meter")).toBeNull();
       expect(
@@ -606,7 +667,7 @@ describe("Home currency containment", () => {
     ["JPY", "¥5,000"],
     ["BHD", "5.000"],
     [null, "Unavailable"],
-  ])("keeps %s recent gifts qualified", (currency, expected) => {
+  ])("keeps %s recent gifts qualified", async (currency, expected) => {
     setup({
       data: {
         ...snapshot,
@@ -616,7 +677,7 @@ describe("Home currency containment", () => {
         })),
       },
     });
-    show();
+    await show();
     const gifts = screen.getByRole("region", { name: "Recent gifts" });
     expect(gifts.textContent).toContain(expected);
     expect(gifts.textContent).not.toContain("$50");

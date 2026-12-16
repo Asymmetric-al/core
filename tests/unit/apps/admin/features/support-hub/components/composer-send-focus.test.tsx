@@ -35,39 +35,81 @@ import type { SupportConversation } from "../../../../../../../apps/admin/featur
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import type { ReactNode } from "react";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { useSupportConversation as useOpenConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: [] }) }),
-);
+const staff = { id: "staff-user", email: "staff@example.test" };
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-  () => ({ useSupportConversation: () => ({ data: undefined }) }),
-);
+const agent = {
+  id: "agent-1",
+  email: staff.email,
+  name: "Staff",
+  avatarUrl: null,
+  title: null,
+};
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "agent-1" }),
-);
+const problems: string[] = [];
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
-  () => ({ logSupportActivity: vi.fn() }),
-);
+function composerTransport(
+  send: (path: string, init: RequestInit) => Promise<Response>,
+) {
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    const method = init.method ?? "GET";
+    const base = "/api/admin/support";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
-  () => ({ MacroLauncher: () => null }),
-);
+    try {
+      if (method === "GET") {
+        switch (path) {
+          case "/api/auth/session": {
+            return Response.json({ user: staff });
+          }
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+          case `${base}/agents`: {
+            return Response.json({ agents: [agent] });
+          }
+
+          case `${base}/canned-responses`: {
+            return Response.json({ cannedResponses: [] });
+          }
+
+          case `${base}/macros`: {
+            return Response.json({ macros: [] });
+          }
+
+          case `${base}/labels`: {
+            return Response.json({ labels: [] });
+          }
+
+          case `${base}/conversations/conversation-1`: {
+            return Response.json({ conversation });
+          }
+
+          case MESSAGES_PATH: {
+            return await send(path, init);
+          }
+
+          default: {
+            break;
+          }
+        }
+      }
+
+      if (
+        method === "POST" &&
+        (path === `${base}/conversations/conversation-1/replies` ||
+          path === `${base}/conversations/conversation-1/notes`)
+      ) {
+        return await send(path, init);
+      }
+
+      throw new Error("Unexpected request");
+    } catch (error) {
+      problems.push(`${method} ${path}`);
+      throw error;
+    }
+  });
+}
 
 const AT = "2026-01-01T00:00:00.000Z";
 
@@ -159,7 +201,7 @@ function holdRequests() {
       }),
   );
 
-  vi.stubGlobal("fetch", fetchMock);
+  composerTransport(fetchMock);
 
   return {
     fetchMock,
@@ -178,12 +220,21 @@ function holdRequests() {
 function renderComposer(beside?: ReactNode) {
   return render(
     <QueryProvider>
-      <SupportFailureRecoveryProvider>
-        <SupportFailureBanner />
-        {beside}
-        <ConversationComposer conversation={conversation} />
-        <button type="button">Next conversation</button>
-      </SupportFailureRecoveryProvider>
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: "tenant-1",
+          role: "staff",
+        })}
+      >
+        <SupportFailureRecoveryProvider>
+          <SupportFailureBanner />
+          {beside}
+          <ConversationComposer conversation={conversation} />
+          <button type="button">Next conversation</button>
+        </SupportFailureRecoveryProvider>
+      </MCProvider>
     </QueryProvider>,
   );
 }
@@ -261,7 +312,7 @@ function planRequests(reads: Plan[], sends: Plan[]) {
     take(init?.method === "POST" ? sends : reads),
   );
 
-  vi.stubGlobal("fetch", fetchMock);
+  composerTransport(fetchMock);
 
   return {
     fetchMock,
@@ -318,7 +369,6 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
 
   const send = screen.getByRole("button", {
     name: "Record reply",
-    exact: true,
   });
 
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
@@ -335,9 +385,10 @@ let browserFocus: ReturnType<typeof dropFocusLikeABrowser> | null = null;
 beforeEach(() => {
   setPlatform("other");
   getQueryClient().clear();
-  vi.mocked(toast.success).mockClear();
-  vi.mocked(toast.error).mockClear();
-  vi.mocked(toast.info).mockClear();
+  problems.length = 0;
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
+  vi.spyOn(toast, "info");
   Object.defineProperty(Range.prototype, "getBoundingClientRect", {
     configurable: true,
     value: () => new DOMRect(),
@@ -355,6 +406,14 @@ afterEach(() => {
   getQueryClient().clear();
   forgetSupportWrites();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  toast.dismiss();
+  Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  Reflect.deleteProperty(Range.prototype, "getClientRects");
+
+  if (problems.length > 0) {
+    throw new Error(problems.join(", "));
+  }
 });
 
 const modes = [
@@ -405,7 +464,7 @@ async function startSend(
     "<p>Thanks for your gift.</p>",
   );
 
-  const send = screen.getByRole("button", { name: mode.send, exact: true });
+  const send = screen.getByRole("button", { name: mode.send });
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   browserFocus = dropFocusLikeABrowser();
 
@@ -422,9 +481,7 @@ async function startSend(
 
   await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledOnce());
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: mode.sending, exact: true }),
-    ).toBe(send),
+    expect(screen.getByRole("button", { name: mode.sending })).toBe(send),
   );
   // The editor is read-only for the whole send.
   await waitFor(() => expect(editor.isEditable).toBe(false));
@@ -620,7 +677,6 @@ describe("Support composer focus through a send", () => {
 
     const send = screen.getByRole("button", {
       name: "Add internal note",
-      exact: true,
     });
 
     await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
@@ -756,7 +812,6 @@ describe("Support composer focus through a send", () => {
 
     const send = screen.getByRole("button", {
       name: "Record reply",
-      exact: true,
     });
 
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
@@ -785,6 +840,12 @@ function holdByRequest() {
     (path: string, init?: RequestInit) =>
       new Promise<Response>((resolve) => {
         const key = `${init?.method ?? "GET"} ${path}`;
+
+        if (![LIST, DETAIL, ASSIGN].includes(key)) {
+          problems.push(key);
+          throw new Error(`Unexpected request ${key}`);
+        }
+
         waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
       }),
   );
@@ -804,12 +865,6 @@ function holdByRequest() {
       )?.[1]?.signal,
   };
 }
-
-const { useSupportConversation: useOpenConversation } = await vi.importActual<
-  typeof import("../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation")
->(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-);
 
 function ConversationViews() {
   useSupportConversations();

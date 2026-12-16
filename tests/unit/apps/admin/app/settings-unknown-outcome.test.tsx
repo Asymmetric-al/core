@@ -16,6 +16,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { z } from "zod";
@@ -37,28 +38,49 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 
 import type { ComponentType } from "react";
 
-const documentScope = vi.hoisted(() => ({
-  current: {
-    addressPrefix: "/tenant-a",
-    assignmentId: "user-a-in-tenant-a",
-    tenantId: "tenant-a",
-    userId: "user-a",
-  },
-}));
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 
-vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
-  getDocumentScope: () => documentScope.current,
-  useDocumentScope: () => documentScope.current,
-}));
+const originalAddress = window.location.href;
 
-function signIn(userId: string, tenantId: string) {
-  documentScope.current = {
+function scopeFor(userId: string, tenantId: string) {
+  return {
     addressPrefix: `/${tenantId}`,
     assignmentId: `${userId}-in-${tenantId}`,
     tenantId,
     userId,
   };
+}
+
+const scope = scopeFor("user-a", "tenant-a");
+
+async function openOtherDocument(userId: string, tenantId: string) {
+  vi.resetModules();
+  const next = scopeFor(userId, tenantId);
+  window.history.replaceState(null, "", next.addressPrefix);
+
+  const { DocumentScopeProvider: Document } =
+    await import("@asym/database/document-scope");
+
+  const { QueryProvider: Queries, getQueryClient: getClient } =
+    await import("@asym/database/providers");
+
+  const { EveApprovalBudgetPanel: Panel } =
+    await import("../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel");
+
+  const { forgetUnconfirmedWrites: forget } =
+    await import("../../../../../apps/admin/features/mission-control/use-reread-after-unknown");
+
+  onTestFinished(() => {
+    getClient().clear();
+    forget();
+  });
+  render(
+    <Document scope={next}>
+      <Queries>
+        <Panel />
+      </Queries>
+    </Document>,
+  );
 }
 
 const AT = "2026-12-05T00:00:00.000Z";
@@ -104,6 +126,26 @@ function answerWith(reply: Reply): Promise<Response> {
   );
 }
 
+const unexpectedRequests: string[] = [];
+
+const backgroundReads = new Set([
+  "/api/admin/eve/admin-memory",
+  "/api/admin/eve/approval-budget",
+  "/api/admin/eve/engineering-monitors",
+  "/api/admin/eve/governance",
+  "/api/admin/eve/launch-readiness",
+  "/api/admin/eve/launch-readiness/operators",
+  "/api/admin/eve/model-policy",
+  "/api/admin/eve/notifications",
+  "/api/admin/eve/retention",
+]);
+
+function unexpected(url: string, method: string): never {
+  const request = `${method} ${url}`;
+  unexpectedRequests.push(request);
+  throw new Error(request);
+}
+
 function serving(path: string, replies: Record<string, Reply[]>) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -111,8 +153,15 @@ function serving(path: string, replies: Record<string, Reply[]>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) {
-        return await new Promise<Response>(() => {});
+      if (url !== path) {
+        const otherMethod =
+          input instanceof Request ? input.method : (init?.method ?? "GET");
+
+        if (otherMethod === "GET" && backgroundReads.has(url)) {
+          return Response.json({ error: "Unavailable" }, { status: 503 });
+        }
+
+        unexpected(url, otherMethod);
       }
 
       const method =
@@ -123,7 +172,7 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const reply = queue.length > 1 ? queue.shift() : queue[0];
 
       if (!reply) {
-        return await new Promise<Response>(() => {});
+        unexpected(url, method);
       }
 
       return await answerWith(reply);
@@ -135,9 +184,11 @@ function serving(path: string, replies: Record<string, Reply[]>) {
 
 function show(Screen: ComponentType) {
   return render(
-    <QueryProvider>
-      <Screen />
-    </QueryProvider>,
+    <DocumentScopeProvider scope={scope}>
+      <QueryProvider>
+        <Screen />
+      </QueryProvider>
+    </DocumentScopeProvider>,
   );
 }
 
@@ -151,20 +202,20 @@ function unavailable(element: HTMLElement) {
 beforeEach(() => {
   getQueryClient().clear();
   window.localStorage.clear();
-  signIn("user-a", "tenant-a");
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => false,
-    }),
-  });
+  window.history.replaceState(null, "", scope.addressPrefix);
+  render(
+    <DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>,
+  ).unmount();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  }));
 });
 
 afterEach(() => {
@@ -172,6 +223,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
   getQueryClient().clear();
   forgetUnconfirmedWrites();
+  window.history.replaceState(null, "", originalAddress);
+
+  if (unexpectedRequests.length) {
+    throw new Error(unexpectedRequests.splice(0).join(", "));
+  }
+
+  window.localStorage.clear();
 });
 
 const budget = (additionalRequests: number) => ({
@@ -446,12 +504,26 @@ function grantRoute(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) {
-        return await new Promise<Response>(() => {});
+      if (url !== path) {
+        const otherMethod =
+          input instanceof Request ? input.method : (init?.method ?? "GET");
+
+        if (otherMethod === "GET" && backgroundReads.has(url)) {
+          return Response.json({ error: "Unavailable" }, { status: 503 });
+        }
+
+        unexpected(url, otherMethod);
       }
 
       if ((init?.method ?? "GET") === "GET") {
         return await answerWith({ body: read(sent) });
+      }
+
+      const expectedMethod =
+        path === "/api/admin/eve/model-policy" ? "PATCH" : "POST";
+
+      if (init?.method !== expectedMethod) {
+        unexpected(url, init?.method ?? "GET");
       }
 
       const body = postedBody(init);
@@ -674,8 +746,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
         first.unmount();
 
-        signIn(userId, tenantId);
-        show(EveApprovalBudgetPanel);
+        await openOtherDocument(userId, tenantId);
         await screen.findByRole("button", { name: GRANT });
         expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
         await pressWhenOffered();

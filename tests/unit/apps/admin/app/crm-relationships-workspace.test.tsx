@@ -6,6 +6,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react";
 import {
   afterAll,
@@ -30,19 +31,8 @@ import type { ComponentType } from "react";
  * is integer cents, and donor-backed rows open their CRM record.
  */
 
-const relationshipsHook = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/database/hooks", () => ({
-  CRM_RELATIONSHIP_DOMAIN_OPTIONS: [
-    { label: "People", value: "people" },
-    { label: "Organizations", value: "organizations" },
-    { label: "Churches", value: "churches" },
-    { label: "Households", value: "households" },
-    { label: "Pledges", value: "pledges" },
-    { label: "Activity", value: "activity" },
-  ],
-  useAdminCrmRelationshipsGrid: relationshipsHook,
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { toast } from "sonner";
 
 function makeRow(
   index: number,
@@ -126,33 +116,103 @@ function relationshipsState(
     tableError?: Error;
     isLoading?: boolean;
     hasMore?: boolean;
-    isFetchingMore?: boolean;
     search?: string;
     domains?: string[];
   } = {},
 ) {
   return {
-    clearDomains: vi.fn(),
     configured: true,
     domains: [],
     hasMore: false,
-    isFetchingMore: false,
     isLoading: false,
-    loadMore: vi.fn(),
     missing: [],
     mode: "local",
-    onDomainToggle: vi.fn(),
-    onRefresh: vi.fn().mockResolvedValue(undefined),
-    onSearchChange: vi.fn(),
-    onSortingChange: vi.fn(),
     relationships: FIFTY_ROWS,
     report,
     rollback: { existingCrmPath: "/crm" },
     search: "",
-    sorting: [{ id: "updatedAt", desc: true }],
+    sorting: [{ id: "lastActivityAt", desc: true }],
     tableError: null,
+    totalCount: undefined,
     ...overrides,
   };
+}
+
+const client = getQueryClient();
+let response: Response;
+
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (
+    (init.method ?? "GET") === "GET" &&
+    path.startsWith("/api/admin/crm/relationships?")
+  ) {
+    return response.clone();
+  }
+
+  throw new Error(`Unexpected CRM request: ${path}`);
+});
+
+function seed(
+  state: Omit<
+    ReturnType<typeof relationshipsState>,
+    "relationships" | "report"
+  > & {
+    relationships: { id: string }[];
+    report: Partial<CrmRelationshipReport> | null;
+  },
+) {
+  const {
+    relationships: rows,
+    isLoading,
+    tableError,
+    sorting,
+    search,
+    ...rest
+  } = state;
+
+  const queryKey = [
+    "admin",
+    "crm",
+    "relationships",
+    { domains: [], search, sorting },
+  ];
+
+  const page = {
+    ...rest,
+    rows,
+    nextCursor: state.hasMore ? "next-page" : null,
+  };
+
+  response = Response.json(page);
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (isLoading) {
+    query.reset();
+
+    return;
+  }
+
+  client.setQueryData(queryKey, { pages: [page], pageParams: [null] });
+
+  if (tableError) {
+    query.setState({
+      status: "error",
+      error: tableError,
+      errorUpdatedAt: Date.now(),
+      errorUpdateCount: 1,
+    });
+  }
+}
+
+async function sortBy(label: string) {
+  const sort = screen.getByRole("combobox", { name: "Sort relationships" });
+  fireEvent.click(sort);
+  const option = await screen.findByRole("option", { name: label });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
 }
 
 let RelationshipsPage: ComponentType;
@@ -181,7 +241,8 @@ describe("CRM relationships workspace", () => {
   }, 120_000);
 
   beforeEach(() => {
-    relationshipsHook.mockReturnValue(relationshipsState());
+    vi.stubGlobal("fetch", transport);
+    seed(relationshipsState());
     vi.stubGlobal(
       "matchMedia",
       vi.fn().mockImplementation((query: string) => ({
@@ -195,11 +256,14 @@ describe("CRM relationships workspace", () => {
         dispatchEvent: vi.fn(),
       })),
     );
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
 
     if (!("getAnimations" in Element.prototype)) {
       Object.defineProperty(Element.prototype, "getAnimations", {
@@ -212,7 +276,16 @@ describe("CRM relationships workspace", () => {
 
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    client.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    toast.dismiss();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
+    }
   });
 
   afterAll(() => {
@@ -226,13 +299,12 @@ describe("CRM relationships workspace", () => {
   });
 
   it("reports an incomplete CRM relationship and shows only the supplied summary figure", () => {
-    relationshipsHook.mockReturnValue({
+    seed({
       ...relationshipsState(),
       relationships: [{ id: "r1" }],
       report: { totalRows: 91 },
-      hasIncompleteRows: true,
     });
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     expect(screen.getByText("Couldn't load CRM relationships")).toBeTruthy();
 
     const summary = screen.getByRole("region", {
@@ -245,10 +317,8 @@ describe("CRM relationships workspace", () => {
   });
 
   it("renders every loaded relationship and says how many remain (D-18, AL-2678 WP5 rest r6: the footer counts against the listing's own total, the domain and search filter, which the page reads from Postgres; the report still covers every authorized row)", () => {
-    relationshipsHook.mockReturnValue(
-      relationshipsState({ hasMore: true, totalCount: 72 }),
-    );
-    render(<RelationshipsPage />);
+    seed(relationshipsState({ hasMore: true, totalCount: 72 }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     expect(
       screen.getAllByRole("link", { name: /^Relationship person \d+/ }),
     ).toHaveLength(50);
@@ -258,8 +328,11 @@ describe("CRM relationships workspace", () => {
   });
 
   it("keeps 60% of the window for the list, not a five-row slot at 1024", () => {
-    relationshipsHook.mockReturnValue(relationshipsState({ hasMore: true }));
-    const { container } = render(<RelationshipsPage />);
+    seed(relationshipsState({ hasMore: true }));
+
+    const { container } = render(<RelationshipsPage />, {
+      wrapper: QueryProvider,
+    });
 
     const viewport = container.querySelector<HTMLElement>(
       '[data-slot="data-grid-table-viewport"]',
@@ -269,10 +342,13 @@ describe("CRM relationships workspace", () => {
   });
 
   it("keeps the desktop grid viewport in place when its first page arrives", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({ isLoading: true, relationships: [], report: null }),
     );
-    const { container, rerender } = render(<RelationshipsPage />);
+
+    const { container, rerender } = render(<RelationshipsPage />, {
+      wrapper: QueryProvider,
+    });
 
     const viewport = container.querySelector<HTMLElement>(
       '[data-slot="data-grid-table-viewport"]',
@@ -281,7 +357,7 @@ describe("CRM relationships workspace", () => {
     expect(viewport?.style.height).toContain("60dvh");
     expect(screen.getByText("Loading relationships…")).toBeTruthy();
 
-    relationshipsHook.mockReturnValue(relationshipsState());
+    seed(relationshipsState());
     rerender(<RelationshipsPage />);
     expect(
       container.querySelector('[data-slot="data-grid-table-viewport"]'),
@@ -291,7 +367,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("formats commitments from integer cents", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [
           makeRow(0, {
@@ -309,7 +385,7 @@ describe("CRM relationships workspace", () => {
         ],
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
     // In its own column on a wide panel, or under the name on a narrow one.
     expect(within(table).getAllByText(/\$5,000\.00/).length).toBeGreaterThan(0);
@@ -347,7 +423,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("opens donor-backed relationships in the CRM record drawer", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [
           makeRow(0, {
@@ -359,7 +435,7 @@ describe("CRM relationships workspace", () => {
         ],
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const link = screen.getByRole("link", {
       name: /^Northfield Community Bank/,
@@ -372,7 +448,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("opens a pledge's donor record", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [
           makeRow(0, {
@@ -389,7 +465,7 @@ describe("CRM relationships workspace", () => {
         ],
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const link = screen.getByRole("link", {
       name: /^Okonjo Family Trust pledge/,
@@ -399,10 +475,8 @@ describe("CRM relationships workspace", () => {
   });
 
   it("keeps the type on the name's line, so rows stay one line when there is no detail", () => {
-    relationshipsHook.mockReturnValue(
-      relationshipsState({ relationships: [makeRow(0)] }),
-    );
-    render(<RelationshipsPage />);
+    seed(relationshipsState({ relationships: [makeRow(0)] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
     const badge = within(table).getByText("Person");
     const nameLine = badge.parentElement;
@@ -410,13 +484,34 @@ describe("CRM relationships workspace", () => {
     expect(nameLine.textContent).toContain(makeRow(0).displayName);
   });
 
-  it("sorts by commitment from the View menu column, keeping it visible while sorted", () => {
-    relationshipsHook.mockReturnValue(
+  it("sorts by commitment from the View menu column, keeping it visible while sorted", async () => {
+    seed(
       relationshipsState({
-        sorting: [{ id: "commitmentAmountCents", desc: true }],
+        sorting: [{ id: "lastActivityAt", desc: true }],
       }),
     );
-    render(<RelationshipsPage />);
+    const desktop = window.innerWidth;
+    const changes = document.createElement("div");
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+    }));
+
+    try {
+      window.innerWidth = 390;
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+      await sortBy("Commitment: highest");
+    } finally {
+      window.innerWidth = desktop;
+      fireEvent(changes, new Event("change"));
+    }
+
+    expect(transport).toHaveBeenCalledWith(
+      "/api/admin/crm/relationships?limit=50&sort=commitmentAmountCents&dir=desc",
+      expect.anything(),
+    );
     expect(
       within(screen.getByRole("table")).getByRole("columnheader", {
         name: /^Commitment/,
@@ -425,10 +520,8 @@ describe("CRM relationships workspace", () => {
   });
 
   it("labels each row with a singular type and leaves the identical Source column in View", () => {
-    relationshipsHook.mockReturnValue(
-      relationshipsState({ relationships: [makeRow(0)] }),
-    );
-    render(<RelationshipsPage />);
+    seed(relationshipsState({ relationships: [makeRow(0)] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
     expect(within(table).getByText("Person")).toBeTruthy();
     expect(within(table).queryByText("People")).toBeNull();
@@ -438,7 +531,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("does not repeat a household's contact, and counts its members in the row", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [
           makeRow(0, {
@@ -453,7 +546,7 @@ describe("CRM relationships workspace", () => {
         ],
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
     // The contact is said once, not again as the household's label.
     expect(table.textContent?.split("Richard Hale")).toHaveLength(2);
@@ -465,7 +558,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("opens rows without a CRM record in a details dialog from their primary", async () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [
           makeRow(1, {
@@ -486,7 +579,7 @@ describe("CRM relationships workspace", () => {
         ],
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     expect(
       screen.queryByRole("link", { name: /Okonjo Family Trust pledge/ }),
     ).toBeNull();
@@ -514,7 +607,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("shows contact and commitment as columns when the panel has room", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
           relationships: [
@@ -537,7 +630,7 @@ describe("CRM relationships workspace", () => {
           ],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
       const table = screen.getByRole("table");
 
       const headers = within(table)
@@ -572,7 +665,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("folds contact and commitment under the name when few rows have them", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
           relationships: [
@@ -594,7 +687,7 @@ describe("CRM relationships workspace", () => {
           ],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
       const table = screen.getByRole("table");
 
       const headers = within(table)
@@ -622,13 +715,13 @@ describe("CRM relationships workspace", () => {
           memberCount: 2,
         });
 
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
           relationships: [household(0), household(1), makeRow(2)],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const headers = within(screen.getByRole("table"))
         .getAllByRole("columnheader")
@@ -640,7 +733,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("offers a skip link that lands on the first relationship", () => {
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const link = screen.getByRole("link", { name: "Skip to relationships" });
     // Invisible until focused, so it never moves the layout.
     expect(link.className.split(" ")).toEqual(
@@ -657,10 +750,8 @@ describe("CRM relationships workspace", () => {
   });
 
   it("lands the skip link inside the list when there are no relationships", () => {
-    relationshipsHook.mockReturnValue(
-      relationshipsState({ relationships: [] }),
-    );
-    render(<RelationshipsPage />);
+    seed(relationshipsState({ relationships: [] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     fireEvent.click(
       screen.getByRole("link", { name: "Skip to relationships" }),
     );
@@ -679,12 +770,12 @@ describe("CRM relationships workspace", () => {
     });
 
     it("keeps the name readable, folding contact and commitment under it", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const headers = within(screen.getByRole("table"))
         .getAllByRole("columnheader")
@@ -707,7 +798,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("keeps Refresh and View on the search's row, so the toolbar takes two rows", () => {
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const search = screen.getByRole("searchbox", {
         name: "Search CRM relationships",
@@ -725,7 +816,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("keeps location and last activity, folding sparse columns into the row", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           relationships: [
             makeRow(0, { displayName: "Theodore Lindqvist" }),
@@ -747,7 +838,7 @@ describe("CRM relationships workspace", () => {
           ],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
       const table = screen.getByRole("table");
 
       const headers = within(table)
@@ -777,7 +868,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("keeps the four summary figures compact in the shared metric cards", () => {
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
@@ -822,7 +913,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("gives every summary card a line from the data, compact on phones", () => {
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
@@ -848,12 +939,12 @@ describe("CRM relationships workspace", () => {
     });
 
     it("says where activity comes from when no private care is left out", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           report: { ...report, excludedCareActivityCount: 0 },
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
@@ -863,7 +954,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("wraps the relationship type filters so every type is visible", () => {
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
       const group = screen.getByRole("group", { name: "Relationship types" });
       expect(group.className).toContain("flex-wrap");
       expect(group.className).not.toContain("overflow-x-auto");
@@ -871,7 +962,7 @@ describe("CRM relationships workspace", () => {
     });
 
     it("shows each card's useful detail instead of a repeated source line", () => {
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           relationships: [
             makeRow(0, { displayName: "Theodore Lindqvist" }),
@@ -902,7 +993,7 @@ describe("CRM relationships workspace", () => {
           ],
         }),
       );
-      render(<RelationshipsPage />);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
       const list = screen.getByRole("list", { name: "CRM relationships" });
       const [person, pledge, household] = within(list).getAllByRole("listitem");
 
@@ -934,7 +1025,7 @@ describe("CRM relationships workspace", () => {
       expect(household.textContent).toContain("Contact: Richard Hale");
     });
 
-    it("says when each card was updated, or last active when sorted so", () => {
+    it("says when each card was updated, or last active when sorted so", async () => {
       const rows = [
         makeRow(0, {
           recordKind: "activity",
@@ -946,10 +1037,10 @@ describe("CRM relationships workspace", () => {
         }),
       ];
 
-      relationshipsHook.mockReturnValue(
-        relationshipsState({ relationships: rows }),
-      );
-      const view = render(<RelationshipsPage />);
+      seed(relationshipsState({ relationships: rows }));
+      const view = render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      await sortBy("Updated: newest");
 
       let card = within(
         screen.getByRole("list", { name: "CRM relationships" }),
@@ -959,12 +1050,13 @@ describe("CRM relationships workspace", () => {
 
       expect(card.textContent).toContain("Updated Oct 28, 2026");
 
-      relationshipsHook.mockReturnValue(
+      seed(
         relationshipsState({
           relationships: rows,
           sorting: [{ id: "lastActivityAt", desc: true }],
         }),
       );
+      await sortBy("Last activity: newest");
       view.rerender(<RelationshipsPage />);
       card = within(
         screen.getByRole("list", { name: "CRM relationships" }),
@@ -975,8 +1067,10 @@ describe("CRM relationships workspace", () => {
 
     it("offers server sorting on phones, where the table headers are gone", async () => {
       const state = relationshipsState();
-      relationshipsHook.mockReturnValue(state);
-      render(<RelationshipsPage />);
+      seed(state);
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      await sortBy("Updated: newest");
 
       const sort = screen.getByRole("combobox", {
         name: "Sort relationships",
@@ -991,20 +1085,24 @@ describe("CRM relationships workspace", () => {
 
       fireEvent.pointerDown(option, { pointerType: "mouse" });
       fireEvent.click(option);
-      expect(state.onSortingChange).toHaveBeenCalledWith([
-        { id: "lastActivityAt", desc: true },
-      ]);
+      expect(sort.textContent).toContain("Last activity: newest");
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const beforeRefresh = transport.mock.calls.length;
       // Refresh stays on phones as a named icon button beside the search.
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-      expect(state.onRefresh).toHaveBeenCalledOnce();
+      expect(transport).toHaveBeenCalledTimes(beforeRefresh + 1);
+      expect(transport).toHaveBeenLastCalledWith(
+        "/api/admin/crm/relationships?limit=50&sort=lastActivityAt&dir=desc",
+        expect.anything(),
+      );
     });
   });
 
   it("shows summary skeletons, never zero totals, before the report loads", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({ isLoading: true, relationships: [], report: null }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
@@ -1024,14 +1122,14 @@ describe("CRM relationships workspace", () => {
   });
 
   it("marks summary totals unavailable, not zero, when the report fails", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [],
         report: null,
         tableError: new Error("Failed to load CRM relationships (500)"),
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
@@ -1053,12 +1151,12 @@ describe("CRM relationships workspace", () => {
     // A report from a mismatched API contract: the other figures are real,
     // but there is no commitments summary to show.
     const { activeCommitments: _omitted, ...withoutCommitments } = report;
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         report: withoutCommitments,
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
@@ -1080,7 +1178,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("shows a real $0.00 when the report counts no active pledges", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         report: {
           ...report,
@@ -1092,7 +1190,7 @@ describe("CRM relationships workspace", () => {
         },
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const card = within(
       screen.getByRole("region", { name: "Relationship summary" }),
@@ -1106,19 +1204,19 @@ describe("CRM relationships workspace", () => {
   });
 
   it("does not show the API's rollback path as a data source", () => {
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const sources = screen.getByRole("group", { name: "Data sources" });
     expect(sources.textContent).not.toMatch(/rollback/i);
   });
 
   it("explains a staff-access denial once, without a Retry that cannot help", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         relationships: [],
         tableError: new Error("Unauthorized"),
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     const alert = alerts[0];
@@ -1133,7 +1231,7 @@ describe("CRM relationships workspace", () => {
   });
 
   it("says the commitments figure is active pledges per month, per currency", () => {
-    relationshipsHook.mockReturnValue(
+    seed(
       relationshipsState({
         report: {
           ...report,
@@ -1148,7 +1246,7 @@ describe("CRM relationships workspace", () => {
         },
       }),
     );
-    render(<RelationshipsPage />);
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
 
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
@@ -1163,10 +1261,8 @@ describe("CRM relationships workspace", () => {
   });
 
   it("keeps the empty-state copy and the source-system context", () => {
-    relationshipsHook.mockReturnValue(
-      relationshipsState({ relationships: [] }),
-    );
-    render(<RelationshipsPage />);
+    seed(relationshipsState({ relationships: [] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
     expect(screen.getByText("No CRM relationships")).toBeTruthy();
     const sources = screen.getByRole("group", { name: "Data sources" });
     expect(within(sources).getByText("Mission Control")).toBeTruthy();

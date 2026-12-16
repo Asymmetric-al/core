@@ -6,23 +6,44 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
-const portal = vi.hoisted(() => ({
-  isLoading: false,
-  // Offline, a load waits for the connection without fetching.
-  isPaused: false,
-  error: null as Error | null,
-  data: undefined as unknown,
-  refetch: vi.fn(),
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 
-const wallet = vi.hoisted(() => ({ isPending: false, isFetched: true }));
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
+const portalKey = ["donor", "portal"];
+const walletKey = ["donor", "wallet"];
+const load = vi.fn<() => Promise<Response>>();
+
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (
+    path === "/api/donor/payment-methods" &&
+    (init.method ?? "GET") === "GET"
+  ) {
+    return await pending.promise;
+  }
+
+  if (path === "/api/donor/portal" && init.method === "GET") {
+    return await load();
+  }
+
+  throw new Error(`Unexpected request: ${path}`);
+});
+
+let pending: ReturnType<typeof Promise.withResolvers<Response>>;
+
+function query(key: string[]) {
+  return client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey: key }));
+}
 
 const snapshot = {
   profile: { displayName: "Avery Lopez" },
@@ -31,51 +52,53 @@ const snapshot = {
   recurringGifts: [],
 };
 
-vi.mock("@asym/database/hooks", () => ({
-  // Like TanStack Query: pending while nothing has loaded and the latest
-  // attempt has not failed.
-  useDonorPortalSnapshot: () => ({
-    ...portal,
-    isPending: portal.data === undefined && !portal.error,
-  }),
-  useDonorWallet: () => ({
-    ...wallet,
-    data: wallet.isPending ? undefined : { status: "unavailable", methods: [] },
-  }),
-  useDonorFeedPosts: () => ({ data: [], isLoading: false, error: null }),
-  mapToRecentUpdate: (post: unknown) => post,
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Jordan Hale",
-  postImages: () => [],
-  postTitle: () => "",
-}));
+beforeEach(() => {
+  client.clear();
+  client.setDefaultOptions({
+    queries: {
+      ...client.getDefaultOptions().queries,
+      retry: false,
+      retryOnMount: false,
+      refetchOnMount: false,
+    },
+  });
+  pending = Promise.withResolvers<Response>();
+  load.mockImplementation(() => pending.promise);
+  vi.stubGlobal("fetch", transport);
+  client.setQueryData(["donor-feed-posts", "published", 5], []);
+  client.setQueryData(walletKey, { status: "unavailable", methods: [] });
+});
 
 function Overview() {
   return (
-    <ViewTransitionRouteLayerContext.Provider value={true}>
-      <DonorDashboardMainBody />
-    </ViewTransitionRouteLayerContext.Provider>
+    <QueryProvider>
+      <ViewTransitionRouteLayerContext.Provider value={true}>
+        <DonorDashboardMainBody />
+      </ViewTransitionRouteLayerContext.Provider>
+    </QueryProvider>
   );
-}
-
-function deferred<T>() {
-  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
   cleanup();
-  portal.isLoading = false;
-  portal.isPaused = false;
-  portal.error = null;
-  portal.data = undefined;
-  portal.refetch.mockReset();
-  wallet.isPending = false;
-  wallet.isFetched = true;
+  client.clear();
+  client.setDefaultOptions(defaults);
+  pending.resolve(Response.json({ portal: snapshot }));
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
 });
 
 function failToLoad() {
-  portal.error = new Error("Offline fixture");
-  portal.data = undefined;
+  query(portalKey).setState({
+    error: new Error("Offline fixture"),
+    status: "error",
+    errorUpdateCount: 1,
+  });
   const view = render(<Overview />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
@@ -98,10 +121,8 @@ test.each([
   },
   { missing: "recurring gifts", data: { donations: [] } },
 ])("retries a successful response missing $missing", async ({ data }) => {
-  const pending = deferred<unknown>();
-  portal.data = { profile: snapshot.profile, ...data };
-  portal.refetch.mockReturnValue(pending.promise);
-  const view = render(<Overview />);
+  client.setQueryData(portalKey, { profile: snapshot.profile, ...data });
+  render(<Overview />);
 
   expect(screen.queryByText("$0.00")).toBeNull();
   expect(screen.queryByText("0 gifts")).toBeNull();
@@ -115,12 +136,11 @@ test.each([
   expect(screen.getByRole("link", { name: "All updates" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(portal.refetch).toHaveBeenCalledExactlyOnceWith();
+  expect(load).toHaveBeenCalledExactlyOnceWith();
   expect(screen.getByRole("button", { name: "Trying again…" })).toBeTruthy();
 
-  portal.data = snapshot;
-  view.rerender(<Overview />);
-  await act(async () => pending.resolve({ isError: false, data: snapshot }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot })));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText("$0.00")).toBeTruthy();
   expect(screen.getByText("0 gifts")).toBeTruthy();
@@ -128,27 +148,24 @@ test.each([
 });
 
 test("keeps focus on Try again while it retries, then moves it to the heading once the summary loads", async () => {
-  const pending = deferred<unknown>();
-  portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(portal.refetch).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
-  portal.error = null;
-  portal.isLoading = true;
   view.rerender(<Overview />);
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
   fireEvent.click(busy);
-  expect(portal.refetch).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
 
-  portal.isLoading = false;
-  portal.data = snapshot;
-  await act(async () => pending.resolve({ isError: false, data: snapshot }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot })));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Try/ })).toBeNull(),
+  );
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
   expect(document.activeElement).toBe(
@@ -157,21 +174,16 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
 });
 
 test("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<unknown>();
-  portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
-  portal.error = null;
-  portal.isLoading = true;
   view.rerender(<Overview />);
 
-  portal.isLoading = false;
-  portal.error = new Error("Still offline");
   await act(async () =>
-    pending.resolve({ isError: true, error: portal.error }),
+    pending.resolve(Response.json({ error: "Still offline" }, { status: 503 })),
   );
+  await screen.findByRole("button", { name: "Try again" });
   const again = screen.getByRole("button", { name: "Try again" });
   expect(again).toBe(retry);
   expect(again.getAttribute("aria-disabled")).not.toBe("true");
@@ -181,12 +193,10 @@ test("returns to Try again and says so again when the retry fails", async () => 
   expect(secondAlert).not.toBe(firstAlert);
   expect(secondAlert.textContent).toBe("We couldn’t load your giving summary.");
 
-  portal.refetch.mockResolvedValue({ isError: false, data: snapshot });
+  load.mockResolvedValue(Response.json({ portal: snapshot }));
   fireEvent.click(again);
-  expect(portal.refetch).toHaveBeenCalledTimes(2);
-  portal.error = null;
-  portal.data = snapshot;
-  await act(async () => {});
+  expect(load).toHaveBeenCalledTimes(2);
+  await screen.findByText("Welcome back, Avery");
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Welcome back, Avery" }),
   );
@@ -195,7 +205,6 @@ test("returns to Try again and says so again when the retry fails", async () => 
 const heading = () => screen.getByRole("heading", { level: 1 });
 
 test("hydrates without changing the first frame when the browser is in statement season", async () => {
-  portal.isLoading = true;
   const container = document.createElement("div");
   const recoverable = vi.fn<() => void>();
   let root: ReturnType<typeof hydrateRoot> | undefined;
@@ -203,6 +212,8 @@ test("hydrates without changing the first frame when the browser is in statement
 
   try {
     vi.setSystemTime(new Date(2025, 11, 2));
+    client.setQueryData(["donor-feed-posts", "published", 5], []);
+    client.setQueryData(walletKey, { status: "unavailable", methods: [] });
     container.innerHTML = renderToString(<Overview />);
     document.body.append(container);
 
@@ -221,7 +232,6 @@ test("hydrates without changing the first frame when the browser is in statement
 });
 
 test("replaces the loading cards with the settled Home sections", () => {
-  portal.isLoading = true;
   const view = render(<Overview />);
   const nextGift = screen.getByRole("region", { name: "Next gift" });
   const supported = screen.getByRole("region", { name: "Who you support" });
@@ -229,8 +239,7 @@ test("replaces the loading cards with the settled Home sections", () => {
   expect(screen.queryByRole("link", { name: "Find a missionary" })).toBeNull();
   expect(screen.queryByText("None scheduled")).toBeNull();
 
-  portal.isLoading = false;
-  portal.data = snapshot;
+  client.setQueryData(portalKey, snapshot);
   view.rerender(<Overview />);
 
   expect(nextGift.isConnected).toBe(false);
@@ -250,20 +259,27 @@ test("replaces the loading cards with the settled Home sections", () => {
 });
 
 test("reveals content when the wallet is unavailable and keeps it revealed while retrying", () => {
-  portal.data = snapshot;
-  wallet.isPending = true;
-  wallet.isFetched = false;
+  client.setQueryData(portalKey, snapshot);
+  query(walletKey).setState({
+    status: "pending",
+    fetchStatus: "fetching",
+    data: undefined,
+    dataUpdateCount: 0,
+  });
   const view = render(<Overview />);
   expect(screen.queryByRole("link", { name: "All updates" })).toBeNull();
 
-  wallet.isPending = false;
-  wallet.isFetched = true;
+  client.setQueryData(walletKey, { status: "unavailable", methods: [] });
   view.rerender(<Overview />);
   expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
   const updates = screen.getByRole("link", { name: "All updates" });
   updates.focus();
 
-  wallet.isPending = true;
+  query(walletKey).setState({
+    status: "pending",
+    fetchStatus: "fetching",
+    data: undefined,
+  });
   view.rerender(<Overview />);
   expect(screen.getByRole("link", { name: "All updates" })).toBe(updates);
   expect(document.activeElement).toBe(updates);
@@ -271,7 +287,7 @@ test("reveals content when the wallet is unavailable and keeps it revealed while
 
 test("shows the giving summary loading, not a failure, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
-  portal.isPaused = true;
+  query(portalKey).setState({ status: "pending", fetchStatus: "paused" });
   render(<Overview />);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(
@@ -290,26 +306,26 @@ test("shows the giving summary loading, not a failure, while a first load waits 
 });
 
 test("moves focus to the heading when the summary recovers on its own while Try again has focus", async () => {
-  const pending = deferred<unknown>();
-  portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  portal.error = new Error("Still offline");
   await act(async () =>
-    pending.resolve({ isError: true, error: portal.error }),
+    pending.resolve(Response.json({ error: "Still offline" }, { status: 503 })),
   );
+  await screen.findByRole("button", { name: "Try again" });
   expect(document.activeElement).toBe(retry);
 
   // Later the connection returns and the query refetches by itself. With
   // nothing cached it loads afresh, removing the button the keyboard is on.
-  portal.error = null;
-  portal.isLoading = true;
+  query(portalKey).setState({
+    status: "pending",
+    error: null,
+    fetchStatus: "fetching",
+  });
   view.rerender(<Overview />);
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(heading());
 
-  portal.isLoading = false;
-  portal.data = snapshot;
+  client.setQueryData(portalKey, snapshot);
   view.rerender(<Overview />);
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
   expect(document.activeElement).toBe(heading());

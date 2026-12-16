@@ -15,6 +15,7 @@ import {
 } from "@testing-library/react";
 import {
   afterEach,
+  onTestFinished,
   assert,
   beforeEach,
   describe,
@@ -288,6 +289,35 @@ function HubAmountProbe() {
   const amountCents = contributionsQuery.data?.[0]?.shared.amountCents;
 
   return <p>Hub amount: {amountCents ?? "loading"}</p>;
+}
+
+function watchFocusScroll(offset: number, selector: string) {
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+  function scroll(event: FocusEvent) {
+    const control = event.target;
+
+    if (
+      !(control instanceof HTMLElement) ||
+      !control.matches(selector) ||
+      focus.mock.contexts.at(-1) !== control
+    ) {
+      return;
+    }
+
+    const dialog = control.closest<HTMLElement>(
+      '[data-testid="contribution-operation-shell"]',
+    );
+
+    if (dialog && !focus.mock.lastCall?.[0]?.preventScroll) {
+      dialog.scrollTop = offset;
+    }
+  }
+
+  document.addEventListener("focus", scroll, true);
+  onTestFinished(() => document.removeEventListener("focus", scroll, true));
+
+  return focus;
 }
 
 describe("ContributionOperationShell", () => {
@@ -2127,24 +2157,7 @@ describe("ContributionOperationShell", () => {
       // jsdom has no native focus scrolling. Model the browser's scroll
       // when Base UI focuses a child without preventScroll, which used to
       // leave the summary behind the pinned header before any staff input.
-      const nativeFocus = HTMLElement.prototype.focus;
-
-      const focus = vi
-        .spyOn(HTMLElement.prototype, "focus")
-        .mockImplementation(function simulateFocus(
-          this: HTMLElement,
-          options?: FocusOptions,
-        ) {
-          nativeFocus.call(this, options);
-
-          const dialog = this.closest<HTMLElement>(
-            '[data-testid="contribution-operation-shell"]',
-          );
-
-          if (dialog && !options?.preventScroll) {
-            dialog.scrollTop = 24;
-          }
-        });
+      const focus = watchFocusScroll(24, "*");
 
       const view = render(
         <QueryProvider>
@@ -2818,24 +2831,7 @@ describe("ContributionOperationShell", () => {
           configurable: true,
           value: fetchMock,
         });
-        const nativeFocus = HTMLElement.prototype.focus;
-
-        const focus = vi
-          .spyOn(HTMLElement.prototype, "focus")
-          .mockImplementation(function simulateFocus(
-            this: HTMLElement,
-            options?: FocusOptions,
-          ) {
-            nativeFocus.call(this, options);
-
-            const dialog = this.closest<HTMLElement>(
-              '[data-testid="contribution-operation-shell"]',
-            );
-
-            if (dialog && this.matches("textarea") && !options?.preventScroll) {
-              dialog.scrollTop = 439;
-            }
-          });
+        const focus = watchFocusScroll(439, "textarea");
 
         const view = renderFundShell(donationId);
         const dialog = view.getByTestId("contribution-operation-shell");

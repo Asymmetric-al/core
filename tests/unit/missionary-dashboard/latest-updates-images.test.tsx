@@ -1,21 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-
-vi.mock("next/image", () => ({
-  default: ({
-    src,
-    alt,
-    unoptimized,
-  }: {
-    src: string;
-    alt: string;
-    unoptimized?: boolean;
-  }) => (
-    <img src={src} alt={alt} data-unoptimized={String(Boolean(unoptimized))} />
-  ),
-}));
 
 const { LatestUpdatesCard } =
   await import("../../../packages/missionary/components/home/home-cards");
@@ -58,7 +43,8 @@ test("WP7 2a: shows an update's custody picture at the missionary app's own addr
 
   const image = container.querySelector("img");
   expect(image?.getAttribute("src")).toBe(`/missionary/api/media/${PHOTO}`);
-  expect(image?.getAttribute("data-unoptimized")).toBe("true");
+  expect(image?.hasAttribute("srcset")).toBe(false);
+  expect(image?.hasAttribute("sizes")).toBe(false);
 });
 
 test("WP7 2a: shows the update's opening lines, not an old web address", () => {
