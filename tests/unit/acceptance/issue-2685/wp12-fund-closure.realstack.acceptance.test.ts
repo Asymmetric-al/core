@@ -22,6 +22,7 @@ import {
   attempt,
   blockedBy,
   claimEvent,
+  feeFund,
   inTx,
   outcomeOf,
   paymentIntent,
@@ -37,6 +38,8 @@ import {
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
+
+type GiftPlan = "single" | "split" | "covered";
 
 const providerId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
@@ -99,10 +102,10 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, id],
         );
 
-      function checkout(client: pg.Client, split = false) {
+      function checkout(client: pg.Client, plan: GiftPlan = "single") {
         const lines = [{ fundId: fund, amountCents }];
 
-        if (split) {
+        if (plan === "split") {
           lines.unshift({ fundId: A.fund, amountCents: 1273 });
         }
 
@@ -116,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
             anchorDate: new Date().toISOString().slice(0, 10),
             paymentMethod: "card",
             isAnonymous: false,
-            coverFees: false,
+            coverFees: plan === "covered",
             lines,
             contact: {
               email: uniqueEmail(),
@@ -134,9 +137,10 @@ describe.skipIf(!ADMIN_URL)(
       return { A, B, admin, fund, close, checkout };
     }
 
-    async function subscription(amountCents = 4317, split = false) {
+    async function subscription(amountCents = 4317, plan: GiftPlan = "single") {
       const fx = await setup(amountCents);
-      const gift = outcomeOf(await fx.checkout(db, split));
+      const feeTarget = plan === "covered" ? await feeFund(db, fx.A) : null;
+      const gift = outcomeOf(await fx.checkout(db, plan));
       const op = gift.op_id as string;
       const sub = providerId("sub");
       const customer = providerId("cus");
@@ -297,11 +301,11 @@ describe.skipIf(!ADMIN_URL)(
         ).toMatchObject({ status: "linked" });
       }
 
-      return { ...fx, gift, state, recordStop, renewal };
+      return { ...fx, gift, state, recordStop, renewal, feeTarget };
     }
 
-    async function closedSubscription(split = false) {
-      const fx = await subscription(5000, split);
+    async function closedSubscription(plan: GiftPlan = "single") {
+      const fx = await subscription(5000, plan);
       const start = Math.floor(Date.now() / 1000) - 120;
       await fx.state("active", start - 60);
       expect(await fx.state("canceled", start + 60)).toMatchObject({
@@ -315,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the pinned fund open and guides staff without changing a pending split gift or queuing a stop", () =>
       inTx(db, async () => {
         const { A, B, admin, fund, checkout, close } = await setup();
-        const gift = outcomeOf(await checkout(db, true));
+        const gift = outcomeOf(await checkout(db, "split"));
         expect(await close(db, B.fund)).toMatchObject({ code: "P0002" });
 
         const unrelated = outcomeOf(
@@ -611,9 +615,77 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("keeps the proven fee separate when a payment made before closure is reported late", () =>
+      inTx(db, async () => {
+        const { A, fund, start, renewal, feeTarget } =
+          await closedSubscription("covered");
+
+        const { payment, adopt } = await renewal(start, [4900, 180], {
+          paidAt: start,
+          reportedAt: start + 180,
+        });
+
+        expect(payment.outcome).toBe("reconciliation");
+        expect(await adopt([5080])).toMatchObject({ ok: false, code: "22023" });
+        expect(await adopt([5000, 80])).toMatchObject({
+          ok: false,
+          code: "22023",
+        });
+
+        const first = outcomeOf(await adopt());
+        expect(first.outcome).toBe("adopted");
+        expect(outcomeOf(await adopt())).toMatchObject({
+          outcome: "already_adopted",
+          donation_id: first.donation_id,
+          staged_gift_id: first.staged_gift_id,
+        });
+
+        const lines = await db.query<{
+          source: string;
+          fund_id: string;
+          is_fee_cover: boolean;
+          amount: number;
+        }>(
+          `SELECT 'intake' AS source, fund_id, is_fee_cover, amount::int
+             FROM public.donation_intake_lines WHERE tenant_id=$1 AND donation_id=$2
+           UNION ALL
+           SELECT 'staged', fund_id, is_fee_cover, amount::int
+             FROM public.staged_gift_allocations WHERE tenant_id=$1 AND staged_gift_id=$3
+           ORDER BY source, is_fee_cover`,
+          [A.tenant, first.donation_id, first.staged_gift_id],
+        );
+
+        expect(lines.rows).toEqual([
+          {
+            source: "intake",
+            fund_id: fund,
+            is_fee_cover: false,
+            amount: 4900,
+          },
+          {
+            source: "intake",
+            fund_id: feeTarget,
+            is_fee_cover: true,
+            amount: 180,
+          },
+          {
+            source: "staged",
+            fund_id: fund,
+            is_fee_cover: false,
+            amount: 4900,
+          },
+          {
+            source: "staged",
+            fund_id: feeTarget,
+            is_fee_cover: true,
+            amount: 180,
+          },
+        ]);
+      }));
+
     it("accepts only the bound invoice split when a late payment includes a closed fund", () =>
       inTx(db, async () => {
-        const { start, renewal } = await closedSubscription(true);
+        const { start, renewal } = await closedSubscription("split");
         const { payment, adopt } = await renewal(start, [1273, 4500]);
         expect(payment.outcome).toBe("reconciliation");
         expect(await adopt([773, 5000])).toMatchObject({
