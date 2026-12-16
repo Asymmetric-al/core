@@ -84,7 +84,9 @@ export async function acceptedGivingTargets(
   const answers = await Promise.all(some.map((target) => ask([target])));
 
   return new Set(
-    some.filter((_, index) => answers[index]?.taken).map(targetId),
+    some.flatMap((target, index) =>
+      answers[index]?.taken ? [targetId(target)] : [],
+    ),
   );
 }
 

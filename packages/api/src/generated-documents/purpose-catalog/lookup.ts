@@ -1,13 +1,17 @@
 import { DOCUMENT_PURPOSE_CATALOG } from "./catalog";
 import { canonicalizeDocumentPurposeValue } from "./serialization";
-import { validateDocumentPurposeContractShape } from "./validation";
+import {
+  DocumentPurposeContractError,
+  validateDocumentPurposeContract,
+} from "./validation";
 
 import type {
   DocumentPurposeContract,
   DocumentPurposeId,
-  DocumentPurposeValidationIssue,
   PurposeAvailabilityContext,
 } from "./types";
+
+export { DocumentPurposeContractError } from "./validation";
 
 export class UnknownDocumentPurposeError extends Error {
   readonly purposeId: string;
@@ -18,19 +22,6 @@ export class UnknownDocumentPurposeError extends Error {
     );
     this.name = "UnknownDocumentPurposeError";
     this.purposeId = purposeId;
-  }
-}
-
-export class DocumentPurposeContractError extends Error {
-  readonly issues: readonly DocumentPurposeValidationIssue[];
-
-  constructor(
-    message: string,
-    issues: readonly DocumentPurposeValidationIssue[],
-  ) {
-    super(message);
-    this.name = "DocumentPurposeContractError";
-    this.issues = issues;
   }
 }
 
@@ -82,12 +73,12 @@ export function assertDocumentPurposeContract(
 ): void {
   const purposeId = `${contract.purpose_key}@${contract.purpose_version}`;
 
-  const shapeIssues = validateDocumentPurposeContractShape(purposeId, contract);
+  const contractIssues = validateDocumentPurposeContract(purposeId, contract);
 
-  if (shapeIssues.length > 0) {
+  if (contractIssues.length > 0) {
     throw new DocumentPurposeContractError(
       `Document purpose contract ${purposeId} is invalid.`,
-      shapeIssues,
+      contractIssues,
     );
   }
 

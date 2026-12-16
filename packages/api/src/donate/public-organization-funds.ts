@@ -27,6 +27,26 @@ export type PublicOrganizationFundsRpc = (
   error: { code?: string; message: string } | null;
 }>;
 
+function exceedsCodePointLength(value: string, maxLength: number): boolean {
+  let count = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const codePoint = value.codePointAt(index);
+
+    if (codePoint !== undefined && codePoint > 0xff_ff) {
+      index += 1;
+    }
+
+    count += 1;
+
+    if (count > maxLength) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function safeText(
   value: string | null | undefined,
   maxLength: number,
@@ -35,7 +55,7 @@ function safeText(
     return null;
   }
 
-  if ([...value].length > maxLength) {
+  if (exceedsCodePointLength(value, maxLength)) {
     return null;
   }
 

@@ -6,11 +6,12 @@ import {
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { receiptFileMayBeReleased } from "./publication";
+import { receiptFileMayBeReleased, receiptJsonSchema } from "./publication";
 import { resolveDonorPortalContext } from "../donor-portal/service";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
-import { asString, isRecord } from "../shared/json-coerce";
+import { asString } from "../shared/json-coerce";
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -27,34 +28,49 @@ type DonorReceiptFileRouteContext = {
   params: Promise<{ postedGiftId: string }>;
 };
 
+const postedGiftIdSchema = z.string().regex(UUID_PATTERN);
+
+const positiveNumberSchema = z
+  .union([z.number(), z.string().transform(Number)])
+  .refine((value) => Number.isFinite(value) && value > 0);
+
+const donorReceiptFactsSchema = z.object({
+  id: z.string().refine((value) => value.trim().length > 0),
+  facts_version: positiveNumberSchema,
+  receipt_number: positiveNumberSchema,
+  donor_id: z.string().nullish(),
+  lines_snapshot: receiptJsonSchema.optional(),
+});
+
+const donorReceiptFileRowSchema = z.object({
+  status: z.string().nullish(),
+  storage_key: z.string().nullish(),
+  sha256: z.string().nullish(),
+  byte_size: positiveNumberSchema.nullish().catch(null),
+  receipt_file_reissue_pending: z.boolean().nullish(),
+});
+
 function notFound() {
   return new ApiHttpError(404, NOT_FOUND);
 }
 
-function assertRead(error: unknown, message: string) {
+function assertRead(error: { message?: string } | null, message: string) {
   if (error) {
     throw new Error(message);
   }
-}
-
-function positiveNumber(value: unknown): number | null {
-  const number = typeof value === "string" ? Number(value) : value;
-
-  return typeof number === "number" && Number.isFinite(number) && number > 0
-    ? number
-    : null;
 }
 
 async function postedGiftIdOf(
   context: DonorReceiptFileRouteContext,
 ): Promise<string> {
   const { postedGiftId } = await context.params;
+  const parsed = postedGiftIdSchema.safeParse(postedGiftId);
 
-  if (typeof postedGiftId !== "string" || !UUID_PATTERN.test(postedGiftId)) {
+  if (!parsed.success) {
     throw notFound();
   }
 
-  return postedGiftId;
+  return parsed.data;
 }
 
 async function ownDonorRecord(
@@ -100,14 +116,16 @@ async function downloadOwnReceiptFile(
     .maybeSingle();
 
   assertRead(facts.error, "Failed to load the receipt facts.");
-  const current = isRecord(facts.data) ? facts.data : null;
-  const factsId = current ? asString(current.id) : null;
-  const factsVersion = current ? positiveNumber(current.facts_version) : null;
-  const receiptNumber = current ? positiveNumber(current.receipt_number) : null;
+  const parsedFacts = donorReceiptFactsSchema.safeParse(facts.data);
 
-  if (!current || !factsId || factsVersion === null || receiptNumber === null) {
+  if (!parsedFacts.success) {
     throw notFound();
   }
+
+  const current = parsedFacts.data;
+  const factsId = current.id;
+  const factsVersion = current.facts_version;
+  const receiptNumber = current.receipt_number;
 
   if (asString(current.donor_id) !== donor.id) {
     throw notFound();
@@ -125,7 +143,8 @@ async function downloadOwnReceiptFile(
     .maybeSingle();
 
   assertRead(file.error, "Failed to load the receipt file.");
-  const row = isRecord(file.data) ? file.data : null;
+  const parsedFile = donorReceiptFileRowSchema.safeParse(file.data);
+  const row = parsedFile.success ? parsedFile.data : null;
 
   if (row?.receipt_file_reissue_pending === true) {
     throw new ApiHttpError(
@@ -138,9 +157,9 @@ async function downloadOwnReceiptFile(
 
   const storageKey = row ? asString(row.storage_key) : null;
   const sha256 = row ? asString(row.sha256) : null;
-  const byteSize = row ? positiveNumber(row.byte_size) : null;
+  const byteSize = row?.byte_size ?? null;
 
-  if (row?.status !== "ready" || !storageKey || !sha256 || !byteSize) {
+  if (row?.status !== "ready" || !storageKey || !sha256 || byteSize === null) {
     throw new ApiHttpError(409, NOT_READY, undefined, NOT_READY_CODE);
   }
 
@@ -149,7 +168,7 @@ async function downloadOwnReceiptFile(
       supabaseAdmin,
       tenantId,
       storageKey,
-      current?.lines_snapshot,
+      current.lines_snapshot,
     ))
   ) {
     throw new ApiHttpError(

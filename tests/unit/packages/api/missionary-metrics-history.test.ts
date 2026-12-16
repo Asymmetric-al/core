@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = Record<string, unknown>;
 
@@ -149,6 +150,35 @@ function gifts(count: number, missionaryId = "m-1"): Row[] {
 }
 
 describe("missionary metrics gift history", () => {
+  it.each([
+    { message: 42 },
+    { message: "unavailable", code: 123 },
+    { status: "403" },
+    { response: { status: "403" } },
+  ])(
+    "rejects malformed error fields from the posted reader %j",
+    async (failure) => {
+      const rpc = vi
+        .fn()
+        .mockReturnValueOnce(
+          strictTableClient({ donations: [] }).from("donations"),
+        )
+        .mockReturnValueOnce({ range: vi.fn().mockRejectedValueOnce(failure) });
+
+      const result = await readMissionaryGiftHistory(
+        { from: vi.fn(), rpc },
+        "m-1",
+        "2025-01-01T00:00:00.000Z",
+        { useMissionaryReader: true },
+      );
+
+      expect(result).toEqual({
+        data: null,
+        error: { message: "Failed to load posted missionary gifts" },
+      });
+    },
+  );
+
   it("reads every gift past the server's 1,000-row cap", async () => {
     const { reader } = donationsTable([...gifts(2500), ...gifts(5, "m-2")]);
 

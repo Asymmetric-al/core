@@ -148,7 +148,14 @@ function orderByUniqueOldestCreatedAt(
 
   comparable.sort((a, b) => a.time - b.time);
 
-  if (comparable.length > 1 && comparable[0]!.time === comparable[1]!.time) {
+  const firstComparable = comparable.at(0);
+  const secondComparable = comparable.at(1);
+
+  if (
+    firstComparable &&
+    secondComparable &&
+    firstComparable.time === secondComparable.time
+  ) {
     return null;
   }
 
@@ -222,19 +229,22 @@ export function resolveDonorMatch(input: {
     );
 
     if (emailMatches.length > 0) {
-      if (emailMatches.length === 1) {
+      const onlyMatch = emailMatches.at(0);
+
+      if (emailMatches.length === 1 && onlyMatch) {
         return {
           decision: "attach",
           confidence: "exact",
           signals: ["normalized_email_exact"],
-          canonicalDonorId: emailMatches[0]!.donorId,
+          canonicalDonorId: onlyMatch.donorId,
           mergeCandidateDonorIds: [],
         };
       }
 
       const orderedEmailMatches = orderByUniqueOldestCreatedAt(emailMatches);
+      const canonical = orderedEmailMatches?.at(0);
 
-      if (!orderedEmailMatches) {
+      if (!orderedEmailMatches || !canonical) {
         return {
           decision: "create_merge_candidate",
           confidence: "possible",
@@ -244,7 +254,6 @@ export function resolveDonorMatch(input: {
         };
       }
 
-      const canonical = orderedEmailMatches[0]!;
       const rest = orderedEmailMatches.slice(1);
 
       return {
@@ -280,7 +289,7 @@ export function resolveDonorMatch(input: {
   );
 
   const confidence: DonorMatchConfidence = anyPossible ? "possible" : "low";
-  const unionSignals = Array.from(new Set(scored.flatMap((s) => s.signals)));
+  const unionSignals = [...new Set(scored.flatMap((s) => s.signals))];
 
   return {
     // NEVER auto-merge on possible/low — always a reviewable candidate (§2.2/§2.4).

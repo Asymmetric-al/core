@@ -4,16 +4,18 @@ import { isRecord } from "../../shared/json-coerce";
 import type {
   ContributionBatchAffectedRecord,
   ContributionBatchExecutionMode,
+  ContributionBatchPayload,
   ContributionBatchRecord,
   ContributionBatchSkippedRecord,
 } from "./types";
 import type { ContributionActionType } from "../contribution-operations/types";
+import type { Json } from "@asym/database/types";
 
 const IMMEDIATE_BATCH_LIMIT = 10;
 
-type JsonRecord = Record<string, unknown>;
-
-export function asPayload(value: unknown): JsonRecord {
+export function asPayload(
+  value: Json | ContributionBatchPayload | undefined,
+): ContributionBatchPayload {
   return isRecord(value) ? value : {};
 }
 

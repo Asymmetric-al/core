@@ -1,5 +1,7 @@
-import type { WorkflowDispatchRequestRow } from "./ledger";
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
+
+import { workflowDispatchRequestRowSchema } from "./ledger";
 
 type SummariesClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -40,19 +42,27 @@ export interface WorkflowRunSummary {
 const SUMMARY_LEDGER_COLUMNS =
   "id, product_area, workflow_name, subject_type, subject_id, status, dispatch_attempts, last_error_code, created_at, dispatched_at";
 
-type SummaryLedgerRow = Pick<
-  WorkflowDispatchRequestRow,
-  | "id"
-  | "product_area"
-  | "workflow_name"
-  | "subject_type"
-  | "subject_id"
-  | "status"
-  | "dispatch_attempts"
-  | "last_error_code"
-  | "created_at"
-  | "dispatched_at"
->;
+const summaryFields = workflowDispatchRequestRowSchema.pick({
+  id: true,
+  product_area: true,
+  workflow_name: true,
+  subject_type: true,
+  subject_id: true,
+  status: true,
+  dispatch_attempts: true,
+  last_error_code: true,
+  created_at: true,
+  dispatched_at: true,
+});
+
+const postgresDate = z.date().transform((date) => date.toISOString());
+
+const summaryLedgerRowSchema = summaryFields.extend({
+  created_at: summaryFields.shape.created_at.or(postgresDate),
+  dispatched_at: summaryFields.shape.dispatched_at.or(postgresDate),
+});
+
+type SummaryLedgerRow = z.infer<typeof summaryLedgerRowSchema>;
 
 function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
   if (row.status === "dead_letter") {
@@ -94,16 +104,16 @@ async function loadDonationSagaOutcomes(
   }
 
   for (const row of data ?? []) {
-    const status = String(row.status);
+    const status = row.status;
 
     if (status === "completed") {
-      outcomes.set(String(row.id), "completed");
+      outcomes.set(row.id, "completed");
     } else if (status === "dead_letter") {
-      outcomes.set(String(row.id), "dead_letter");
+      outcomes.set(row.id, "dead_letter");
     } else if (status === "failed") {
-      outcomes.set(String(row.id), "retrying");
+      outcomes.set(row.id, "retrying");
     } else {
-      outcomes.set(String(row.id), "processing");
+      outcomes.set(row.id, "processing");
     }
   }
 
@@ -132,16 +142,16 @@ async function loadStripeEventOutcomes(
   }
 
   for (const row of data ?? []) {
-    const status = String(row.processing_status);
+    const status = row.processing_status;
 
     if (status === "processed" || status === "ignored") {
-      outcomes.set(String(row.id), "completed");
+      outcomes.set(row.id, "completed");
     } else if (status === "dead_letter") {
-      outcomes.set(String(row.id), "dead_letter");
+      outcomes.set(row.id, "dead_letter");
     } else if (status === "failed") {
-      outcomes.set(String(row.id), "retrying");
+      outcomes.set(row.id, "retrying");
     } else {
-      outcomes.set(String(row.id), "processing");
+      outcomes.set(row.id, "processing");
     }
   }
 
@@ -184,20 +194,20 @@ async function loadInboundEmailOutcomes(
   }
 
   const reviewHeld = new Set(
-    (reviewResult.data ?? []).map((review) => String(review.inbound_email_id)),
+    (reviewResult.data ?? []).map((review) => review.inbound_email_id),
   );
 
   for (const row of emailResult.data ?? []) {
     if (row.support_message_id) {
-      outcomes.set(String(row.id), "completed");
-    } else if (reviewHeld.has(String(row.id))) {
+      outcomes.set(row.id, "completed");
+    } else if (reviewHeld.has(row.id)) {
       // Held for tenant routing review: the one state in the pipeline that
       // needs a person must never look like routine progress.
-      outcomes.set(String(row.id), "action_required");
-    } else if (String(row.body_retrieval_status) === "failed") {
-      outcomes.set(String(row.id), "failed");
+      outcomes.set(row.id, "action_required");
+    } else if (row.body_retrieval_status === "failed") {
+      outcomes.set(row.id, "failed");
     } else {
-      outcomes.set(String(row.id), "processing");
+      outcomes.set(row.id, "processing");
     }
   }
 
@@ -233,7 +243,7 @@ export async function summarizeWorkflowRuns(
     throw new Error(`workflow_summaries_failed: ${error.message}`);
   }
 
-  const rows = (data ?? []) as unknown as SummaryLedgerRow[];
+  const rows = z.array(summaryLedgerRowSchema).parse(data ?? []);
 
   const subjectIdsByType = new Map<string, string[]>();
 
@@ -269,14 +279,29 @@ export async function summarizeWorkflowRuns(
     let state = dispatchStateFor(row);
 
     if (row.status === "dispatched") {
-      const outcome =
-        row.subject_type === "donation_saga_outbox"
-          ? sagaOutcomes.get(row.subject_id)
-          : row.subject_type === "stripe_raw_event"
-            ? stripeOutcomes.get(row.subject_id)
-            : row.subject_type === "email_inbound_message"
-              ? inboundOutcomes.get(row.subject_id)
-              : undefined;
+      let outcome: WorkflowSummaryState | undefined;
+
+      switch (row.subject_type) {
+        case "donation_saga_outbox": {
+          outcome = sagaOutcomes.get(row.subject_id);
+          break;
+        }
+
+        case "stripe_raw_event": {
+          outcome = stripeOutcomes.get(row.subject_id);
+          break;
+        }
+
+        case "email_inbound_message": {
+          outcome = inboundOutcomes.get(row.subject_id);
+          break;
+        }
+
+        default: {
+          outcome = undefined;
+          break;
+        }
+      }
 
       if (outcome) {
         state = outcome;

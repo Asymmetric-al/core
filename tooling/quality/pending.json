@@ -411,11 +411,6 @@
     "count": 2
   },
   {
-    "rule": "eslint/preserve-caught-error",
-    "task": "RS-javascript",
-    "count": 20
-  },
-  {
     "rule": "eslint/radix",
     "task": "RS-javascript",
     "count": 12
@@ -585,12 +580,6 @@
   },
   {
     "rule": "typescript/no-base-to-string",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 9
-  },
-  {
-    "rule": "typescript/no-base-to-string",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 176
@@ -599,12 +588,6 @@
     "rule": "typescript/no-confusing-void-expression",
     "task": "RS-typescript",
     "count": 20
-  },
-  {
-    "rule": "typescript/no-deprecated",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 167
   },
   {
     "rule": "typescript/no-deprecated",
@@ -713,21 +696,9 @@
   },
   {
     "rule": "typescript/no-unsafe-argument",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 313
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 138
   },
   {
     "rule": "typescript/no-unsafe-assignment",
@@ -743,12 +714,6 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 25
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2319
@@ -758,12 +723,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 10
   },
   {
     "rule": "typescript/no-unsafe-return",
@@ -994,12 +953,6 @@
     "rule": "unicorn/no-useless-switch-case",
     "task": "RS-unicorn",
     "count": 9
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 19
   },
   {
     "rule": "unicorn/no-useless-undefined",

@@ -73,11 +73,13 @@ export function jobSyncOrigin(env: SyncEnv): string | null {
   const production = isProductionDeployment(env);
   const configured = env.INNGEST_SERVE_ORIGIN?.trim();
 
-  const origin = configured
-    ? admittedOrigin(configured)
-    : production
-      ? PRODUCTION_ADMIN_ORIGIN
-      : null;
+  let origin: string | null = null;
+
+  if (configured) {
+    origin = admittedOrigin(configured);
+  } else if (production) {
+    origin = PRODUCTION_ADMIN_ORIGIN;
+  }
 
   if (!origin) {
     return null;

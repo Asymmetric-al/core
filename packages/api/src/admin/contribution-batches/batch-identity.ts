@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
+import { batchPayloadSchema } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 
-import type { ContributionBatchStatus } from "./types";
+import type { Json } from "@asym/database/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const batchIdSchema = z.guid();
@@ -30,33 +31,16 @@ export function isUniqueViolation(
   return error?.code === "23505";
 }
 
-function recordIdsOf(snapshot: unknown): string[] | null {
-  if (!snapshot || typeof snapshot !== "object") {
-    return null;
-  }
+const storedIdsSchema = z.object({
+  records: z.array(z.object({ id: z.string() })),
+});
 
-  const records = (snapshot as { records?: unknown }).records;
+function recordIdsOf(snapshot: Json) {
+  const result = storedIdsSchema.safeParse(snapshot);
 
-  if (!Array.isArray(records)) {
-    return null;
-  }
-
-  const ids: string[] = [];
-
-  for (const record of records) {
-    const id =
-      record && typeof record === "object"
-        ? (record as { id?: unknown }).id
-        : undefined;
-
-    if (typeof id !== "string") {
-      return null;
-    }
-
-    ids.push(id.toLowerCase());
-  }
-
-  return ids;
+  return result.success
+    ? result.data.records.map((record) => record.id.toLowerCase())
+    : null;
 }
 
 function sameIds(left: string[], right: string[]) {
@@ -66,18 +50,20 @@ function sameIds(left: string[], right: string[]) {
   );
 }
 
-function batchItemInputs(snapshot: unknown) {
-  const rows = z
-    .object({
-      records: z.array(
-        z.object({
-          id: z.string(),
-          stagedGiftId: z.string().nullish(),
-          payload: z.record(z.string(), z.unknown()).optional(),
-        }),
-      ),
-    })
-    .safeParse(snapshot);
+const batchSelectionSchema = z.object({
+  records: z.array(
+    z.object({
+      id: z.string(),
+      stagedGiftId: z.string().nullish(),
+      payload: batchPayloadSchema.optional(),
+    }),
+  ),
+});
+
+type BatchSelection = z.input<typeof batchSelectionSchema>;
+
+function batchItemInputs(snapshot: Json | BatchSelection) {
+  const rows = batchSelectionSchema.safeParse(snapshot);
 
   return rows.success
     ? rows.data.records.map((row) => [
@@ -100,14 +86,10 @@ export async function replayContributionBatch(input: {
   actorProfileId: string | null;
   actionType: string;
   recordIds: string[];
-  records?: {
-    id: string;
-    stagedGiftId?: string | null;
-    payload?: Record<string, unknown>;
-  }[];
+  records?: BatchSelection["records"];
   reason?: string | null;
 }) {
-  const { data, error } = await input.supabaseAdmin
+  const { data: row, error } = await input.supabaseAdmin
     .from("contribution_operation_batches")
     .select(
       "id, operation, status, execution_mode, created_by_profile_id, reason, selection_snapshot, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count",
@@ -120,11 +102,9 @@ export async function replayContributionBatch(input: {
     throw new Error(error.message);
   }
 
-  if (!data) {
+  if (!row) {
     return null;
   }
-
-  const row = data as Record<string, unknown>;
 
   const storedIds = recordIdsOf(row.selection_snapshot);
 
@@ -146,7 +126,7 @@ export async function replayContributionBatch(input: {
     );
   }
 
-  const status = String(row.status) as ContributionBatchStatus;
+  const { id, status } = row;
 
   const executionMode =
     row.execution_mode === "background" ? "background" : "immediate";
@@ -159,14 +139,12 @@ export async function replayContributionBatch(input: {
   }
 
   const summary = {
-    processed: Number(row.processed_count ?? 0),
-    succeeded: Number(row.succeeded_count ?? 0),
-    skipped: Number(row.skipped_count ?? 0),
-    failed: Number(row.failed_count ?? 0),
-    followUpTasksCreated: Number(row.follow_up_task_count ?? 0),
+    processed: row.processed_count ?? 0,
+    succeeded: row.succeeded_count ?? 0,
+    skipped: row.skipped_count ?? 0,
+    failed: row.failed_count ?? 0,
+    followUpTasksCreated: row.follow_up_task_count ?? 0,
   };
-
-  const id = String(row.id);
 
   return {
     batch:
