@@ -2,7 +2,7 @@
 
 import "./ui-sdk-strict";
 
-import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import type { ReactNode, RefObject } from "react";

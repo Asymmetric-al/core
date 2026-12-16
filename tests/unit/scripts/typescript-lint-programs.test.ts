@@ -56,7 +56,13 @@ const controls: readonly Control[] = [
   {
     program: "tests/tsconfig.json",
     directory: "tests/unit/packages/api",
-    source: `${workspaceImport}${testRuntime}`,
+    source: `import { parseCookieHeader } from "@supabase/ssr";
+import { isInitialized } from "@sentry/nextjs";
+
+${workspaceImport}
+export const cookies = parseCookieHeader("language=en");
+export const tracking: boolean = isInitialized();
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/admin/tsconfig.json",
@@ -90,6 +96,9 @@ ${testRuntime}`,
     program: "tests/unit/packages/ui/tsconfig.json",
     directory: "tests/unit/packages/ui",
     source: `import { cn } from "@/lib/utils";
+import { setPlatform } from "@ui-sdk/core/testing";
+
+setPlatform("other");
 
 export const className: string = cn("a", "b");
 ${testRuntime}`,

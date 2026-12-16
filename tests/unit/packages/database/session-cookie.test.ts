@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -9,9 +10,18 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { createServerClient } from "@supabase/ssr";
-import { execFileSync } from "node:child_process";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { requestCarriesSupabaseSession } from "../../../../packages/api/src/shared/request-session-client";
 import {
   SESSION_CACHE_CONTROL,
@@ -36,16 +46,20 @@ const h = vi.hoisted(() => ({
   sets: [] as {
     name: string;
     value: string;
-    options?: Record<string, unknown>;
+    options?: SessionCookieWrite["options"];
   }[],
   host: "admin.ministry.org",
-  proto: "https" as string | null,
+  proto: "https",
 }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string, options?: Record<string, unknown>) => {
+    set: (
+      name: string,
+      value: string,
+      options?: SessionCookieWrite["options"],
+    ) => {
       h.sets.push({ name, value, options });
 
       if (value) {
@@ -58,17 +72,19 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({
       host: h.host,
-      ...(h.proto ? { "x-forwarded-proto": h.proto } : {}),
+      "x-forwarded-proto": h.proto,
     }),
 }));
 
-const ROOT = path.resolve(__dirname, "../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
 const REF = "abcdefghijklmnopqrst";
 
-const ENV_REF = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(
-  ".",
-)[0];
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+assert.isDefined(projectUrl);
+
+const ENV_REF = new URL(projectUrl).hostname.split(".")[0];
 
 const USER_ID = "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const EMAIL = "owner@example.test";
@@ -117,7 +133,7 @@ function providerFetch(): typeof fetch {
     }
 
     return new Response("{}", { status: 404 });
-  }) as unknown as typeof fetch;
+  });
 }
 
 function policyFor(origin: string, env: Record<string, string> = {}) {
@@ -301,23 +317,22 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
       },
     });
 
-    await session.options.cookies.setAll(
-      [
-        {
-          name: `${policy.name}.0`,
-          value: "base64-e30",
-          options: {
-            domain: "ministry.org",
-            path: "/donor",
-            sameSite: "none",
-            httpOnly: false,
-            secure: false,
-            maxAge: 5,
-          },
+    const write = [
+      {
+        name: `${policy.name}.0`,
+        value: "base64-e30",
+        options: {
+          domain: "ministry.org",
+          path: "/donor",
+          sameSite: "none",
+          httpOnly: false,
+          secure: false,
+          maxAge: 5,
         },
-      ],
-      {},
-    );
+      },
+    ];
+
+    await session.options.cookies.setAll(write, {});
     expect(seen[0]).toEqual({
       name: `${policy.name}.0`,
       value: "base64-e30",
@@ -485,7 +500,8 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
       secure: true,
       maxAge: FOUR_HUNDRED_DAYS,
     });
-    const value = signal!.value;
+    assert.isDefined(signal);
+    const value = signal.value;
     expect(value).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(value).not.toBe(
       createHash("sha256")
@@ -627,6 +643,28 @@ describe("AL-2671 N6 PR 1, invariant 1: the request's own server client", () => 
   });
 });
 
+function browserClientMakers(root: string): string[] {
+  const relativeFiles = ["apps", "packages"]
+    .flatMap((directory) =>
+      existsSync(path.join(root, directory))
+        ? z
+            .array(z.string())
+            .parse(collectTypeScriptFiles(path.join(root, directory), root))
+        : [],
+    )
+    .map((file) => path.relative(root, file).split(path.sep).join("/"));
+
+  return relativeFiles
+    .filter(
+      (file) =>
+        collectBrowserClientViolationsFromSource(
+          file,
+          readFileSync(path.join(root, file), "utf-8"),
+        ).length > 0,
+    )
+    .sort();
+}
+
 describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the module", () => {
   const sources = execFileSync(
     "git",
@@ -674,24 +712,6 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     expect(browserClientMakers(ROOT)).toEqual([]);
   });
 });
-
-function browserClientMakers(root: string): string[] {
-  return ["apps", "packages"]
-    .flatMap((directory) =>
-      existsSync(path.join(root, directory))
-        ? collectTypeScriptFiles(path.join(root, directory), root)
-        : [],
-    )
-    .map((file) => path.relative(root, file).split(path.sep).join("/"))
-    .filter(
-      (file) =>
-        collectBrowserClientViolationsFromSource(
-          file,
-          readFileSync(path.join(root, file), "utf-8"),
-        ).length > 0,
-    )
-    .sort();
-}
 
 describe("the browser client pin reads every file the data-boundary gate reads (AL-2671 N6 part 3a, fix round)", () => {
   const MAKER = 'export const client = createBrowserClient("url", "key");\n';

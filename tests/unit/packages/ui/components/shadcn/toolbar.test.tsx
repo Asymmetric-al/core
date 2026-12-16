@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { checkPattern } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import { checkPattern } from "@ui-sdk/core/testing";
 import { createPortal } from "react-dom";
 import { assert, afterEach, describe, expect, it } from "vitest";
 

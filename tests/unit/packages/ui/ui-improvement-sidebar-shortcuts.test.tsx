@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import { setPlatform } from "@ui-sdk/core/testing";
 import {
   cleanup,
   fireEvent,

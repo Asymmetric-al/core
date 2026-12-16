@@ -16,6 +16,8 @@
     "allowImportingTsExtensions": true,
     "incremental": false,
     "paths": {
+      "@sentry/nextjs": ["../packages/lib/node_modules/@sentry/nextjs"],
+      "@supabase/ssr": ["../packages/auth/node_modules/@supabase/ssr"],
       "@tanstack/react-query": [
         "../packages/database/node_modules/@tanstack/react-query/build/modern/index.d.ts"
       ]

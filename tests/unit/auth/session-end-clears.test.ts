@@ -16,25 +16,6 @@ import {
   admitOperatorArea,
 } from "../../../packages/auth/operator-area";
 
-const state = vi.hoisted(() => ({ mockClient: false }));
-
-vi.mock("@supabase/ssr", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@supabase/ssr")>();
-
-  return {
-    ...real,
-    createServerClient: (...args: Parameters<typeof real.createServerClient>) =>
-      state.mockClient
-        ? ({
-            auth: {
-              getUser: async () => ({ data: { user: null }, error: null }),
-            },
-            rpc: async () => ({ data: null, error: null }),
-          } as unknown as ReturnType<typeof real.createServerClient>)
-        : real.createServerClient(...args),
-  };
-});
-
 const REF = "example";
 const LEGACY = `sb-${REF}-auth-token`;
 const SIGNAL = "__Host-asym-session";
@@ -57,7 +38,6 @@ function cleared(response: Response): Map<string, string> {
 }
 
 beforeEach(() => {
-  state.mockClient = false;
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", `https://${REF}.supabase.co`);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("E2E_AUTH_BYPASS", "false");
@@ -95,7 +75,6 @@ describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session
   });
 
   it("addendum 1, A8(a): the operations sign-in page, with the switch on, clears a pre-release session cookie and an orphaned signal", async () => {
-    state.mockClient = true;
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
 
     const response = await admitOperationsSignIn(
@@ -117,8 +96,6 @@ describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session
   ])(
     "%s clears a pre-release session cookie and an orphaned signal with the module's cache header",
     async (_label, path, status) => {
-      state.mockClient = true;
-
       const response = await admitOperatorArea(
         new NextRequest(`https://ops.example.test${path}`, {
           headers: { host: "ops.example.test", cookie: RELEASE_DAY },
