@@ -1,5 +1,6 @@
 import { requireCapability } from "@asym/auth/context";
 import { toJsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -42,10 +43,7 @@ const decision = z.strictObject({
   ...confirmation,
 });
 
-function result(
-  data: unknown,
-  error: { code: string; message: string } | null,
-) {
+function result(data: Json, error: { code: string; message: string } | null) {
   if (error) {
     const staffRefusal = databaseStaffRefusal(error);
 
@@ -129,16 +127,15 @@ export const postedChangesPOST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       const body = change.parse(await ensureJsonBody(request));
-      requireCapability(
-        auth,
-        body.execute
-          ? body.action === "refund"
-            ? "contributions.run_refunds"
-            : "contributions.apply_corrections"
-          : "contributions.request_corrections",
-      );
 
       if (body.execute) {
+        requireCapability(
+          auth,
+          body.action === "refund"
+            ? "contributions.run_refunds"
+            : "contributions.apply_corrections",
+        );
+
         const { data, error } = await sessionClient.rpc(
           "apply_posted_gift_item",
           {
@@ -154,6 +151,8 @@ export const postedChangesPOST = withOperation(
 
         return result(data, error);
       }
+
+      requireCapability(auth, "contributions.request_corrections");
 
       const { data, error } = await sessionClient.rpc(
         "request_contribution_change",

@@ -5,6 +5,7 @@ import type {
   ContributionActionAvailability,
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
+import type { ContributionProviderData } from "./answers";
 import { buildContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionCrmPostState,
@@ -211,7 +212,7 @@ export interface ContributionDetail {
       paymentIntentId: string | null;
       chargeId: string | null;
       refundIds: string[];
-      replayContext: Record<string, unknown> | null;
+      replayContext: ContributionProviderData | null;
       providerAccountRef?: string | null;
       livemode?: boolean | null;
     };

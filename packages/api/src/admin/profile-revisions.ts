@@ -67,8 +67,13 @@ export const GET = withOperation(
     const workersResult = await readWorkerRows(rpcClient(sessionClient), null);
 
     if (!workersResult.ok) {
-      throw (
-        workersResult.error ?? new Error("Could not load worker identities.")
+      if (workersResult.error instanceof Error) {
+        throw workersResult.error;
+      }
+
+      throw new Error(
+        "Could not load worker identities.",
+        workersResult.error ? { cause: workersResult.error } : undefined,
       );
     }
 

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
 import { encodeContributionCursor } from "./query";
@@ -57,8 +59,8 @@ type DonationRow = {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
 };
 
 type DonorRow = {
@@ -113,7 +115,7 @@ export function expandContributionStatusFilters(
     return [status];
   });
 
-  return Array.from(new Set(expanded));
+  return [...new Set(expanded)];
 }
 
 type DonationColumn = SupabaseColumn<Tables<"donations">>;
@@ -139,7 +141,7 @@ function searchPattern(search: string) {
 }
 
 function normalizeSearchIds(ids: Iterable<string>) {
-  return Array.from(new Set(ids)).filter(Boolean);
+  return [...new Set(ids)].filter(Boolean);
 }
 
 async function resolveMatchingDonorIds(
@@ -177,7 +179,7 @@ async function resolveMatchingDonorIds(
     donorIds.add(id);
   }
 
-  return Array.from(donorIds);
+  return [...donorIds];
 }
 
 function createBaseContributionQuery(
@@ -201,52 +203,56 @@ function applyBaseFilters(
   directSearchableDonorIds: string[],
 ): ContributionQuery {
   const { filters, search } = params;
+  let filteredQuery = query;
 
   if (filters.statuses.length > 0) {
-    query = query.in(
+    filteredQuery = filteredQuery.in(
       "status",
       expandContributionStatusFilters(filters.statuses),
     );
   }
 
   if (filters.contributionTypes.length > 0) {
-    query = query.in("donation_type", filters.contributionTypes);
+    filteredQuery = filteredQuery.in(
+      "donation_type",
+      filters.contributionTypes,
+    );
   }
 
   if (filters.paymentMethods.length > 0) {
-    query = query.in("payment_method", filters.paymentMethods);
+    filteredQuery = filteredQuery.in("payment_method", filters.paymentMethods);
   }
 
   if (filters.sources.length > 0) {
-    query = query.in("source", filters.sources);
+    filteredQuery = filteredQuery.in("source", filters.sources);
   }
 
   if (filters.fundIds.length > 0) {
-    query = query.in("fund_id", filters.fundIds);
+    filteredQuery = filteredQuery.in("fund_id", filters.fundIds);
   }
 
   if (filters.missionaryIds.length > 0) {
-    query = query.in("missionary_id", filters.missionaryIds);
+    filteredQuery = filteredQuery.in("missionary_id", filters.missionaryIds);
   }
 
   if (filters.dateFrom) {
-    query = query.gte("gift_date", filters.dateFrom);
+    filteredQuery = filteredQuery.gte("gift_date", filters.dateFrom);
   }
 
   if (filters.dateTo) {
-    query = query.lte("gift_date", filters.dateTo);
+    filteredQuery = filteredQuery.lte("gift_date", filters.dateTo);
   }
 
-  if (filters.amountMin != null) {
-    query = query.gte("amount", filters.amountMin);
+  if (filters.amountMin !== null) {
+    filteredQuery = filteredQuery.gte("amount", filters.amountMin);
   }
 
-  if (filters.amountMax != null) {
-    query = query.lte("amount", filters.amountMax);
+  if (filters.amountMax !== null) {
+    filteredQuery = filteredQuery.lte("amount", filters.amountMax);
   }
 
   if (filters.anonymousOnly) {
-    query = query.is("donor_id", null);
+    filteredQuery = filteredQuery.is("donor_id", null);
   }
 
   if (filters.receiptStatuses.length > 0) {
@@ -254,17 +260,17 @@ function applyBaseFilters(
       filters.receiptStatuses.includes("failed") &&
       !filters.receiptStatuses.includes("pending")
     ) {
-      query = query.eq("status", "failed");
+      filteredQuery = filteredQuery.eq("status", "failed");
     } else if (
       filters.receiptStatuses.includes("pending") &&
       !filters.receiptStatuses.includes("failed")
     ) {
-      query = query.neq("status", "failed");
+      filteredQuery = filteredQuery.neq("status", "failed");
     } else if (
       !filters.receiptStatuses.includes("pending") &&
       !filters.receiptStatuses.includes("failed")
     ) {
-      query = query.eq("id", "__no_receipt_match__");
+      filteredQuery = filteredQuery.eq("id", "__no_receipt_match__");
     }
   }
 
@@ -276,16 +282,15 @@ function applyBaseFilters(
       `stripe_charge_id.ilike.${pattern}`,
     ];
 
-    if (directSearchableDonorIds.length > 0) {
-      query = query.or(
-        `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`,
-      );
-    } else {
-      query = query.or(searchConditions.join(","));
-    }
+    const searchClause =
+      directSearchableDonorIds.length > 0
+        ? `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`
+        : searchConditions.join(",");
+
+    filteredQuery = filteredQuery.or(searchClause);
   }
 
-  return query;
+  return filteredQuery;
 }
 
 function applyCursor(
@@ -306,10 +311,11 @@ function applyCursor(
     return query.or(`and(${column}.is.null,${afterId})`);
   }
 
-  const literal =
-    typeof cursor.value === "number"
-      ? String(cursor.value)
-      : postgrestQuoted(cursor.value);
+  const parsedString = z.string().safeParse(cursor.value);
+
+  const literal = parsedString.success
+    ? postgrestQuoted(parsedString.data)
+    : String(cursor.value);
 
   const laterNulls = NULLABLE_SORT_FIELDS.has(sort.field)
     ? `,${column}.is.null`
@@ -342,7 +348,10 @@ function getCursorValue(row: DonationRow, field: ContributionSortField) {
       return row.source;
     }
 
-    case "giftDate":
+    case "giftDate": {
+      return row.gift_date;
+    }
+
     default: {
       return row.gift_date;
     }
@@ -468,7 +477,7 @@ async function fetchFilteredDonationRows(
     throw new ApiHttpError(500, error.message);
   }
 
-  return (data ?? []) as DonationRow[];
+  return data ?? [];
 }
 
 export async function listAdminContributions(
@@ -513,12 +522,12 @@ export async function listAdminContributions(
       : null;
 
     const donorProfile =
-      donor?.login_id == null
+      donor?.login_id === null || donor?.login_id === undefined
         ? null
         : (relationData.profilesById.get(donor.login_id) ?? null);
 
     const fund =
-      donation.fund_id == null
+      donation.fund_id === null
         ? null
         : {
             id: donation.fund_id,
@@ -526,7 +535,7 @@ export async function listAdminContributions(
           };
 
     const missionary =
-      donation.missionary_id == null
+      donation.missionary_id === null
         ? null
         : {
             id: donation.missionary_id,
@@ -552,16 +561,15 @@ export async function listAdminContributions(
     });
   });
 
+  const lastRow = pageRows.at(-1);
+
   const nextCursor =
-    hasMore && pageRows.length > 0
+    hasMore && lastRow !== undefined
       ? encodeContributionCursor({
-          id: pageRows[pageRows.length - 1]!.id,
+          id: lastRow.id,
           field: params.sort.field,
           direction: params.sort.direction,
-          value: getCursorValue(
-            pageRows[pageRows.length - 1]!,
-            params.sort.field,
-          ),
+          value: getCursorValue(lastRow, params.sort.field),
         })
       : null;
 
@@ -575,6 +583,25 @@ export async function listAdminContributions(
   };
 }
 
+const summaryFigureSchema = z.union([
+  z.number(),
+  z
+    .string()
+    .trim()
+    .regex(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/)
+    .transform(Number.parseFloat)
+    .pipe(z.number()),
+]);
+
+const summaryRowSchema = z.object({
+  total_received: summaryFigureSchema,
+  successful_count: summaryFigureSchema,
+  pending_amount: summaryFigureSchema,
+  pending_count: summaryFigureSchema,
+  average_gift: summaryFigureSchema,
+  recurring_count: summaryFigureSchema,
+});
+
 export async function summarizeAdminContributions(
   sessionClient: Pick<SessionReader, "rpc">,
 ): Promise<AdminContributionsSummary> {
@@ -586,14 +613,31 @@ export async function summarizeAdminContributions(
     throw new ApiHttpError(500, error.message);
   }
 
-  const summary = Array.isArray(data) ? data[0] : data;
+  if (data === null || (Array.isArray(data) && data.length === 0)) {
+    return {
+      totalReceived: 0,
+      successfulCount: 0,
+      pendingAmount: 0,
+      pendingCount: 0,
+      averageGift: 0,
+      recurringCount: 0,
+    };
+  }
+
+  const summary = summaryRowSchema.safeParse(
+    Array.isArray(data) ? data[0] : data,
+  );
+
+  if (!summary.success) {
+    throw new ApiHttpError(500, "Invalid contribution summary.");
+  }
 
   return {
-    totalReceived: Number(summary?.total_received ?? 0),
-    successfulCount: Number(summary?.successful_count ?? 0),
-    pendingAmount: Number(summary?.pending_amount ?? 0),
-    pendingCount: Number(summary?.pending_count ?? 0),
-    averageGift: Number(summary?.average_gift ?? 0),
-    recurringCount: Number(summary?.recurring_count ?? 0),
+    totalReceived: summary.data.total_received,
+    successfulCount: summary.data.successful_count,
+    pendingAmount: summary.data.pending_amount,
+    pendingCount: summary.data.pending_count,
+    averageGift: summary.data.average_gift,
+    recurringCount: summary.data.recurring_count,
   };
 }
