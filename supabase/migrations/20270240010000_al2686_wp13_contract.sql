@@ -1098,7 +1098,7 @@ BEGIN
     0,
     0,
     FALSE,
-    v_now + INTERVAL '14 days'
+    v_now + INTERVAL '24 hours'
   )
   ON CONFLICT ON CONSTRAINT import_batches_tenant_request_id_key DO NOTHING
   RETURNING id, object_key INTO v_batch_id, v_object_key;

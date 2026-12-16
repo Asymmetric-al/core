@@ -142,6 +142,9 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
           The file is checked first. You see its counts, totals and any rejected
           rows before anything is written.
         </CardDescription>
+        <CardDescription>
+          Use demo data only. Uploaded files are not deleted automatically.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form
