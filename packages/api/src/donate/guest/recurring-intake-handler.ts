@@ -374,12 +374,20 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
       }
 
       if (
-        linked.first_invoice_paid ||
-        linked.status !== "pending" ||
         linked.group_id !== first.group_id ||
         linked.op_id !== first.op_id ||
         linked.provider_account_id !== first.provider_account_id ||
-        linked.amount_cents !== gift.amount ||
+        linked.amount_cents !== gift.amount
+      ) {
+        return unknown();
+      }
+
+      if (linked.first_invoice_paid) {
+        return failure(409, "gift_already_completed");
+      }
+
+      if (
+        linked.status !== "pending" ||
         !linked.sub_id ||
         !linked.latest_invoice_id
       ) {
