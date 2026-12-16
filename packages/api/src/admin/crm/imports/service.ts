@@ -41,7 +41,10 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
     }),
     z.strictObject({
       method: z.literal("reverse_import"),
-      args: z.strictObject(reason),
+      args: z.strictObject({
+        ...reason,
+        p_action: z.enum(["stop", "reverse"]),
+      }),
     }),
     z.strictObject({
       method: z.literal("resume_import"),
