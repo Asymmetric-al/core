@@ -24,6 +24,7 @@ import {
   readRow,
   readRowId,
   readRows,
+  readQueryRows,
 } from "./postgres-result";
 
 export * from "./wp8a-rest1-harness";
@@ -465,17 +466,17 @@ export async function launch(
   sql: string,
   params: unknown[] = [],
 ): Promise<Answer> {
-  let rows: unknown[];
+  let result;
 
   try {
-    rows = (await client.query(sql, params)).rows;
+    result = await client.query(sql, params);
   } catch (error) {
     const { code, message } = readFailure(error);
 
     return { ok: false, code, message };
   }
 
-  return { ok: true, rows: readRows(rows) };
+  return { ok: true, rows: readQueryRows(result) };
 }
 
 export const said = (a: Answer) =>

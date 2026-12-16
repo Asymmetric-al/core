@@ -1,3 +1,4 @@
+import type { QueryResult } from "pg";
 import type { ReceiptReissueDue, Tables } from "@asym/database/types";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
@@ -15,6 +16,14 @@ export function readRows(rows: unknown[]) {
   }
 
   return rows;
+}
+
+export function readQueryRows(result: QueryResult | QueryResult[]) {
+  if (Array.isArray(result)) {
+    return result.flatMap((statement) => readRows(statement.rows));
+  }
+
+  return readRows(result.rows);
 }
 
 function isText(value: unknown): value is string {
