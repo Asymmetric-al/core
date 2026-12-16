@@ -1169,6 +1169,18 @@ BEGIN
     END IF;
 
     IF v_mismatch IS NOT NULL THEN
+      -- Close takes FOR UPDATE in fund order. Keep the transition from
+      -- payable to collected under the same locks until the case commits.
+      PERFORM f.id
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id AND f.legal_entity_id = g.legal_entity_id
+         AND EXISTS (
+           SELECT FROM public.recurring_lines AS r
+            WHERE r.tenant_id = p_tenant_id AND r.group_id = g.id
+              AND r.fund_id = f.id AND NOT r.is_fee_cover
+         )
+       ORDER BY f.id FOR SHARE OF f;
+
       v_case := private.recurring_case(p_tenant_id, inv.id, p_event, v_mismatch, occ.expected_cents, v_paid, v_currency);
       UPDATE public.recurring_invoices AS x
          SET invoice_status = 'reconciliation_needed',
@@ -1639,8 +1651,9 @@ BEGIN
   PERFORM f.id FROM public.funds AS f
    WHERE f.tenant_id = p_tenant AND f.legal_entity_id = g.legal_entity_id
      AND f.id = ANY(v_funds) AND f.currency = k.currency
-     AND f.public_visibility <> 'hidden' AND NOT f.is_reserved_fee_cover
-     AND (f.is_active OR (NOT f.is_active AND f.fund_kind = 'organization' AND k.kind = 'amount_mismatch' AND EXISTS (
+     AND NOT f.is_reserved_fee_cover
+     AND ((f.is_active AND f.public_visibility <> 'hidden')
+       OR (NOT f.is_active AND f.fund_kind = 'organization' AND k.kind = 'amount_mismatch' AND EXISTS (
        SELECT FROM public.recurring_invoices AS i
        JOIN public.recurring_groups AS stopped ON stopped.tenant_id = i.tenant_id AND stopped.id = i.group_id
        JOIN public.recurring_invoice_effects AS fx ON fx.tenant_id = i.tenant_id AND fx.inv_row_id = i.id
