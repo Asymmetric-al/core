@@ -23,10 +23,10 @@ CREATE OR REPLACE FUNCTION tenant_guard.begin_recurring_gift(p_tenant_id uuid, p
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
-  v_host text := lower(regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''));
+  v_host text;
   v_site uuid;
-  v_user uuid := (p_actor->>'user_id')::uuid;
-  v_email text := lower(btrim(p_contact->>'email'));
+  v_user uuid;
+  v_email text;
   v_key text;
   v_digest text;
   v_existing record;
@@ -35,20 +35,31 @@ DECLARE
   v_target_entity uuid;
   v_binding record;
   v_fee_fund uuid;
-  v_code text := lower(btrim(p_source));
+  v_code text;
   v_source uuid;
-  v_group uuid := gen_random_uuid();
-  v_cohort uuid := gen_random_uuid();
-  v_leg uuid := gen_random_uuid();
-  v_epoch uuid := gen_random_uuid();
-  v_op uuid := gen_random_uuid();
-  v_total bigint := p_fee;
-  v_anchor date := (statement_timestamp() AT TIME ZONE 'UTC')::date;
+  v_group uuid;
+  v_cohort uuid;
+  v_leg uuid;
+  v_epoch uuid;
+  v_op uuid;
+  v_total bigint;
+  v_anchor date;
   v_params jsonb;
   v_customer text;
   v_items jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  v_host := lower(regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''));
+  v_user := (p_actor->>'user_id')::uuid;
+  v_email := lower(btrim(p_contact->>'email'));
+  v_code := lower(btrim(p_source));
+  v_group := gen_random_uuid();
+  v_cohort := gen_random_uuid();
+  v_leg := gen_random_uuid();
+  v_epoch := gen_random_uuid();
+  v_op := gen_random_uuid();
+  v_total := p_fee;
+  v_anchor := (statement_timestamp() AT TIME ZONE 'UTC')::date;
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE='25001';
   END IF;

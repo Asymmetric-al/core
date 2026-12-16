@@ -204,9 +204,9 @@ DECLARE
   cohort public.recurring_cohorts%ROWTYPE;
   product text;
   ts timestamptz;
-  obj text := p_res->>'providerObjectId';
-  result text := p_res->>'result';
-  payload jsonb := '{}'::jsonb;
+  obj text;
+  result text;
+  payload jsonb;
   uncertain boolean;
   new_status text;
   reason text;
@@ -214,6 +214,9 @@ DECLARE
   touched integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  obj := p_res->>'providerObjectId';
+  result := p_res->>'result';
+  payload := '{}'::jsonb;
   SELECT a.recurring_product_id INTO product
     FROM public.recurring_provider_ops o
     JOIN public.payment_provider_accounts a ON a.tenant_id=o.tenant_id
