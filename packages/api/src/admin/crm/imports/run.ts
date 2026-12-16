@@ -3,22 +3,31 @@ import type { Claim, WorkerImports, ImportStore } from "./contract";
 import { parseImportChunk } from "./parse";
 
 const MAX_FAILED_CLAIMS = 3;
+const WRITE_BUDGET_MS = 2000;
+export const IMPORT_READ_TIMEOUT_MS = 10_000;
 
 async function runClaim(
   db: WorkerImports,
   store: ImportStore,
   claim: Claim,
-  deadline: number,
+  latestReadStart: number,
 ) {
   const args = { p_batch_id: claim.batch_id, p_attempt: claim.attempt };
 
   if (claim.phase === "validate") {
-    const input = await store.read(claim, IMPORT_MAX_CHUNK_BYTES);
+    if (Date.now() > latestReadStart) {
+      await db.stage_import_chunk({
+        ...args,
+        p_offset: claim.byte_offset,
+        p_next: claim.byte_offset,
+        p_rows: [],
+        p_eof: false,
+      });
 
-    if (Date.now() >= deadline) {
       return false;
     }
 
+    const input = await store.read(claim, IMPORT_MAX_CHUNK_BYTES);
     await db.stage_import_chunk(parseImportChunk(claim, input));
   } else if (claim.phase === "apply") {
     await db.apply_import_chunk(args);
@@ -31,6 +40,7 @@ async function runClaim(
 
 export async function runImports(db: WorkerImports, store: ImportStore) {
   const deadline = Date.now() + 20_000;
+  const latestReadStart = deadline - WRITE_BUDGET_MS - IMPORT_READ_TIMEOUT_MS;
   let turn = 0;
   let chunks = 0;
   let failed = 0;
@@ -41,9 +51,15 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
       chunks < 20 &&
       failed < MAX_FAILED_CLAIMS &&
       idle < IMPORT_ACTIVE_PHASES.length &&
-      Date.now() < deadline
+      Date.now() + WRITE_BUDGET_MS < deadline
     ) {
       const phase = IMPORT_ACTIVE_PHASES[turn++ % IMPORT_ACTIVE_PHASES.length]!;
+
+      if (phase === "validate" && Date.now() > latestReadStart) {
+        idle++;
+        continue;
+      }
+
       const claim = await db.claim_import_chunk({ p_phase: phase });
 
       if (!claim) {
@@ -55,14 +71,10 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
         throw new Error("invalid_claim");
       }
 
-      if (Date.now() >= deadline) {
-        break;
-      }
-
       idle = 0;
 
       try {
-        if (!(await runClaim(db, store, claim, deadline))) {
+        if (!(await runClaim(db, store, claim, latestReadStart))) {
           break;
         }
       } catch {

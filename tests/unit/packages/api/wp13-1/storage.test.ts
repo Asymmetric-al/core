@@ -26,7 +26,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
         from: (name: string) => {
           expect(name).toBe("core-imports");
 
-          return bucket;
+          return { ...bucket, fetch: vi.fn() };
         },
       },
     },

@@ -7,6 +7,7 @@ import {
   IMPORT_MAX_CHUNK_BYTES,
 } from "../admin/crm/imports/contract";
 import type { ImportStore, Upload } from "../admin/crm/imports/contract";
+import { IMPORT_READ_TIMEOUT_MS } from "../admin/crm/imports/run";
 
 function bucket() {
   const { client } = getAdminClient();
@@ -83,6 +84,40 @@ async function exactBytes(response: Response, length: number) {
   }
 }
 
+function hasStorageTransport(files: object): files is { fetch: typeof fetch } {
+  return "fetch" in files && typeof files.fetch === "function";
+}
+
+async function fetchRange(key: string, start: number, maxBytes: number) {
+  const signal = AbortSignal.timeout(IMPORT_READ_TIMEOUT_MS);
+  const files = bucket();
+
+  if (!hasStorageTransport(files)) {
+    return null;
+  }
+
+  const authenticatedFetch = files.fetch;
+
+  files.fetch = (input, init) =>
+    authenticatedFetch(input, { ...init, signal, redirect: "error" });
+
+  const { data, error } = await files.createSignedUrl(key, 60);
+
+  if (error || !data?.signedUrl || signal.aborted) {
+    return null;
+  }
+
+  return fetch(data.signedUrl, {
+    headers: {
+      Range: `bytes=${start}-${start + maxBytes - 1}`,
+      "Accept-Encoding": "identity",
+    },
+    redirect: "error",
+    cache: "no-store",
+    signal,
+  });
+}
+
 export const importStore: ImportStore = {
   sign: signImportUpload,
   async read(claim, maxBytes) {
@@ -101,21 +136,11 @@ export const importStore: ImportStore = {
       throw new Error("invalid_import_range");
     }
 
-    const { data, error } = await bucket().createSignedUrl(key, 60);
+    const response = await fetchRange(key, start, maxBytes).catch(() => null);
 
-    if (error || !data?.signedUrl) {
+    if (!response) {
       throw new Error("import_read_failed");
     }
-
-    const response = await fetch(data.signedUrl, {
-      headers: {
-        Range: `bytes=${start}-${start + maxBytes - 1}`,
-        "Accept-Encoding": "identity",
-      },
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
 
     const range = response.headers.get("content-range");
 
