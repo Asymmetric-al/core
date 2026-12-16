@@ -1393,7 +1393,7 @@
   {
     "file": "packages/api/src/donor-portal/index.ts",
     "scope": "production",
-    "line": 171,
+    "line": 153,
     "column": 23,
     "kind": "call",
     "name": "commandClient",
@@ -8855,7 +8855,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 240,
     "column": 37,
     "kind": "call",
     "name": "pagedRpc",
@@ -8864,7 +8864,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
     "scope": "test",
-    "line": 254,
+    "line": 248,
     "column": 47,
     "kind": "call",
     "name": "pagedRpc",
@@ -8873,7 +8873,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
     "scope": "test",
-    "line": 265,
+    "line": 259,
     "column": 32,
     "kind": "call",
     "name": "pagedRpc",
@@ -9590,7 +9590,7 @@
   {
     "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
     "scope": "test",
-    "line": 32,
+    "line": 28,
     "column": 7,
     "kind": "call",
     "name": "holdsClient",
@@ -9599,7 +9599,7 @@
   {
     "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
     "scope": "test",
-    "line": 53,
+    "line": 49,
     "column": 7,
     "kind": "call",
     "name": "holdsClient",
@@ -11810,7 +11810,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 467,
+    "line": 463,
     "column": 34,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -11819,11 +11819,21 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 482,
+    "line": 478,
     "column": 29,
     "kind": "call",
     "name": "rpcErrorClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 649,
+    "column": 26,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/auth/context-bearer-client.test.ts",

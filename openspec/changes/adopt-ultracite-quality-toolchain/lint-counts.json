@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "8d2e46ddbc7717142b542e13feea108962177801",
+  "revision": "4e38bfcfc855cb0d184c7e5ebba0096f87ac0be5",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -390,7 +390,7 @@
       "rule": "eslint/no-template-curly-in-string",
       "workspace": "tests",
       "scope": "tests",
-      "count": 419
+      "count": 418
     },
     {
       "rule": "eslint/no-throw-literal",
@@ -690,7 +690,7 @@
       "rule": "typescript/no-base-to-string",
       "workspace": "tests",
       "scope": "tests",
-      "count": 388
+      "count": 387
     },
     {
       "rule": "typescript/no-confusing-void-expression",
@@ -702,7 +702,7 @@
       "rule": "typescript/no-deprecated",
       "workspace": "tests",
       "scope": "tests",
-      "count": 33
+      "count": 37
     },
     {
       "rule": "typescript/no-dynamic-delete",
@@ -774,7 +774,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8457
+      "count": 8452
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -858,7 +858,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2765
+      "count": 2764
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -1248,7 +1248,7 @@
       "rule": "unicorn/prefer-response-static-json",
       "workspace": "tests",
       "scope": "tests",
-      "count": 234
+      "count": 231
     },
     {
       "rule": "unicorn/prefer-set-has",
