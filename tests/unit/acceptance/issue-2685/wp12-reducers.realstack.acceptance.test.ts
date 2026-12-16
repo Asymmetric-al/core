@@ -415,7 +415,7 @@ describe.skipIf(!ADMIN_URL)(
         type?: string;
         reason?: string | null;
         created?: number;
-        cycle?: number;
+        cycle?: number | null;
       } = {},
     ) {
       const start = T0 + (options.cycle ?? 0) * MONTH;
@@ -434,8 +434,9 @@ describe.skipIf(!ADMIN_URL)(
             data: c.lines.map((l) => ({
               id: l.si,
               object: "subscription_item",
-              current_period_start: start,
-              current_period_end: start + MONTH,
+              current_period_start: options.cycle === null ? undefined : start,
+              current_period_end:
+                options.cycle === null ? undefined : start + MONTH,
             })),
           },
           cancellation_details: { reason: options.reason ?? null },
@@ -790,6 +791,12 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(tasks[0]!.description).toContain("Smart Retries");
         expect(await opsOf(A)).toHaveLength(1);
+        expect(
+          await rows(
+            "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND donation_id = $2 AND request_kind = 'refund'",
+            [A.tenant, retried.donation_id],
+          ),
+        ).toEqual([]);
 
         expect(
           await rows(
@@ -866,21 +873,49 @@ describe.skipIf(!ADMIN_URL)(
         expect((await groupOf(c)).status).toBe("past_due");
       }));
 
-    it("keeps a newer failed renewal outstanding until its payment, even when the subscription still names the older period", () =>
+    it("a report without a billing period cannot be cleared by collecting an invoice whose period already ended", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const c = await commitment(A, { status: "active" });
         const at = T0 + 2 * MONTH;
-        const missed = invoiceObject(c, { cycle: 2 });
-        await subscriptionEvent(c, "past_due", { created: at, cycle: 1 });
-        await invoiceEvent(A, "invoice.payment_failed", missed, null, at + 1);
+        await subscriptionEvent(c, "past_due", { created: at, cycle: null });
         await paid(c, { cycle: 1 }, at + 2);
         expect((await groupOf(c)).status).toBe("past_due");
-        expect((await invoiceRow(A, missed.id))?.status).toBe("payment_failed");
-        await paid(c, { cycle: 2, id: missed.id }, at + 3);
-        expect((await groupOf(c)).status).toBe("active");
-        expect(await giftsOf(A)).toHaveLength(2);
+        expect(await giftsOf(A)).toHaveLength(1);
       }));
+
+    it.each(["first", "last"])(
+      "keeps a newer failed renewal outstanding when the subscription report naming an older period arrives %s",
+      (order) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const at = T0 + 2 * MONTH;
+          const missed = invoiceObject(c, { cycle: 2 });
+
+          const report = () =>
+            subscriptionEvent(c, "past_due", { created: at, cycle: 1 });
+
+          if (order === "first") {
+            await report();
+          }
+
+          await invoiceEvent(A, "invoice.payment_failed", missed, null, at + 1);
+          await paid(c, { cycle: 1 }, at + 2);
+
+          if (order === "last") {
+            await report();
+          }
+
+          expect((await groupOf(c)).status).toBe("past_due");
+          expect((await invoiceRow(A, missed.id))?.status).toBe(
+            "payment_failed",
+          );
+          await paid(c, { cycle: 2, id: missed.id }, at + 3);
+          expect((await groupOf(c)).status).toBe("active");
+          expect(await giftsOf(A)).toHaveLength(2);
+        }),
+    );
 
     it.each([
       ["active", "past_due"],
