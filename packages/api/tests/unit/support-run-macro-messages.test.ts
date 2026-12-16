@@ -4,58 +4,15 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../fixtures/fake-supabase-client";
-import {
-  __resetInMemorySupportHubStore,
-  inMemorySupportHubAdapter,
-} from "../../src/admin/support-hub/adapter";
+import { seedSupportMacro } from "../fixtures/support-macro";
+import { __resetInMemorySupportHubStore } from "../../src/admin/support-hub/adapter";
 import { runSupportMacroOnServer } from "../../src/admin/support-hub/mutations/run-macro";
 import { runWithSupportHubRequestContext } from "../../src/admin/support-hub/request-context";
 
-const agentId = "agent-emily-thompson";
-
-const adapter = {
-  ...inMemorySupportHubAdapter,
-  agents: {
-    async list() {
-      const agents = await inMemorySupportHubAdapter.agents.list();
-
-      return agents.map((agent) =>
-        agent.id === agentId ? { ...agent, name: "Avery" } : agent,
-      );
-    },
-  },
-};
-
 afterEach(__resetInMemorySupportHubStore);
 
-async function seedMacro() {
-  const label = await adapter.labels.save({
-    name: "Receipts",
-    slug: "receipts",
-    tone: "blue",
-    description: null,
-  });
-
-  const macro = await adapter.macros.save({
-    name: "Route receipts",
-    description: null,
-    ownerAgentId: null,
-    actions: [
-      { kind: "assign_agent", agentId },
-      { kind: "add_label", labelId: label.id },
-      { kind: "assign_team", teamId: "team-secret" },
-    ],
-  });
-
-  return {
-    conversationId: "conv-failed-receipt",
-    macroId: macro.id,
-    authorAgentId: "author",
-  };
-}
-
 test("reports names and honest unavailable team assignment without IDs or implementation phases", async () => {
-  const input = await seedMacro();
+  const { adapter, agentId, input } = await seedSupportMacro();
   const result = await runSupportMacroOnServer(input, adapter);
 
   expect(result.outcomes.map((outcome) => outcome.message)).toEqual([
@@ -73,7 +30,7 @@ test("reports names and honest unavailable team assignment without IDs or implem
 });
 
 test("does not leak adapter errors into action messages", async () => {
-  const input = await seedMacro();
+  const { adapter, input } = await seedSupportMacro();
 
   const result = await runSupportMacroOnServer(input, {
     ...adapter,
