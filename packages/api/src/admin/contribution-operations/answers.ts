@@ -391,6 +391,12 @@ const providerOutcomeSchema = z.object({
 }) satisfies z.ZodType<ContributionProviderOutcome>;
 
 export const contributionActionResultSchema = z.object({
+  receiptRequest: z
+    .object({
+      state: z.string().nullable(),
+      factsVersion: z.number().int().positive().nullable(),
+    })
+    .optional(),
   canonicalContribution: z.unknown(),
   auditEventId: z.string(),
   correctionId: nullableString.optional(),

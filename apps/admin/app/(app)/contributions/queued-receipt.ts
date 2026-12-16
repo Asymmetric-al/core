@@ -14,6 +14,21 @@ export const QUEUED_RECEIPT_REFETCH_MS = 3000;
 
 export const QUEUED_RECEIPT_REFETCH_TRIES = 10;
 
+export function receiptReplayMessage(current?: {
+  state: string | null;
+  factsVersion: number | null;
+}) {
+  const message = "Receipt request already recorded.";
+
+  if (!current?.state) {
+    return message;
+  }
+
+  const version = current.factsVersion ? ` v${current.factsVersion}` : "";
+
+  return `${message} Current receipt${version} is ${current.state.replaceAll("_", " ")}.`;
+}
+
 interface QueuedReceiptWatch {
   contributionId: string;
   since: string | null;

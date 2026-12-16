@@ -148,6 +148,7 @@ export interface ContributionCorrectionRecordInput {
 }
 
 export interface ContributionActionResult<TContribution = unknown> {
+  receiptRequest?: { state: string | null; factsVersion: number | null };
   canonicalContribution: TContribution;
   auditEventId: string;
   correctionId?: string | null;

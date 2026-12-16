@@ -524,6 +524,27 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     ]);
   });
 
+  it("returns the original batch and current state on a versioned replay without another handoff", async () => {
+    const answer = commandAnswer([{ status: "succeeded" }], "replay");
+    const current = { state: "not_due", facts_version: 3 };
+
+    const batch = {
+      ...answer.batch,
+      results: answer.batch.results.map((row) => ({ ...row, current })),
+    };
+
+    const response = await post(
+      body(),
+      sessionWith({ data: { ...answer, batch } }),
+    );
+
+    expect(await response.json()).toMatchObject({
+      batch: { ...batch, replayed: true },
+    });
+    await runAfterTasks();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
   it("hands 250 queued receipts of a replay to the worker in sends of 100, 100 and 50, each event keyed by its dispatch request", async () => {
     const answer = commandAnswer(
       Array.from({ length: 250 }, () => ({ status: "succeeded" as const })),

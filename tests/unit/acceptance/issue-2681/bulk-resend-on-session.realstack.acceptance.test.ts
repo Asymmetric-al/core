@@ -183,6 +183,28 @@ describe.skipIf(!ADMIN_URL)(
       return { id: intake.donationId, stagedGiftId: gift.id as string };
     }
 
+    async function versionBinding(
+      tenant: string,
+      stage: string,
+      intent: "primary" | "copy",
+    ) {
+      const result = await db.query(
+        `select f.id,f.donor_id from public.posted_gifts g join public.gift_receipt_facts f
+           on (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id)
+          where g.tenant_id=$1 and g.staged_gift_id=$2 and f.facts_version=1`,
+        [tenant, stage],
+      );
+
+      return {
+        intent,
+        factsVersion: 1,
+        factsId: result.rows[0].id,
+        donorId: result.rows[0].donor_id,
+        receiptReason: "first",
+        requestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      };
+    }
+
     async function tenantRows(tenant: string) {
       await role(db, null);
       const rows: Record<string, unknown[]> = {};
@@ -278,6 +300,11 @@ describe.skipIf(!ADMIN_URL)(
             idempotency_key: `receipt-resend/batch/${token}/0`,
             subject_id: giftA.stagedGiftId,
             context: {
+              ...(await versionBinding(
+                A.tenant,
+                giftA.stagedGiftId,
+                "primary",
+              )),
               donationId: giftA.id,
               resendOf: null,
               requestedBy: financeA.assignment,
@@ -397,11 +424,13 @@ describe.skipIf(!ADMIN_URL)(
         const [copyItem, firstItem] = answer.batch.results;
 
         expect(await dispatchContext(copyItem!.dispatchRequestId!)).toEqual({
+          ...(await versionBinding(A.tenant, copied.stagedGiftId, "copy")),
           donationId: copied.id,
           resendOf: parent,
           requestedBy: financeA.assignment,
         });
         expect(await dispatchContext(firstItem!.dispatchRequestId!)).toEqual({
+          ...(await versionBinding(A.tenant, first.stagedGiftId, "primary")),
           donationId: first.id,
           resendOf: null,
           requestedBy: financeA.assignment,

@@ -830,6 +830,62 @@ describe("ContributionOperationShell", () => {
     expect(view.queryByLabelText("Amount (USD)")).toBeNull();
   });
 
+  it("pins the CRM confirmation to the version and parent the operator reviewed", async () => {
+    const parent = "00000000-0000-4000-8000-000000000121";
+
+    const detail = makeDetail({
+      receiptAttempt: { id: parent, status: "sent" },
+      receiptState: {
+        state: "sent",
+        factsVersion: 2,
+        receiptNumber: 12,
+        attemptId: parent,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: null,
+      },
+    });
+
+    const requests = fetchMockForShell(
+      {
+        idempotentReplay: true,
+        receiptRequest: { state: "not_due", factsVersion: 3 },
+        providerOutcome: { provider: "resend", status: "recorded" },
+      },
+      detail,
+    );
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: requests,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText(/another copy of version 2/);
+    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
+    await view.findByText(/already recorded.*not due/i);
+
+    const call = requests.mock.calls.find(([url]) =>
+      String(url).includes("/actions"),
+    );
+
+    expect(JSON.parse((call![1] as RequestInit).body as string)).toMatchObject({
+      sourceSurface: "donor_crm_record",
+      payload: { expectedFactsVersion: 2, resendOf: parent },
+    });
+  });
+
   it("keeps staged gift ids at the shared request root for staged gift actions", async () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-1",

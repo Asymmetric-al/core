@@ -216,6 +216,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_posted_contribution_rows(p_tenant_id uuid, p_donation_ids uuid[])",
   "public.staff_posted_lines_page(p_donor_id uuid, p_fund_id uuid, p_worker_id uuid, p_from date, p_to date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",
   "public.staff_receipt_delivery_states(p_contribution_ids uuid[])",
+  "public.staff_receipt_delivery_states(p_contribution_ids uuid[], p_include_attempts boolean)",
   "public.staff_receipt_file_projection(p_contribution_id uuid)",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.staff_staged_gift_holds(p_staged_gift_id uuid)",

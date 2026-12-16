@@ -27,6 +27,7 @@ export const receiptDeliveryStateSchema = z.object({
   receiptNumber: z.number().int().positive().nullable(),
   reason: z.string().nullable(),
   attemptedAt: z.string().nullable(),
+  attemptId: z.guid().optional(),
   nextAttemptAt: z.string().nullable(),
 });
 
@@ -67,7 +68,10 @@ export const STAFF_RECEIPT_DELIVERY_STATES_RPC =
 const MAX_IDS = 500;
 
 export function staffReceiptDeliveryStatesArgs(ids: readonly string[]) {
-  return { p_contribution_ids: Array.from(new Set(ids)).slice(0, MAX_IDS) };
+  return {
+    p_contribution_ids: Array.from(new Set(ids)).slice(0, MAX_IDS),
+    p_include_attempts: true,
+  };
 }
 
 const rowSchema = z.object({
@@ -78,6 +82,7 @@ const rowSchema = z.object({
   receipt_number: z.number().int().positive().nullable(),
   reason: z.string().nullable(),
   attempted_at: z.string().nullable(),
+  attempt_id: z.guid().nullish(),
   next_attempt_at: z.string().nullable(),
 });
 
@@ -121,6 +126,7 @@ export async function loadStaffReceiptDeliveryStates(
             receiptNumber: row.receipt_number,
             reason: row.reason,
             attemptedAt: row.attempted_at,
+            ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
             nextAttemptAt: row.next_attempt_at,
           }
         : null,
@@ -140,6 +146,7 @@ export function receiptDeliveryStateForViewer(
 
   return {
     ...delivery,
+    attemptId: undefined,
     factsVersion: null,
     receiptNumber: null,
     reason: null,
@@ -170,6 +177,11 @@ export function receiptDeliveryLabel(delivery: ReceiptDeliveryState) {
 }
 
 const REASON_TEXT: Readonly<Record<string, string>> = {
+  receipt_preparation_failed: "the request failed before sending",
+  receipt_request_expired: "the request expired before sending",
+  not_taken_up: "the send window expired before the first attempt",
+  recipient_invalid: "there is no eligible email address",
+  recipient_changed: "the gift’s donor changed",
   contact_blocked:
     "the donor’s email is blocked by their contact preferences or a suppression",
   needs_review: "it needs review",
@@ -233,6 +245,10 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
     }
 
     case "unknown": {
+      if (delivery.reason === "previous_receipt_unresolved") {
+        return `${name} is waiting for delivery review of an earlier version. Review the provider’s evidence before sending the current receipt.`;
+      }
+
       return `Delivery of ${name.toLowerCase()} is unknown. Review the provider’s evidence before sending it again.`;
     }
 

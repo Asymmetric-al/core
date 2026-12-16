@@ -70,13 +70,18 @@ export const GET = withOperation(
         [detail.id],
       );
 
+      const current = receiptStates.get(detail.id);
+      const delivery = current?.delivery;
+
       const attempt =
         detail.stagedGift &&
+        (!delivery || delivery.attemptId) &&
         viewerCapabilities.includes("contributions.manage_receipts")
           ? await readStaffGiftReceiptAttempt(
               sessionClient,
               auth.tenantId,
               detail.stagedGift.id,
+              delivery?.attemptId,
             )
           : null;
 
@@ -97,7 +102,9 @@ export const GET = withOperation(
         "contributions.manage_receipts",
       );
 
-      const eligible = currentLegacyReceiptEligible(detail);
+      const eligible = delivery
+        ? delivery.state === "unknown"
+        : currentLegacyReceiptEligible(detail);
 
       const mayReview =
         attempt?.status === "unknown" &&
@@ -106,7 +113,9 @@ export const GET = withOperation(
         manages &&
         eligible;
 
-      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
+      const needsCorrectedFile =
+        !delivery?.factsVersion &&
+        needsCorrectedReceiptFile(detail.adjustments);
 
       const postedFileUnlinked =
         mayReview &&
@@ -119,16 +128,20 @@ export const GET = withOperation(
           : attempt.purpose === "receipt" &&
               !needsCorrectedFile &&
               detail.stagedGift &&
-              receiptWithheld({
-                intakeFormat: detail.isLineBasedGift ? "line_based" : null,
-                status: detail.stagedGift.status ?? "received",
-                correctedPaymentStatus: detail.effective.paymentStatus,
-              }) === null
+              (delivery?.factsVersion ||
+                receiptWithheld({
+                  intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+                  status: detail.stagedGift.status ?? "received",
+                  correctedPaymentStatus: detail.effective.paymentStatus,
+                }) === null)
             ? { kind: "ordinary" as const }
             : undefined;
 
       const contribution = {
         ...projected,
+        shared: current
+          ? { ...projected.shared, receiptStatus: current.receiptStatus }
+          : projected.shared,
         canReviewPostedChanges:
           detail.isPostedLineBasedGift &&
           viewerCapabilities.some(
@@ -153,7 +166,7 @@ export const GET = withOperation(
           : null,
         receiptFileVisible: pdfVisible,
         receiptState: receiptDeliveryStateForViewer(
-          receiptStates.get(detail.id)?.delivery ?? null,
+          delivery ?? null,
           pdfVisible,
         ),
       };

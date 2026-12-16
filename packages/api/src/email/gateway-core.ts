@@ -1053,6 +1053,39 @@ export async function deliverMail(
   }
 
   const key = asString(claim.submission_key) ?? submission.submissionKey;
+
+  if (submission.metadata?.receipt_target) {
+    const clock = await client.rpc("mail_receipt_clock", {});
+
+    const now =
+      typeof clock.data === "string" ? Date.parse(clock.data) : Number.NaN;
+
+    const openedAt = requestedAt ? Date.parse(requestedAt) : Number.NaN;
+
+    if (
+      clock.error ||
+      !Number.isFinite(now - openedAt) ||
+      now - openedAt >= 23 * 60 * 60 * 1000
+    ) {
+      const expired = await call(client, {
+        fn: "mail_delivery_settle_anchored",
+        args: {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: openedId,
+          p_outcome: claim.repeat === true ? "unknown" : "preflight_failed",
+          p_message_id: null,
+          p_error_code:
+            claim.repeat === true ? "outcome_unknown" : "not_taken_up",
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        },
+      });
+
+      return outcomeOf(expired, consent, { created, called: false });
+    }
+  }
+
   let result: EmailSendResult;
 
   try {

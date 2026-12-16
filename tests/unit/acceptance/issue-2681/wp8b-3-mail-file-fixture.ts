@@ -83,7 +83,8 @@ export function receiptFiles(db: pg.Client) {
     {
       email,
       holdFirstReceipt,
-    }: { email?: string; holdFirstReceipt?: boolean } = {},
+      missionary,
+    }: { email?: string; holdFirstReceipt?: boolean; missionary?: string } = {},
   ) {
     await db.query("BEGIN");
 
@@ -96,7 +97,11 @@ export function receiptFiles(db: pg.Client) {
       const finance = await staff(db, side, "finance");
 
       const intake = await giftIntake(db, side, {
-        lines: [{ fund: side.fund, amount: 2500 }],
+        lines: [
+          missionary
+            ? { missionary, amount: 2500 }
+            : { fund: side.fund, amount: 2500 },
+        ],
         ...(email ? { contact: { email, first: "Mail", last: "Donor" } } : {}),
       });
 

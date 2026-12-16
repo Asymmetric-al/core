@@ -1,6 +1,5 @@
 import { requestScopeOf } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
-import { rpcArgs } from "@asym/database/types";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -35,6 +34,7 @@ import {
   approveStagedGiftArgs,
   closeReturnedGiftArgs,
   relinkStagedGiftDonorArgs,
+  requestReceiptResendArgs,
 } from "./session-command-args";
 import type { LiveSourceSurface } from "./session-command-args";
 import { staffRefusalError } from "../../identity/staff-refusal";
@@ -47,7 +47,6 @@ import {
 } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import { linkedLoginsByParty } from "../../shared/queries";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../workflows/events";
@@ -371,46 +370,6 @@ async function relink(context: ActionContext): Promise<ActionOutcome> {
   };
 }
 
-async function receiptRecipientRefusal(
-  context: ActionContext,
-): Promise<string | null> {
-  const donor = context.detail.donor;
-
-  if (!donor) {
-    return "Cannot send a receipt without a donor.";
-  }
-
-  if (donor.email?.trim()) {
-    return null;
-  }
-
-  const { data, error } = await context.session
-    .from("donors")
-    .select("party_id")
-    .eq("tenant_id", context.auth.tenantId)
-    .eq("id", donor.id)
-    .maybeSingle();
-
-  if (error) {
-    throw new ApiHttpError(503, "Could not check the donor's email address.");
-  }
-
-  const partyId = isRecord(data) ? asString(data.party_id) : null;
-
-  if (
-    partyId &&
-    (
-      await linkedLoginsByParty(context.session, context.auth.tenantId, [
-        partyId,
-      ])
-    ).has(partyId)
-  ) {
-    return null;
-  }
-
-  return "Cannot send a receipt without donor email.";
-}
-
 async function resend(context: ActionContext): Promise<ActionOutcome> {
   if (context.command.type !== "resend_receipt") {
     throw new ApiHttpError(400, "Unsupported contribution action.");
@@ -419,6 +378,7 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
   const stagedStatus = context.detail.stagedGift?.status;
 
   if (
+    context.command.expectedFactsVersion === undefined &&
     context.detail.isLineBasedGift &&
     stagedStatus !== "posted" &&
     stagedStatus !== "refunded"
@@ -426,10 +386,11 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
 
-  const recipientRefusal = await receiptRecipientRefusal(context);
-
-  if (recipientRefusal) {
-    throw new ApiHttpError(409, recipientRefusal);
+  if (
+    !context.detail.donor &&
+    context.command.expectedFactsVersion === undefined
+  ) {
+    throw new ApiHttpError(409, "Cannot send a receipt without a donor.");
   }
 
   const requestKey = context.body.idempotencyKey ?? "";
@@ -438,22 +399,36 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
 
   const { data, error } = await context.session.rpc(
     "request_receipt_resend",
-    rpcArgs("request_receipt_resend", {
-      p_tenant_id: context.auth.tenantId,
-      p_donation_id: context.body.contributionId,
-      p_staged_gift_id: context.stagedGiftId,
-      p_resend_of: resendOf,
-      p_request_key: requestKey,
-      p_source_surface: context.surface,
-      p_evidence: evidence,
+    requestReceiptResendArgs({
+      tenantId: context.auth.tenantId,
+      donationId: context.body.contributionId,
+      stagedGiftId: context.stagedGiftId,
+      resendOf,
+      requestKey,
+      surface: context.surface,
+      expectedFactsVersion: context.command.expectedFactsVersion,
+      evidence,
+      replayOnly: Boolean(
+        context.body.expectedRevision &&
+        context.detail.revision &&
+        context.body.expectedRevision !== context.detail.revision,
+      ),
     }),
   );
 
   if (error) {
+    if (error.message === "receipt_email_unavailable") {
+      throw new ApiHttpError(409, "Cannot send a receipt without donor email.");
+    }
+
     throw refusalError(error, describeReceiptResendRefusal(error));
   }
 
   const answer = isRecord(data) ? data : {};
+
+  if (answer.outcome === "not_due") {
+    throw new ApiHttpError(409, "No receipt is due for this gift.");
+  }
 
   if (answer.outcome === "in_progress") {
     throw new ApiHttpError(409, RECEIPT_IN_PROGRESS_MESSAGE);
@@ -472,6 +447,7 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
   }
 
   const replay = answer.outcome === "replay";
+  const current = isRecord(answer.current) ? answer.current : null;
   const requestedBy = requestScopeOf(context.auth)?.assignmentId ?? null;
   const tenantId = context.auth.tenantId;
   const stagedGiftId = context.stagedGiftId;
@@ -482,36 +458,49 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
     replay,
     result: {
       auditEventId: dispatchRequestId,
+      ...(current
+        ? {
+            receiptRequest: {
+              state: asString(current.state),
+              factsVersion:
+                typeof current.facts_version === "number"
+                  ? current.facts_version
+                  : null,
+            },
+          }
+        : {}),
       idempotentReplay: replay,
       taskIds: [],
       providerOutcome: {
         provider: "resend",
-        status: "queued",
+        status: replay ? "recorded" : "queued",
         referenceId: dispatchRequestId,
       },
     },
-    afterResponse: async () => {
-      try {
-        const handoff = await dispatchWorkflowEvent({
-          name: CONTRIBUTION_RECEIPT_RESEND_EVENT,
-          envelope: {
-            tenantId,
-            workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
-            schemaVersion: 1,
-            subject: { type: "staged_gift", id: stagedGiftId },
-            dispatchRequestId,
-            context: { donationId, resendOf, requestedBy },
-          },
-          dedupeId: `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${dispatchRequestId}`,
-        });
+    afterResponse: replay
+      ? undefined
+      : async () => {
+          try {
+            const handoff = await dispatchWorkflowEvent({
+              name: CONTRIBUTION_RECEIPT_RESEND_EVENT,
+              envelope: {
+                tenantId,
+                workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
+                schemaVersion: 1,
+                subject: { type: "staged_gift", id: stagedGiftId },
+                dispatchRequestId,
+                context: { donationId, resendOf, requestedBy },
+              },
+              dedupeId: `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${dispatchRequestId}`,
+            });
 
-        if (!handoff.dispatched) {
-          console.error("[contributions] receipt_resend_handoff_failed");
-        }
-      } catch {
-        console.error("[contributions] receipt_resend_handoff_failed");
-      }
-    },
+            if (!handoff.dispatched) {
+              console.error("[contributions] receipt_resend_handoff_failed");
+            }
+          } catch {
+            console.error("[contributions] receipt_resend_handoff_failed");
+          }
+        },
   };
 }
 
@@ -614,10 +603,15 @@ export const POST = withOperation(
       const detail = await readDetail();
       const stagedGiftId = stagedGiftOf(body, command, detail);
 
-      assertExpectedRevisionMatches(
-        { expectedRevision: body.expectedRevision ?? null },
-        detail,
-      );
+      if (
+        command.type !== "resend_receipt" ||
+        command.expectedFactsVersion === undefined
+      ) {
+        assertExpectedRevisionMatches(
+          { expectedRevision: body.expectedRevision ?? null },
+          detail,
+        );
+      }
 
       const outcome = await run({
         body,

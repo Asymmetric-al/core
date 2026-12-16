@@ -2,7 +2,11 @@ import { NonRetriableError } from "inngest";
 
 import { defaultMailDependencies } from "../../email/gateway";
 import type { MailDependencies } from "../../email/gateway";
-import { runMailPart } from "../../email/mail-part";
+import {
+  deliverReceiptRequest,
+  receiptRequestWork,
+  runMailPart,
+} from "../../email/mail-part";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -115,13 +119,30 @@ export async function processReceiptResend(
   }
 
   const context = isRecord(ledger.data.context) ? ledger.data.context : {};
+
+  if ("factsId" in context) {
+    const outcome = await deliverReceiptRequest(
+      client,
+      ref,
+      deps.mail ?? defaultMailDependencies(client),
+    );
+
+    return outcome.status;
+  }
+
   const resendOf = asString(context.resendOf);
+  const donationId = asString(context.donationId);
+
+  if (!donationId) {
+    return "inactive";
+  }
 
   try {
     const receipt = await sendStagedGiftReceipt({
       supabaseAdmin: client,
       tenantId: ref.tenantId,
       stagedGiftId: ref.stagedGiftId,
+      dispatchDonationId: donationId,
       ...(resendOf ? { resendOf } : {}),
       ...(deps.mail ? { mail: deps.mail } : {}),
     });
@@ -145,6 +166,19 @@ export const receiptResendDispatch = inngest.createFunction(
     id: "receipt-resend-dispatch",
     triggers: [{ event: CONTRIBUTION_RECEIPT_RESEND_EVENT }],
     retries: 4,
+    onFailure: async ({ event }) => {
+      const original = event.data.event;
+
+      if (original.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
+        const ref = resendRef(original.data, original.id);
+
+        await receiptRequestWork(
+          mailScheduleClient(),
+          ref,
+          "receipt_preparation_failed",
+        );
+      }
+    },
     concurrency: [{ key: "event.data.dispatchRequestId", limit: 1 }],
   },
   async ({ event }) => await processReceiptResend(event.data, event.id),

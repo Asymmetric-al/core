@@ -14,6 +14,7 @@ import {
   mapContributionAdjustmentRow,
 } from "../admin/contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
+import { isBareMailbox } from "../email/address";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -95,7 +96,8 @@ async function loadDonorReceiptIdentity(input: {
   }
 
   const donor = donorResult.data;
-  let email = asString(donor.email);
+  const donorEmail = asString(donor.email);
+  let email = donorEmail && isBareMailbox(donorEmail) ? donorEmail : null;
   let name = asString(donor.name);
 
   const partyId = asString(donor.party_id);
@@ -764,6 +766,7 @@ export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
+  dispatchDonationId?: string;
   resendOf?: string;
   authorization?: LinkedReceiptAuthorization;
   mail?: MailDependencies;
@@ -774,6 +777,53 @@ export async function sendStagedGiftReceipt(input: {
     ...input,
     reviewedUnknown: !!input.authorization,
   });
+
+  if (input.dispatchDonationId) {
+    if (input.dispatchDonationId !== gift.donationId) {
+      throw new ApiHttpError(
+        409,
+        "The receipt request does not match this gift.",
+      );
+    }
+
+    if (gift.intakeFormat === "line_based") {
+      const posted = await input.supabaseAdmin
+        .from("posted_gifts")
+        .select("id")
+        .eq("tenant_id", input.tenantId)
+        .eq("donation_id", input.dispatchDonationId)
+        .eq("staged_gift_id", input.stagedGiftId)
+        .maybeSingle();
+
+      if (posted.error) {
+        throw new Error("Could not check the receipt request's gift.");
+      }
+
+      if (!posted.data) {
+        throw new ApiHttpError(409, "The posted receipt is unavailable.");
+      }
+
+      const head = await input.supabaseAdmin
+        .from("gift_receipt_facts")
+        .select("facts_version,fact_reason")
+        .eq("tenant_id", input.tenantId)
+        .eq("posted_gift_id", posted.data.id)
+        .order("facts_version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (head.error) {
+        throw new Error("Could not check the receipt request's version.");
+      }
+
+      if (head.data?.facts_version !== 1 || head.data.fact_reason === "void") {
+        throw new ApiHttpError(
+          409,
+          "The receipt has changed since the request.",
+        );
+      }
+    }
+  }
 
   if (input.resendOf) {
     const { parent, latest, reconciled, inProgress, replay } =

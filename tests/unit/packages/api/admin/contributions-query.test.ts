@@ -896,7 +896,10 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
       sessionA.rpc.mock.calls.find(
         ([fn]) => fn === "staff_receipt_delivery_states",
       )?.[1],
-    ).toEqual({ p_contribution_ids: ["gift-a1", "gift-a2"] });
+    ).toEqual({
+      p_contribution_ids: ["gift-a1", "gift-a2"],
+      p_include_attempts: true,
+    });
 
     const sessionB = sessionOf(TENANT_B);
     routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));

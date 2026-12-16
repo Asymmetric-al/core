@@ -40,7 +40,7 @@ import {
   contributionDetailQueryKey,
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
-import { RECEIPT_QUEUED_MESSAGE } from "./queued-receipt";
+import { RECEIPT_QUEUED_MESSAGE, receiptReplayMessage } from "./queued-receipt";
 
 import type { ContributionSourceSurface } from "@asym/api/admin/contribution-operations";
 
@@ -212,6 +212,8 @@ export function LinkedReceiptResendForm({
   contributionId,
   stagedGiftId,
   parentId,
+  expectedFactsVersion,
+  previousVersion,
   revision,
   sourceSurface,
   onQueued,
@@ -220,6 +222,8 @@ export function LinkedReceiptResendForm({
   contributionId: string;
   stagedGiftId: string;
   parentId: string;
+  expectedFactsVersion?: number | null;
+  previousVersion?: boolean;
   revision?: string | null;
   sourceSurface: ContributionSourceSurface;
   onQueued?: () => void;
@@ -255,6 +259,7 @@ export function LinkedReceiptResendForm({
               idempotencyKey: key,
               payload: {
                 resendOf: parentId,
+                expectedFactsVersion: expectedFactsVersion ?? undefined,
               },
               receiptEvidence: {
                 kind,
@@ -282,12 +287,19 @@ export function LinkedReceiptResendForm({
       }
     },
     onSuccess: async (answer) => {
-      setResult(answer.result.receiptOutcome?.reason ?? RECEIPT_QUEUED_MESSAGE);
+      setResult(
+        answer.result.idempotentReplay
+          ? receiptReplayMessage(answer.result.receiptRequest)
+          : (answer.result.receiptOutcome?.reason ?? RECEIPT_QUEUED_MESSAGE),
+      );
       setOpen(false);
       setReference("");
       setIdentifier("");
       await invalidateContributionOperationQueries(queryClient);
-      onQueued?.();
+
+      if (!answer.result.idempotentReplay) {
+        onQueued?.();
+      }
     },
   });
 
@@ -318,8 +330,11 @@ export function LinkedReceiptResendForm({
           <DialogHeader>
             <DialogTitle>Authorize one linked resend?</DialogTitle>
             <DialogDescription>
-              One email will go to the donor. Confirm that the provider case or
-              event proves this exact delivery did not reach them.
+              {previousVersion
+                ? `This confirms non-delivery of the earlier receipt and requests version ${expectedFactsVersion}.`
+                : "One email will go to the donor."}{" "}
+              Confirm that the provider case or event proves this exact delivery
+              did not reach them.
             </DialogDescription>
           </DialogHeader>
           <form

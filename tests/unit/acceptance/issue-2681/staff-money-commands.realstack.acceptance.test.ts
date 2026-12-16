@@ -1255,6 +1255,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(conflictBulk.ok).toBe(false);
         expect(conflictBulk.code).toBe("23505");
 
+        const separateGift = await createPostedGift(fx.A, financeA);
+
         const singleSlashZero = outcomeOf(
           await asCaller(
             db,
@@ -1262,8 +1264,8 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.request_receipt_resend($1, $2, $3, $4, $5, $6, $7) AS r",
             [
               fx.A.tenant,
-              postedA1.intake.donationId,
-              postedA1.gift.id,
+              separateGift.intake.donationId,
+              separateGift.gift.id,
               null,
               `${batchKey}/0`,
               "contribution_hub",

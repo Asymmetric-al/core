@@ -39,6 +39,7 @@ const contributionBatchSummarySchema = z.looseObject({
 
 const contributionBatchApiResponseSchema = z.looseObject({
   batch: z.looseObject({
+    replayed: z.boolean().optional(),
     id: z.string().nullish(),
     status: contributionBatchStatusSchema,
     executionMode: contributionBatchExecutionModeSchema.optional(),

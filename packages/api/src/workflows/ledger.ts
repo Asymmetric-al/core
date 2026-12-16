@@ -3,6 +3,7 @@ import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
+  CONTRIBUTION_RECEIPT_RESEND_EVENT,
   EMAIL_INBOUND_PROCESS_EVENT,
   MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
@@ -301,7 +302,8 @@ export async function dispatchLedgerRequest(
     schemaVersion: 1,
     subject: request.subject,
     dispatchRequestId: request.id,
-    ...(Object.keys(request.context).length > 0
+    ...(request.workflowName !== CONTRIBUTION_RECEIPT_RESEND_EVENT &&
+    Object.keys(request.context).length > 0
       ? { context: request.context }
       : {}),
   };

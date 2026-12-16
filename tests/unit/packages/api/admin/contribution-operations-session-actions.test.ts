@@ -802,11 +802,11 @@ describe("a receipt with no one to send it to is refused before it is queued", (
     });
   }
 
-  it("a donor with no email address and no linked login is answered 409 and nothing is queued", async () => {
+  it("reports the command's missing mailbox refusal without a profile read or handoff", async () => {
     const { session, calls } = sessionWith({
       request_receipt_resend: {
-        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
-        error: null,
+        data: null,
+        error: { code: "23514", message: "receipt_email_unavailable" },
       },
     });
 
@@ -823,7 +823,8 @@ describe("a receipt with no one to send it to is refused before it is queued", (
 
     expect(response.status).toBe(409);
     expect(body.error).toBe("Cannot send a receipt without donor email.");
-    expect(calls).toEqual([]);
+    expect(session.from).not.toHaveBeenCalled();
+    expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
     expect(await runAfterTasks()).toBe(0);
   });
 

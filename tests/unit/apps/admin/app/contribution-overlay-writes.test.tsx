@@ -836,6 +836,7 @@ describe("a linked resend is queued", () => {
           contributionId={DONATION_ID}
           stagedGiftId="00000000-0000-4000-8000-0000000000c5"
           parentId={PARENT_ID}
+          expectedFactsVersion={2}
           revision="rev-1"
           sourceSurface="donor_crm_record"
           onQueued={onQueued}
@@ -868,7 +869,7 @@ describe("a linked resend is queued", () => {
     expect(routes.bodies[0]).toMatchObject({
       sourceSurface: "donor_crm_record",
       idempotencyKey: expect.stringMatching(UUID),
-      payload: { resendOf: PARENT_ID },
+      payload: { resendOf: PARENT_ID, expectedFactsVersion: 2 },
     });
     expect(view.getByText(/queued/i)).toBeTruthy();
     expect(view.queryByText(/accepted for delivery/i)).toBeNull();

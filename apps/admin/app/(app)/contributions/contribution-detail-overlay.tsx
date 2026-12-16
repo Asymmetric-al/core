@@ -27,6 +27,7 @@ import type { ContributionDetailPendingAction } from "./contribution-detail-shee
 import { ContributionOperationShell } from "./operation-shell";
 import {
   RECEIPT_QUEUED_MESSAGE,
+  receiptReplayMessage,
   useQueuedReceiptRefetch,
 } from "./queued-receipt";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
@@ -328,12 +329,16 @@ function useContributionDetailOverlayActions({
       contributionId: string;
       stagedGiftId: string;
       resendOf?: string;
+      expectedFactsVersion?: number;
       requestKey: string;
     }) =>
       postContributionOperation({
         contributionId: input.contributionId,
         stagedGiftId: input.stagedGiftId,
-        payload: input.resendOf ? { resendOf: input.resendOf } : {},
+        payload: {
+          resendOf: input.resendOf,
+          expectedFactsVersion: input.expectedFactsVersion,
+        },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
         idempotencyKey: input.requestKey,
@@ -350,14 +355,20 @@ function useContributionDetailOverlayActions({
     async onSuccess(answer, sent) {
       const result = answer.result.receiptOutcome;
 
-      if (result?.reason) {
+      if (answer.result.idempotentReplay) {
+        toast.info(receiptReplayMessage(answer.result.receiptRequest));
+      } else if (result?.reason) {
         toast.info(result.reason);
       } else {
         toast.success(RECEIPT_QUEUED_MESSAGE);
       }
 
       await invalidateContributionOperationQueries(queryClient);
-      watchQueuedReceipt(sent.contributionId, sent.resendOf ?? null);
+
+      if (!answer.result.idempotentReplay) {
+        watchQueuedReceipt(sent.contributionId, sent.resendOf ?? null);
+      }
+
       onActionSuccess?.();
     },
   });
@@ -487,6 +498,8 @@ export function ContributionDetailOverlay({
             contributionId,
             stagedGiftId,
             resendOf,
+            expectedFactsVersion:
+              detailQuery.data?.receiptState?.factsVersion ?? undefined,
             requestKey,
           })
         }

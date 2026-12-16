@@ -680,7 +680,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
 
     const projected: Record<string, [string, unknown[]][]> = {
       email_send_logs: [
-        ["select", ["id,status,idempotency_key,metadata"]],
+        ["select", ["id,status,idempotency_key,resend_of,metadata"]],
         ["eq", ["purpose", "receipt"]],
         ["eq", ["staged_gift_id", GIFT]],
         ["eq", ["source_kind", "staged_gift"]],
@@ -1311,6 +1311,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       "mail_suppression_key",
       "mail_delivery_open_anchored",
       "mail_delivery_claim_anchored",
+      "mail_receipt_clock",
       "mail_delivery_settle_anchored",
     ]);
 
@@ -1521,6 +1522,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       "mail_suppression_key",
       "mail_delivery_open_anchored",
       "mail_delivery_claim_anchored",
+      "mail_receipt_clock",
       "mail_delivery_settle_anchored",
     ]);
     expect(client.rpcs[4]![1].p_request).toMatchObject({

@@ -4,6 +4,8 @@ export interface ReceiptResendBatchRecord {
   id: string;
   stagedGiftId: string;
   receiptStatus?: string | null;
+  expectedFactsVersion?: number;
+  resendOf?: string;
   payload?: Record<string, unknown>;
 }
 
@@ -22,6 +24,10 @@ export function requestReceiptResendsArgs(input: {
     p_items: input.records.map((record) => ({
       donation_id: record.id,
       staged_gift_id: record.stagedGiftId,
+      ...(record.expectedFactsVersion === undefined
+        ? {}
+        : { expected_facts_version: record.expectedFactsVersion }),
+      ...(record.resendOf ? { resend_of: record.resendOf } : {}),
       ...(record.receiptStatus === "sent" ? { copy: true } : {}),
     })),
     p_reason: input.reason.trim(),

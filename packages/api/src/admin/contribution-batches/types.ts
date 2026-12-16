@@ -18,6 +18,7 @@ export interface ContributionBatchSummary {
 /** Browser-safe shape returned by the contribution batch route. */
 export interface ContributionBatchApiResponse {
   batch: {
+    replayed?: boolean;
     id?: string | null;
     status: ContributionBatchStatus;
     executionMode?: ContributionBatchExecutionMode;

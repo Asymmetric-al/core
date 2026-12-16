@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import {
@@ -40,6 +41,7 @@ const sweptRecordSchema = z.object({
   recipient_kind: nonBlankStringSchema,
   recipient_id: nonBlankStringSchema,
   submission_key: nonBlankStringSchema,
+  resend_of: z.guid().nullish(),
 });
 
 const reissueDueSchema: z.ZodType<ReceiptReissueDue> = z.object({
@@ -73,6 +75,15 @@ const sweepResponseSchema = z.object({
   rows: z.array(z.json()).catch([]),
   reissues: z.array(z.json()).catch([]),
   targets: z.array(z.json()).catch([]),
+  receipt_requests: z
+    .array(
+      z.object({
+        tenant_id: z.guid(),
+        staged_gift_id: z.guid(),
+        dispatch_id: z.guid(),
+      }),
+    )
+    .default([]),
 });
 
 const TARGET_KEY_PREFIX = "receipt-reissue/";
@@ -101,6 +112,7 @@ interface SweptRecord {
   recipientKind: string;
   recipientId: string;
   submissionKey: string;
+  resendOf: string | null;
 }
 
 async function storedTargetPins(
@@ -121,15 +133,23 @@ async function storedTargetPins(
   const metadata = isRecord(log?.metadata) ? log.metadata : null;
 
   if (!metadata || !("receipt_target" in metadata)) {
+    if (row.submissionKey.includes("/resend/")) {
+      throw new Error("The reviewed copy has no receipt binding.");
+    }
+
     return null;
   }
 
   const parsed = storedPinsSchema.safeParse(metadata);
+  const suffix = row.resendOf ? `/resend/${row.resendOf}` : "";
 
   if (
     !parsed.success ||
+    log?.id !== row.id ||
+    (log.resend_of ?? null) !== row.resendOf ||
     parsed.data.receipt_target !== parsed.data.receipt_facts_id ||
-    row.submissionKey !== `${TARGET_KEY_PREFIX}${parsed.data.receipt_target}`
+    row.submissionKey !==
+      `${TARGET_KEY_PREFIX}${parsed.data.receipt_target}${suffix}`
   ) {
     throw new Error("The swept receipt target carries no usable pins.");
   }
@@ -179,7 +199,117 @@ function sweptRecord(value: Json): SweptRecord | null {
     recipientKind: parsed.data.recipient_kind,
     recipientId: parsed.data.recipient_id,
     submissionKey: parsed.data.submission_key,
+    resendOf: parsed.data.resend_of ?? null,
   };
+}
+
+interface ReceiptRequestRef {
+  id: string;
+  tenantId: string;
+  stagedGiftId: string;
+}
+
+const requestTargetSchema = targetDueSchema.extend({
+  resend_of: z.guid().nullable(),
+  reconciled: z.boolean(),
+});
+
+export function receiptRequestArgs(
+  ref: ReceiptRequestRef,
+  failure: ReceiptTargetFailure | null,
+) {
+  return rpcArgs("mail_delivery_receipt_request_anchored", {
+    p_expected_tenant_id: ref.tenantId,
+    p_source_id: ref.stagedGiftId,
+    p_dispatch_id: ref.id,
+    p_failure_code: failure,
+  });
+}
+
+export async function receiptRequestWork(
+  client: AdminSupabaseClient,
+  ref: ReceiptRequestRef,
+  failure: ReceiptTargetFailure | null,
+) {
+  const { data, error } = await client.rpc(
+    "mail_delivery_receipt_request_anchored",
+    receiptRequestArgs(ref, failure),
+  );
+
+  if (error || !isRecord(data) || typeof data.outcome !== "string") {
+    throw new Error("receipt_request_unavailable");
+  }
+
+  return { ...data, outcome: data.outcome };
+}
+
+export async function deliverReceiptRequest(
+  client: AdminSupabaseClient,
+  ref: ReceiptRequestRef,
+  deps: MailDependencies,
+) {
+  const work = await receiptRequestWork(client, ref, null);
+
+  if (work.outcome !== "ready") {
+    return { status: work.outcome, called: false } as const;
+  }
+
+  const target = requestTargetSchema.parse(work);
+
+  if (
+    target.tenant_id !== ref.tenantId ||
+    target.staged_gift_id !== ref.stagedGiftId
+  ) {
+    throw new Error("receipt_request_scope_changed");
+  }
+
+  const submission = await prepareReceiptTarget({
+    supabaseAdmin: client,
+    tenantId: ref.tenantId,
+    stagedGiftId: ref.stagedGiftId,
+    pins: {
+      factsId: target.facts_id,
+      factsVersion: target.facts_version,
+      fileId: target.file_id,
+      templateVersion: target.template_version,
+      sha256: target.sha256,
+    },
+  });
+
+  if (submission.recipient.id !== target.donor_id) {
+    await receiptRequestWork(client, ref, "recipient_changed");
+
+    return { status: "refused", called: false } as const;
+  }
+
+  try {
+    const outcome = await deliverMail(
+      mailClient(client),
+      {
+        ...submission,
+        resendOf: target.resend_of,
+        reconciled: target.reconciled,
+        metadata: { ...submission.metadata, receipt_dispatch_id: ref.id },
+      },
+      deps,
+    );
+
+    if (
+      !outcome.recordId &&
+      (outcome.errorCode === "sender_missing" ||
+        outcome.errorCode === "recipient_invalid")
+    ) {
+      await receiptRequestWork(client, ref, outcome.errorCode);
+    }
+
+    return outcome;
+  } catch (error) {
+    if (noLongerDue(error)) {
+      return { status: "superseded", called: false } as const;
+    }
+
+    throw error;
+  }
 }
 
 export async function runMailPart(input: {
@@ -263,7 +393,7 @@ export async function runMailPart(input: {
 
         const outcome = await deliverMail(
           client,
-          { ...taken, takeUp: true },
+          { ...taken, submissionKey: row.submissionKey, takeUp: true },
           input.deps,
         );
 
@@ -402,6 +532,36 @@ export async function runMailPart(input: {
           error_ instanceof Error ? error_.message : String(error_),
         ),
       });
+    }
+  }
+
+  for (const request of parsedSweep.data.receipt_requests) {
+    result.listed += 1;
+
+    try {
+      if (!("from" in input.supabaseAdmin)) {
+        throw new Error(
+          "An admin database client is required to prepare receipt mail.",
+        );
+      }
+
+      const outcome = await deliverReceiptRequest(
+        input.supabaseAdmin,
+        {
+          tenantId: request.tenant_id,
+          stagedGiftId: request.staged_gift_id,
+          id: request.dispatch_id,
+        },
+        input.deps,
+      );
+
+      if (outcome.called) {
+        countDelivery(result, outcome);
+      } else {
+        result.skipped += 1;
+      }
+    } catch {
+      result.failures += 1;
     }
   }
 

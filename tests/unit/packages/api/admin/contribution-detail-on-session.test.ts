@@ -330,7 +330,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { fn: "staff_staged_gift_holds", args: { p_staged_gift_id: STAGED } },
       {
         fn: "staff_receipt_delivery_states",
-        args: { p_contribution_ids: [GIFT] },
+        args: { p_contribution_ids: [GIFT], p_include_attempts: true },
       },
     ]);
     expect(contribution.receiptState).toBeNull();
@@ -455,13 +455,14 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       attemptedAt: null,
       nextAttemptAt: "2026-12-02T00:05:00.000Z",
     });
-    expect(contribution.shared.receiptStatus).toBe("sent");
+    expect(contribution.shared.receiptStatus).toBe("pending");
+    expect(contribution.receiptAttempt).toBeNull();
     expect(JSON.stringify(body)).not.toContain("provider_rejected");
     expect(
       session.rpcs.find(({ fn }) => fn === "staff_receipt_delivery_states"),
     ).toEqual({
       fn: "staff_receipt_delivery_states",
-      args: { p_contribution_ids: [GIFT] },
+      args: { p_contribution_ids: [GIFT], p_include_attempts: true },
     });
   });
 

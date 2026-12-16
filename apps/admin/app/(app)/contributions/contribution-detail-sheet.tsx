@@ -1522,8 +1522,13 @@ function ContributionActionsSection({
         )}
         {stagedGiftId && receiptAttempt?.reconciliation && linkedResend && (
           <LinkedReceiptResendForm
-            key={receiptAttempt.id}
+            key={`${receiptAttempt.id}/${contribution.receiptState?.factsVersion}`}
             parentId={receiptAttempt.id}
+            expectedFactsVersion={contribution.receiptState?.factsVersion}
+            previousVersion={
+              contribution.receiptState?.reason ===
+              "previous_receipt_unresolved"
+            }
             contributionId={contribution.id}
             stagedGiftId={stagedGiftId}
             revision={receiptRevision}
@@ -1536,12 +1541,19 @@ function ContributionActionsSection({
         )}
         {canSendReceipt && (
           <ReceiptAction
+            key={`${contribution.id}/${contribution.receiptState?.factsVersion}/${receiptAttempt?.id}/${contribution.receiptState?.state}`}
             alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
             copy={receiptCopy}
             disabled={
               !stagedGiftId ||
               receiptUnavailable ||
               Boolean(receiptCopy?.blocked) ||
+              Boolean(
+                contribution.receiptState &&
+                (!contribution.receiptState.factsVersion ||
+                  (contribution.receiptState.state === "sent" &&
+                    !receiptAttempt)),
+              ) ||
               correctedReceiptPending ||
               hasLegacyCorrectionReceipt ||
               Boolean(

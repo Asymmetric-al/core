@@ -38,6 +38,8 @@ const batchRecordSchema = z.object({
   id: lowerCaseGuid,
   stagedGiftId: lowerCaseGuid,
   receiptStatus: z.string().nullable().optional(),
+  expectedFactsVersion: z.number().int().positive().max(999_999_999).optional(),
+  resendOf: lowerCaseGuid.optional(),
   payload: z.record(z.string(), z.unknown()).optional().default({}),
 });
 
@@ -94,6 +96,12 @@ const itemResultSchema = z.object({
   errorCode: z.string().nullable(),
   dispatchRequestId: z.string().nullable(),
   taskId: z.string().nullable(),
+  current: z
+    .object({
+      state: z.string().nullable(),
+      facts_version: z.number().int().positive().nullable(),
+    })
+    .nullish(),
 });
 
 const commandAnswerSchema = z.object({
@@ -234,13 +242,23 @@ export const POST = withOperation(
         throw new ApiResponseContractError(503, NOT_QUEUED);
       }
 
-      const events = queuedResendEvents(auth, answer.data.batch);
+      const replayed = answer.data.outcome === "replay";
+
+      const events =
+        replayed && answer.data.batch.results.some((item) => item.current)
+          ? []
+          : queuedResendEvents(auth, answer.data.batch);
 
       if (events.length > 0) {
         after(() => handOffQueuedResends(events));
       }
 
-      return NextResponse.json({ batch: answer.data.batch, requestId });
+      return NextResponse.json({
+        batch: replayed
+          ? { ...answer.data.batch, replayed }
+          : answer.data.batch,
+        requestId,
+      });
     } catch (error) {
       return toErrorResponse(
         error,

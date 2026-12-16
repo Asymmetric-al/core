@@ -12,6 +12,7 @@ interface ContributionCommandBase {
 export interface ResendReceiptCommand extends ContributionCommandBase {
   currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
   resendOf?: string;
+  expectedFactsVersion?: number;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -158,6 +159,17 @@ export function parseContributionCommand(
   switch (actionType) {
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
+      const expectedFactsVersion = bag.expectedFactsVersion;
+
+      if (
+        expectedFactsVersion !== undefined &&
+        (typeof expectedFactsVersion !== "number" ||
+          !Number.isSafeInteger(expectedFactsVersion) ||
+          expectedFactsVersion < 1 ||
+          expectedFactsVersion > 999_999_999)
+      ) {
+        throw new ApiHttpError(400, "Invalid receipt version.");
+      }
 
       if (
         rawResendOf !== undefined &&
@@ -199,6 +211,7 @@ export function parseContributionCommand(
       return {
         type: actionType,
         ...(resendOf ? { resendOf } : {}),
+        ...(expectedFactsVersion === undefined ? {} : { expectedFactsVersion }),
         ...(currentReceipt ? { currentReceipt } : {}),
         stagedGiftId,
         extras: extrasFromPayload(
@@ -206,6 +219,7 @@ export function parseContributionCommand(
           representedKeys([
             ["stagedGiftId", stagedGiftId],
             ["resendOf", resendOf],
+            ["expectedFactsVersion", expectedFactsVersion],
             ["currentReceipt", currentReceipt],
           ]),
         ),
@@ -354,6 +368,7 @@ export function serializeContributionCommand(
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
         resendOf: command.resendOf,
+        expectedFactsVersion: command.expectedFactsVersion,
         currentReceipt: command.currentReceipt,
       });
     }

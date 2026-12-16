@@ -765,6 +765,7 @@ describe("the mail schedule's service-role site", () => {
       "workflow_dispatch_requests",
       "public.record_workflow_dispatch_outcome",
       "public.receipt_resend_authorized",
+      "public.mail_delivery_receipt_request_anchored",
       "public.mail_receipt_clock",
     ]) {
       expect(reason).toContain(name);

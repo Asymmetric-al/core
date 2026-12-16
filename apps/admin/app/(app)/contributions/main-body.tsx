@@ -951,8 +951,11 @@ export function forgetHeldBulkReceipt() {
 function toastBulkReceiptOutcome({
   status,
   summary,
+  replayed,
 }: ContributionBatchResponse["batch"]) {
-  const outcome = describeBulkReceiptOutcome(status, summary);
+  const outcome = replayed
+    ? `Receipt batch already recorded. ${summary.succeeded} requests recorded, ${summary.skipped} skipped, ${summary.failed} failed. Check each gift for its current receipt status.`
+    : describeBulkReceiptOutcome(status, summary);
 
   if (status === "failed" || status === "cancelled") {
     toast.error(outcome);
@@ -1798,10 +1801,15 @@ export function ContributionsMainBody({
     const records =
       held?.records ??
       bulkReceiptRowsToSend(planBulkReceipt(selectedRows), includeResends).map(
-        ({ id, receiptStatus, stagedGiftId }) => ({
+        ({ id, receiptStatus, stagedGiftId, receiptState }) => ({
           id,
           receiptStatus,
           stagedGiftId,
+          expectedFactsVersion: receiptState?.factsVersion ?? undefined,
+          resendOf:
+            receiptState?.reason === "previous_receipt_unresolved"
+              ? undefined
+              : receiptState?.attemptId,
         }),
       );
 
