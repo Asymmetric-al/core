@@ -162,7 +162,7 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
     const needs = [...Object.values(BASE_KEYS), ID].sort();
     expect(W.needsList(gate()).sort()).toEqual(needs);
     const step = W.findCiGateResultsStep(gate());
-    const parsed: unknown = JSON.parse(String(step?.env?.CI_RESULTS));
+    const parsed: unknown = JSON.parse(z.string().parse(step?.env?.CI_RESULTS));
 
     const base = Object.entries(BASE_KEYS).map(([k, id]): [string, string] => [
       k,
