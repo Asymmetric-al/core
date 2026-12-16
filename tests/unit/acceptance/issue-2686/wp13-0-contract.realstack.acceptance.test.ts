@@ -44,9 +44,15 @@ describe.skipIf(!ADMIN_URL)(
     const createdTenants: string[] = [];
 
     let owners: string[] = [];
+    let installedGate: boolean;
 
     beforeAll(async () => {
       await db.connect();
+      installedGate = (
+        await db.query<{ enabled: boolean }>(
+          "select tenant_guard.import_enabled() as enabled",
+        )
+      ).rows[0]!.enabled;
       owners = (
         await db.query<{ def: string }>(
           "SELECT pg_catalog.pg_get_functiondef(f::regprocedure) AS def FROM unnest($1::text[]) AS f",
@@ -65,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(async () => {
       await resetRole(db).catch(() => undefined);
       await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await setImportsEnabled(db, true).catch(() => undefined);
+      await setImportsEnabled(db, installedGate).catch(() => undefined);
     });
 
     afterAll(async () => {
@@ -369,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("gates starts on tenant_guard.import_enabled()", async () => {
+      expect(installedGate).toBe(true);
       const w = await world();
       await setImportsEnabled(db, false);
 
