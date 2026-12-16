@@ -135,6 +135,54 @@ it.each([
   },
 );
 
+it("keeps an applied invoice handled when its immediate disable claim fails", async () => {
+  const t = schedule([invoiceEvent("invoice.payment_failed")]);
+  t.answers.apply_invoice = { outcome: "applied", disable_op_id: stop };
+  const invoke = t.rpc.getMockImplementation();
+
+  if (!invoke) {
+    throw new Error("Expected the schedule RPC fixture");
+  }
+
+  t.rpc.mockImplementation(async (fn, args, options) => {
+    if (fn === "claim_recurring_op") {
+      return { data: null, error: { message: "claim failed" } };
+    }
+
+    return await invoke(fn, args, options);
+  });
+  const { parts } = await runMoneySchedule(t.deps);
+
+  expect(t.calls("apply_invoice")).toHaveLength(1);
+  expect(t.calls("claim_recurring_op")).toEqual([{ p_op: stop, p_lease: 120 }]);
+  expect(t.disable).not.toHaveBeenCalled();
+  expect(t.calls("record_provider_event_failure")).toEqual([]);
+  expect(parts.find((part) => part.part === "events")).toMatchObject({
+    handled: 1,
+    failures: 0,
+    unfinished: 0,
+  });
+  expect(parts.find((part) => part.part === "worker")).toMatchObject({
+    failures: 1,
+    error: "recurring_claim_failed",
+  });
+});
+
+it("settles a stored zero-due invoice with just the database budget", async () => {
+  const row = invoiceEvent("invoice.paid");
+  const t = schedule([{ ...row, detail: { ...row.detail, zero_due: true } }]);
+  t.retrieve.mockRejectedValue(new Error("unavailable"));
+  const { parts } = await runMoneySchedule({ ...t.deps, budgetMs: 18_000 });
+  expect(t.retrieve).not.toHaveBeenCalled();
+  expect(t.calls("apply_invoice")).toEqual([
+    { p_event: id, p_attempt: 3, p_payments: null },
+  ]);
+  expect(parts.find((part) => part.part === "events")).toMatchObject({
+    handled: 1,
+    failures: 0,
+  });
+});
+
 it("keeps a paid subscription invoice unclaimed until its evidence read and settlement fit", async () => {
   const t = schedule([invoiceEvent("invoice.paid")]);
   await runMoneySchedule({ ...t.deps, budgetMs: 18_000 });

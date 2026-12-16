@@ -185,6 +185,30 @@ function handler(
 }
 
 describe("AL-2685 WP12: invoice and subscription events reach the monthly reducers", () => {
+  it("applies a signed zero-due renewal without asking for payment details", async () => {
+    const db = fakeDatabase();
+    const h = handler(db);
+    h.reader.mockRejectedValue(new Error("unavailable"));
+
+    const res = await h.post(
+      request(
+        eventBody("invoice.paid", {
+          ...invoiceObject(),
+          amount_due: 0,
+          amount_paid: 0,
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(h.reader).not.toHaveBeenCalled();
+    expect(db.calls.map((call) => call.fn)).toEqual([
+      "claim_provider_event",
+      "apply_invoice",
+    ]);
+    expect(db.calls[1]?.args).toMatchObject({ p_attempt: 3, p_payments: null });
+  });
+
   it("a paid subscription invoice is read with its payments on the event's account, then applied once", async () => {
     const db = fakeDatabase();
     const h = handler(db);

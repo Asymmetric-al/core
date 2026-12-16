@@ -73,6 +73,26 @@ describe("monthly giving in the organization's giving time zone", () => {
     },
   );
 
+  it.each([
+    "-000001-12-31T12:00:00Z",
+    "9999-10-01T00:00:00Z",
+    "9999-11-30T00:00:00Z",
+  ])(
+    "refuses a preview that cannot be represented with four-digit years at %s",
+    (instant) => {
+      expect(() =>
+        previewMonthlySchedule("UTC", new Date(instant), 100),
+      ).toThrow(RangeError);
+    },
+  );
+
+  it("includes the last full four-date schedule", () => {
+    expect(
+      previewMonthlySchedule("UTC", new Date("9999-09-30T12:00:00Z"), 100)
+        .thenDates,
+    ).toEqual(["9999-11-30", "9999-12-30"]);
+  });
+
   it("does not substitute a server date for an unknown giving zone", () => {
     expect(() =>
       previewMonthlySchedule("Not/A_Zone", new Date(), 1000),
