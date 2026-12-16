@@ -3,7 +3,16 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, asRole, compareText } from "./harness";
+import {
+  readRequiredRow,
+  readRow,
+  readRows,
+  readColumn,
+  readText,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -14,35 +23,55 @@ const NOTES = "public.crm_notes_page(uuid,text,text,boolean,integer,integer)";
 const RELATIONSHIPS =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
 
-type Page = {
+function readPage(value: unknown): {
+  rows: ReturnType<typeof readRows>;
   totalCount: number;
-  rows: Record<string, unknown>[];
-  report?: Record<string, unknown>;
-};
+  report?: unknown;
+} {
+  const page = readRow(value);
 
-type Row = Record<string, unknown>;
+  if (!Array.isArray(page.rows)) {
+    throw new TypeError("Expected CRM rows");
+  }
+
+  const rows = readRows(page.rows);
+  const totalCount = readInteger(page.totalCount);
+
+  return { ...page, rows, totalCount };
+}
+
+type Row = ReturnType<typeof readRow>;
 
 type Key = (row: Row) => string | number;
 
-const RELATIONSHIP_KEYS: Record<string, Key> = {
+const RELATIONSHIP_KEYS = {
   updatedAt: (row) => Date.parse(String(row.updatedAt)),
   lastActivityAt: (row) => Date.parse(String(row.updatedAt)),
   createdAt: (row) => Date.parse(String(row.createdAt)),
   displayName: (row) => String(row.displayName),
   domain: (row) => String(row.domain),
-  status: (row) => String(row.status ?? ""),
+  status: (row) => readText(row.status ?? ""),
   commitmentAmountCents: (row) => Number(row.commitmentAmountCents ?? 0),
-};
+} satisfies Record<string, Key>;
 
-const NOTE_KEYS: Record<string, Key> = {
+const NOTE_KEYS = {
   updatedAt: (row) => Date.parse(String(row.updated_at)),
   createdAt: (row) => Date.parse(String(row.created_at)),
   title: (row) => String(row.title),
-};
+} satisfies Record<string, Key>;
+
+function compareStatus(left: string | null, right: string | null) {
+  return compareText(String(left), String(right));
+}
 
 function ordered(rows: Row[], key: Key, descending: boolean) {
-  const compare = (x: string | number, y: string | number) =>
-    x < y ? -1 : x > y ? 1 : 0;
+  const compare = (x: string | number, y: string | number) => {
+    if (x < y) {
+      return -1;
+    }
+
+    return x > y ? 1 : 0;
+  };
 
   return [...rows]
     .sort((a, b) => {
@@ -54,7 +83,7 @@ function ordered(rows: Row[], key: Key, descending: boolean) {
 
       return compare(String(a.id), String(b.id));
     })
-    .map((row) => row.id);
+    .map((row) => readRowId(row));
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -113,17 +142,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const as = asRole(db, id);
 
-    async function call<T = Page>(
-      who: (typeof PEOPLE)[number],
-      sql: string,
-    ): Promise<T> {
+    async function call(who: (typeof PEOPLE)[number], sql: string) {
       const out = await as(
         "authenticated",
         {
           sub: who,
           headers: {
-            "x-asym-tenant": who === "other" ? id.U! : id.T!,
-            "x-asym-assignment": id[`m:${who}`]!,
+            "x-asym-tenant": readText(who === "other" ? id.U : id.T),
+            "x-asym-assignment": readText(id[`m:${who}`]),
           },
         },
         sql,
@@ -131,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(out.code, out.message).toBeNull();
 
-      return out.rows[0]!.page as T;
+      return readPage(readColumn(out.rows[0], "page"));
     }
 
     const relationships = (
@@ -168,8 +194,15 @@ describe.skipIf(!ADMIN_URL)(
 
     const donor = (
       name: string | null,
-      fields: Record<string, unknown> = {},
-      tenant = id.T!,
+      fields: {
+        type?: string;
+        organization?: string;
+        spouse?: string | null;
+        status?: string | null;
+        location?: string;
+        at?: string;
+      } = {},
+      tenant = id.T,
     ) => {
       const row = randomUUID();
 
@@ -192,7 +225,15 @@ describe.skipIf(!ADMIN_URL)(
         .then(() => row);
     };
 
-    const pledge = (fields: Record<string, unknown>) =>
+    const pledge = (fields: {
+      id?: string;
+      donor?: string | null;
+      amount?: number;
+      frequency?: string | null;
+      currency?: string;
+      status?: string | null;
+      start?: string | null;
+    }) =>
       db.query(
         "insert into public.donor_pledges (id, tenant_id, donor_id, amount, frequency, currency, status, start_date, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, '2026-01-01T00:00:00Z')",
         [
@@ -296,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
         const page = await relationships("staff");
 
         const byId = Object.fromEntries(
-          page.rows.map((row) => [row.id as string, row]),
+          page.rows.map((row) => [readRowId(row), row]),
         );
 
         expect(Object.keys(byId).sort()).toEqual(
@@ -432,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
         const page = await relationships("staff");
 
         const row = (rid: string) =>
-          page.rows.find((r) => r.id === rid) as Record<string, unknown>;
+          readRequiredRow(page.rows.find((r) => r.id === rid));
 
         expect(row(`missionary:${id.noProfile}`).displayName).toBe(
           "Missionary",
@@ -451,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(page)).not.toMatch(/sub_secret|pm_secret/);
 
         const pledges = await relationships("staff", { domains: ["pledges"] });
-        expect(pledges.rows.map((r) => r.id).sort()).toEqual(
+        expect(pledges.rows.map((r) => readRowId(r)).sort()).toEqual(
           [`commitment:${id.known}`, `commitment:${id.orphan}`].sort(),
         );
         expect(pledges.totalCount).toBe(2);
@@ -532,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const page = await relationships("staff");
-        expect(page.report!.activeCommitments).toEqual({
+        expect(readColumn(page.report, "activeCommitments")).toEqual({
           monthlyByCurrency: [
             { currency: "CAD", monthlyCents: 833, pledgeCount: 1 },
             {
@@ -547,8 +588,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           page.rows
             .filter((row) => row.domain === "pledges")
-            .map((row) => row.status)
-            .sort(),
+            .map((row) => (row.status === null ? null : readText(row.status)))
+            .sort(compareStatus),
         ).toEqual(
           [
             "ACTIVE",
@@ -561,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
             "cancelled",
             "paused",
             null,
-          ].sort(),
+          ].sort(compareStatus),
         );
       }));
 
@@ -574,7 +615,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const page = await relationships("staff");
         expect(Math.round(12_006 * (1 / 12))).toBe(1001);
-        expect(page.report!.activeCommitments).toMatchObject({
+        expect(readColumn(page.report, "activeCommitments")).toMatchObject({
           monthlyByCurrency: [
             { currency: "USD", monthlyCents: 1001, pledgeCount: 1 },
           ],
@@ -627,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const whole = await relationships("staff", { limit: 100 });
-        const everyId = whole.rows.map((row) => row.id).sort();
+        const everyId = whole.rows.map((row) => readRowId(row)).sort();
         expect(whole.totalCount).toBe(everyId.length);
 
         for (const sort of [
@@ -638,9 +679,9 @@ describe.skipIf(!ADMIN_URL)(
           "domain",
           "status",
           "commitmentAmountCents",
-        ]) {
+        ] as const) {
           for (const descending of [false, true]) {
-            const seen: unknown[] = [];
+            const seen: string[] = [];
 
             for (let offset = 0; offset < whole.totalCount; offset += 7) {
               const page = await relationships("staff", {
@@ -651,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
               });
 
               expect(page.totalCount).toBe(whole.totalCount);
-              seen.push(...page.rows.map((row) => row.id));
+              seen.push(...page.rows.map((row) => readRowId(row)));
             }
 
             expect([sort, descending, seen.length]).toEqual([
@@ -662,7 +703,7 @@ describe.skipIf(!ADMIN_URL)(
             expect([sort, descending, seen]).toEqual([
               sort,
               descending,
-              ordered(whole.rows, RELATIONSHIP_KEYS[sort]!, descending),
+              ordered(whole.rows, RELATIONSHIP_KEYS[sort], descending),
             ]);
           }
         }
@@ -674,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(people.totalCount).toBe(12);
         expect(people.report).toEqual(whole.report);
-        expect(whole.report!.totalRows).toBe(whole.totalCount);
+        expect(readColumn(whole.report, "totalRows")).toBe(whole.totalCount);
       }));
 
     it("notes: restricted notes are in neither the rows nor the total for staff and in both for the administrator; search totals are exact; tied keys page disjoint and complete, in the order an independent comparator gives; another tenant's notes never (red: 42883; fix round F11: compared in the order returned)", () =>
@@ -716,17 +757,17 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(1);
         expect((await notes("staff", { search: "lab" })).totalCount).toBe(1);
         expect((await notes("staff", { search: "note 1" })).totalCount).toBe(6);
-        const everyId = staff.rows.map((row) => row.id).sort();
+        const everyId = staff.rows.map((row) => readRowId(row)).sort();
 
-        for (const sort of ["updatedAt", "createdAt", "title"]) {
+        for (const sort of ["updatedAt", "createdAt", "title"] as const) {
           for (const descending of [false, true]) {
-            const seen: unknown[] = [];
+            const seen: string[] = [];
 
             for (let offset = 0; offset < staff.totalCount; offset += 5) {
               seen.push(
                 ...(
                   await notes("staff", { sort, descending, offset, limit: 5 })
-                ).rows.map((row) => row.id),
+                ).rows.map((row) => readRowId(row)),
               );
             }
 
@@ -738,7 +779,7 @@ describe.skipIf(!ADMIN_URL)(
             expect([sort, descending, seen]).toEqual([
               sort,
               descending,
-              ordered(staff.rows, NOTE_KEYS[sort]!, descending),
+              ordered(staff.rows, NOTE_KEYS[sort], descending),
             ]);
           }
         }

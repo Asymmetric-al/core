@@ -10,7 +10,11 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -25,8 +29,8 @@ describe.skipIf(!ADMIN_URL)(
     const as = asRole(db, id);
 
     const hdr = (tenant: string, assignment?: string) => ({
-      "x-asym-tenant": id[tenant]!,
-      ...(assignment ? { "x-asym-assignment": id[assignment]! } : {}),
+      "x-asym-tenant": readText(id[tenant]),
+      ...(assignment && { "x-asym-assignment": readText(id[assignment]) }),
     });
 
     async function tx<T>(body: () => Promise<T>): Promise<T> {
@@ -184,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(issued.rows).toHaveLength(1);
-        const row = issued.rows[0]!;
+        const row = readRequiredRow(issued.rows[0]);
         expect(row.selector).toMatch(/^[A-Za-z0-9_-]{32}$/);
         expect(row.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(Buffer.from(row.verifier, "base64url").byteLength).toBe(32);
@@ -346,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(allowed.code, allowed.message ?? "").toBeNull();
         expect(allowed.rows).toHaveLength(1);
-        expect(Object.keys(allowed.rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRequiredRow(allowed.rows[0])).sort()).toEqual([
           "created_at",
           "delivery_mode",
           "email",

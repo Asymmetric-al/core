@@ -1,8 +1,9 @@
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
-import { expect, test, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../packages/api/src/field-policies/reader";
 import { resolveProjection } from "../../../../packages/api/src/projection";
@@ -31,7 +32,7 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
       throw new Error("Missing local public API key");
     }
 
-    const session = createClient(url, key, {
+    const session = createClient<Database>(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
@@ -48,14 +49,16 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
 
     expect(rpcError).toBeNull();
 
-    const staff = assignments.find(
-      (entry: { role: string }) => entry.role === "staff",
-    );
+    assert.isNotNull(assignments);
+    const staff = assignments.find((entry) => entry.role === "staff");
 
     expect(staff).toBeTruthy();
+    assert.isDefined(staff);
+    assert.isNotNull(data.session);
+    assert.isNotNull(data.user);
 
     const request = new Request(url, {
-      headers: { Authorization: `Bearer ${data.session!.access_token}` },
+      headers: { Authorization: `Bearer ${data.session.access_token}` },
     });
 
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
@@ -63,14 +66,14 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
 
     try {
       const unassignedTenant = crypto.randomUUID();
-      expect(
-        assignments.map((entry: { tenant_id: string }) => entry.tenant_id),
-      ).not.toContain(unassignedTenant);
+      expect(assignments.map((entry) => entry.tenant_id)).not.toContain(
+        unassignedTenant,
+      );
 
       const refused = await exportReport(
         new NextRequest(new URL("/api/admin/crm/reports/export", url), {
           headers: {
-            authorization: `Bearer ${data.session!.access_token}`,
+            authorization: `Bearer ${data.session.access_token}`,
             "sec-fetch-site": "same-origin",
             "x-asym-role-class": "staff",
             "x-asym-tenant": unassignedTenant,
@@ -148,7 +151,7 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
             {
               tenantId: staff.tenant_id,
               assignmentId: staff.id,
-              userId: data.user!.id,
+              userId: data.user.id,
               membershipRole: "staff",
               staffRole: "finance",
               isTenantAdmin: false,

@@ -4,7 +4,15 @@ import path from "node:path";
 
 import { Client } from "pg";
 import ts from "typescript";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
@@ -195,7 +203,7 @@ function evaluateEmbeds(
   return {
     violations,
     usedExemptions: remaining.filter((s) => s.used).length,
-    unusedExemptions: remaining.filter((s) => !s.used).map((s) => s.ex),
+    unusedExemptions: remaining.flatMap((s) => (s.used ? [] : [s.ex])),
     inventoryMatches,
   };
 }
@@ -262,7 +270,10 @@ function findFromRootInChain(
     }
 
     if (callee.name.text === "from" && cur.arguments.length >= 1) {
-      return resolveTableArg(cur.arguments[0]!, stringConsts);
+      const first = cur.arguments[0];
+      assert(first !== undefined);
+
+      return resolveTableArg(first, stringConsts);
     }
 
     cur = unwrapExpr(callee.expression);
@@ -446,7 +457,8 @@ function indexFile(file: string, text: string): FileIndex {
         );
 
         if (root !== null) {
-          const arg0 = node.arguments[0]!;
+          const arg0 = node.arguments[0];
+          assert(arg0 !== undefined);
           inlineSelectSpans.push({
             start: arg0.getStart(sf),
             end: arg0.getEnd(),
@@ -475,7 +487,9 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
   const indices = new Map<string, FileIndex>();
 
   for (const file of files) {
-    indices.set(file, indexFile(file, sources.get(file)!));
+    const source = sources.get(file);
+    assert(source !== undefined);
+    indices.set(file, indexFile(file, source));
   }
 
   const varRoots = new Map<string, Set<string>>();
@@ -529,8 +543,8 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
     return false;
   };
 
-  for (const file of files) {
-    for (const ref of indices.get(file)!.selectRefs) {
+  for (const [file, index] of indices) {
+    for (const ref of index.selectRefs) {
       resolveAndBind(file, ref.name, ref.root);
     }
   }
@@ -566,9 +580,9 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
 
   const found: FoundEmbed[] = [];
 
-  for (const file of files) {
-    const text = sources.get(file)!;
-    const idx = indices.get(file)!;
+  for (const [file, idx] of indices) {
+    const text = sources.get(file);
+    assert(text !== undefined);
 
     for (const match of text.matchAll(EMBED)) {
       const pos = match.index;
@@ -588,8 +602,10 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
         .filter((s) => pos >= s.start && pos < s.end)
         .sort((a, b) => a.end - a.start - (b.end - b.start));
 
-      if (inlineHits.length > 0) {
-        found.push({ file, root: inlineHits[0]!.root, embed });
+      const [inline] = inlineHits;
+
+      if (inline) {
+        found.push({ file, root: inline.root, embed });
         continue;
       }
 

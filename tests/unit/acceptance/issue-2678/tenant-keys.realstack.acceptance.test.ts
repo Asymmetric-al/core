@@ -8,8 +8,14 @@ import {
   fixtureSql,
   migration,
   preflight,
+  readPgFailure,
 } from "./harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRowId,
+  readRequiredRow,
+  readRow,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -45,7 +51,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return null;
       } catch (error) {
-        return (error as { code?: string }).code ?? "?";
+        return readPgFailure(error).code ?? "?";
       } finally {
         await db.query("rollback to savepoint probe");
       }
@@ -135,8 +141,11 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
 
-      const rls =
-        await db.query(`select relname, relrowsecurity, relforcerowsecurity from pg_class
+      const rls = await db.query<{
+        relname: string;
+        relrowsecurity: boolean;
+        relforcerowsecurity: boolean;
+      }>(`select relname, relrowsecurity, relforcerowsecurity from pg_class
         where oid in ('public.donor_activities'::regclass, 'public.follower_requests'::regclass, 'public.missionary_tasks'::regclass, 'private.missionary_tasks_unresolved_tenant'::regclass) order by 1`);
 
       for (const row of rls.rows) {
@@ -219,15 +228,23 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the old task writes and reads keep their signatures: integer and fractional keys, with and without a donor, each tenant on its own (record lines 593, 594)", async () => {
+      type Task = {
+        id: string;
+        tenant_id: string;
+        donor_id: string | null;
+        title: string;
+        sort_key: number | null;
+      };
+
       const write = async (
         tenant: string,
         assignment: string,
         op: string,
         taskId: string | null,
-        patch: object,
+        patch: { title?: string; donor_id?: string | null; sort_key?: number },
       ) =>
         (
-          await db.query(
+          await db.query<Task>(
             "select * from public.missionary_task_write($1, $2, $3, $4, $5, $6::jsonb)",
             [id.UM, tenant, assignment, op, taskId, JSON.stringify(patch)],
           )
@@ -235,27 +252,39 @@ describe.skipIf(!ADMIN_URL)(
 
       const read = async (tenant: string, assignment: string) =>
         (
-          await db.query(
+          await db.query<Task>(
             "select * from public.missionary_owned_tasks($1, $2, $3) order by sort_key",
             [id.UM, tenant, assignment],
           )
         ).rows;
 
-      const [withDonor] = await write(id.TA, id.mM, "create", null, {
-        title: "Call",
-        donor_id: id.dA,
-        sort_key: 100,
-      });
+      const withDonor = readRequiredRow(
+        (
+          await write(id.TA, id.mM, "create", null, {
+            title: "Call",
+            donor_id: id.dA,
+            sort_key: 100,
+          })
+        )[0],
+      );
 
-      const [donorlessA] = await write(id.TA, id.mM, "create", null, {
-        title: "Pray A",
-        sort_key: 15.5,
-      });
+      const donorlessA = readRequiredRow(
+        (
+          await write(id.TA, id.mM, "create", null, {
+            title: "Pray A",
+            sort_key: 15.5,
+          })
+        )[0],
+      );
 
-      const [donorlessB] = await write(id.TB, id.mMB, "create", null, {
-        title: "Pray B",
-        sort_key: 7.25,
-      });
+      const donorlessB = readRequiredRow(
+        (
+          await write(id.TB, id.mMB, "create", null, {
+            title: "Pray B",
+            sort_key: 7.25,
+          })
+        )[0],
+      );
 
       expect([
         withDonor.tenant_id,
@@ -289,10 +318,14 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await expect(read(id.TA, id.mMB)).resolves.toEqual([]);
 
-      const [moved] = await write(id.TA, id.mM, "update", donorlessA.id, {
-        sort_key: 57.75,
-        title: "Pray A again",
-      });
+      const moved = readRequiredRow(
+        (
+          await write(id.TA, id.mM, "update", donorlessA.id, {
+            sort_key: 57.75,
+            title: "Pray A again",
+          })
+        )[0],
+      );
 
       expect([moved.sort_key, moved.title, moved.tenant_id]).toEqual([
         57.75,
@@ -305,9 +338,13 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).resolves.toEqual([]);
 
-      const [cleared] = await write(id.TA, id.mM, "update", withDonor.id, {
-        donor_id: null,
-      });
+      const cleared = readRequiredRow(
+        (
+          await write(id.TA, id.mM, "update", withDonor.id, {
+            donor_id: null,
+          })
+        )[0],
+      );
 
       expect(cleared.donor_id).toBeNull();
       await expect(
@@ -321,12 +358,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the old activity and follower-request functions write and read inside the selected tenant only", async () => {
-      const [activity] = (
-        await db.query(
-          "select * from public.missionary_activity_create($1, $2, $3, $4, 'note', 'Called', 'Thanked them', now())",
-          [id.UM, id.TA, id.mM, id.dA],
-        )
-      ).rows;
+      const activity = readRow(
+        (
+          await db.query(
+            "select * from public.missionary_activity_create($1, $2, $3, $4, 'note', 'Called', 'Thanked them', now())",
+            [id.UM, id.TA, id.mM, id.dA],
+          )
+        ).rows[0],
+      );
 
       expect([activity.tenant_id, activity.donor_id, activity.title]).toEqual([
         id.TA,
@@ -359,7 +398,8 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.dA, id.TB, id.UM, id.dAB, id.mA, id.mB],
       );
 
-      const [inA, inB] = requests.rows as { id: string; tenant_id: string }[];
+      const inA = readRowId(requests.rows[0]);
+      const inB = readRowId(requests.rows[1]);
 
       const list = async (tenant: string, assignment: string) =>
         (
@@ -369,8 +409,8 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => readColumn(r, "id"));
 
-      await expect(list(id.TA, id.mM)).resolves.toEqual([inA!.id]);
-      await expect(list(id.TB, id.mMB)).resolves.toEqual([inB!.id]);
+      await expect(list(id.TA, id.mM)).resolves.toEqual([inA]);
+      await expect(list(id.TB, id.mMB)).resolves.toEqual([inB]);
 
       const resolve = async (
         tenant: string,
@@ -379,26 +419,22 @@ describe.skipIf(!ADMIN_URL)(
         op: string,
       ) =>
         (
-          await db.query(
+          await db.query<{ id: string; status: string }>(
             "select id, status from public.missionary_follower_request_write($1, $2, $3, $4, $5, 'approved', 'comment')",
             [id.UM, tenant, assignment, op, request],
           )
         ).rows;
 
-      await expect(resolve(id.TA, id.mM, inB!.id, "update")).resolves.toEqual(
-        [],
-      );
-      await expect(resolve(id.TA, id.mM, inA!.id, "update")).resolves.toEqual([
-        { id: inA!.id, status: "approved" },
+      await expect(resolve(id.TA, id.mM, inB, "update")).resolves.toEqual([]);
+      await expect(resolve(id.TA, id.mM, inA, "update")).resolves.toEqual([
+        { id: inA, status: "approved" },
       ]);
-      await expect(resolve(id.TB, id.mMB, inA!.id, "delete")).resolves.toEqual(
-        [],
-      );
+      await expect(resolve(id.TB, id.mMB, inA, "delete")).resolves.toEqual([]);
     });
 
     it("the migration's preflight refuses an activity whose donor names no tenant, with counts only", async () => {
       await db.query("savepoint planted");
-      let error: { code?: string; message?: string } = {};
+      let error: ReturnType<typeof readPgFailure> = {};
 
       try {
         await db.query(
@@ -410,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(preflight(KEYS, "activity-tenants"));
       } catch (error_) {
-        error = error_ as typeof error;
+        error = readPgFailure(error_);
       } finally {
         await db.query("rollback to savepoint planted");
       }

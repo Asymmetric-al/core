@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
+import type { QueryResult } from "pg";
 import {
   afterAll,
   assert,
@@ -15,6 +16,8 @@ import {
   onTestFinished,
   test,
 } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { Replay } from "../issue-2674/privileges-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -42,13 +45,14 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
-import type { Caller } from "../issue-2675/harness";
+import type { Caller, Outcome } from "../issue-2675/harness";
 import {
   readColumn,
   readInteger,
   readRequiredRow,
   readRow,
   readRowId,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 import { readMembershipIds } from "./membership-ids";
@@ -56,6 +60,17 @@ import { readMembershipIds } from "./membership-ids";
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
+function readAttempt(row: unknown) {
+  return readRow(readColumn(row, "result", "attempt"));
+}
+
+function readAttempts(row: unknown) {
+  const attempts = readColumn(row, "result", "attempts");
+  assert(Array.isArray(attempts));
+
+  return readRows(attempts);
+}
 
 function makeChallenge() {
   const hex = randomBytes(32).toString("hex");
@@ -203,7 +218,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const BADM: Caller = {
       sub: "UBADM",
-      headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mBAdm! },
+      headers: {
+        "x-asym-tenant": id.TB,
+        "x-asym-assignment": readText(id.mBAdm),
+      },
     };
 
     const OP2: Caller = { sub: "UOP", aal: "aal2" };
@@ -213,8 +231,15 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function runAs(role: string, who: Caller, sql: string, keep = false) {
+    async function runAs(
+      role: string,
+      who: Caller,
+      sql: string,
+      keep = false,
+    ): Promise<Outcome> {
       await db.query("savepoint n5_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(
@@ -231,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
               session_id: sessionId,
               sub: id[who.sub],
               role,
-              ...(who.aal ? { aal: who.aal } : {}),
+              aal: who.aal || undefined,
             })
           : "";
 
@@ -241,31 +266,29 @@ describe.skipIf(!ADMIN_URL)(
                 set_config('request.headers', $2, true)`,
           [claims, who.headers ? JSON.stringify(who.headers) : ""],
         );
-        const result = await db.query(sql);
+        rows = (await db.query(sql)).rows;
         await db.query("reset role");
         await db.query("select set_config('app.current_tenant_id', '', true)");
 
-        if (keep) {
-          await db.query("release savepoint n5_call");
-        } else {
-          await db.query("rollback to savepoint n5_call");
-        }
-
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          code: null as string | null,
-          message: "",
-        };
+        await db.query(
+          keep ? "release savepoint n5_call" : "rollback to savepoint n5_call",
+        );
       } catch (error) {
         await db.query("rollback to savepoint n5_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          rows: [] as Record<string, unknown>[],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          rows: [],
+          code: readText(err?.code ?? "?"),
+          message: readText(err?.message ?? String(error)),
         };
       }
+
+      return {
+        rows: readRows(rows),
+        code: null,
+        message: "",
+      };
     }
 
     async function fixture(runCase: () => Promise<void>) {
@@ -326,9 +349,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startA.code, startA.message).toBeNull();
 
-        const resA = startA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resA = {
+          resumed: readColumn(startA.rows[0], "result", "resumed"),
+          attempt: readAttempt(startA.rows[0]),
         };
 
         expect(resA.resumed).toBe(false);
@@ -351,9 +374,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startB.code, startB.message).toBeNull();
 
-        const resB = startB.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resB = {
+          resumed: readColumn(startB.rows[0], "result", "resumed"),
+          attempt: readAttempt(startB.rows[0]),
         };
 
         expect(resB.resumed).toBe(false);
@@ -374,9 +397,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readA.code, readA.message).toBeNull();
 
-        const onboardingA = readA.rows[0]!.result as {
-          attempts: Record<string, unknown>[];
-        };
+        const onboardingA = { attempts: readAttempts(readA.rows[0]) };
 
         expect(onboardingA.attempts.map((a) => a.id)).toEqual([
           resA.attempt.id,
@@ -393,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         const crossCancel = await runAs(
           "authenticated",
           ADM,
-          `select public.cancel_domain_verification('${id.TA}','${resB.attempt.id}') as result`,
+          `select public.cancel_domain_verification('${id.TA}','${readText(resB.attempt.id)}') as result`,
         );
 
         expect(crossCancel.code).toBe("P0002");
@@ -407,9 +428,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(resumeA.code, resumeA.message).toBeNull();
 
-        const resumedA = resumeA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resumedA = {
+          resumed: readColumn(resumeA.rows[0], "result", "resumed"),
+          attempt: readAttempt(resumeA.rows[0]),
         };
 
         expect(resumedA.resumed).toBe(true);
@@ -436,9 +457,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(supersedeA.code, supersedeA.message).toBeNull();
 
-        const supersededRes = supersedeA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const supersededRes = {
+          resumed: readColumn(supersedeA.rows[0], "result", "resumed"),
+          attempt: readAttempt(supersedeA.rows[0]),
         };
 
         expect(supersededRes.resumed).toBe(false);
@@ -457,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         const cancelA = await runAs(
           "authenticated",
           ADM,
-          `select public.cancel_domain_verification('${id.TA}','${supersededRes.attempt.id}') as result`,
+          `select public.cancel_domain_verification('${id.TA}','${readText(supersededRes.attempt.id)}') as result`,
           true,
         );
 
@@ -469,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
         const claimCancelled = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${supersededRes.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(supersededRes.attempt.id)}', now(), '{"source":"test"}'::jsonb) as result`,
         );
 
         expect(claimCancelled.code).toBe("55000");
@@ -482,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
         const claimExpired = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${resB.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(resB.attempt.id)}', now(), '{"source":"test"}'::jsonb) as result`,
         );
 
         expect(claimExpired.code).toBe("55000");
@@ -633,8 +654,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const row of wrapperArgs.rows) {
-          expect(String(row.args).toLowerCase()).not.toContain("tenant");
-          expect(String(row.args).toLowerCase()).not.toContain("host");
+          expect(readText(readColumn(row, "args")).toLowerCase()).not.toContain(
+            "tenant",
+          );
+          expect(readText(readColumn(row, "args")).toLowerCase()).not.toContain(
+            "host",
+          );
         }
 
         const nonOperator = await runAs(
@@ -674,8 +699,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(provision.code, provision.message).toBeNull();
-        const provisioned = provision.rows[0]!.result as { tenant_id: string };
-        const freshTenant = provisioned.tenant_id;
+
+        const freshTenant = readText(
+          readColumn(provision.rows[0], "result", "tenant_id"),
+        );
 
         const defaultSiteRow = await db.query(
           "select id, primary_domain from public.sites where tenant_id = $1 and is_default",
@@ -711,14 +738,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const attempt1 = (
-          opStart.rows[0]!.result as { attempt: Record<string, unknown> }
-        ).attempt;
+        const attempt1 = readAttempt(opStart.rows[0]);
 
         const backdatedClaim = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', '${attempt1.created_at}'::timestamptz - interval '1 minute', '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', '${readText(attempt1.created_at)}'::timestamptz - interval '1 minute', '{}'::jsonb) as result`,
         );
 
         expect(backdatedClaim.code).toBe("23514");
@@ -726,32 +751,24 @@ describe.skipIf(!ADMIN_URL)(
         const claim1 = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', now(), '{"txt":"matched"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', now(), '{"txt":"matched"}'::jsonb) as result`,
           true,
         );
 
         expect(claim1.code, claim1.message).toBeNull();
 
-        const claim1Body = claim1.rows[0]!.result as {
-          claimed: boolean;
-          domain: {
-            host: string;
-            generation: number;
-            state: string;
-            claim_attempt_id: string;
-            control_proved_at: string;
-          };
-        };
+        const claim1Body = readRow(readColumn(claim1.rows[0], "result"));
+        const claimedDomain = readRow(claim1Body.domain);
 
         expect(claim1Body.claimed).toBe(true);
-        expect(claim1Body.domain.state).toBe("claimed");
-        expect(claim1Body.domain.claim_attempt_id).toBe(attempt1.id);
-        const gen1 = claim1Body.domain.generation;
+        expect(claimedDomain.state).toBe("claimed");
+        expect(claimedDomain.claim_attempt_id).toBe(attempt1.id);
+        const gen1 = readInteger(claimedDomain.generation);
 
         const replayClaim = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', now(), '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', now(), '{}'::jsonb) as result`,
         );
 
         expect(replayClaim.code).toBe("55000");
@@ -781,10 +798,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(attach1.code, attach1.message).toBeNull();
 
-        const attachedRow = attach1.rows[0]!.result as {
-          attached_at: string;
-          attached_by: string;
-        };
+        const attachedRow = readRow(readColumn(attach1.rows[0], "result"));
 
         expect(attachedRow.attached_by).toBe(id.UOP);
 
@@ -799,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
         const backdatedRouting = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${readText(attachedRow.attached_at)}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
 
         expect(backdatedRouting.code).toBe("23514");
@@ -846,14 +860,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(p5.code, p5.message).toBeNull();
-        expect(
-          (p5.rows[0]!.result as { domain: { state: string } }).domain.state,
-        ).toBe("ready");
+        expect(readColumn(p5.rows[0], "result", "domain", "state")).toBe(
+          "ready",
+        );
 
         const recheckBackdated = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${readText(attachedRow.attached_at)}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
 
         expect(recheckBackdated.code).toBe("23514");
@@ -1040,7 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
         const journeyTxtByRecord = new Map<string, string[]>([
           [
             `_asym-verify.${primaryHost}`,
-            [String(attempt1.challenge_token ?? "")],
+            [readText(attempt1.challenge_token ?? "")],
           ],
         ]);
 
@@ -1113,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(activateNoMailRoute.status).toBe(409);
-        expect((await activateNoMailRoute.json()).code).toBe(
+        expect(readColumn(await activateNoMailRoute.json(), "code")).toBe(
           "MAIL_SENDER_NOT_READY",
         );
 
@@ -1147,13 +1161,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(activateRouteRes.status).toBe(200);
 
-        const activated = (await activateRouteRes.json()) as {
-          domain: { state: string; activation_proved_by: string };
-          bound_site_primary: boolean;
-        };
+        const activated = readRow(await activateRouteRes.json());
 
-        expect(activated.domain.state).toBe("active");
-        expect(activated.domain.activation_proved_by).toBe(freshAdmin);
+        expect(readColumn(activated, "domain", "state")).toBe("active");
+        expect(readColumn(activated, "domain", "activation_proved_by")).toBe(
+          freshAdmin,
+        );
         expect(activated.bound_site_primary).toBe(true);
 
         const boundSite = await db.query(
@@ -1186,7 +1199,7 @@ describe.skipIf(!ADMIN_URL)(
             website: {
               kind: "admitted",
               tenantId: freshTenant,
-              generation: Number(gen1),
+              generation: gen1,
             },
             donor_account: { kind: "refused" },
             staff: { kind: "refused" },
@@ -1203,18 +1216,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(start2.code, start2.message).toBeNull();
 
-        const attempt2 = (
-          start2.rows[0]!.result as { attempt: Record<string, unknown> }
-        ).attempt;
+        const attempt2 = readAttempt(start2.rows[0]);
 
         journeyTxtByRecord.set(`_asym-verify.${secondaryHost}`, [
-          String(attempt2.challenge_token ?? ""),
+          readText(attempt2.challenge_token ?? ""),
         ]);
 
         const claim2 = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt2.id}', now(), '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt2.id)}', now(), '{}'::jsonb) as result`,
           true,
         );
 
@@ -1256,8 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(activate2Res.status).toBe(200);
         expect(
-          ((await activate2Res.json()) as { bound_site_primary: boolean })
-            .bound_site_primary,
+          readColumn(await activate2Res.json(), "bound_site_primary"),
         ).toBe(false);
 
         const siteAfterSecond = await db.query(
@@ -1288,9 +1298,7 @@ describe.skipIf(!ADMIN_URL)(
           "refusals",
           "activation",
         ]);
-        expect(
-          evidenceRows.rows[evidenceRows.rows.length - 1].evidence,
-        ).toMatchObject({
+        expect(readColumn(evidenceRows.rows.at(-1), "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
@@ -1326,37 +1334,29 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(claimed.code, claimed.message).toBeNull();
-        expect((claimed.rows[0]!.result as { claimed: boolean }).claimed).toBe(
-          true,
-        );
+        expect(readColumn(claimed.rows[0], "result", "claimed")).toBe(true);
 
         const downSql = readRollbackBodySql();
 
         await db.query("savepoint r1_down_check");
 
-        let downErr: {
-          code?: string;
-          message?: string;
-          detail?: string;
-        } | null = null;
+        let downErr: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          downErr = error as {
-            code?: string;
-            message?: string;
-            detail?: string;
-          };
+          downErr = error;
         } finally {
           await db.query("rollback to savepoint r1_down_check");
         }
 
-        expect(downErr?.code, "way-back Down must refuse with 55000").toBe(
+        assert(isRecord(downErr));
+
+        expect(downErr.code, "way-back Down must refuse with 55000").toBe(
           "55000",
         );
         expect(
-          `${downErr?.message ?? ""} ${downErr?.detail ?? ""}`,
+          `${readText(downErr.message ?? "")} ${readText(downErr.detail ?? "")}`,
           "way-back Down names tables",
         ).toMatch(
           /site_domain_proof_evidence|site_domain_verification_attempts|site_domains/,
@@ -1392,8 +1392,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readClosed.code, readClosed.message).toBeNull();
         expect(
-          (readClosed.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readClosed.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const closedStart = await runAs(
@@ -1445,8 +1444,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readOpenA.code, readOpenA.message).toBeNull();
         expect(
-          (readOpenA.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readOpenA.rows[0], "result", "onboarding_enabled"),
         ).toBe(true);
 
         const startOpenA = await runAs(
@@ -1479,8 +1477,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readClosedB.code, readClosedB.message).toBeNull();
         expect(
-          (readClosedB.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readClosedB.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const startClosedB = await runAs(
@@ -1665,8 +1662,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(freshActivate.code, freshActivate.message).toBeNull();
         expect(
-          (freshActivate.rows[0]!.result as { domain: { state: string } })
-            .domain.state,
+          readColumn(freshActivate.rows[0], "result", "domain", "state"),
         ).toBe("active");
 
         const actEvidence = await db.query(
@@ -1695,7 +1691,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const seededSuffixes = seededRows.rows
           .filter((row) => readColumn(row, "block_descendants") === true)
-          .map((row) => String(row.host));
+          .map((row) => readText(readColumn(row, "host")));
 
         expect(seededSuffixes).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
         expect(seededSuffixes).toContain("asymmetrical.org");
@@ -1776,11 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const opAttemptObj = (
-          opStart.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttemptObj = readAttempt(opStart.rows[0]);
 
         const opAttemptId = opAttemptObj.id;
 
@@ -1792,15 +1784,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadLive.code, opReadLive.message).toBeNull();
 
-        const opAttemptsLive = (
-          opReadLive.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts;
+        const opAttemptsLive = readAttempts(opReadLive.rows[0]);
 
         const humanInOp = opAttemptsLive.find((a) => a.id === humanAttemptId);
         const opInOp = opAttemptsLive.find((a) => a.id === opAttemptId);
@@ -1823,15 +1807,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(tenantReadExpired.code, tenantReadExpired.message).toBeNull();
 
-        const tenantExpired = (
-          tenantReadExpired.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts.find((a) => a.id === humanAttemptId);
+        const tenantExpired = readAttempts(tenantReadExpired.rows[0]).find(
+          (a) => a.id === humanAttemptId,
+        );
 
         expect(tenantExpired).toMatchObject({
           id: humanAttemptId,
@@ -1847,15 +1825,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadExpired.code, opReadExpired.message).toBeNull();
 
-        const opExpired = (
-          opReadExpired.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts.find((a) => a.id === opAttemptId);
+        const opExpired = readAttempts(opReadExpired.rows[0]).find(
+          (a) => a.id === opAttemptId,
+        );
 
         expect(opExpired).toMatchObject({
           id: opAttemptId,
@@ -1898,11 +1870,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startA.code, startA.message).toBeNull();
 
-        const attemptA = (
-          startA.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const attemptA = readAttempt(startA.rows[0]);
 
         expect(attemptA.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
         expect(attemptA.challenge_token).not.toBe(chosen.token);
@@ -1916,11 +1884,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startB.code, startB.message).toBeNull();
 
-        const attemptB = (
-          startB.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const attemptB = readAttempt(startB.rows[0]);
 
         expect(attemptB.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
         expect(attemptB.challenge_token).not.toBe(attemptA.challenge_token);
@@ -1938,15 +1902,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const shaA = createHash("sha256")
-          .update(attemptA.challenge_token, "utf-8")
+          .update(readText(attemptA.challenge_token), "utf-8")
           .digest("hex");
 
         const shaB = createHash("sha256")
-          .update(attemptB.challenge_token, "utf-8")
+          .update(readText(attemptB.challenge_token), "utf-8")
           .digest("hex");
 
-        expect(byId[attemptA.id]).toBe(shaA);
-        expect(byId[attemptB.id]).toBe(shaB);
+        expect(byId[readText(attemptA.id)]).toBe(shaA);
+        expect(byId[readText(attemptB.id)]).toBe(shaB);
         expect(shaA).not.toBe(shaB);
 
         const opHost = `a1-op-${id.TA.slice(0, 8)}.hope-missions.org`;
@@ -1960,9 +1924,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const opAttempt = (
-          opStart.rows[0]!.result as { attempt: { challenge_token: string } }
-        ).attempt;
+        const opAttempt = readAttempt(opStart.rows[0]);
 
         expect(opAttempt.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
       }));
@@ -2094,8 +2056,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(okActivate.code, okActivate.message).toBeNull();
         expect(
-          (okActivate.rows[0]!.result as { domain: { state: string } }).domain
-            .state,
+          readColumn(okActivate.rows[0], "result", "domain", "state"),
         ).toBe("active");
 
         const actRow = await db.query(
@@ -2131,16 +2092,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const tenantAttempt = (
-          started.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const tenantAttempt = readAttempt(started.rows[0]);
 
         const opTouchTenant = await runAs(
           "authenticated",
           OP2,
-          `select public.touch_operator_domain_verification_check('${id.TA}','${tenantAttempt.id}') as result`,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${readText(tenantAttempt.id)}') as result`,
           true,
         );
 
@@ -2173,11 +2130,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart1.code, opStart1.message).toBeNull();
 
-        const opAttempt1 = (
-          opStart1.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttempt1 = readAttempt(opStart1.rows[0]);
 
         expect(opAttempt1.challenge_token).toMatch(
           /^asym-verify=[0-9a-f]{64}$/,
@@ -2192,11 +2145,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart2.code, opStart2.message).toBeNull();
 
-        const opAttempt2 = (
-          opStart2.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttempt2 = readAttempt(opStart2.rows[0]);
 
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
@@ -2211,7 +2160,7 @@ describe.skipIf(!ADMIN_URL)(
         const opTouchAfterHome = await runAs(
           "authenticated",
           OP2,
-          `select public.touch_operator_domain_verification_check('${id.TA}','${opAttempt2.id}') as result`,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${readText(opAttempt2.id)}') as result`,
           true,
         );
 
@@ -2233,8 +2182,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadClosed.code, opReadClosed.message).toBeNull();
         expect(
-          (opReadClosed.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(opReadClosed.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const opStartClosed = await runAs(
@@ -2588,11 +2536,7 @@ describe.skipIf(!ADMIN_URL)(
           activateAfterRecover.message,
         ).toBeNull();
         expect(
-          (
-            activateAfterRecover.rows[0]!.result as {
-              domain: { state: string };
-            }
-          ).domain.state,
+          readColumn(activateAfterRecover.rows[0], "result", "domain", "state"),
         ).toBe("active");
       }));
 
@@ -2618,28 +2562,22 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint a11_down_check");
 
-        let downErr: {
-          code?: string;
-          message?: string;
-          detail?: string;
-        } | null = null;
+        let downErr: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          downErr = error as {
-            code?: string;
-            message?: string;
-            detail?: string;
-          };
+          downErr = error;
         } finally {
           await db.query("rollback to savepoint a11_down_check");
         }
 
-        expect(downErr?.code, "way-back Down must refuse 55000").toBe("55000");
-        expect(`${downErr?.message ?? ""} ${downErr?.detail ?? ""}`).toMatch(
-          /reserved_domain_hosts/,
-        );
+        assert(isRecord(downErr));
+
+        expect(downErr.code, "way-back Down must refuse 55000").toBe("55000");
+        expect(
+          `${readText(downErr.message ?? "")} ${readText(downErr.detail ?? "")}`,
+        ).toMatch(/reserved_domain_hosts/);
 
         const preserved = await db.query(
           "select host from private.reserved_domain_hosts where host = $1",
@@ -2673,24 +2611,25 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint b9_unclaimed_down");
 
-        let err: { code?: string; message?: string; detail?: string } | null =
-          null;
+        let err: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          err = error as { code?: string; message?: string; detail?: string };
+          err = error;
         } finally {
           await db.query("rollback to savepoint b9_unclaimed_down");
         }
 
+        assert(isRecord(err));
+
         expect(
-          err?.code,
+          err.code,
           "way-back Down must refuse 55000 when only an unclaimed attempt exists",
         ).toBe("55000");
-        expect(`${err?.message ?? ""} ${err?.detail ?? ""}`).toMatch(
-          /site_domain_verification_attempts/,
-        );
+        expect(
+          `${readText(err.message ?? "")} ${readText(err.detail ?? "")}`,
+        ).toMatch(/site_domain_verification_attempts/);
       }));
 
     it("B6(T15): SQL onboarding commands refuse hosts over 240 characters so _asym-verify.<host> always fits 253", () =>
@@ -2723,11 +2662,13 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const sharedDomainCommands = async () =>
-      (
-        await db.query(
-          "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
+          )
+        ).rows,
+      );
 
     it("G2: executable single-transaction way-back file refuses before changing anything on reserved-host/attempt/claim/later-version, removes both ledger versions, restores pre-N5 state and ACL sets, and lets both Ups reapply cleanly", async () => {
       const originalCommands = await sharedDomainCommands();
@@ -2760,10 +2701,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(rollbackSource).toMatch(/never pasted/i);
       const commitMatch = /^COMMIT;\s*$/m.exec(rollbackSource);
       expect(commitMatch, "missing COMMIT; in rollback file").not.toBeNull();
-      const beforeCommit = rollbackSource.slice(0, commitMatch!.index);
+      assert(commitMatch !== null);
+      const beforeCommit = rollbackSource.slice(0, commitMatch.index);
 
       const afterCommit = rollbackSource
-        .slice(commitMatch!.index + commitMatch![0].length)
+        .slice(commitMatch.index + commitMatch[0].length)
         .trim();
 
       expect(
@@ -3083,20 +3025,22 @@ describe.skipIf(!ADMIN_URL)(
           const downFns = await readFunctionSet(n5Functions);
           expect(downFns.every((r) => r.owner === null)).toBe(true);
 
-          const restoredHome = (
-            await db.query<{
-              owner: string;
-              prosrc: string;
-              acl: string[];
-            }>(
-              `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+          const restoredHome = readRequiredRow(
+            (
+              await db.query<{
+                owner: string;
+                prosrc: string;
+                acl: string[];
+              }>(
+                `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                     p.prosrc,
                     (select coalesce(array_agg(x::text order by x::text), array[]::text[])
                        from unnest(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) as x) as acl
                from pg_catalog.pg_proc as p
               where p.oid = pg_catalog.to_regprocedure('tenant_guard.designate_home(uuid,text)')`,
-            )
-          ).rows[0]!;
+              )
+            ).rows[0],
+          );
 
           expect(restoredHome.owner).toBe("tenant_guard");
           expect(restoredHome.prosrc).not.toContain(
@@ -3192,7 +3136,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const recordCleanup = async (
             step: string,
-            fn: () => Promise<unknown>,
+            fn: () => Promise<QueryResult> | Promise<void>,
           ) => {
             try {
               await fn();

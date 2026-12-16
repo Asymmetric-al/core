@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { expect } from "vitest";
+import { fixtureSetting, readResponse, readResponseText } from "./harness";
 
 export const url = process.env.WP5_IDENTITY_IT_URL;
 export const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
@@ -110,10 +111,10 @@ export function restoreEnv(name: string, value: string | undefined) {
   }
 }
 
-export function absent(value: unknown, extra: string[] = []) {
+export function absent(value: unknown, additional: string[] = []) {
   const text = JSON.stringify(value).toLowerCase();
 
-  for (const word of [...IDENTITY, ...extra]) {
+  for (const word of [...IDENTITY, ...additional]) {
     expect(text, `the body holds ${word}`).not.toContain(word.toLowerCase());
   }
 
@@ -129,7 +130,7 @@ export async function api(
   return await fetch(`${url}/${path}`, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
-      apikey: init.key ?? anon!,
+      apikey: init.key ?? fixtureSetting(anon),
       Authorization: `Bearer ${init.bearer ?? anon}`,
       "Content-Type": "application/json",
     },
@@ -141,7 +142,7 @@ export async function rpc(name: string, body: Record<string, unknown>) {
   const response = await fetch(`${url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
-      apikey: anon!,
+      apikey: fixtureSetting(anon),
       Authorization: `Bearer ${token.A}`,
       "Content-Type": "application/json",
       "x-asym-tenant": TA,
@@ -154,7 +155,7 @@ export async function rpc(name: string, body: Record<string, unknown>) {
 
   return {
     status: response.status,
-    body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+    body: text ? readResponse(JSON.parse(text)) : null,
   };
 }
 
@@ -238,7 +239,12 @@ export const contexts: Record<
 };
 
 export function as(key: keyof typeof contexts) {
-  const c = contexts[key]!;
+  const c = contexts[key];
+
+  if (!c) {
+    throw new Error("Unknown worker record caller");
+  }
+
   authSink({
     userId: user[c.who],
     profileId: user[c.who],
@@ -306,31 +312,32 @@ export async function provisionWorkerRecordStack(): Promise<Client> {
     });
 
     expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-    user[who] = (await created.json()).id;
+    user[who] = readResponseText(await created.json(), "id");
 
     const login = await api("auth/v1/token?grant_type=password", {
       body: credentials,
     });
 
     expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-    token[who] = (await login.json()).access_token;
+    token[who] = readResponseText(await login.json(), "access_token");
   }
 
-  db = new Client({ connectionString: database });
+  const connection = new Client({ connectionString: database });
+  db = connection;
   await db.connect();
   await db.query("begin");
 
   try {
-    const v = { ...id, TA, TB, ...user } as Record<string, string>;
+    const v = { ...id, TA, TB, ...user };
 
     const sql = (text: string, values: unknown[] = []) =>
-      db.query(
+      connection.query(
         text.replaceAll(/:(\w+)/g, (_m, key: string) => {
           if (!(key in v)) {
             throw new Error(`no fixture value ${key}`);
           }
 
-          return `'${v[key]}'`;
+          return `'${readResponseText(v, key)}'`;
         }),
         values,
       );
@@ -461,7 +468,7 @@ export async function freshLogin(tag: string) {
   });
 
   expect(created.ok, `Auth fixture ${tag}: ${created.status}`).toBe(true);
-  const userId = (await created.json()).id as string;
+  const userId = readResponseText(await created.json(), "id");
   extra.push(userId);
 
   const login = await api("auth/v1/token?grant_type=password", {
@@ -473,7 +480,7 @@ export async function freshLogin(tag: string) {
   return {
     userId,
     email: credentials.email,
-    bearer: (await login.json()).access_token as string,
+    bearer: readResponseText(await login.json(), "access_token"),
   };
 }
 

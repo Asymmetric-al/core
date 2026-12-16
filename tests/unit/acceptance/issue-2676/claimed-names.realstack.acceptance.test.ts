@@ -17,6 +17,7 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
   readColumn,
   readInteger,
+  readRequiredRow,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -493,10 +494,11 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [`public.${table}`],
       );
 
-      const readable: Record<string, string[]> = {
-        site_domains: ["generation", "tenant_id"],
-        sites: ["id", "tenant_id"],
-      };
+      const readable: Partial<Record<(typeof SITE_TABLES)[number], string[]>> =
+        {
+          site_domains: ["generation", "tenant_id"],
+          sites: ["id", "tenant_id"],
+        };
 
       expect(granted.rows).toEqual(
         readable[table]
@@ -704,14 +706,16 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     const tenants = Object.keys(SEED);
 
     for (const [tenant, slug] of Object.entries(SEED)) {
-      const site = (
-        await db.query(
-          "select id, primary_domain from public.sites where tenant_id=$1 and is_default",
-          [tenant],
-        )
-      ).rows[0];
+      const site = readRequiredRow(
+        (
+          await db.query<{ id: string; primary_domain: string | null }>(
+            "select id, primary_domain from public.sites where tenant_id=$1 and is_default",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
-      expect(site?.primary_domain).toBe(`${slug}.localhost`);
+      expect(site.primary_domain).toBe(`${slug}.localhost`);
       await db.query("begin");
 
       try {

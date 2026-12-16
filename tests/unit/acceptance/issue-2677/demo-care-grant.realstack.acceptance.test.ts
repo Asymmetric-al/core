@@ -1,3 +1,5 @@
+import type { Json } from "@asym/database/types";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -114,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         action: string;
         resource_type: string;
         resource_id: string;
-        details: Record<string, unknown>;
+        details: Json;
       }>(
         `select a.tenant_id, a.user_id, a.action, a.resource_type,
                 a.resource_id, a.details
@@ -167,18 +169,19 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(first.join("\n")).toMatch(/granted/i);
         const audit = await writtenAudit();
+        const membership = readRequiredRow(rows[0]);
         expect(audit).toEqual([
           {
             tenant_id: DEMO,
             user_id: null,
             action: "membership_granted",
             resource_type: "membership",
-            resource_id: rows[0]!.id,
+            resource_id: membership.id,
             details: expect.objectContaining({
               target_user_id: OWNER,
               granted_by_migration: expect.stringContaining(SUFFIX),
               to: {
-                membership_id: rows[0]!.id,
+                membership_id: membership.id,
                 role: "staff",
                 staff_role: "member_care",
                 is_tenant_admin: false,

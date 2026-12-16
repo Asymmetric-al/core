@@ -15,7 +15,12 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 describe.skipIf(!ADMIN_URL)(
   "operator handoffs and website observations",
@@ -72,7 +77,11 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    function target(tenant = id.TA, targetId = invite, kind = "invitation") {
+    function target(
+      tenant = id.TA,
+      targetId: string = invite,
+      kind = "invitation",
+    ) {
       return `select public.operator_handoff_target('${tenant}','${targetId}','${kind}','${email}') as result`;
     }
 
@@ -178,13 +187,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(out.code, out.message).toBeNull();
         expect(out.rows[0]?.link).toMatchObject({ host: "admin.core.org" });
         expect(
-          Date.parse((out.rows[0]?.link as { expires_at: string }).expires_at),
+          Date.parse(readText(readColumn(out.rows[0], "link", "expires_at"))),
         ).toBeCloseTo(
-          (
-            await db.query(
-              "select extract(epoch from now()+interval '15 minutes')*1000 as ms",
-            )
-          ).rows[0].ms * 1,
+          Number(
+            readColumn(
+              (
+                await db.query(
+                  "select extract(epoch from now()+interval '15 minutes')*1000 as ms",
+                )
+              ).rows[0],
+              "ms",
+            ),
+          ),
           -1,
         );
       },
@@ -217,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         await mint("b".repeat(43));
         await db.query("reset role");
 
-        const audit = await db.query(
+        const audit = await db.query<{ details: unknown }>(
           "select details from public.audit_logs where tenant_id=$1 and user_id=$2 and action='operator_handoff_issued' and resource_id=$3",
           [id.TA, id.UB, key],
         );
@@ -225,7 +239,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(audit.rowCount).toBe(2);
 
         for (const row of audit.rows) {
-          expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
+          expect(row.details).toEqual({
+            kind,
+            expires_at: expect.any(String),
+          });
         }
 
         await db.query("set local role service_role");
@@ -248,12 +265,14 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("records health once for the observed attached generation", async () => {
-      const row = (
-        await db.query(
-          "select * from public.website_recheck_page(0) where host=$1",
-          [host],
-        )
-      ).rows[0];
+      const row = readRow(
+        (
+          await db.query(
+            "select * from public.website_recheck_page(0) where host=$1",
+            [host],
+          )
+        ).rows[0],
+      );
 
       expect(row).toBeDefined();
       await db.query("set local role service_role");

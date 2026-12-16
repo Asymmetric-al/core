@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as commentPATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { POST as emailAssetPOST } from "../../../../packages/api/src/email/assets";
@@ -62,15 +63,19 @@ const url = "https://admin.example.test/api/admin/comments/c-1";
 const json = JSON.stringify({ content: "Edited" });
 
 /** A request whose body carries no type: bytes, not a string. */
-const write = (method: string, body?: string, type?: string) =>
-  new Request(url, {
+const write = (method: string, body?: string, type?: string) => {
+  const headers = new Headers({ authorization: "Bearer fixture" });
+
+  if (type) {
+    headers.set("content-type", type);
+  }
+
+  return new NextRequest(url, {
     method,
     body: body === undefined ? undefined : new TextEncoder().encode(body),
-    headers: {
-      authorization: "Bearer fixture",
-      ...(type ? { "content-type": type } : {}),
-    },
+    headers,
   });
+};
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -150,7 +155,7 @@ describe("readers of multipart bodies need the type themselves", () => {
   });
 
   it("the email asset upload refuses an untyped body before any storage call", async () => {
-    const response = await emailAssetPOST(write("POST", form) as never);
+    const response = await emailAssetPOST(write("POST", form));
     expect(response.status).toBe(400);
     expect(h.admin).not.toHaveBeenCalled();
   });
@@ -159,7 +164,7 @@ describe("readers of multipart bodies need the type themselves", () => {
 describe("a handler that reads through the shared reader", () => {
   beforeEach(() => {
     h.session.rpc.mockImplementation(
-      async (_name: string, args: Record<string, unknown>) => {
+      async (_name: string, args: { p_content: string }) => {
         h.update(args);
 
         return { data: { id: "c-1", user_id: null }, error: null };
@@ -167,8 +172,8 @@ describe("a handler that reads through the shared reader", () => {
     );
   });
 
-  const edit = (request: Request) =>
-    commentPATCH(request as never, {
+  const edit = (request: NextRequest) =>
+    commentPATCH(request, {
       params: Promise.resolve({ commentId: "c-1" }),
     });
 

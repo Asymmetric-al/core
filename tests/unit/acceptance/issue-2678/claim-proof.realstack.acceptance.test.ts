@@ -9,6 +9,7 @@ import {
   keepAs,
   waitsOn,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
 import {
   answer,
@@ -34,6 +35,7 @@ import {
   readRow,
   readRowId,
   readText,
+  readRequiredRow,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -123,34 +125,40 @@ describe.skipIf(!ADMIN_URL)(
 
     const proof = async (k: string) =>
       (
-        await db.query(
+        await db.query<{ source: string; revision: number }>(
           `select email_source as source, email_revision::int as revision from ${PROVENANCE} where donor_id = $1`,
           [id[k]],
         )
-      ).rows[0] as { source: string; revision: number } | undefined;
+      ).rows[0];
 
     const inOrg = (sub: string, header = "TA") => ({
       sub,
-      headers: { "x-asym-tenant": id[header] },
+      headers: { "x-asym-tenant": readText(id[header]) },
     });
 
     const start = (sub: string, tenant = "TA") =>
       act(
         "authenticated",
-        inOrg(sub, tenant) as never,
+        inOrg(sub, tenant),
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
 
     const redeem = (sub: string, t: string, tenant = "TA", header = tenant) =>
       act(
         "authenticated",
-        inOrg(sub, header) as never,
+        inOrg(sub, header),
         `select public.redeem_account_claim('${id[tenant]}', '${t}') as r`,
       );
 
     const claims = async (user: string, tenant = "TA") =>
       (
-        await db.query(
+        await db.query<{
+          id: string;
+          status: string;
+          token_sha256: Buffer | null;
+          token_redeemed_at: Date | null;
+          resolved_at: Date | null;
+        }>(
           "select * from public.account_claim_requests where tenant_id = $1 and requested_by = $2 order by status, id",
           [id[tenant], id[user]],
         )
@@ -207,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
           "select coalesce(details->>'reason', details->>'outcome') as why from public.audit_logs where action = $1 and user_id = $2 and not (id::text = any($3::text[]))",
           [action, id[user], before],
         )
-      ).rows.map((r) => r.why as string);
+      ).rows.map((r) => readColumn(r, "why"));
 
       return { rows: out.rows, why: after };
     }
@@ -221,11 +229,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(open, `${user}: one new claim`).toHaveLength(1);
       const t = token();
-      await expect(issue(open[0].id as string, t)).resolves.toMatchObject({
+      await expect(issue(readRowId(open[0]), t)).resolves.toMatchObject({
         issued: true,
       });
 
-      return { claim: open[0].id as string, t };
+      return { claim: readRowId(open[0]), t };
     }
 
     async function planted(user: string, donor: string, withToken = true) {
@@ -316,7 +324,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const refused = await move().then(
               () => null,
-              (error: { code?: string; constraint?: string }) => error,
+              (error: unknown) => error,
             );
 
             await db.query("rollback to savepoint refused_move");
@@ -414,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
 
               const code = await db.query(sql).then(
                 () => "done",
-                (error: { code?: string }) => error.code,
+                (error: unknown) => readPgFailure(error).code,
               );
 
               await db.query("rollback to savepoint direct");
@@ -530,10 +538,10 @@ describe.skipIf(!ADMIN_URL)(
               {
                 sub: "L",
                 headers: {
-                  "x-asym-tenant": id.TA,
-                  "x-asym-assignment": id.mL,
+                  "x-asym-tenant": readText(id.TA),
+                  "x-asym-assignment": readText(id.mL),
                 },
-              } as never,
+              },
               sql,
             );
 
@@ -544,7 +552,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(row.code, row.message).toBeNull();
           expect(row.rows.map((r) => r.id)).toEqual([id.dL]);
           expect(
-            Object.keys(row.rows[0]!).filter((k) =>
+            Object.keys(readRequiredRow(row.rows[0])).filter((k) =>
               ["email_source", "email_revision"].includes(k),
             ),
           ).toEqual([]);
@@ -658,7 +666,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const direct = await act(
             "authenticated",
-            inOrg("FO") as never,
+            inOrg("FO"),
             `select public.issue_account_claim_token('${own.claim}', '\\x${digest(token()).toString("hex")}'::bytea) as r`,
           );
 
@@ -824,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.O],
           );
           await expect(
-            issue(opened.id as string, token()),
+            issue(readRowId(opened), token()),
           ).resolves.toMatchObject({
             issued: false,
           });
@@ -856,10 +864,10 @@ describe.skipIf(!ADMIN_URL)(
       claimant: string;
       donor: string;
       t: string;
-      gift?: Record<string, unknown>;
+      gift?: ReturnType<typeof readRow>;
     };
 
-    type Scene = Ready & { gift: Record<string, unknown> };
+    type Scene = Ready & { gift: ReturnType<typeof readRow> };
 
     const lines = (w: World) => [{ fund: w.A.fund, amount: 2500 }];
 
@@ -899,10 +907,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        return (await client.query(sql, params)).rows[0].r as Record<
-          string,
-          unknown
-        >;
+        return readRow(
+          readColumn((await client.query(sql, params)).rows[0], "r"),
+        );
       } finally {
         await client.query("reset role");
         await client.query(
@@ -980,7 +987,7 @@ describe.skipIf(!ADMIN_URL)(
       const g = await giver(db, [w.A], [], { email: address });
       const donor = await provenDonor(w.A.tenant, address);
       let claimant = g.user;
-      let gift: Record<string, unknown> | undefined;
+      let gift: ReturnType<typeof readRow> | undefined;
 
       if (claimantGives) {
         gift = await begin(w, g);
@@ -1022,7 +1029,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function outcome(s: Ready, gift = s.gift) {
-      const read = await db.query(
+      const read = await db.query<{
+        gift_donor: string | null;
+        links: number;
+        refused: (string | null)[] | null;
+      }>(
         `select (select d.donor_id from public.donations d where d.id = $1) as gift_donor,
                 (select count(*)::int from public.account_links al where al.tenant_id = $2 and al.user_id = $3) as links,
                 (select array_agg(coalesce(details->>'reason', details->>'outcome') order by created_at)
@@ -1030,11 +1041,7 @@ describe.skipIf(!ADMIN_URL)(
         [gift?.donation_id ?? null, s.w.A.tenant, s.claimant],
       );
 
-      return read.rows[0] as {
-        gift_donor: string | null;
-        links: number;
-        refused: string[] | null;
-      };
+      return readRequiredRow(read.rows[0]);
     }
 
     async function committedRace<S extends Ready>(
@@ -1067,7 +1074,7 @@ describe.skipIf(!ADMIN_URL)(
             [[w.A.tenant, w.B.tenant]],
           );
           await db.query("commit");
-          await removeRest2aTenants(db, { A: w.A, B: w.B } as never);
+          await removeRest2aTenants(db, { A: w.A, B: w.B });
           await db.query(
             "delete from auth.sessions where user_id = any($1::uuid[])",
             [users],
@@ -1225,7 +1232,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(begun.ok, JSON.stringify(begun)).toBe(true);
-        const gift = (begun as { r: Record<string, unknown> }).r;
+        const gift = readRow(readColumn(begun, "r"));
         await s2.query("begin");
         const redeeming = redemption(s2, s);
         await expect(waitsOrSettles(db, redeeming, p2, p1)).resolves.toBe(

@@ -2,11 +2,21 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -271,18 +281,24 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           );
         }
 
-        const extras: Record<string, [string, string[]]> = {
-          donations: ["", []],
-          donor_pledges: ["", []],
-          staged_gifts: [",donation_id", [gift]],
-          staged_gift_allocations: [",staged_gift_id", [staged]],
-          donation_saga_outbox: [
-            ",donation_id,donor_id,idempotency_key",
-            [gift, donor, randomUUID()],
+        const extras = new Map<string, [string, string[]]>([
+          ["donations", ["", []]],
+          ["donor_pledges", ["", []]],
+          ["staged_gifts", [",donation_id", [gift]]],
+          ["staged_gift_allocations", [",staged_gift_id", [staged]]],
+          [
+            "donation_saga_outbox",
+            [
+              ",donation_id,donor_id,idempotency_key",
+              [gift, donor, randomUUID()],
+            ],
           ],
-        };
+        ]);
 
-        const [columns, args] = extras[source]!;
+        const extra = extras.get(source);
+        assert(extra !== undefined);
+
+        const [columns, args] = extra;
 
         const inserted = await db.query(
           `insert into public.${source}(tenant_id,fund_id,missionary_id,amount${columns}) values ($1,$2,$3,100${args.map((_, index) => `,$${index + 4}`).join("")}) returning id`,
@@ -290,12 +306,14 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         );
 
         const locks = async () =>
-          (
-            await db.query(
-              `select fund_id,missionary_id,legal_entity_id from public.giving_target_entity_locks where tenant_id=$1 order by fund_id nulls last`,
-              [tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                `select fund_id,missionary_id,legal_entity_id from public.giving_target_entity_locks where tenant_id=$1 order by fund_id nulls last`,
+                [tenant],
+              )
+            ).rows,
+          );
 
         const expected = [
           { fund_id: fund, missionary_id: null, legal_entity_id: entity },
@@ -572,13 +590,14 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(opening).toEqual(["BEGIN", "SET LOCAL", "LOCK TABLE"]);
 
-    const lock = migration
-      .slice(0, start)
-      .replaceAll(/--.*$/gm, "")
-      .match(/LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/);
+    const lock = /LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/.exec(
+      migration.slice(0, start).replaceAll(/--.*$/gm, ""),
+    );
+
+    assert(lock?.[1] !== undefined);
 
     expect(
-      lock?.[1]
+      lock[1]
         .split(",")
         .map((table) => table.trim())
         .sort(),
@@ -626,8 +645,16 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          ${gifts.map((gift) => `create table ${schema}.${gift}(id uuid primary key default gen_random_uuid(), tenant_id uuid, fund_id uuid, missionary_id uuid);`).join("\n")}`,
       );
 
-      const results = async (sql: string) =>
-        (await db.query(sql)) as unknown as QueryResult[];
+      const results = async (sql: string) => {
+        const sets: unknown = await db.query(sql);
+        assert(Array.isArray(sets));
+
+        return sets.map((set: unknown) => {
+          assert(isRecord(set) && Array.isArray(set.rows));
+
+          return { rowCount: set.rowCount, rows: readRows(set.rows) };
+        });
+      };
 
       await db.query(
         `insert into ${schema}.tenants values ('${a}','First'),('${b}','Second');
@@ -667,15 +694,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       );
       await db.query("savepoint refused");
 
-      const refusal = await db.query(preflight).then(
-        () => undefined,
-        (error: {
-          code?: string;
-          message?: string;
-          detail?: string;
-          hint?: string;
-        }) => error,
-      );
+      let refusal: unknown;
+
+      try {
+        await db.query(preflight);
+      } catch (error) {
+        refusal = error;
+      }
 
       await db.query("rollback to savepoint refused");
       expect(refusal).toMatchObject({
@@ -688,17 +713,19 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         ),
       });
       const [targets, references] = await results(operatorQuery);
-      expect(targets.rows.map((row) => row.source).sort()).toEqual([
+      assert(targets !== undefined && references !== undefined);
+      expect(targets.rows.map((row) => readText(row.source)).sort()).toEqual([
         "funds",
         "missionaries",
         "tenants with a blank name",
       ]);
       expect(
-        targets.rows.find((row) => row.source.startsWith("tenants"))?.id,
+        targets.rows.find((row) => readText(row.source).startsWith("tenants"))
+          ?.id,
       ).toBe(blank);
       expect(references.rowCount).toBe(11);
       expect(
-        [...new Set(references.rows.map((row) => row.source))].sort(),
+        [...new Set(references.rows.map((row) => readText(row.source)))].sort(),
       ).toEqual([...gifts].sort());
     } finally {
       await db.query("rollback");

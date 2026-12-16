@@ -10,6 +10,8 @@ import {
   test,
 } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { codeOf, createDomainWorld, FAIL_REFUSALS } from "./domain-world";
 import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -17,7 +19,9 @@ import {
   readColumn,
   readInteger,
   readRequiredRow,
+  readRow,
   readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -101,12 +105,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function attemptRow(attemptId: string) {
-      const res = await observer.query<{ row: Record<string, unknown> }>(
+      const res = await observer.query<{ row: unknown }>(
         "select to_jsonb(a) as row from public.site_domain_verification_attempts a where a.id=$1",
         [attemptId],
       );
 
-      return readRequiredRow(res.rows[0]).row;
+      return readRow(readRequiredRow(res.rows[0]).row);
     }
 
     async function seedOlderName(
@@ -162,7 +166,19 @@ describe.skipIf(!ADMIN_URL)(
 
         return null;
       } catch (error) {
-        const { code, message } = error as { code?: string; message?: string };
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        const code =
+          error.code === undefined || error.code === null
+            ? error.code
+            : readText(error.code);
+
+        const message =
+          error.message === undefined || error.message === null
+            ? error.message
+            : readText(error.message);
 
         return (message ?? "").includes("Core serves only website names")
           ? `${code} website only`
@@ -177,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each(OLDER)(
       "on an older pending attempt %s, the claim and both TXT checks refuse with 23514 and change nothing",
-      async (label, surfaces, project) => {
+      async (_label, surfaces, project) => {
         const org = await w.seedOrganization(`older-attempt-${project}`);
         const attemptId = await seedOlderAttempt(org, [...surfaces], project);
         const before = await attemptState(attemptId);
@@ -224,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each(OLDER)(
       "on an older name %s, attachment, a check and activation refuse with 23514 and change nothing",
-      async (label, surfaces, project) => {
+      async (_label, surfaces, project) => {
         const claimed = await w.seedOrganization(`older-claimed-${project}`);
         await seedOlderName(claimed, [...surfaces], project, "claimed");
         const claimedBefore = await nameState(claimed);
@@ -274,9 +290,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ).resolves.toBeNull();
-        expect((await attemptState(cancelId))!.attempt_status).toBe(
-          "cancelled",
-        );
+        expect(
+          readRequiredRow(await attemptState(cancelId)).attempt_status,
+        ).toBe("cancelled");
 
         const lapsed = await w.seedOrganization(`older-expiry-${project}`);
 
@@ -297,7 +313,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ).resolves.toBeNull();
-        expect((await attemptState(lapsedId))!.attempt_status).toBe("expired");
+        expect(
+          readRequiredRow(await attemptState(lapsedId)).attempt_status,
+        ).toBe("expired");
       },
     );
 
@@ -484,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
       const org = await w.seedOrganization("aal");
 
       const start = (aal: string) =>
-        w.inTx<{ result: { attempt: { id: string } } }>(
+        w.inTx(
           s1,
           (c) => w.asOperator(c, org, aal),
           "select public.start_first_domain_verification($1,$2,$3,array['website']::text[],'production','first name') as result",
@@ -493,7 +511,10 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(codeOf(start("aal1"))).resolves.toBe("42501");
       const started = await start("aal2");
-      const attemptId = started.result.attempt.id;
+
+      const attemptId = readText(
+        readColumn(started, "result", "attempt", "id"),
+      );
 
       const touch = (aal: string) =>
         w.inTx(
@@ -506,16 +527,16 @@ describe.skipIf(!ADMIN_URL)(
       await expect(codeOf(touch("aal1"))).resolves.toBe("42501");
       await expect(codeOf(touch("aal2"))).resolves.toBeNull();
 
-      const claimed = await w.inTx<{
-        result: { domain: { generation: number } };
-      }>(
+      const claimed = await w.inTx(
         s1,
         (c) => w.asCaller(c, "service_role", {}),
         "select public.claim_verified_domain($1, null, '{}'::jsonb) as result",
         [attemptId],
       );
 
-      org.generation = claimed.result.domain.generation;
+      org.generation = readInteger(
+        readColumn(claimed, "result", "domain", "generation"),
+      );
 
       const attach = (aal: string) =>
         w.inTx(

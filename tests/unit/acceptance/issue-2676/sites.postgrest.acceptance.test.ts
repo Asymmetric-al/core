@@ -2,10 +2,16 @@ import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ALL_SURFACES, HOME_SURFACES, claimSql } from "./site-fixture";
-import { readColumn, readInteger } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -38,7 +44,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       path: string,
       key: string,
       bearer: string,
-      body?: object,
+      body?: Record<string, string | boolean>,
       method?: string,
     ) {
       return await fetch(`${url}/${path}`, {
@@ -54,10 +60,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     }
 
-    const rpc = (name: string, key: string, bearer: string, args: object) =>
-      api(`rest/v1/rpc/${name}`, key, bearer, args);
+    const rpc = (
+      name: string,
+      key: string,
+      bearer: string,
+      args: Record<string, string>,
+    ) => api(`rest/v1/rpc/${name}`, key, bearer, args);
 
-    const args = (): Record<string, object> => ({
+    const args = () => ({
       create_site: { p_tenant_id: tenant, p_name: "Second Site" },
       set_site_status: {
         p_tenant_id: tenant,
@@ -92,7 +102,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(signup.ok, `Auth fixture status: ${signup.status}`).toBe(true);
-      user = (await signup.json()).id;
+      user = readText(readColumn(await signup.json(), "id"));
 
       const login = await api(
         "auth/v1/token?grant_type=password",
@@ -102,7 +112,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
-      token = (await login.json()).access_token;
+      token = readText(readColumn(await login.json(), "access_token"));
       db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -133,7 +143,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [tenant],
         );
         await db.query(claimSql({ host, tenant, site, proofs: 5 }));
-        await proveOnlyProviderSession(db, user!, tenant);
+        await proveOnlyProviderSession(db, user, tenant);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -193,7 +203,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(cleanUpSiteFixture);
 
     it("lets anon resolve a ready name and call none of the commands", async () => {
-      const lookup = await rpc("resolve_verified_host", anon!, anon!, {
+      assert(anon !== undefined);
+
+      const lookup = await rpc("resolve_verified_host", anon, anon, {
         p_host: host.toUpperCase(),
       });
 
@@ -209,20 +221,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ]);
 
       for (const [name, body] of Object.entries(args())) {
-        const response = await rpc(name, anon!, anon!, body);
+        const response = await rpc(name, anon, anon, body);
         expect(response.status, name).not.toBe(200);
-        expect((await response.json()).code, name).toBe("42501");
+        expect(readColumn(await response.json(), "code"), name).toBe("42501");
       }
     });
 
     it("gives service_role no command and PUBLIC no lookup (D-18: AL-2676: the grantee list is sorted by name)", async () => {
+      assert(service !== undefined);
+      assert(db !== undefined);
+
       for (const [name, body] of Object.entries(args())) {
-        const response = await rpc(name, service!, service!, body);
+        const response = await rpc(name, service, service, body);
         expect(response.status, name).not.toBe(200);
-        expect((await response.json()).code, name).toBe("42501");
+        expect(readColumn(await response.json(), "code"), name).toBe("42501");
       }
 
-      const grants = await db!.query(
+      const grants = await db.query(
         `select f.name, r.role_name, has_function_privilege(r.role_name, f.name::regprocedure, 'EXECUTE') as granted
            from unnest($1::text[]) f(name) cross join unnest(array['anon','service_role','authenticated']) r(role_name)
           order by 1, 2`,
@@ -237,7 +252,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ),
       ).toEqual([]);
 
-      const lookupAcl = await db!.query(
+      const lookupAcl = await db.query(
         `select coalesce(array_agg(case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end order by case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end), '{}') as grantees
            from pg_proc p, aclexplode(p.proacl) a
           where p.oid = 'public.resolve_verified_host(text)'::regprocedure and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
@@ -251,7 +266,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("gives no role any privilege on the generation sequence on the Supabase image", async () => {
-      const granted = await db!.query(
+      assert(db !== undefined);
+
+      const granted = await db.query(
         `select role_name, privilege from unnest(array['public','anon','authenticated','service_role','tenant_guard']) role_name
            cross join unnest(array['USAGE','SELECT','UPDATE']) privilege
           where has_sequence_privilege(role_name,'public.site_domains_generation_seq',privilege)`,
@@ -261,6 +278,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("refuses direct reads of the four tables to anon, a signed-in administrator and service_role", async () => {
+      assert(anon !== undefined);
+      assert(service !== undefined);
+
       for (const table of [
         "sites",
         "site_domains",
@@ -268,9 +288,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "donor_account_brands",
       ]) {
         for (const [label, key, bearer] of [
-          ["anon", anon!, anon!],
-          ["administrator", anon!, token],
-          ["service_role", service!, service!],
+          ["anon", anon, anon],
+          ["administrator", anon, token],
+          ["service_role", service, service],
         ] as [string, string, string][]) {
           if (
             label === "service_role" &&
@@ -285,7 +305,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             bearer,
           );
 
-          const body = await response.json();
+          const body = readRow(await response.json());
           expect(response.status, `${label} ${table}`).not.toBe(200);
           expect(body.code, `${label} ${table}`).toBe("42501");
         }
@@ -293,10 +313,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("lets service_role read only the generation and organization of a verified name, nothing else of it (AL-2671 N4 2a; base: every column refused, 42501)", async () => {
+      assert(service !== undefined);
+
       const granted = await api(
         `rest/v1/site_domains?select=generation,tenant_id&tenant_id=eq.${tenant}`,
-        service!,
-        service!,
+        service,
+        service,
       );
 
       expect(granted.status).toBe(200);
@@ -304,20 +326,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       for (const columns of ["host", "*", "tenant_id,host"]) {
         const response = await api(
           `rest/v1/site_domains?select=${columns}&tenant_id=eq.${tenant}`,
-          service!,
-          service!,
+          service,
+          service,
         );
 
         expect(response.status, columns).not.toBe(200);
-        expect((await response.json()).code, columns).toBe("42501");
+        expect(readColumn(await response.json(), "code"), columns).toBe(
+          "42501",
+        );
       }
     });
 
     it("lets service_role read only the id and organization of a Site, nothing else of it (AL-2671 N5 part 2: the anchor of a mailed link asked for from an entry Site; base: every column refused, 42501)", async () => {
+      assert(service !== undefined);
+
       const granted = await api(
         `rest/v1/sites?select=id,tenant_id&tenant_id=eq.${tenant}`,
-        service!,
-        service!,
+        service,
+        service,
       );
 
       expect(granted.status).toBe(200);
@@ -325,20 +351,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       for (const columns of ["name", "*", "tenant_id,status"]) {
         const response = await api(
           `rest/v1/sites?select=${columns}&tenant_id=eq.${tenant}`,
-          service!,
-          service!,
+          service,
+          service,
         );
 
         expect(response.status, columns).not.toBe(200);
-        expect((await response.json()).code, columns).toBe("42501");
+        expect(readColumn(await response.json(), "code"), columns).toBe(
+          "42501",
+        );
       }
     });
 
     it("runs each command for the administrator through PostgREST with both request headers, and refuses home designation, which is closed to organization names", async () => {
-      const call = async (name: string) => {
-        const response = await rpc(name, anon!, token, args()[name]!);
-        const body = await response.json();
-        expect(response.status, `${name}: ${body?.message}`).toBe(200);
+      assert(anon !== undefined);
+
+      const call = async (name: keyof ReturnType<typeof args>) => {
+        const response = await rpc(name, anon, token, args()[name]);
+        const body = readRow(await response.json());
+        expect(
+          response.status,
+          `${name}: ${body.message === undefined ? "" : readText(body.message)}`,
+        ).toBe(200);
 
         return body;
       };
@@ -350,7 +383,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         status: "active",
         primary_domain: null,
       });
-      created = second.id;
+      created = readText(second.id);
       await expect(call("set_site_status")).resolves.toMatchObject({
         id: created,
         status: "inactive",
@@ -362,15 +395,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const designated = await rpc(
         "designate_home",
-        anon!,
+        anon,
         token,
-        args().designate_home!,
+        args().designate_home,
       );
 
       expect(designated.status).toBe(403);
-      expect((await designated.json()).code).toBe("42501");
+      expect(readColumn(await designated.json(), "code")).toBe("42501");
 
-      const lookup = await rpc("resolve_verified_host", anon!, anon!, {
+      const lookup = await rpc("resolve_verified_host", anon, anon, {
         p_host: host,
       });
 
@@ -393,16 +426,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const siteHost = `site.${tenant}.example.org`;
     let db: Client | undefined;
 
-    const homeRead = (host: string) =>
-      fetch(`${url}/rest/v1/rpc/resolve_home_host`, {
+    const homeRead = (host: string) => {
+      assert(anon !== undefined);
+
+      return fetch(`${url}/rest/v1/rpc/resolve_home_host`, {
         method: "POST",
         headers: {
-          apikey: anon!,
+          apikey: anon,
           Authorization: `Bearer ${anon}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ p_host: host }),
       });
+    };
 
     beforeAll(async () => {
       if (
@@ -474,9 +510,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("lets anon read the home of an active Site name, 200 with the one row, and [] for the home itself", async () => {
-      const site = await homeRead(siteHost.toUpperCase());
-      expect(site.status).toBe(200);
-      await expect(site.json()).resolves.toEqual([
+      const response = await homeRead(siteHost.toUpperCase());
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual([
         { primary_domain: homeHost },
       ]);
       const itself = await homeRead(homeHost);
@@ -485,7 +521,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("gives PUBLIC no EXECUTE on the home read", async () => {
-      const acl = await db!.query(
+      assert(db !== undefined);
+
+      const acl = await db.query(
         `select coalesce(array_agg(g.grantee order by g.grantee), '{}') as grantees
            from (select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee
                    from pg_proc p, aclexplode(p.proacl) a
@@ -528,7 +566,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     let forged = false;
     let unmock: (() => void) | undefined;
 
-    type Handler = (request: Request) => Promise<Response>;
+    type Handler = (
+      request: import("next/server").NextRequest,
+    ) => Promise<Response>;
 
     let routes:
       | { read: Handler; create: Handler; status: Handler; brand: Handler }
@@ -567,7 +607,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       vi.doMock("@asym/auth/context", async (original) => ({
-        ...(await original<Record<string, unknown>>()),
+        ...(await original<typeof import("@asym/auth/context")>()),
         getAuthContext: async () =>
           forged
             ? authFor(other, forgedAssignment)
@@ -585,23 +625,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await import("../../../../packages/api/src/admin/sites/brand");
 
       routes = {
-        read: settings.GET as unknown as Handler,
-        create: settings.POST as unknown as Handler,
-        status: status.POST as unknown as Handler,
-        brand: brand.POST as unknown as Handler,
+        read: settings.GET,
+        create: settings.POST,
+        status: status.POST,
+        brand: brand.POST,
       };
 
       return routes;
     }
 
-    const routeRequest = async (path: string, body?: object) => {
+    const routeRequest = async (
+      path: string,
+      body?: Record<string, string | boolean>,
+    ) => {
       const { NextRequest } = await import("next/server");
 
       return new NextRequest(`http://localhost${path}`, {
         method: body ? "POST" : "GET",
         headers: {
           authorization: `Bearer ${token}`,
-          ...(body ? { "content-type": "application/json" } : {}),
+          ...(body && { "content-type": "application/json" }),
         },
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -620,21 +663,31 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         body: JSON.stringify({ p_tenant_id: tenant }),
       });
 
-    const sitesOf = async (tenantId: string) =>
-      (
-        await db!.query(
-          "select id::text, name, is_default, status, primary_domain from public.sites where tenant_id=$1 order by is_default desc, name, id",
-          [tenantId],
-        )
-      ).rows;
+    const sitesOf = async (tenantId: string) => {
+      assert(db !== undefined);
 
-    const siteSettingsOf = async (tenantId: string) =>
-      (
-        await db!.query(
-          "select id::text, name, is_default, status, primary_domain, footer_credit from public.sites where tenant_id=$1 order by is_default desc, name, id",
-          [tenantId],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "select id::text, name, is_default, status, primary_domain from public.sites where tenant_id=$1 order by is_default desc, name, id",
+            [tenantId],
+          )
+        ).rows,
+      );
+    };
+
+    const siteSettingsOf = async (tenantId: string) => {
+      assert(db !== undefined);
+
+      return readRows(
+        (
+          await db.query(
+            "select id::text, name, is_default, status, primary_domain, footer_credit from public.sites where tenant_id=$1 order by is_default desc, name, id",
+            [tenantId],
+          )
+        ).rows,
+      );
+    };
 
     async function prepareSiteFixture() {
       if (
@@ -649,7 +702,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw new Error("A disposable local Supabase stack is required");
       }
 
-      const authApi = (path: string, key: string, body: object) =>
+      const authApi = (
+        path: string,
+        key: string,
+        body: Record<string, string | boolean>,
+      ) =>
         fetch(`${url}/auth/v1/${path}`, {
           method: "POST",
           headers: {
@@ -671,7 +728,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(signup.ok, `Auth fixture status: ${signup.status}`).toBe(true);
-      user = (await signup.json()).id;
+      user = readText(readColumn(await signup.json(), "id"));
 
       const login = await authApi(
         "token?grant_type=password",
@@ -680,7 +737,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
-      token = (await login.json()).access_token;
+      token = readText(readColumn(await login.json(), "access_token"));
       db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -706,7 +763,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Settings brand'),($2,'Other brand')",
           [tenant, other],
         );
-        await proveOnlyProviderSession(db, user!, tenant);
+        await proveOnlyProviderSession(db, user, tenant);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -786,9 +843,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(cleanUpSiteFixture);
 
     it("reads the Sites and brand through the RPC for the signed-in administrator, and refuses anon and service_role", async () => {
-      const response = await rpcAs(anon!, token);
-      const body = await response.json();
-      expect(response.status, body?.message).toBe(200);
+      assert(anon !== undefined);
+      assert(service !== undefined);
+      const response = await rpcAs(anon, token);
+      const body = readRow(await response.json());
+      expect(
+        response.status,
+        body.message === undefined ? "" : readText(body.message),
+      ).toBe(200);
       expect(body).toEqual({
         sites: [
           {
@@ -803,16 +865,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       for (const [label, key] of [
-        ["anon", anon!],
-        ["service_role", service!],
+        ["anon", anon],
+        ["service_role", service],
       ] as const) {
         const refused = await rpcAs(key, key);
         expect(refused.status, label).not.toBe(200);
-        expect((await refused.json()).code, label).toBe("42501");
+        expect(readColumn(await refused.json(), "code"), label).toBe("42501");
       }
     });
 
     it("runs the read, create, status and brand routes on the person's token, answering what the database holds", async () => {
+      assert(db !== undefined);
       const { read, create, status, brand } = await loadRoutes();
       const loaded = await read(await routeRequest("/api/admin/sites"));
       expect(loaded.status).toBe(200);
@@ -830,12 +893,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await routeRequest("/api/admin/sites", { name }),
       );
 
-      const createdBody = await created.json();
+      const createdBody = readRow(await created.json());
       expect(created.status, JSON.stringify(createdBody)).toBe(201);
       const stored = (await sitesOf(tenant)).filter((row) => row.name === name);
       expect(stored).toHaveLength(1);
       expect(createdBody).toEqual({ site: stored[0] });
-      expect(Object.keys(createdBody.site)).not.toContain("tenant_id");
+      expect(Object.keys(readRow(createdBody.site))).not.toContain("tenant_id");
 
       const before = await sitesOf(other);
 
@@ -847,7 +910,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(foreign.status).toBe(404);
-      expect((await foreign.json()).code).toBe("SITE_NOT_FOUND");
+      expect(readColumn(await foreign.json(), "code")).toBe("SITE_NOT_FOUND");
       await expect(sitesOf(other)).resolves.toEqual(before);
 
       const renamed = await brand(
@@ -862,7 +925,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
       expect(
         (
-          await db!.query(
+          await db.query(
             "select display_name from public.donor_account_brands where tenant_id=$1",
             [tenant],
           )
@@ -871,6 +934,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("refuses a context forged to hold sites.manage in an organization where the person has no row, from the database, writing nothing", async () => {
+      assert(anon !== undefined);
+      assert(db !== undefined);
+      const databaseClient = db;
       const { read, create } = await loadRoutes();
 
       const snapshotOther = async () => ({
@@ -878,7 +944,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         audits: readInteger(
           readColumn(
             (
-              await db!.query(
+              await databaseClient.query(
                 "select count(*)::int as n from public.audit_logs where tenant_id=$1",
                 [other],
               )
@@ -894,20 +960,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         const loaded = await read(await routeRequest("/api/admin/sites"));
         expect(loaded.status).toBe(403);
-        expect((await loaded.json()).code).toBe("NOT_PERMITTED");
+        expect(readColumn(await loaded.json(), "code")).toBe("NOT_PERMITTED");
 
         const created = await create(
           await routeRequest("/api/admin/sites", { name: "Forged Site" }),
         );
 
         expect(created.status).toBe(403);
-        expect((await created.json()).code).toBe("FORBIDDEN");
+        expect(readColumn(await created.json(), "code")).toBe("FORBIDDEN");
         await expect(snapshotOther()).resolves.toEqual(before);
 
         const direct = await fetch(`${url}/rest/v1/rpc/create_site`, {
           method: "POST",
           headers: {
-            apikey: anon!,
+            apikey: anon,
             authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             "x-asym-tenant": other,

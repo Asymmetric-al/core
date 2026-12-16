@@ -10,10 +10,9 @@ import {
   url,
 } from "./identity-keys.postgrest-fixture";
 import { readColumn, readInteger } from "../../../fixtures/pg-results";
+import { fixtureSetting, readResponse, readResponseText } from "./harness";
 
 const PEOPLE = ["worker", "split"] as const;
-
-type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, service].some(Boolean))(
   "AL-2678 WP5 rest 2a, fix rounds F1 and F5: begin_donation_saga stores a gift on the donor the login reaches, also through its sole worker row, replays a key as that gift, and refuses a login whose Party has no donor while it holds one on another Party (real PostgREST) (D-18, AL-2681 part C-2a: POST /api/donations and GraphQL createDonation are retired, so the route cases go and the SQL cases stay) (D-18, AL-2681 WP8b: the saga is dropped, so through PostgREST its RPC is not found, PGRST202, and stores nothing)",
@@ -33,14 +32,14 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
       ].map((key) => [key, randomUUID()]),
     ) as Record<string, string>;
 
-    const user = {} as Record<Person, string>;
+    const user: Record<string, string> = {};
     const db = new Client({ connectionString: database });
 
     const api = (path: string, init: RequestInit) =>
       fetch(`${url}/${path}`, {
         ...init,
         headers: {
-          apikey: service!,
+          apikey: fixtureSetting(service),
           Authorization: `Bearer ${service}`,
           "Content-Type": "application/json",
         },
@@ -50,14 +49,14 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
       const response = await fetch(`${url}/rest/v1/rpc/begin_donation_saga`, {
         method: "POST",
         headers: {
-          apikey: service!,
+          apikey: fixtureSetting(service),
           Authorization: `Bearer ${service}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           p_tenant_id: TA,
-          p_profile_id: user[who as Person] ?? who,
-          p_actor_user_id: user[who as Person] ?? who,
+          p_profile_id: user[who] ?? who,
+          p_actor_user_id: user[who] ?? who,
           p_missionary_id: k.to,
           p_fund_id: null,
           p_amount: 2500,
@@ -68,12 +67,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         }),
       });
 
-      const answer = (await response.json()) as {
-        donation_id?: string;
-        replayed?: boolean;
-        code?: string;
-        message?: string;
-      };
+      const answer = readResponse(await response.json());
 
       return response.ok
         ? {
@@ -118,7 +112,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         });
 
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        user[who] = readResponseText(await created.json(), "id");
       }
 
       await db.connect();

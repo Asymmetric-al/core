@@ -1,5 +1,6 @@
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { Client } from "pg";
-import { expect, test } from "vitest";
+import { assert, expect, test } from "vitest";
 import {
   catalogProblems,
   catalogSql,
@@ -27,16 +28,16 @@ test.skipIf(!ADMIN_URL)(
     try {
       await db.query("begin");
       await db.query("create table public.crm_report_groups (id uuid)");
-      const manifest = loadManifest();
+      const manifest: unknown = loadManifest();
 
-      const result = await db.query({
+      const result = await db.query<[string]>({
         text: catalogSql(manifest),
         rowMode: "array",
       });
 
-      expect(
-        catalogProblems(manifest, JSON.parse(result.rows[0][0])),
-      ).toContain(
+      const [row] = result.rows;
+      assert.isDefined(row);
+      expect(catalogProblems(manifest, JSON.parse(row[0]))).toContain(
         "RESERVED public.crm_report_groups exists but is reserved and must be absent",
       );
     } finally {
@@ -54,7 +55,7 @@ test.skipIf(!ADMIN_URL)(
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
       const read = asRole(db, ids);
 

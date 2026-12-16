@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { caller } from "./site-fixture";
 import {
@@ -11,7 +19,12 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
-import { readColumn, readRows } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { readMembershipIds } from "./membership-ids";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -58,7 +71,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const BADM: Caller = {
       sub: "UBADM",
-      headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mBAdm! },
+      headers: {
+        "x-asym-tenant": id.TB,
+        "x-asym-assignment": readText(id.mBAdm),
+      },
     };
 
     beforeAll(async () => {
@@ -141,19 +157,25 @@ describe.skipIf(!ADMIN_URL)(
       const outcome = await run("authenticated", who, read(tenant));
       expect(outcome.code, outcome.message).toBeNull();
 
-      return outcome.rows[0]!.result as {
-        sites: Record<string, unknown>[];
-        brand: { display_name: string } | null;
+      const result = readRow(readColumn(outcome.rows[0], "result"));
+      assert(Array.isArray(result.sites));
+
+      return {
+        ...result,
+        brand: readColumn(result, "brand"),
+        sites: readRows(result.sites),
       };
     }
 
     async function ownerSites(tenant: string) {
-      return (
-        await db.query(
-          "select id::text, name, is_default, status, primary_domain from public.sites where tenant_id=$1 order by is_default desc, name, id",
-          [tenant],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "select id::text, name, is_default, status, primary_domain from public.sites where tenant_id=$1 order by is_default desc, name, id",
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function refused(who: Caller, tenant: string | null, code: string) {
@@ -189,7 +211,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.brand).toEqual({ display_name: "Brand A" });
         const text = JSON.stringify(answer);
 
-        for (const absent of [id.TB, id.siteB!, id.siteB2!, "secret", id.TA]) {
+        for (const absent of [
+          id.TB,
+          readText(id.siteB),
+          readText(id.siteB2),
+          "secret",
+          id.TA,
+        ]) {
           expect(text).not.toContain(absent);
         }
       }));
@@ -226,7 +254,10 @@ describe.skipIf(!ADMIN_URL)(
         await refused(
           {
             sub: "UMIS",
-            headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMis! },
+            headers: {
+              "x-asym-tenant": id.TA,
+              "x-asym-assignment": readText(id.mMis),
+            },
           },
           id.TA,
           "42501",
@@ -296,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
             sub: "UDUAL",
             headers: {
               "x-asym-tenant": id.TA,
-              "x-asym-assignment": id.mDualA!,
+              "x-asym-assignment": readText(id.mDualA),
             },
           },
           id.TB,
@@ -311,11 +342,11 @@ describe.skipIf(!ADMIN_URL)(
             {
               sub: "UCADM",
               headers: {
-                "x-asym-tenant": id.TC!,
-                "x-asym-assignment": id.mCAdm!,
+                "x-asym-tenant": readText(id.TC),
+                "x-asym-assignment": readText(id.mCAdm),
               },
             },
-            id.TC!,
+            readText(id.TC),
           ),
         ).resolves.toEqual({ sites: [], brand: null });
       }));

@@ -13,8 +13,11 @@ import {
   fixtureSql,
   migration,
   preflight,
+  readPgFailure,
+  readResponseRows,
+  readResponse,
 } from "./harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { readColumn, readRowId, readRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -41,7 +44,7 @@ async function failure(db: Client, sql: string) {
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "?";
+    return readPgFailure(error).code ?? "?";
   } finally {
     await db.query("rollback to savepoint failure");
   }
@@ -58,38 +61,42 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     it("parties carries the Phase 10 fields with their defaults and checks; donors, missionaries, funds and parties carry a nullable import batch", async () => {
-      const columns =
-        await db.query(`select table_name, column_name, is_nullable, column_default
+      const columns = await db.query<{
+        table_name: string;
+        column_name: string;
+        is_nullable: string;
+        column_default: string | null;
+      }>(`select table_name, column_name, is_nullable, column_default
       from information_schema.columns
      where table_schema = 'public'
        and ((table_name = 'parties') or (table_name in ('donors', 'missionaries', 'funds') and column_name in ('party_id', 'import_batch_id')))
      order by table_name, column_name`);
 
-      const shape = Object.fromEntries(
+      const columnsByName = Object.fromEntries(
         columns.rows.map((r) => [
           `${r.table_name}.${r.column_name}`,
           [readColumn(r, "is_nullable"), readColumn(r, "column_default")],
         ]),
       );
 
-      expect(shape["parties.security_level"]).toEqual([
+      expect(columnsByName["parties.security_level"]).toEqual([
         "NO",
         "'standard'::text",
       ]);
-      expect(shape["parties.security_level_source"]).toEqual([
+      expect(columnsByName["parties.security_level_source"]).toEqual([
         "NO",
         "'unreviewed_default'::text",
       ]);
-      expect(shape["parties.do_not_publish"]).toEqual(["NO", "false"]);
-      expect(shape["parties.public_alias"]?.[0]).toBe("YES");
-      expect(shape["parties.display_name"]?.[0]).toBe("NO");
+      expect(columnsByName["parties.do_not_publish"]).toEqual(["NO", "false"]);
+      expect(columnsByName["parties.public_alias"]?.[0]).toBe("YES");
+      expect(columnsByName["parties.display_name"]?.[0]).toBe("NO");
 
       for (const t of ["parties", "donors", "missionaries", "funds"]) {
-        expect(shape[`${t}.import_batch_id`], t).toEqual(["YES", null]);
+        expect(columnsByName[`${t}.import_batch_id`], t).toEqual(["YES", null]);
       }
 
-      expect(shape["donors.party_id"]?.[0]).toBe("NO");
-      expect(shape["missionaries.party_id"]?.[0]).toBe("NO");
+      expect(columnsByName["donors.party_id"]?.[0]).toBe("NO");
+      expect(columnsByName["missionaries.party_id"]?.[0]).toBe("NO");
       await tx(db, async () => {
         await db.query(fixtureSql(id));
 
@@ -140,7 +147,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("signed-in users hold SELECT on parties and account_links and no insert or update privilege on any column of either", async () => {
-      const r = await db.query(`select c.relname, a.attname,
+      const r = await db.query<{
+        relname: string;
+        attname: string;
+        ins: boolean;
+        upd: boolean;
+        anon_sel: boolean;
+        sel: boolean;
+        forced: boolean;
+      }>(`select c.relname, a.attname,
         has_column_privilege('authenticated', c.oid, a.attnum, 'INSERT') ins,
         has_column_privilege('authenticated', c.oid, a.attnum, 'UPDATE') upd,
         has_column_privilege('anon', c.oid, a.attnum, 'SELECT') anon_sel,
@@ -190,7 +205,10 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        const giving = await db.query(`select p.proname, p.prosrc
+        const giving = await db.query<{
+          proname: string;
+          prosrc: string;
+        }>(`select p.proname, p.prosrc
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
        where t.tgrelid = 'public.donors'::regclass and not t.tgisinternal
          and t.tgname in ('donors_donor_giving', 'donors_donor_giving_delete') order by p.proname`);
@@ -331,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA],
           );
 
-          expect(Object.keys(inserted.rows[0]).sort()).toEqual([
+          expect(Object.keys(readRow(inserted.rows[0])).sort()).toEqual([
             "id",
             "profile_id",
             "stripe_customer_id",
@@ -552,12 +570,12 @@ describe.skipIf(!ADMIN_URL)(
             [a, b],
           );
           await db.query("savepoint planted");
-          let error: { code?: string; message?: string } = {};
+          let error: ReturnType<typeof readPgFailure> = {};
 
           try {
             await db.query(preflight(SPINE, "identity-keys"));
           } catch (error_) {
-            error = error_ as typeof error;
+            error = readPgFailure(error_);
           }
 
           await db.query("rollback to savepoint planted");
@@ -678,15 +696,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(manifest).not.toContain("person_id");
 
-        const parsed = JSON.parse(manifest) as {
-          record_types: Record<string, unknown>;
-          pinned_sources: { path: string }[];
-        };
+        const parsed = readResponse(JSON.parse(manifest));
 
         expect(parsed.record_types).not.toHaveProperty("persons");
-        expect(parsed.pinned_sources.map((pin) => pin.path)).toContain(
-          "supabase/migrations/20261025110000_person_anchor.sql",
-        );
+        expect(
+          readResponseRows(parsed.pinned_sources).map((pin) => pin.path),
+        ).toContain("supabase/migrations/20261025110000_person_anchor.sql");
       });
 
       it("the old statements on profiles and missionaries still run", () =>
@@ -725,8 +740,11 @@ describe.skipIf(!ADMIN_URL)(
             .query(preflight(PERSONS, "persons-empty"))
             .then(
               () => null,
-              (error: { code?: string; message?: string }) =>
-                `${error.code} ${error.message}`,
+              (error: unknown) => {
+                const { code, message } = readPgFailure(error);
+
+                return `${code} ${message}`;
+              },
             );
 
           await db.query("rollback to savepoint persons_preflight");

@@ -4,12 +4,15 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
   readColumn,
   readRequiredRow,
   readRows,
   readStrings,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const DIR_ONE_ARG_MSG =
@@ -34,7 +37,7 @@ const REQUIRED_CAPABILITIES = [
 type Outcome = {
   code: string | null;
   message: string;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 type Fixture = {
@@ -59,7 +62,7 @@ type EntrySpec = {
   assertServed: (
     f: Fixture,
     tag: string,
-    rows: Record<string, unknown>[],
+    rows: ReturnType<typeof readRows>,
   ) => void;
 };
 
@@ -141,7 +144,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         profile_id: f.uDual,
         table_id: "crm.giftHistory",
@@ -171,7 +174,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         id: f.viewB,
         tenant_id: f.tenantB,
         profile_id: f.uDual,
@@ -188,7 +191,10 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (_f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toEqual({ deleted: true, promoted: false });
+      expect(readColumn(rows[0], "result")).toEqual({
+        deleted: true,
+        promoted: false,
+      });
     },
   },
   {
@@ -207,7 +213,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         profile_id: f.uDual,
         table_id: "crm.giftHistory",
@@ -231,7 +237,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         table_id: "crm.giftHistory",
         updated_by: f.uDual,
@@ -379,12 +385,14 @@ describe.skipIf(!ADMIN_URL)(
     async function invoke(
       role: "authenticated" | "postgres",
       sub: string,
-      headers: Record<string, string>,
+      headers: { "x-asym-tenant"?: string; "x-asym-assignment"?: string },
       sql: string,
       params: unknown[],
       keepOnSuccess: boolean,
     ): Promise<Outcome> {
       await db.query("savepoint callerorg_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(db, "authenticated", sub);
@@ -406,39 +414,36 @@ describe.skipIf(!ADMIN_URL)(
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );
-        const res = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
 
         if (role !== "postgres") {
           await db.query("reset role");
         }
 
-        if (keepOnSuccess) {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
-                    set_config('request.headers', '', true)`,
-          );
-          await db.query("release savepoint callerorg_call");
-        } else {
-          await db.query("rollback to savepoint callerorg_call");
-          await db.query("release savepoint callerorg_call");
-        }
-
-        return {
-          code: null,
-          message: "",
-          rows: res.rows as Record<string, unknown>[],
-        };
+        await db.query(
+          keepOnSuccess
+            ? `select set_config('request.jwt.claims', '', true),
+                    set_config('request.headers', '', true)`
+            : "rollback to savepoint callerorg_call",
+        );
+        await db.query("release savepoint callerorg_call");
       } catch (error) {
         await db.query("rollback to savepoint callerorg_call");
         await db.query("release savepoint callerorg_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          code: err.code ?? "UNKNOWN",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "UNKNOWN"),
+          message: readText(err?.message ?? String(error)),
           rows: [],
         };
       }
+
+      return {
+        code: null,
+        message: "",
+        rows: readRows(rows),
+      };
     }
 
     async function captureState(f: Fixture) {
@@ -515,7 +520,6 @@ describe.skipIf(!ADMIN_URL)(
               outcome.code,
               `${entry.name} ${tag}: ${outcome.message}`,
             ).toBeNull();
-            expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
           } else {
             expect(
               outcome.code,
@@ -524,8 +528,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.message, `${entry.name} ${tag}`).toBe(
               entry.refusal.message,
             );
-            expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
           }
+
+          expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
         }
 
         await expect(captureState(f)).resolves.toEqual(before);
@@ -812,7 +817,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(res.rows).toHaveLength(1);
-      const fn = res.rows[0]!;
+      const fn = readRequiredRow(res.rows[0]);
       expect(fn.prosecdef).toBe(false);
       expect(fn.provolatile).toBe("s");
       expect(fn.owner).toBe("postgres");

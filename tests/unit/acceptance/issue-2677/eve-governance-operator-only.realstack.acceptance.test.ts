@@ -1,3 +1,4 @@
+import type { Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -25,6 +26,7 @@ import {
   readColumn,
   readInteger,
   readRequiredRow,
+  readRow,
   readRowId,
 } from "../../../fixtures/pg-results";
 
@@ -73,7 +75,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal,
       });
 
@@ -100,11 +102,11 @@ describe.skipIf(!ADMIN_URL)(
     ] as const;
 
     async function governance() {
-      return (
-        await db.query(
-          "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
-        )
-      ).rows[0].row as Record<string, unknown> & { state_version: number };
+      const result = await db.query<{ row: Tables<"eve_governance_state"> }>(
+        "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
+      );
+
+      return readRequiredRow(result.rows[0]).row;
     }
 
     async function eveState() {
@@ -510,14 +512,17 @@ describe.skipIf(!ADMIN_URL)(
             expect(readColumn(answer.rows[0], "r")).not.toBeNull();
           }
 
-          const snapshot = (
-            await as(
-              opA,
-              "aal2",
-              "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
-              [A],
-            )
-          ).rows[0]!.r as Record<string, unknown>;
+          const snapshot = readColumn(
+            (
+              await as(
+                opA,
+                "aal2",
+                "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
+                [A],
+              )
+            ).rows[0],
+            "r",
+          );
 
           expect(snapshot).toMatchObject({ id: "global" });
         }));
@@ -539,7 +544,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.ok, answer.message).toBe(true);
 
-        return answer.rows[0]!.n as number;
+        return readInteger(readColumn(answer.rows[0], "n"));
       };
 
       it("a tenant administrator who is not an operator reads no Eve row of the organization, at aal1 or aal2; an aal1 operator reads none; an aal2 operator reads them; another organization's operator reads none", () =>

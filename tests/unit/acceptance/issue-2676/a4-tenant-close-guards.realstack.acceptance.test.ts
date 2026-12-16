@@ -12,6 +12,9 @@ import {
   test,
 } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
+import { observeQuery } from "./site-fixture";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
   BEGIN_SQL,
@@ -25,6 +28,8 @@ import {
   readColumn,
   readInteger,
   readOptionalColumn,
+  readRequiredRow,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -41,14 +46,29 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-function settle(query: Promise<QueryResult>): Promise<Settled> {
-  return query.then(
-    (res) => ({ code: null, message: "", result: res.rows[0]?.r }),
-    (error: { code?: string; message?: string }) => ({
-      code: error.code ?? "?",
-      message: error.message ?? String(error),
-    }),
-  );
+function refusal(error: unknown) {
+  const fields = isRecord(error) ? error : undefined;
+
+  return {
+    code: readText(fields?.code ?? "?"),
+    message: readText(fields?.message ?? String(error)),
+  };
+}
+
+async function settle(query: Promise<QueryResult>): Promise<Settled> {
+  let result: QueryResult;
+
+  try {
+    result = await query;
+  } catch (error) {
+    return refusal(error);
+  }
+
+  return {
+    code: null,
+    message: "",
+    result: readOptionalColumn(result.rows[0], "r"),
+  };
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -198,12 +218,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function waitsOnLock(pid: number, settled: Promise<Settled>) {
-      let done = false;
-      void settled.then(() => {
-        done = true;
-      });
+      const progress = observeQuery(settled);
 
-      for (let i = 0; i < 100 && !done; i += 1) {
+      for (let i = 0; i < 100 && !progress.settled(); i += 1) {
         const r = await admin.query(
           "select wait_event_type from pg_stat_activity where pid = $1",
           [pid],
@@ -241,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("sees a checkout that holds the organization first: the close waits for the checkout's organization lock, then refuses, and the checkout's gift and provider request stand", async () => {
-      const world = worlds[0]!;
+      const world = readRequiredRow(worlds[0]);
       await holdSiteDomain(world);
       await beginCheckout();
       const gift = checkoutGift(world);
@@ -268,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("blocks a checkout that arrives while the organization closes: it waits, then refuses as the organization is closed, with no gift and no provider request", async () => {
-      const world = worlds[1]!;
+      const world = readRequiredRow(worlds[1]);
       await beginAsOperator("read committed");
       const closed = await settle(closer.query(CLOSE_SQL, [world.side.tenant]));
       expect(closed.code, closed.message).toBeNull();
@@ -290,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses to close under REPEATABLE READ, whose snapshot would miss a checkout that commits while the close waits", async () => {
-      const world = worlds[2]!;
+      const world = readRequiredRow(worlds[2]);
       await beginCheckout();
       const created = await checkoutGift(world);
       expect(created.code, created.message).toBeNull();
@@ -311,7 +328,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses to close under SERIALIZABLE as well, before it reads or writes anything", async () => {
-      const world = worlds[3]!;
+      const world = readRequiredRow(worlds[3]);
       await beginAsOperator("serializable");
 
       const outcome = await settle(
@@ -386,9 +403,8 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query(`rollback to savepoint ${sp}`);
         await db.query(`release savepoint ${sp}`);
-        const e = error as { code?: string; message?: string };
 
-        return { code: e.code ?? "?", message: e.message ?? String(error) };
+        return refusal(error);
       }
     }
 

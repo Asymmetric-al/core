@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -14,7 +16,7 @@ import {
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
+const list = (path: string) => readRow(JSON.parse(readFileSync(path, "utf-8")));
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -30,10 +32,16 @@ test.skipIf(!ADMIN_URL)(
     const wrapper = `public.wp4a1_wrapper_${suffix}`;
 
     const judge = async () => {
-      const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
+      const result: unknown = await queryTenantRlsCatalog(db, {
+        rowMode: "array",
+      });
 
-      return evaluateTenantRlsCatalog(
-        JSON.parse(result.rows[0][0]),
+      const {
+        rows: [[snapshot]],
+      } = z.object({ rows: z.tuple([z.tuple([z.string()])]) }).parse(result);
+
+      const catalog = evaluateTenantRlsCatalog(
+        JSON.parse(snapshot),
         list(TENANT_RLS_EXCEPTIONS_PATH),
         list(ANON_DEFINER_ALLOWLIST_PATH),
         list(TENANT_POLICY_EXCEPTIONS_PATH),
@@ -42,7 +50,11 @@ test.skipIf(!ADMIN_URL)(
         undefined,
         undefined,
         list(SESSION_CLAIM_REVIEW_PATH),
-      ).failures;
+      );
+
+      return z
+        .array(z.looseObject({ code: z.string(), function: z.string() }))
+        .parse(catalog.failures);
     };
 
     await db.connect();
@@ -59,10 +71,7 @@ test.skipIf(!ADMIN_URL)(
       grant execute on function ${helper}(uuid), ${wrapper}(uuid) to service_role;`);
       expect(
         (await judge())
-          .map(
-            (failure: { code: string; function: string }) =>
-              `${failure.code} ${failure.function}`,
-          )
+          .map((failure) => `${failure.code} ${failure.function}`)
           .sort(),
       ).toEqual([
         `COMMAND_CAPABILITY ${writer}(p_tenant_id uuid)`,

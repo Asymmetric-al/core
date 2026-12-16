@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -89,9 +90,12 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
       return { code: null, message: "" };
     } catch (error) {
       await db.query("rollback to savepoint drop_attempt");
-      const failure = error as { code?: string; message?: string };
 
-      return { code: failure.code ?? "?", message: failure.message ?? "" };
+      if (!isRecord(error)) {
+        throw error;
+      }
+
+      return { code: error.code ?? "?", message: error.message ?? "" };
     }
   }
 
@@ -142,7 +146,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     await db.query("create table public.crm_merge_candidates (id integer)");
 
-    for (const [shape, body] of [
+    for (const [variant, body] of [
       [
         "comments",
         `-- once read public.crm_merge_candidates
@@ -165,7 +169,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
          -- */`,
       ],
     ] as const) {
-      const name = `public.wp4a2b_${shape}_${suffix}`;
+      const name = `public.wp4a2b_${variant}_${suffix}`;
       await db.query(
         `create function ${name}() returns integer language plpgsql as $f$
          begin
@@ -173,8 +177,8 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
          end $f$`,
       );
       const refused = await attempt();
-      expect(refused.code, shape).toBe("2BP01");
-      expect(refused.message, shape).toContain(`function ${name}()`);
+      expect(refused.code, variant).toBe("2BP01");
+      expect(refused.message, variant).toContain(`function ${name}()`);
       await db.query(`drop function ${name}()`);
     }
 

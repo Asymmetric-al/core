@@ -1,11 +1,20 @@
 import { randomUUID } from "node:crypto";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { Client } from "pg";
 
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 export type Org = {
   tenantId: string;
@@ -20,7 +29,7 @@ export type Org = {
 export type Observation = {
   proof_step: string;
   passed: boolean;
-  evidence?: Record<string, unknown>;
+  evidence?: Record<string, boolean | number | string>;
 };
 
 export const PASS_REFUSALS: Observation = {
@@ -47,7 +56,7 @@ export async function codeOf(work: Promise<unknown>): Promise<string | null> {
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "unknown";
+    return isRecord(error) ? readText(error.code ?? "unknown") : "unknown";
   }
 }
 
@@ -165,7 +174,7 @@ export function createDomainWorld(url: string) {
           session_id: sessionId,
           sub: opts.sub,
           role,
-          ...(opts.aal ? { aal: opts.aal } : {}),
+          aal: opts.aal || undefined,
         })
       : "";
 
@@ -191,24 +200,26 @@ export function createDomainWorld(url: string) {
     return asCaller(client, "authenticated", { sub: org.operatorId, aal });
   }
 
-  async function inTx<T>(
+  async function inTx(
     client: Client,
     enter: (client: Client) => Promise<void>,
     sql: string,
     params: unknown[] = [],
-  ): Promise<T> {
+  ) {
     await client.query("begin");
+
+    let rows: unknown[];
 
     try {
       await enter(client);
-      const res = await client.query(sql, params);
+      rows = (await client.query(sql, params)).rows;
       await client.query("commit");
-
-      return res.rows[0] as T;
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
+
+    return readRows(rows)[0];
   }
 
   async function seedOrganization(label: string): Promise<Org> {
@@ -275,21 +286,23 @@ export function createDomainWorld(url: string) {
   async function seedClaimedAndAttached(label: string): Promise<Org> {
     const org = await seedOrganization(label);
 
-    const started = await inTx<{ result: { attempt: { id: string } } }>(
+    const started = await inTx(
       s1,
       (c) => asStaff(c, org),
       "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production') as result",
       [org.tenantId, org.host, org.siteId],
     );
 
-    const claimed = await inTx<{ result: { domain: { generation: number } } }>(
+    const claimed = await inTx(
       s1,
       (c) => asCaller(c, "service_role", {}),
       "select public.claim_verified_domain($1, null, '{\"fixture\":true}'::jsonb) as result",
-      [started.result.attempt.id],
+      [readText(readColumn(started, "result", "attempt", "id"))],
     );
 
-    org.generation = claimed.result.domain.generation;
+    org.generation = readInteger(
+      readColumn(claimed, "result", "domain", "generation"),
+    );
     await inTx(
       s1,
       (c) => asOperator(c, org),
@@ -326,7 +339,7 @@ export function createDomainWorld(url: string) {
         await client.query("commit");
       }
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
   }
@@ -356,7 +369,7 @@ export function createDomainWorld(url: string) {
       );
       await client.query("commit");
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
   }
@@ -388,7 +401,7 @@ export function createDomainWorld(url: string) {
       [org.tenantId, org.host],
     );
 
-    return res.rows[0]!;
+    return readRequiredRow(res.rows[0]);
   }
 
   function worker(client: Client): DomainWorkerRpcClient {
@@ -406,13 +419,13 @@ export function createDomainWorld(url: string) {
         const values = names.map((name) => {
           const value = args[name];
 
-          return value !== null && typeof value === "object"
+          return Array.isArray(value) || isRecord(value)
             ? JSON.stringify(value)
             : value;
         });
 
         try {
-          const row = await inTx<{ result: unknown }>(
+          const row = await inTx(
             client,
             (c) => asCaller(c, "service_role", {}),
             `select to_jsonb(public.${fn}(${names
@@ -421,12 +434,13 @@ export function createDomainWorld(url: string) {
             values,
           );
 
-          return { data: row.result, error: null };
+          return { data: readColumn(row, "result"), error: null };
         } catch (error) {
-          const { code, message } = error as {
-            code?: string;
-            message?: string;
-          };
+          const err = isRecord(error) ? error : undefined;
+          const code = err?.code === undefined ? undefined : readText(err.code);
+
+          const message =
+            err?.message === undefined ? undefined : readText(err.message);
 
           return { data: null, error: { code, message } };
         }
@@ -434,13 +448,13 @@ export function createDomainWorld(url: string) {
     };
   }
 
-  async function domainRecord(org: Org): Promise<Record<string, unknown>> {
-    const res = await observer.query<{ row: Record<string, unknown> }>(
+  async function domainRecord(org: Org) {
+    const res = await observer.query<{ row: unknown }>(
       "select to_jsonb(d) as row from public.site_domains d where d.tenant_id=$1 and d.host=$2",
       [org.tenantId, org.host],
     );
 
-    return { ...readRequiredRow(res.rows[0]).row, is_home: false };
+    return { ...readRow(readRequiredRow(res.rows[0]).row), is_home: false };
   }
 
   async function clock(): Promise<string> {

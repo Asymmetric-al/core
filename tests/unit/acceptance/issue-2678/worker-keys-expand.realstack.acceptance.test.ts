@@ -18,6 +18,7 @@ import {
   fixtureSql,
   keepAs,
   migration,
+  readPgFailure,
 } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -28,6 +29,9 @@ import {
   readRequiredRow,
   readRowId,
   readRows,
+  readRow,
+  readColumn,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const EXPAND_SUFFIX = "_wp5_worker_keys_expand";
@@ -70,13 +74,6 @@ const WORKSPACE_HOSTED_GRANTS = `
   grant select, insert, update, delete on public.missionary_tasks to service_role;
   grant select on public.donors, public.missionaries, public.account_links, public.parties to service_role`;
 
-type PgErr = {
-  code?: string;
-  hint?: string;
-  constraint?: string;
-  message?: string;
-};
-
 function parseInsertClauses(prosrc: string) {
   const pattern =
     /\binsert\s+into\s+(?:"?public"?\s*\.\s*)?"?(donors|posts|follows|follower_requests|missionary_tasks)"?(?:\s+as\s+[a-z_][a-z0-9_]*)?\s*\(([^)]*)\)/gi;
@@ -84,12 +81,12 @@ function parseInsertClauses(prosrc: string) {
   const matches: { table: string; columns: string[] }[] = [];
 
   for (const match of prosrc.matchAll(pattern)) {
-    const columns = match[2]!
+    const columns = readText(match[2])
       .split(",")
       .map((col) => col.replaceAll('"', "").trim().toLowerCase())
       .filter(Boolean);
 
-    matches.push({ table: match[1]!.toLowerCase(), columns });
+    matches.push({ table: readText(match[1]).toLowerCase(), columns });
   }
 
   return matches;
@@ -132,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         return null;
       } catch (error) {
         await db.query("rollback to savepoint probe");
-        const err = error as PgErr;
+        const err = readPgFailure(error);
 
         return {
           code: err.code ?? "?",
@@ -440,8 +437,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(addedPartner.code, addedPartner.message).toBeNull();
 
-        const donorId = (addedPartner.rows[0]?.r as { donorId?: string })
-          ?.donorId;
+        const donorId = readColumn(addedPartner.rows[0], "r", "donorId");
 
         expect(donorId).toBeTruthy();
 
@@ -461,7 +457,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(savedUpdate.code, savedUpdate.message).toBeNull();
-        const savedId = (savedUpdate.rows[0]?.r as { id?: string })?.id;
+        const savedId = readColumn(savedUpdate.rows[0], "r", "id");
         expect(savedId).toBeTruthy();
 
         const savedPost = await db.query(
@@ -484,7 +480,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(submittedUpdate.code, submittedUpdate.message).toBeNull();
-        const submittedId = submittedUpdate.rows[0]?.id as string | undefined;
+        const submittedId = submittedUpdate.rows[0]?.id;
         expect(submittedId).toBeTruthy();
 
         const submittedPost = await db.query(
@@ -901,7 +897,7 @@ describe.skipIf(!ADMIN_URL)(
           title: "Release 10 task",
         });
 
-        const taskId = created.rows[0]!.id as string;
+        const taskId = readRowId(created.rows[0]);
 
         const listed = await as(
           "service_role",
@@ -1092,10 +1088,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check before apply",
       ).toBe(false);
@@ -1105,10 +1098,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check after apply",
       ).toBe(true);
@@ -1141,10 +1131,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(validateFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(validateFile))).rows[0]),
         )[0],
         "validate committed check before apply",
       ).toBe(false);
@@ -1154,10 +1141,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(validateFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(validateFile))).rows[0]),
         )[0],
         "validate committed check after apply",
       ).toBe(true);
@@ -1209,10 +1193,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check after Down",
       ).toBe(false);

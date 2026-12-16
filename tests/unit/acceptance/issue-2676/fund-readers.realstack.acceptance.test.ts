@@ -2,7 +2,17 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { readFund } from "../../../../apps/admin/src/cms/tenancy/core-session";
 import type { CoreSession } from "../../../../apps/admin/src/cms/tenancy/core-session";
@@ -24,9 +34,13 @@ describe("giving target boundaries", () => {
     expect(existsSync("apps/admin/app/api/admin/org-settings/route.ts")).toBe(
       false,
     );
-    expect(
-      JSON.parse(readFileSync("packages/api/package.json", "utf-8")).exports,
-    ).not.toHaveProperty("./admin/org-settings");
+
+    const manifest: unknown = JSON.parse(
+      readFileSync("packages/api/package.json", "utf-8"),
+    );
+
+    assert(isRecord(manifest));
+    expect(manifest.exports).not.toHaveProperty("./admin/org-settings");
   });
 });
 

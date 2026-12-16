@@ -10,6 +10,7 @@ import {
   fixtureIds,
   fixtureSql,
   migration,
+  readPgFailure,
 } from "./harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 import {
@@ -47,7 +48,7 @@ async function failure(db: Client, sql: string, args: unknown[] = []) {
   } catch (error) {
     await db.query("rollback to savepoint failure");
 
-    return (error as { code?: string }).code ?? "?";
+    return readPgFailure(error).code ?? "?";
   }
 }
 
@@ -68,7 +69,11 @@ function donorInsertColumns(body: string) {
     ...body.matchAll(
       /insert\s+into\s+(?:public\s*\.\s*)?donors\s*\(([^)]*)\)/gi,
     ),
-  ].map((m) => m[1]!.split(",").map((c) => c.trim().toLowerCase()));
+  ].map((m) =>
+    readText(m[1])
+      .split(",")
+      .map((c) => c.trim().toLowerCase()),
+  );
 }
 
 test("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
@@ -179,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const donorParty = async (tenant: string, profile: string) =>
       (
-        await db.query(
+        await db.query<{ party_id: string; display_name: string | null }>(
           "select d.party_id, p.display_name from public.donors d left join public.parties p on p.id = d.party_id where d.tenant_id = $1 and d.profile_id = $2",
           [tenant, profile],
         )
@@ -213,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(r.rows).toHaveLength(1);
-      const [w] = r.rows;
+      const w = readRow(r.rows[0]);
       expect(w.prosecdef).toBe(true);
       expect(w.owner).toBe("postgres");
       expect(w.proconfig).toEqual(['search_path=""']);
@@ -244,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
             (columns) => !columns.includes("party_id"),
           ),
         )
-        .map((row) => row.fn);
+        .map((row) => readColumn(row, "fn"));
 
       expect(omitting).toEqual([]);
     });
@@ -434,7 +439,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         const giver = await newPerson("After Part One", null);
         await gift(id.TA, giver);
-        const giverParty = (await donorParty(id.TA, giver))[0].party_id;
+
+        const giverParty = readColumn(
+          (await donorParty(id.TA, giver))[0],
+          "party_id",
+        );
 
         const both = await newPerson("Two Parties", null);
         await gift(id.TA, both);
@@ -460,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const linkOf = async (user: string) =>
           (
-            await db.query(
+            await db.query<{ party_id: string; linked_via: string }>(
               "select party_id, linked_via from public.account_links where tenant_id = $1 and user_id = $2",
               [id.TA, user],
             )

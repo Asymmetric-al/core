@@ -1,3 +1,5 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -27,7 +29,10 @@ import {
   readColumn,
   readInteger,
   readRequiredRow,
+  readRow,
   readRowId,
+  readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const STAFF_SUB_ROLES = [
@@ -38,8 +43,17 @@ const STAFF_SUB_ROLES = [
   "member_care",
 ] as const;
 
+function errorCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "?") : "?";
+}
+
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
-const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf-8"));
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+const jsonFile = (p: string) => readRow(JSON.parse(readFileSync(p, "utf-8")));
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
@@ -58,6 +72,13 @@ describe.skipIf(!ADMIN_URL)(
       string,
       { userId: string; assignmentId: string }
     >();
+
+    function staffActor(role: (typeof STAFF_SUB_ROLES)[number]) {
+      const actor = staffByRole.get(role);
+      assert.isDefined(actor);
+
+      return actor;
+    }
 
     let adminUserA = { userId: "", assignmentId: "" };
     let secondStaffA = { userId: "", assignmentId: "" };
@@ -203,7 +224,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await c.query("rollback").catch(() => undefined);
 
-        return { ok: false, code: (error as { code?: string }).code ?? "?" };
+        return { ok: false, code: errorCode(error) };
       } finally {
         await c.end();
       }
@@ -216,16 +237,20 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await c.query("begin");
         await c.query(sql);
-        const res = await queryTenantRlsCatalog(c, { rowMode: "array" });
 
-        const snap =
-          typeof res.rows[0][0] === "string"
-            ? JSON.parse(res.rows[0][0])
-            : res.rows[0][0];
+        const res: unknown = await queryTenantRlsCatalog(c, {
+          rowMode: "array",
+        });
+
+        const {
+          rows: [[value]],
+        } = z.object({ rows: z.tuple([z.tuple([z.unknown()])]) }).parse(res);
+
+        const snap: unknown = isText(value) ? JSON.parse(value) : value;
 
         await c.query("rollback");
 
-        return evaluateTenantRlsCatalog(
+        const catalog = evaluateTenantRlsCatalog(
           snap,
           jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
           jsonFile(ANON_DEFINER_ALLOWLIST_PATH),
@@ -237,6 +262,8 @@ describe.skipIf(!ADMIN_URL)(
           jsonFile(SESSION_CLAIM_REVIEW_PATH),
           AUTHENTICATED_DEFINERS,
         );
+
+        return { ...catalog, failures: readRows(catalog.failures) };
       } finally {
         await c.query("rollback").catch(() => undefined);
         await c.end();
@@ -684,10 +711,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(readColumn(directGrant.rows[0], "can_select")).toBe(false);
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -827,10 +851,7 @@ describe.skipIf(!ADMIN_URL)(
         /\bprofile_id\b/i,
       );
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -918,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       assert.isTrue(paged.ok);
-      expect(paged.value.rows.map((r) => r.id)).toEqual([
+      expect(paged.value.rows.map(readRowId)).toEqual([
         linkOnlyWorkerA,
         nullLabelWorkerA,
       ]);
@@ -993,10 +1014,10 @@ describe.skipIf(!ADMIN_URL)(
         /\bprofiles\b/i,
       );
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      const primaryPost = publishablePostA;
+      const posts = [primaryPost, restrictedPostA, postB];
+
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -1004,9 +1025,13 @@ describe.skipIf(!ADMIN_URL)(
             assignmentHeader: actor.assignmentId,
           },
           (db) =>
-            db.query(
+            db.query<{
+              post_id: string;
+              author_public_name: string | null;
+              author_photo: string | null;
+            }>(
               "select post_id, author_public_name, author_photo from public.staff_post_authors($1::uuid[]) order by post_id",
-              [[publishablePostA, restrictedPostA, postB]],
+              [posts],
             ),
         );
 
@@ -1039,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         (db) =>
           db.query("select * from public.staff_post_authors($1::uuid[])", [
-            [publishablePostA],
+            [primaryPost],
           ]),
       );
 
@@ -1050,7 +1075,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.staff_post_authors($1::uuid[])", [
-              [publishablePostA],
+              [primaryPost],
             ]),
           ),
         ).resolves.toEqual({ ok: false, code: "42501" });
@@ -1072,10 +1097,7 @@ describe.skipIf(!ADMIN_URL)(
         del: false,
       });
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -1145,7 +1167,7 @@ describe.skipIf(!ADMIN_URL)(
         /\bprofile_id\b/i,
       );
 
-      const careActor = staffByRole.get("member_care")!;
+      const careActor = staffActor("member_care");
 
       const res = await asCaller(
         {
@@ -1154,7 +1176,13 @@ describe.skipIf(!ADMIN_URL)(
           assignmentHeader: careActor.assignmentId,
         },
         (db) =>
-          db.query(
+          db.query<{
+            id: string;
+            full_name: string | null;
+            display_name: string | null;
+            first_name: string | null;
+            last_name: string | null;
+          }>(
             "select id, full_name, display_name, first_name, last_name from public.member_care_directory_rows($1, null, 250)",
             [tenantA],
           ),
@@ -1182,7 +1210,7 @@ describe.skipIf(!ADMIN_URL)(
         last_name: null,
       });
 
-      const financeActor = staffByRole.get("finance")!;
+      const financeActor = staffActor("finance");
 
       const financeRes = await asCaller(
         {
@@ -1319,7 +1347,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await firstCommitClient.query("commit");
-        expect(created.rows[0].r.duplicate).toBe(false);
+        expect(readColumn(created.rows[0], "r", "duplicate")).toBe(false);
       } finally {
         await firstCommitClient.end();
       }
@@ -1469,10 +1497,8 @@ describe.skipIf(!ADMIN_URL)(
             "select public.create_crm_note($1, $2, 'Suspend Race', 'Body', 'standard', null, null, null, $3)",
             [tenantA, raceKey, randomUUID()],
           )
-          .then(
-            () => null,
-            (error: { code?: string }) => error.code ?? "?",
-          );
+          .then(() => null)
+          .catch(errorCode);
 
         let waiting = false;
 
@@ -1487,8 +1513,8 @@ describe.skipIf(!ADMIN_URL)(
             break;
           }
 
-          await new Promise((r) => {
-            setTimeout(r, 25);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
           });
         }
 
@@ -1533,7 +1559,9 @@ describe.skipIf(!ADMIN_URL)(
       `);
 
       expect(
-        viaSearchPath.failures.map((f) => `${f.code} ${f.table ?? f.function}`),
+        viaSearchPath.failures.map(
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
+        ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
 
       const viaPublicSearchPath = await runCatalogWithPlanted(`
@@ -1562,7 +1590,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         viaPublicSuperSearchPath.failures.map(
-          (f) => `${f.code} ${f.table ?? f.function}`,
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
 
@@ -1579,7 +1607,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         unsetSearchPath.failures.map(
-          (f) => `${f.code} ${f.table ?? f.function}`,
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
 
@@ -1595,7 +1623,9 @@ describe.skipIf(!ADMIN_URL)(
       `);
 
       expect(
-        dollarUserSp.failures.map((f) => `${f.code} ${f.table ?? f.function}`),
+        dollarUserSp.failures.map(
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
+        ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
     });
   },

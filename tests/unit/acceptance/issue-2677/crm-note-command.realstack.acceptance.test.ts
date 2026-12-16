@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { Outcome } from "../issue-2675/harness";
+import type { Tables } from "@asym/database/types";
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -32,10 +37,16 @@ import {
   readColumn,
   readInteger,
   readOptionalColumn,
+  readRequiredRow,
+  readRow,
   readRowId,
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
+
+function errorCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "?") : "?";
+}
 
 const ARGS = "uuid,uuid,text,text,text,text,text,text,uuid";
 const COMMAND = `tenant_guard.create_crm_note(${ARGS})`;
@@ -52,7 +63,7 @@ type Note = {
   tenant?: string;
 };
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
+const list = (path: string) => readRow(JSON.parse(readFileSync(path, "utf-8")));
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -86,7 +97,7 @@ const SUITE_TITLE =
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   let db: Client;
-  let id: Record<string, string>;
+  let id: ReturnType<typeof readMembershipIds>;
 
   async function act(
     role: string,
@@ -113,7 +124,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       }
 
       if (assignment) {
-        headers["x-asym-assignment"] = id[assignment]!;
+        const selected = id[assignment];
+
+        if (selected !== undefined) {
+          headers["x-asym-assignment"] = selected;
+        }
       }
 
       await db.query(
@@ -125,18 +140,18 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           JSON.stringify(headers),
         ],
       );
-      const result = await db.query(sql, params);
+      const result = await db.query<Outcome["rows"][number]>(sql, params);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
       await db.query("release savepoint act");
 
-      return { rows: result.rows, code: null as string | null };
+      return { rows: result.rows, code: null };
     } catch (error) {
       await db.query("rollback to savepoint act");
 
-      return { rows: [], code: (error as { code?: string }).code ?? "?" };
+      return { rows: [], code: errorCode(error) };
     }
   }
 
@@ -164,15 +179,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   async function written(key: string) {
-    const notes = await db.query(
+    const notes = await db.query<Pick<Tables<"crm_notes">, "tenant_id" | "id">>(
       "select * from public.crm_notes where idempotency_key = $1",
       [key],
     );
 
-    const logs = await db.query(
-      "select * from public.crm_command_logs where idempotency_key = $1",
-      [key],
-    );
+    const logs = await db.query<
+      Pick<Tables<"crm_command_logs">, "tenant_id" | "id">
+    >("select * from public.crm_command_logs where idempotency_key = $1", [
+      key,
+    ]);
 
     return { notes: notes.rows, logs: logs.rows };
   }
@@ -181,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
     await db.query("begin");
-    id = fixtureIds();
+    id = readMembershipIds(fixtureIds());
     id.mDevB = randomUUID();
     await db.query(fixtureSql(id));
     await db.query(
@@ -208,12 +224,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     });
 
     expect(result.code).toBeNull();
-    const reply = result.rows[0].result;
+    const reply = readRow(readColumn(result.rows[0], "result"));
     expect(reply.duplicate).toBe(false);
     const rows = await written(key);
     expect(rows.notes).toEqual([
       expect.objectContaining({
-        id: reply.note.id,
+        id: readRowId(reply.note),
         tenant_id: id.TA,
         author_profile_id: id.UDEV,
         linked_record_id: id.TB,
@@ -228,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         actor_profile_id: id.UDEV,
         action: "crm.note.create",
         resource_type: "note",
-        resource_id: reply.note.id,
+        resource_id: readRowId(reply.note),
         status: "succeeded",
       }),
     ]);
@@ -330,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     for (const tenant of [id.TA, id.TB]) {
       const note = rows.notes.find((row) => row.tenant_id === tenant);
       expect(rows.logs.find((row) => row.tenant_id === tenant)).toMatchObject({
-        resource_id: note.id,
+        resource_id: readRequiredRow(note).id,
       });
     }
   });
@@ -400,10 +416,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     const again = await create("UDEV", "mDev", { key });
     expect(first.code).toBeNull();
     expect(again.code).toBeNull();
-    expect(again.rows[0].result).toMatchObject({
+    const original = readRow(readColumn(first.rows[0], "result"));
+    expect(readColumn(again.rows[0], "result")).toMatchObject({
       duplicate: true,
-      commandLogId: first.rows[0].result.commandLogId,
-      note: { id: first.rows[0].result.note.id },
+      commandLogId: original.commandLogId,
+      note: { id: readRowId(original.note) },
     });
 
     for (const [user, assignment, note] of [
@@ -620,10 +637,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
   it("passes the catalog gate's command checks, and variants of it fail them", async () => {
     const judge = async () => {
-      const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
+      const result: unknown = await queryTenantRlsCatalog(db, {
+        rowMode: "array",
+      });
+
+      const {
+        rows: [[snapshot]],
+      } = z.object({ rows: z.tuple([z.tuple([z.string()])]) }).parse(result);
 
       return evaluateTenantRlsCatalog(
-        JSON.parse(result.rows[0][0]),
+        JSON.parse(snapshot),
         list(TENANT_RLS_EXCEPTIONS_PATH),
         list(ANON_DEFINER_ALLOWLIST_PATH),
         list(TENANT_POLICY_EXCEPTIONS_PATH),
@@ -689,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       expect(failures, kind).toContainEqual(
         expect.stringMatching(
           new RegExp(
-            `^COMMAND_CAPABILITY ${names[kind]!.replace(".", "\\.")}\\(`,
+            `^COMMAND_CAPABILITY ${readText(names[kind]).replace(".", "\\.")}\\(`,
           ),
         ),
       );
@@ -698,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect(failures).toContainEqual(
       expect.stringMatching(
         new RegExp(
-          `^COMMAND_HUMAN_NO_PREAMBLE ${names.late!.replace(".", "\\.")}\\(`,
+          `^COMMAND_HUMAN_NO_PREAMBLE ${readText(names.late).replace(".", "\\.")}\\(`,
         ),
       ),
     );
@@ -741,6 +764,12 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    beforeEach(async () => {
+      await admin.query("rollback");
+      await one.query("rollback");
+      await two.query("rollback");
+    });
+
     afterAll(async () => {
       try {
         await admin.query("rollback");
@@ -766,12 +795,6 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await Promise.all([admin.end(), one.end(), two.end()]);
       }
-    });
-
-    beforeEach(async () => {
-      await admin.query("rollback");
-      await one.query("rollback");
-      await two.query("rollback");
     });
 
     async function administrator() {
@@ -819,25 +842,22 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function create(client: Client, key: string) {
-      return client
-        .query(
+    async function create(client: Client, key: string) {
+      try {
+        const r = await client.query<{
+          result: {
+            duplicate: boolean;
+            note: { id: string; body: string };
+          } | null;
+        }>(
           "select public.create_crm_note($1, $2, 'Pastoral', 'Sensitive detail', 'restricted', null, null, null, null) as result",
           [tenant, key],
-        )
-        .then(
-          (r) => ({
-            code: null as string | null,
-            result: r.rows[0].result as {
-              duplicate: boolean;
-              note: { id: string; body: string };
-            } | null,
-          }),
-          (error: { code?: string }) => ({
-            code: error.code ?? "?",
-            result: null,
-          }),
         );
+
+        return { code: null, result: readRequiredRow(r.rows[0]).result };
+      } catch (error) {
+        return { code: errorCode(error), result: null };
+      }
     }
 
     async function waitsOnLock() {
@@ -948,12 +968,13 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("begin");
         await admin.query("set local lock_timeout = '300ms'");
 
-        const attempt = await admin
-          .query(CHANGES[change], [person.assignment])
-          .then(
-            () => null,
-            (error: { code?: string }) => error.code ?? "?",
-          );
+        let attempt: string | null = null;
+
+        try {
+          await admin.query(CHANGES[change], [person.assignment]);
+        } catch (error) {
+          attempt = errorCode(error);
+        }
 
         await admin.query("rollback");
         expect(attempt).toBe("55P03");

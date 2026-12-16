@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -23,7 +26,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       path: string,
       key: string,
       bearer: string,
-      body?: object,
+      body?: Record<string, string | boolean>,
       method?: string,
     ) {
       return await fetch(`${url}/${path}`, {
@@ -63,7 +66,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(created.ok, `Auth fixture status: ${created.status}`).toBe(true);
-      user = (await created.json()).id;
+      user = readText(readColumn(await created.json(), "id"));
 
       const login = await api(
         "auth/v1/token?grant_type=password",
@@ -73,7 +76,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
-      token = (await login.json()).access_token;
+      token = readText(readColumn(await login.json(), "access_token"));
       db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -157,31 +160,41 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ])(
       "resolves the existing %s portal embeds without an added hint",
       async (table, select) => {
+        assert(service !== undefined);
+
         const response = await api(
           `rest/v1/${table}?${new URLSearchParams({ select, limit: "1" })}`,
-          service!,
-          service!,
+          service,
+          service,
         );
 
-        const body = await response.json();
-        expect(response.status, body?.code).toBe(200);
+        const body: unknown = await response.json();
+        expect(
+          response.status,
+          isRecord(body) && body.code !== undefined
+            ? readText(body.code)
+            : undefined,
+        ).toBe(200);
         expect(Array.isArray(body)).toBe(true);
       },
     );
 
     it("uses both headers on browser reads and live assignments, and answers nothing for a suspended or closed tenant", async () => {
-      const rpc = (name: string, args: object) =>
-        api(`rest/v1/rpc/${name}`, anon!, token, args);
+      assert(anon !== undefined);
+      assert(db !== undefined);
+
+      const rpc = (name: string, args: Record<string, string>) =>
+        api(`rest/v1/rpc/${name}`, anon, token, args);
 
       for (const status of ["active", "suspended", "closed"]) {
-        await db!.query("update public.tenants set status=$2 where id=$1", [
+        await db.query("update public.tenants set status=$2 where id=$1", [
           tenant,
           status,
         ]);
 
         const response = await api(
           `rest/v1/funds?select=id&tenant_id=eq.${tenant}`,
-          anon!,
+          anon,
           token,
         );
 
@@ -191,11 +204,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         const assignments = await rpc("current_user_assignments", {});
         expect(assignments.status).toBe(200);
-        expect(
-          ((await assignments.json()) as { tenant_id: string }[]).some(
-            (row) => row.tenant_id === tenant,
-          ),
-        ).toBe(status === "active");
+        const entries: unknown = await assignments.json();
+        assert(Array.isArray(entries));
+        expect(readRows(entries).some((row) => row.tenant_id === tenant)).toBe(
+          status === "active",
+        );
       }
     });
   },

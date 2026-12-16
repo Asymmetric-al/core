@@ -2,7 +2,17 @@ import { spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -34,7 +44,7 @@ function base32(secret: string): Buffer {
   let bits = 0;
   let value = 0;
 
-  for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+  for (const char of secret.replace(/[=]+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
     if (index === -1) {
@@ -58,24 +68,22 @@ function totp(secret: string, at = Date.now()): string {
   const step = Buffer.alloc(8);
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
-  const offset = mac[mac.length - 1]! & 0x0f;
-
-  const code =
-    ((mac[offset]! & 0x7f) << 24) |
-    (mac[offset + 1]! << 16) |
-    (mac[offset + 2]! << 8) |
-    mac[offset + 3]!;
+  const offset = mac.readUInt8(mac.length - 1) & 0x0f;
+  const code = mac.readUInt32BE(offset) & 0x7f_ff_ff_ff;
 
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-function claims(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-  ) as Record<string, unknown>;
+function claims(token: string) {
+  const payload = token.split(".")[1];
+  assert(payload !== undefined);
+
+  return readRow(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+  );
 }
 
-type Reply = { status: number; json: Record<string, unknown> | null };
+type Reply = { status: number; json: unknown };
 
 async function call(url: string, init: RequestInit): Promise<Reply> {
   const response = await fetch(url, {
@@ -85,11 +93,9 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   });
 
   const text = await response.text();
+  const json: unknown = text ? JSON.parse(text) : null;
 
-  return {
-    status: response.status,
-    json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-  };
+  return { status: response.status, json };
 }
 
 function assertLoopbackHttp(url: string) {
@@ -170,7 +176,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = readText(readColumn(created.json, "id"));
     }
 
     async function signIn(email: string) {
@@ -181,7 +187,7 @@ describe.skipIf(!READY)(
 
       expect(session.status, JSON.stringify(session.json)).toBe(200);
 
-      return String(session.json!.access_token);
+      return readText(readColumn(session.json, "access_token"));
     }
 
     async function secondFactor(token: string) {
@@ -192,20 +198,23 @@ describe.skipIf(!READY)(
       );
 
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = readText(readColumn(enrolled.json, "id"));
+      const secret = readText(readColumn(enrolled.json, "totp", "secret"));
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
 
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: readText(readColumn(challenge.json, "id")),
+          code: totp(secret),
+        },
         token,
       );
 
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
 
-      return String(verified.json!.access_token);
+      return readText(readColumn(verified.json, "access_token"));
     }
 
     async function mailCountFor(email: string): Promise<number> {
@@ -215,16 +224,12 @@ describe.skipIf(!READY)(
       );
 
       expect(res.status).toBe(200);
-      const data = (await res.json()) as unknown;
-
-      const messages =
-        data !== null && typeof data === "object" && "messages" in data
-          ? data.messages
-          : undefined;
-
+      const data = readRow(await res.json());
+      const { messages } = data;
       expect(Array.isArray(messages), JSON.stringify(data)).toBe(true);
+      assert(Array.isArray(messages));
 
-      return (messages as unknown[]).length;
+      return messages.length;
     }
 
     async function nothingProvisioned() {
@@ -298,7 +303,7 @@ describe.skipIf(!READY)(
             [request.p_provisioning_key],
           );
 
-          const tenants = rows.map((row) => row.id as string);
+          const tenants = rows.map((row) => readText(readColumn(row, "id")));
 
           for (const table of [
             "platform.tenant_provisioning",
@@ -408,7 +413,7 @@ describe.skipIf(!READY)(
         created: true,
         invitation: { staff_role: "development" },
       });
-      const tenant = String(res.json!.tenant_id);
+      const tenant = readText(readColumn(res.json, "tenant_id"));
 
       const { rows } = await db.query(
         `select t.status,

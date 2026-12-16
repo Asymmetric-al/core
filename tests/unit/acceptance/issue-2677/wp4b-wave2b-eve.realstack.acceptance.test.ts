@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -41,7 +42,9 @@ import type {
 import {
   readColumn,
   readOptionalColumn,
+  readRow,
   readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const RETIRED_EXCEPTIONS = [
@@ -75,7 +78,7 @@ function profilesTenantIdReads(source: string): string[] {
   for (const match of source.matchAll(
     /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
   )) {
-    names.add(match[1]!.toLowerCase());
+    names.add(readText(match[1]).toLowerCase());
   }
 
   return [...names]
@@ -112,11 +115,20 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   });
 
   it("retires all packages/api/src/eve allowlist sites except the 1-site server-attested launch-readiness boundary and leaves at most four ruled eve-runtime workers with zero key sites", () => {
-    const allowlist = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as {
-      entries: { file: string; kind: string; count: number }[];
-    };
+    const allowlist = z
+      .object({
+        entries: z.array(
+          z.object({ file: z.string(), kind: z.string(), count: z.number() }),
+        ),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/service-role-client-allowlist.json",
+            "utf-8",
+          ),
+        ),
+      );
 
     const eveApiEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/api/src/eve/"),
@@ -163,12 +175,16 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   }, 120_000);
 
   it("removes all fifteen Eve tables from rls-deny-by-default-exceptions.json", () => {
-    const exceptions = JSON.parse(
-      readFileSync(
-        "docs/security/rls-deny-by-default-exceptions.json",
-        "utf-8",
-      ),
-    ) as { entries: { table: string }[] };
+    const exceptions = z
+      .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/rls-deny-by-default-exceptions.json",
+            "utf-8",
+          ),
+        ),
+      );
 
     const listed = new Set(exceptions.entries.map((e) => e.table));
 
@@ -195,7 +211,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal,
       });
 
@@ -253,7 +269,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("gives all fifteen retired Eve tables explicit authenticated SELECT and tenant_guard_isolation policies", async () => {
       for (const table of RETIRED_EXCEPTIONS) {
-        const policies = await db.query(
+        const policies = await db.query<{
+          policyname: string;
+          cmd: string;
+          roles: string[];
+        }>(
           `SELECT policyname, cmd, roles::text[] AS roles
              FROM pg_policies
             WHERE schemaname = 'public' AND tablename = $1`,
@@ -264,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
           policies.rows.some(
             (p) =>
               readColumn(p, "policyname") === "tenant_guard_isolation" &&
-              (p.roles as string[]).includes("tenant_guard"),
+              p.roles.includes("tenant_guard"),
           ),
           `${table} tenant_guard_isolation`,
         ).toBe(true);
@@ -272,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(
           policies.rows.some(
             (p) =>
               readColumn(p, "cmd") === "SELECT" &&
-              (p.roles as string[]).includes("authenticated"),
+              p.roles.includes("authenticated"),
           ),
           `${table} authenticated SELECT policy`,
         ).toBe(true);
@@ -769,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(workerCtx.ok).toBe(true);
-        const payload = workerCtx.rows[0]?.r as Record<string, unknown>;
+        const payload = readRow(readColumn(workerCtx.rows[0], "r"));
         expect(payload.tenant_id).toBe(A);
         expect(payload.tenant_id).not.toBe(B);
 

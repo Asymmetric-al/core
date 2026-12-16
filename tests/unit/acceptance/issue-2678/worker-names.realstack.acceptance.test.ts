@@ -1,3 +1,4 @@
+import type { Caller } from "./harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -11,8 +12,13 @@ import {
   fixtureIds,
   fixtureSql,
   keepAs,
+  readPgFailure,
 } from "./harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readText,
+  readInteger,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -107,11 +113,11 @@ describe.skipIf(!ADMIN_URL)(
     const writeAs = keepAs(db, id);
     const admin = caller(id, "US", "mS", "TA");
 
-    const run = (who: object, sql: string) =>
-      queryAs("authenticated", who as never, sql);
+    const run = (who: Caller, sql: string) =>
+      queryAs("authenticated", who, sql);
 
-    const act = (who: object, sql: string) =>
-      writeAs("authenticated", who as never, sql);
+    const act = (who: Caller, sql: string) =>
+      writeAs("authenticated", who, sql);
 
     const refusal = async (sql: string) => {
       const r = await run(admin, sql);
@@ -132,12 +138,6 @@ describe.skipIf(!ADMIN_URL)(
     const avatar = (user: string) => `https://example.test/${user}.png`;
     const member = caller(id, "UDA", "mDA", "TA");
 
-    const keys = (names: string[]) =>
-      Object.fromEntries(names.map((n) => [n, randomUUID()])) as Record<
-        string,
-        string
-      >;
-
     const addUsers = async (named: Record<string, string>) => {
       for (const [user, name] of Object.entries(named)) {
         await db.query("insert into auth.users (id) values ($1)", [user]);
@@ -157,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    const authorsAs = async (who: object, post: string) => {
+    const authorsAs = async (who: Caller, post: string) => {
       const r = await run(
         who,
         `select user_id, display_name, avatar_url from public.post_comment_authors('${post}') order by user_id`,
@@ -166,14 +166,17 @@ describe.skipIf(!ADMIN_URL)(
       expect(r.code, r.message).toBeNull();
 
       return Object.fromEntries(
-        r.rows.map((row) => [row.user_id, [row.display_name, row.avatar_url]]),
+        r.rows.map((row) => [
+          readText(row.user_id),
+          [row.display_name, row.avatar_url],
+        ]),
       );
     };
 
     async function prepareWorkerNames() {
       await db.connect();
       await db.query("begin");
-      await db.query(fixtureSql(id as never));
+      await db.query(fixtureSql(id));
       await db.query(
         "update authz.memberships set is_tenant_admin = true where id = $1",
         [id.mS],
@@ -262,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         r.rows.map((row) => [
-          hex(row.c),
+          hex(readInteger(readColumn(row, "c"))),
           readColumn(row, "trailing"),
           readColumn(row, "inside"),
           readColumn(row, "alone"),
@@ -352,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           r.rows.map((row) => [
-            hex(row.c),
+            hex(readInteger(readColumn(row, "c"))),
             readColumn(row, "n"),
             readColumn(row, "a"),
             readColumn(row, "p"),
@@ -453,34 +456,32 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint s");
 
       try {
-        const k = Object.fromEntries(
-          [
-            "UHA",
-            "UHN",
-            "USN",
-            "USA",
-            "UBW",
-            "pHA",
-            "pHN",
-            "pSN",
-            "pSA",
-            "pNP",
-            "pBW",
-            "pDup2",
-            "UDup2",
-            "mHA",
-            "mHN",
-            "mSN",
-            "mSA",
-            "mNP",
-            "mBW",
-            "mDup2",
-            "postBWinA",
-            "postBWinB",
-            "postMinB",
-            "postM2",
-          ].map((n) => [n, randomUUID()]),
-        ) as Record<string, string>;
+        const k = {
+          UHA: randomUUID(),
+          UHN: randomUUID(),
+          USN: randomUUID(),
+          USA: randomUUID(),
+          UBW: randomUUID(),
+          pHA: randomUUID(),
+          pHN: randomUUID(),
+          pSN: randomUUID(),
+          pSA: randomUUID(),
+          pNP: randomUUID(),
+          pBW: randomUUID(),
+          pDup2: randomUUID(),
+          UDup2: randomUUID(),
+          mHA: randomUUID(),
+          mHN: randomUUID(),
+          mSN: randomUUID(),
+          mSA: randomUUID(),
+          mNP: randomUUID(),
+          mBW: randomUUID(),
+          mDup2: randomUUID(),
+          postBWinA: randomUUID(),
+          postBWinB: randomUUID(),
+          postMinB: randomUUID(),
+          postM2: randomUUID(),
+        };
 
         await db.query(
           "insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5), ($6)",
@@ -585,12 +586,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Object.fromEntries(workers.rows.map((r) => [r.id, r.name])),
         ).toEqual({
-          [k.mHA!]: "Birch",
-          [k.mHN!]: null,
-          [k.mSN!]: "Party Sens",
-          [k.mSA!]: "Aspen",
-          [k.mNP!]: "Party Noprof",
-          [k.mBW!]: "Party Bravo",
+          [k.mHA]: "Birch",
+          [k.mHN]: null,
+          [k.mSN]: "Party Sens",
+          [k.mSA]: "Aspen",
+          [k.mNP]: "Party Noprof",
+          [k.mBW]: "Party Bravo",
         });
 
         const posts = await queryAs(
@@ -605,10 +606,10 @@ describe.skipIf(!ADMIN_URL)(
           Object.fromEntries(posts.rows.map((r) => [r.id, r.name])),
         ).toEqual({
           [id.postW]: "Cedar",
-          [k.postBWinA!]: null,
-          [k.postBWinB!]: "Party Bravo",
-          [k.postMinB!]: "Missionary A in B",
-          [k.postM2!]: null,
+          [k.postBWinA]: null,
+          [k.postBWinB]: "Party Bravo",
+          [k.postMinB]: "Missionary A in B",
+          [k.postM2]: null,
         });
       } finally {
         await db.query("rollback to savepoint s");
@@ -674,8 +675,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint s");
 
       try {
-        const k = keys(["UCN", "pCN"]);
-        await addUsers({ [k.UCN!]: "Profile Cotton" });
+        const k = { UCN: randomUUID(), pCN: randomUUID() };
+        await addUsers({ [k.UCN]: "Profile Cotton" });
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Party Cotton')",
           [k.pCN, id.TA],
@@ -684,7 +685,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [id.TA, k.UCN, k.pCN],
         );
-        await comment(id.postOrg, [id.UM2, k.UCN!]);
+        await comment(id.postOrg, [id.UM2, k.UCN]);
 
         const checks = await db.query(
           `select conname from pg_constraint
@@ -701,7 +702,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "alter table public.parties alter column security_level drop not null",
         );
-        const seen: Record<string, unknown> = {};
+
+        const seen: Record<
+          string,
+          { worker: unknown[] | undefined; nonWorker: unknown[] | undefined }
+        > = {};
 
         for (const level of ["'critical'", "null"]) {
           for (const aliased of [false, true]) {
@@ -712,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
             const got = await authorsAs(member, id.postOrg);
             seen[`${level}${aliased ? " with an alias" : ""}`] = {
               worker: got[id.UM2],
-              nonWorker: got[k.UCN!],
+              nonWorker: got[k.UCN],
             };
           }
         }
@@ -801,24 +806,24 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint s");
 
       try {
-        const k = keys([
-          "UY",
-          "UY2",
-          "UZ",
-          "UN",
-          "pY1",
-          "pY2",
-          "pZ",
-          "mY1",
-          "mY2",
-          "mZ",
-          "mZA",
-        ]);
+        const k = {
+          UY: randomUUID(),
+          UY2: randomUUID(),
+          UZ: randomUUID(),
+          UN: randomUUID(),
+          pY1: randomUUID(),
+          pY2: randomUUID(),
+          pZ: randomUUID(),
+          mY1: randomUUID(),
+          mY2: randomUUID(),
+          mZ: randomUUID(),
+          mZA: randomUUID(),
+        };
 
         await addUsers({
-          [k.UY!]: "Profile Yew",
-          [k.UZ!]: "Profile Zed",
-          [k.UN!]: "Profile Gone",
+          [k.UY]: "Profile Yew",
+          [k.UZ]: "Profile Zed",
+          [k.UN]: "Profile Gone",
         });
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $4, 'Party Yew One'), ($2, $4, 'Party Yew Two'), ($3, $5, 'Party Zed')",
@@ -846,9 +851,9 @@ describe.skipIf(!ADMIN_URL)(
           id.UM2,
           id.UX,
           id.UDA,
-          k.UY!,
-          k.UZ!,
-          k.UN!,
+          k.UY,
+          k.UZ,
+          k.UN,
         ]);
         const got = await authorsAs(member, id.postOrg);
         expect(got).toEqual({
@@ -856,9 +861,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.UM2]: ["Party Vale", null],
           [id.UX]: [null, null],
           [id.UDA]: ["Donor Dee", avatar(id.UDA)],
-          [k.UY!]: [null, null],
-          [k.UZ!]: [null, null],
-          [k.UN!]: [null, null],
+          [k.UY]: [null, null],
+          [k.UZ]: [null, null],
+          [k.UN]: [null, null],
         });
         expect(JSON.stringify(got)).not.toMatch(FORBIDDEN);
       } finally {
@@ -934,72 +939,92 @@ describe.skipIf(!ADMIN_URL)(
           "UA2",
           "UHR5",
           "UHRA",
-        ];
+        ] as const;
 
-        const k = keys([
-          ...people,
-          "UR5x",
-          "UHR5x",
-          "pR1",
-          "pR2",
-          "pR2d",
-          "pR3",
-          "pR4s",
-          "pR4r",
-          "pL",
-          "pR5",
-          "pR5r",
-          "pR3bB",
-          "pR3bA",
-          "pA",
-          "pHW",
-          "pHN",
-          "pSW",
-          "pSN",
-          "pRI",
-          "pWS",
-          "pTS",
-          "pN2",
-          "pR3cB",
-          "pR3cA",
-          "pA2A",
-          "pA2B",
-          "mL",
-          "mR5",
-          "mHW",
-          "mSW",
-          "mTS",
-          "pHR5",
-          "pHR5h",
-          "pHRA",
-          "mHR5",
-        ]);
+        const k = {
+          UR1: randomUUID(),
+          UR2: randomUUID(),
+          UR2d: randomUUID(),
+          UR3: randomUUID(),
+          UR4: randomUUID(),
+          UL: randomUUID(),
+          UR5: randomUUID(),
+          UR3b: randomUUID(),
+          UA: randomUUID(),
+          UHW: randomUUID(),
+          UHN: randomUUID(),
+          USW: randomUUID(),
+          USN: randomUUID(),
+          URI: randomUUID(),
+          UWS: randomUUID(),
+          UTS: randomUUID(),
+          UN2: randomUUID(),
+          UR3c: randomUUID(),
+          UA2: randomUUID(),
+          UHR5: randomUUID(),
+          UHRA: randomUUID(),
+          UR5x: randomUUID(),
+          UHR5x: randomUUID(),
+          pR1: randomUUID(),
+          pR2: randomUUID(),
+          pR2d: randomUUID(),
+          pR3: randomUUID(),
+          pR4s: randomUUID(),
+          pR4r: randomUUID(),
+          pL: randomUUID(),
+          pR5: randomUUID(),
+          pR5r: randomUUID(),
+          pR3bB: randomUUID(),
+          pR3bA: randomUUID(),
+          pA: randomUUID(),
+          pHW: randomUUID(),
+          pHN: randomUUID(),
+          pSW: randomUUID(),
+          pSN: randomUUID(),
+          pRI: randomUUID(),
+          pWS: randomUUID(),
+          pTS: randomUUID(),
+          pN2: randomUUID(),
+          pR3cB: randomUUID(),
+          pR3cA: randomUUID(),
+          pA2A: randomUUID(),
+          pA2B: randomUUID(),
+          mL: randomUUID(),
+          mR5: randomUUID(),
+          mHW: randomUUID(),
+          mSW: randomUUID(),
+          mTS: randomUUID(),
+          pHR5: randomUUID(),
+          pHR5h: randomUUID(),
+          pHRA: randomUUID(),
+          mHR5: randomUUID(),
+        };
 
         await addUsers({
-          [k.UR1!]: "Profile Fern",
-          [k.UR2!]: "Profile Reed",
-          [k.UR2d!]: "Profile Reed",
-          [k.UR3!]: "Profile Fen",
-          [k.UR4!]: "Profile Briar",
-          [k.UL!]: "Profile Moss",
-          [k.UR5!]: "Profile Hazel",
-          [k.UR3b!]: "Profile Fenn",
-          [k.UA!]: "Profile Linden",
-          [k.UHW!]: "Profile Holm",
-          [k.UHN!]: "Profile Hearn",
-          [k.USW!]: "Profile Sage",
-          [k.USN!]: "Sorrel Shown",
-          [k.URI!]: "Profile Ivy",
-          [k.UWS!]: "Whit Shown",
-          [k.UTS!]: "Profile Tarn",
-          [k.UN2!]: "Profile Nettle",
-          [k.UR3c!]: "Profile Laurel",
-          [k.UA2!]: "Avens Shown",
-          [k.UHR5!]: "Profile Alder",
-          [k.UHRA!]: "Profile Bramble",
+          [k.UR1]: "Profile Fern",
+          [k.UR2]: "Profile Reed",
+          [k.UR2d]: "Profile Reed",
+          [k.UR3]: "Profile Fen",
+          [k.UR4]: "Profile Briar",
+          [k.UL]: "Profile Moss",
+          [k.UR5]: "Profile Hazel",
+          [k.UR3b]: "Profile Fenn",
+          [k.UA]: "Profile Linden",
+          [k.UHW]: "Profile Holm",
+          [k.UHN]: "Profile Hearn",
+          [k.USW]: "Profile Sage",
+          [k.USN]: "Sorrel Shown",
+          [k.URI]: "Profile Ivy",
+          [k.UWS]: "Whit Shown",
+          [k.UTS]: "Profile Tarn",
+          [k.UN2]: "Profile Nettle",
+          [k.UR3c]: "Profile Laurel",
+          [k.UA2]: "Avens Shown",
+          [k.UHR5]: "Profile Alder",
+          [k.UHRA]: "Profile Bramble",
         });
 
-        const parties: [string, "TA" | "TB", string][] = [
+        const parties: [keyof typeof k, "TA" | "TB", string][] = [
           ["pR1", "TA", "Party Fern"],
           ["pR2", "TA", "Party Reed"],
           ["pR2d", "TA", "Party Reed D"],
@@ -1036,7 +1061,11 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const level = (party: string, security: string, aliasSql: string) =>
+        const level = (
+          party: keyof typeof k,
+          security: string,
+          aliasSql: string,
+        ) =>
           `update public.parties set security_level = '${security}', security_level_source = 'manual', public_alias = ${aliasSql} where id = '${k[party]}';`;
 
         await withoutAliasCheck(
@@ -1068,7 +1097,12 @@ describe.skipIf(!ADMIN_URL)(
           [k.pA],
         );
 
-        const workers: [string, "TA" | "TB", string, string | null][] = [
+        const workers: [
+          keyof typeof k,
+          "TA" | "TB",
+          keyof typeof k,
+          keyof typeof k | null,
+        ][] = [
           ["mL", "TA", "pL", null],
           ["mR5", "TA", "pR5", "UR5"],
           ["mHW", "TA", "pHW", "UHW"],
@@ -1089,11 +1123,10 @@ describe.skipIf(!ADMIN_URL)(
           k.UHR5x,
         ]);
 
-        const links: ["TA" | "TB", string, string][] = [
-          ...workers.flatMap(([, tenant, party, user]) =>
-            user === null
-              ? []
-              : [[tenant, user, party] as ["TA" | "TB", string, string]],
+        const links: ["TA" | "TB", keyof typeof k, keyof typeof k][] = [
+          ...workers.flatMap<["TA" | "TB", keyof typeof k, keyof typeof k]>(
+            ([, tenant, party, user]) =>
+              user === null ? [] : [[tenant, user, party]],
           ),
           ["TA", "UR5x", "pR5"],
           ["TA", "UHR5x", "pHR5"],
@@ -1122,7 +1155,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const donorRows: ["TA" | "TB", string, string][] = [
+        const donorRows: ["TA" | "TB", keyof typeof k, keyof typeof k][] = [
           ["TA", "UR2d", "pR2d"],
           ["TB", "UR4", "pR4r"],
           ["TB", "UR5", "pR5r"],
@@ -1145,11 +1178,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("delete from public.profiles where id = $1", [k.UN2]);
         await comment(
           id.postOrg,
-          people.map((p) => k[p]!),
+          people.map((p) => k[p]),
         );
         const got = await authorsAs(member, id.postOrg);
         expect(Object.keys(got)).toHaveLength(people.length);
-        const byLabel = Object.fromEntries(people.map((p) => [p, got[k[p]!]]));
+        const byLabel = Object.fromEntries(people.map((p) => [p, got[k[p]]]));
         expect(byLabel).toEqual({
           UR1: ["Fern", null],
           UR2: [null, null],
@@ -1159,17 +1192,17 @@ describe.skipIf(!ADMIN_URL)(
           UL: ["Moss", null],
           UR5: [null, null],
           UR3b: [null, null],
-          UA: ["Linden", avatar(k.UA!)],
+          UA: ["Linden", avatar(k.UA)],
           UHW: ["Holly", null],
           UHN: [null, null],
           USW: ["Party Sage", null],
-          USN: ["Sorrel Shown", avatar(k.USN!)],
+          USN: ["Sorrel Shown", avatar(k.USN)],
           URI: [null, null],
-          UWS: ["Whit Shown", avatar(k.UWS!)],
+          UWS: ["Whit Shown", avatar(k.UWS)],
           UTS: [null, null],
           UN2: [null, null],
           UR3c: [null, null],
-          UA2: ["Avens Shown", avatar(k.UA2!)],
+          UA2: ["Avens Shown", avatar(k.UA2)],
           UHR5: [null, null],
           UHRA: ["Bramble", null],
         });
@@ -1217,7 +1250,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await comment(postG, [id.UDA]).then(
           () => "inserted",
-          (error: { code?: string }) => error.code,
+          (error: unknown) => readPgFailure(error).code,
         );
 
         await db.query("rollback to savepoint g");

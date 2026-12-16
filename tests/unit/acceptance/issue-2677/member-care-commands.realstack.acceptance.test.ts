@@ -1,8 +1,10 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { rewriteCareParent } from "../../../../scripts/db/import-care-images.mjs";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type { Outcome } from "../issue-2675/harness";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -17,6 +19,7 @@ import {
   readColumn,
   readInteger,
   readRequiredRow,
+  readRowId,
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
@@ -75,11 +78,11 @@ describe.skipIf(!ADMIN_URL)(
       noteB1: randomUUID(),
     };
 
-    const allIds: Record<string, string> = { ...id, ...extra };
+    const allIds: typeof id & typeof extra = { ...id, ...extra };
     const as = asRole(db, allIds);
 
     const scope = (tenantKey: "TA" | "TB", assignmentId: string) => ({
-      "x-asym-tenant": allIds[tenantKey]!,
+      "x-asym-tenant": allIds[tenantKey],
       "x-asym-assignment": assignmentId,
     });
 
@@ -87,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
       role: string,
       caller: { sub: string | null; headers?: Record<string, string> },
       sql: string,
-    ) {
+    ): Promise<Outcome> {
       await db.query("savepoint persist_step");
 
       try {
@@ -111,23 +114,24 @@ describe.skipIf(!ADMIN_URL)(
             caller.headers ? JSON.stringify(caller.headers) : "",
           ],
         );
-        const r = await db.query(sql);
+        const r = await db.query<Outcome["rows"][number]>(sql);
         await db.query("reset role");
         await db.query("release savepoint persist_step");
 
         return {
-          code: null as string | null,
+          code: null,
           message: "",
-          rows: r.rows as Record<string, unknown>[],
+          rows: r.rows,
         };
       } catch (error) {
         await db.query("rollback to savepoint persist_step");
-        const err = error as { code?: string; message?: string };
+
+        const failure = isRecord(error) ? error : undefined;
 
         return {
-          code: err.code ?? "ERROR",
-          message: err.message ?? String(error),
-          rows: [] as Record<string, unknown>[],
+          code: readText(failure?.code ?? "ERROR"),
+          message: readText(failure?.message ?? String(error)),
+          rows: [],
         };
       }
     }
@@ -344,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(started.code, started.message).toBeNull();
-          const asset = readColumn(started.rows[0], "asset");
+          const asset = readText(readColumn(started.rows[0], "asset"));
           await db.query(
             `update public.media_assets set status='ready', content_hash=repeat('a',64), master_key='test', mime_type='image/png',width=1,height=1,byte_size=128 where id=$1`,
             [asset],
@@ -710,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(started.code, started.message).toBeNull();
-          const asset = started.rows[0]!.asset as string;
+          const asset = readText(readColumn(started.rows[0], "asset"));
           await db.query(
             `update public.media_assets set status='ready', content_hash=repeat('c',64), master_key='test', mime_type='image/png',width=1,height=1,byte_size=128 where id=$1`,
             [asset],
@@ -881,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(started.code, started.message).toBeNull();
-          const asset = started.rows[0]!.asset as string;
+          const asset = readText(readColumn(started.rows[0], "asset"));
           await db.query(
             `update public.media_assets set status='ready', content_hash=repeat('e',64), master_key='test-followup', mime_type='image/png', width=1, height=1, byte_size=128 where id=$1`,
             [asset],
@@ -1018,7 +1022,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(activityAssetStart.code, activityAssetStart.message).toBeNull();
-        const activityAsset = activityAssetStart.rows[0]!.asset as string;
+
+        const activityAsset = readText(
+          readColumn(activityAssetStart.rows[0], "asset"),
+        );
+
         await db.query(
           `update public.media_assets set status='ready', content_hash=repeat('c',64), master_key='test-activity-bypass', mime_type='image/png', width=1, height=1, byte_size=128 where id=$1`,
           [activityAsset],
@@ -1112,18 +1120,18 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function membershipOf(userId: string) {
-      const r = await db.query(
+      const r = await db.query<{
+        id: string;
+        staff_role: string | null;
+        is_tenant_admin: boolean;
+      }>(
         `select id, staff_role, is_tenant_admin from authz.memberships where user_id = $1 and tenant_id = $2 and is_active and revoked_at is null`,
         [userId, id.TA],
       );
 
       expect(r.rows).toHaveLength(1);
 
-      return r.rows[0] as {
-        id: string;
-        staff_role: string;
-        is_tenant_admin: boolean;
-      };
+      return readRequiredRow(r.rows[0]);
     }
 
     async function scopedAuditCounts(
@@ -1175,12 +1183,16 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return r.rows[0]!;
+      return readRequiredRow(r.rows[0]);
     }
 
     it("narrows all four member_care_* SELECT policies to member_care, drops is_super_admin, and keeps init-plan parallel-safe form", () =>
       tx(async () => {
-        const policies = await db.query(
+        const policies = await db.query<{
+          tbl: string;
+          polname: string;
+          qual: string | null;
+        }>(
           `select c.relname as tbl, p.polname, pg_get_expr(p.polqual, p.polrelid) as qual
              from pg_policy p join pg_class c on c.oid = p.polrelid
             where c.relnamespace = 'public'::regnamespace
@@ -1192,18 +1204,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(policies.rows).toHaveLength(4);
 
-        for (const row of policies.rows as {
-          tbl: string;
-          polname: string;
-          qual: string;
-        }[]) {
+        for (const row of policies.rows) {
           expect(row.qual, row.tbl).not.toMatch(/is_super_admin/i);
           expect(row.qual, row.tbl).toContain("authz.current_tenant_id()");
           expect(row.qual, row.tbl).toContain("member_care");
+        }
 
-          if (row.tbl === "member_care_private_notes") {
-            expect(row.qual).toContain("authz.current_user_id()");
-          }
+        for (const row of policies.rows.filter(
+          (policy) => policy.tbl === "member_care_private_notes",
+        )) {
+          expect(row.qual).toContain("authz.current_user_id()");
         }
 
         const backStaff = await membershipOf(extra.UBACKSTAFF);
@@ -1392,8 +1402,8 @@ describe.skipIf(!ADMIN_URL)(
           extra.mA2,
           extra.mANoProfile,
         ]);
-        expect(all.rows[2]!.display_name).toBe("Fixture");
-        expect(all.rows[2]!.total_count).toBe(3);
+        expect(readColumn(all.rows[2], "display_name")).toBe("Fixture");
+        expect(readColumn(all.rows[2], "total_count")).toBe(3);
 
         const detailOutsideLimit = await as(
           "authenticated",
@@ -1597,7 +1607,7 @@ describe.skipIf(!ADMIN_URL)(
         const goalUpdate = await asPersist(
           "authenticated",
           { sub: "UFC", headers: careHeaders },
-          `select id from public.upsert_care_goal('${extra.mA1}', 'SENTINEL_GOAL_UPD', 'completed', '2027-01-15'::date, '${readColumn(goalInsert.rows[0], "id")}')`,
+          `select id from public.upsert_care_goal('${extra.mA1}', 'SENTINEL_GOAL_UPD', 'completed', '2027-01-15'::date, '${readRowId(goalInsert.rows[0])}')`,
         );
 
         expect(goalUpdate.code, goalUpdate.message).toBeNull();
@@ -1631,7 +1641,7 @@ describe.skipIf(!ADMIN_URL)(
         const reqUpdate = await asPersist(
           "authenticated",
           { sub: "UFC", headers: careHeaders },
-          `select id from public.upsert_care_requirement('${extra.mA1}', 'in_person_visit', 90, 'SENTINEL_REQ_UPD', '${readColumn(reqInsert.rows[0], "id")}')`,
+          `select id from public.upsert_care_requirement('${extra.mA1}', 'in_person_visit', 90, 'SENTINEL_REQ_UPD', '${readRowId(reqInsert.rows[0])}')`,
         );
 
         expect(reqUpdate.code, reqUpdate.message).toBeNull();
@@ -1686,14 +1696,16 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         for (const sql of directInnerCalls) {
-          for (const headers of [
+          const headerCases: Record<string, string>[] = [
             { "x-asym-assignment": extra.mCare2 },
             {
               "x-asym-tenant": "not-a-uuid",
               "x-asym-assignment": extra.mCare2,
             },
             { "x-asym-tenant": id.TB, "x-asym-assignment": extra.mCare2 },
-          ]) {
+          ];
+
+          for (const headers of headerCases) {
             const refused = await as(
               "authenticated",
               { sub: "UCARE2", headers },
@@ -2029,28 +2041,31 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-            let settled = false;
+            const command = { settled: false };
 
-            const pendingB = connB
-              .query(cmdSql)
-              .then(() => {
-                settled = true;
+            const runCommand = async () => {
+              try {
+                await connB.query(cmdSql);
 
-                return { code: null as string | null, message: "" };
-              })
-              .catch((error: { code?: string; message?: string }) => {
-                settled = true;
+                return { code: null, message: "" };
+              } catch (error) {
+                const failure = isRecord(error) ? error : undefined;
 
                 return {
-                  code: error.code ?? null,
-                  message: error.message ?? String(error),
+                  code: failure?.code ?? null,
+                  message: readText(failure?.message ?? String(error)),
                 };
-              });
+              } finally {
+                command.settled = true;
+              }
+            };
+
+            const pendingB = runCommand();
 
             const lockDeadline = Date.now() + 5000;
             let waitEventType: string | null = null;
 
-            while (Date.now() < lockDeadline && !settled) {
+            while (Date.now() < lockDeadline && !command.settled) {
               const activity = await db.query<{
                 wait_event_type: string | null;
               }>(
@@ -2074,7 +2089,7 @@ describe.skipIf(!ADMIN_URL)(
               `${cmdName} vs raw UPDATE (${raceName}) must block with pg_stat_activity.wait_event_type = Lock`,
             ).toBe("Lock");
             expect(
-              settled,
+              command.settled,
               `${cmdName} vs raw UPDATE (${raceName}) must wait on lock`,
             ).toBe(false);
 

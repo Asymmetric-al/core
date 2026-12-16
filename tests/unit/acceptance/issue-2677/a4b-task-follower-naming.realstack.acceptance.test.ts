@@ -1,3 +1,10 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
+import {
+  readRequiredRow,
+  readRowId,
+  readRow,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
@@ -23,7 +30,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import type * as SessionClient from "../../../../packages/api/src/shared/request-session-client";
 import type * as AuthContext from "@asym/auth/context";
 
-type RouteRpc = (fn: string, args: Record<string, unknown>) => unknown;
+type RouteRpc = (fn: string, args: JsonObject) => unknown;
 
 const route = vi.hoisted(() => ({
   caller: null as null | {
@@ -37,7 +44,11 @@ const route = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => {
-    const caller = route.caller!;
+    const caller = route.caller;
+
+    if (caller === null) {
+      throw new Error("Missing route caller");
+    }
 
     return {
       userId: caller.userId,
@@ -66,7 +77,13 @@ vi.mock(
   async (original) => ({
     ...(await original<typeof SessionClient>()),
     createRequestSessionClient: async () => ({
-      rpc: (fn: string, args: Record<string, unknown>) => route.rpc!(fn, args),
+      rpc: (fn: string, args: JsonObject) => {
+        if (route.rpc === null) {
+          throw new Error("Missing route RPC");
+        }
+
+        return route.rpc(fn, args);
+      },
     }),
   }),
 );
@@ -292,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      return new Map(rows.map((row) => [row.id as string, row]));
+      return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
     async function requests() {
@@ -303,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      return new Map(rows.map((row) => [row.id as string, row]));
+      return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
     async function decided(requestId: string) {
@@ -318,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows, `decide_follower_request(${requestId})`).toHaveLength(1);
 
-      return rows[0]!;
+      return readRequiredRow(rows[0]);
     }
 
     async function partners(donorIds: string[] | null) {
@@ -332,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      return new Map(rows.map((row) => [row.id as string, row]));
+      return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
     function updatePartner(patch: unknown, keep = false) {
@@ -370,7 +387,11 @@ describe.skipIf(!ADMIN_URL)(
 
     type Stored = { name: string | null; phone: string | null };
 
-    type Entry = { label: string; body: unknown; patch: unknown };
+    type Entry = {
+      label: string;
+      body: { name?: unknown; phone?: string };
+      patch: unknown;
+    };
 
     async function storedPartner(): Promise<Stored | undefined> {
       const read = await db.query<Stored>(
@@ -492,7 +513,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     function expectedName(entry: Entry): string | null {
-      const body = entry.body as Record<string, unknown>;
+      const body = entry.body;
 
       if (!("name" in body)) {
         return identity.named.name;
@@ -504,15 +525,15 @@ describe.skipIf(!ADMIN_URL)(
     type ReaderResult = { data: unknown; error: unknown };
 
     type ReaderQuery = Promise<ReaderResult> & {
-      select(list: string): ReaderQuery;
-      eq(column: string, value: unknown): ReaderQuery;
-      order(...args: unknown[]): ReaderQuery;
-      maybeSingle(): Promise<ReaderResult>;
+      select: (list: string) => ReaderQuery;
+      eq: (column: string, value: unknown) => ReaderQuery;
+      order: (...args: unknown[]) => ReaderQuery;
+      maybeSingle: () => Promise<ReaderResult>;
     };
 
     const READER_SQL: Record<
       string,
-      (args: Record<string, unknown>) => [string, unknown[], boolean]
+      (args: JsonObject) => [string, unknown[], boolean]
     > = {
       missionary_own_tasks: () => [
         "SELECT * FROM public.missionary_own_tasks()",
@@ -537,7 +558,7 @@ describe.skipIf(!ADMIN_URL)(
       ],
     };
 
-    function readerRpc(fn: string, args: Record<string, unknown> = {}) {
+    function readerRpc(fn: string, args: JsonObject = {}) {
       const reader = READER_SQL[fn];
 
       if (!reader) {
@@ -651,14 +672,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const withoutIds = (row: Row | undefined) => {
       expect(row).toBeDefined();
-      const { id: _id, donor_id: _donorId, ...rest } = row!;
+      const { id: _id, donor_id: _donorId, ...rest } = readRequiredRow(row);
 
       return rest;
     };
 
     const withoutId = (row: Row | undefined) => {
       expect(row).toBeDefined();
-      const { id: _id, ...rest } = row!;
+      const { id: _id, ...rest } = readRequiredRow(row);
 
       return rest;
     };
@@ -896,7 +917,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const row of rows.values()) {
         for (const column of OLD_COLUMNS) {
-          expect(row[column], `${row.id as string}.${column}`).toBeNull();
+          expect(row[column], `${readRowId(row)}.${column}`).toBeNull();
         }
 
         expect(row.donor_named_to_worker === true).toBe(
@@ -962,7 +983,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const row of rows.values()) {
         for (const column of OLD_COLUMNS) {
-          expect(row[column], `${row.id as string}.${column}`).toBeNull();
+          expect(row[column], `${readRowId(row)}.${column}`).toBeNull();
         }
 
         expect(row.donor_named_to_worker === true).toBe(
@@ -1061,7 +1082,7 @@ describe.skipIf(!ADMIN_URL)(
           config: ['search_path=""'],
           acl: `{${reader.owner}=X/${reader.owner},authenticated=X/${reader.owner}}`,
         });
-        expect(row!.result).toMatch(
+        expect(readRequiredRow(row).result).toMatch(
           /donor_giving_preferences jsonb, donor_is_restricted_party boolean, donor_named_to_worker boolean\)$/,
         );
       }
@@ -1223,7 +1244,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(response.status).toBe(200);
 
-          return ((await response.json()) as { requests: Row[] }).requests;
+          return z
+            .object({ requests: z.array(z.looseObject({ id: z.string() })) })
+            .parse(await response.json()).requests;
         });
 
         const shownRequest = (requestId: string) =>
@@ -1258,7 +1281,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(response.status).toBe(200);
 
-          return ((await response.json()) as { request: Row }).request;
+          return z
+            .object({ request: z.looseObject({}) })
+            .parse(await response.json()).request;
         });
 
         expect(decidedRequest, "follower decision").toMatchObject({
@@ -1319,7 +1344,7 @@ describe.skipIf(!ADMIN_URL)(
     const unchanged = { name: identity.named.name, phone: null };
 
     const described = (entry: Entry) => {
-      const name = (entry.body as Record<string, unknown>).name;
+      const name = entry.body.name;
 
       if (typeof name !== "string") {
         return entry.label;
@@ -1410,8 +1435,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const differing = accepted
         .filter(({ entry, route: r }) => {
-          const body = entry.body as Record<string, unknown>;
-          const sent = r.sent[0] as Record<string, unknown> | undefined;
+          const body = entry.body;
+          const sent = r.sent[0] === undefined ? undefined : readRow(r.sent[0]);
 
           return !(
             r.status === 200 &&

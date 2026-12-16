@@ -1,6 +1,9 @@
+import { readMembershipIds } from "../issue-2676/membership-ids";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type { Outcome } from "../issue-2675/harness";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { supportMessageSchema } from "../../../../packages/database/collections/support-hub.schema";
@@ -16,6 +19,7 @@ import {
   readBlockingPids,
   readColumn,
   readInteger,
+  readRow,
   readRowId,
   readText,
 } from "../../../fixtures/pg-results";
@@ -29,7 +33,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b PR 2: Support Hub server lanes, P12 authorship, routing authority, locks, and worker commands (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const id = readMembershipIds(fixtureIds());
 
     const extra = {
       UMOB: randomUUID(),
@@ -57,14 +61,14 @@ describe.skipIf(!ADMIN_URL)(
       ticketB1: randomUUID(),
     };
 
-    const allIds: Record<string, string> = { ...id, ...extra };
+    const allIds: typeof id & typeof extra = { ...id, ...extra };
     const as = asRole(db, allIds);
 
     const asKeep = async (
       role: string,
       caller: { sub?: string | null; headers?: Record<string, string> },
       sql: string,
-    ) => {
+    ): Promise<Outcome> => {
       await db.query("savepoint keep_cmd");
 
       try {
@@ -76,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(`set local role ${role}`);
-        const sub = caller.sub ? allIds[caller.sub]! : "";
+        const sub = caller.sub ? allIds[caller.sub] : "";
 
         const claims = caller.sub
           ? JSON.stringify({ session_id: sessionId, sub, role })
@@ -88,7 +92,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', $3, true)`,
           [claims, sub, JSON.stringify(caller.headers ?? {})],
         );
-        const res = await db.query(sql);
+        const res = await db.query<Outcome["rows"][number]>(sql);
         await db.query("reset role");
         await db.query(
           `select set_config('request.jwt.claims', '', true),
@@ -98,26 +102,29 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint keep_cmd");
 
         return {
-          rows: res.rows as Record<string, unknown>[],
-          code: null as string | null,
+          rows: res.rows,
+          code: null,
           message: "",
         };
       } catch (error) {
         await db.query("rollback to savepoint keep_cmd");
         await db.query("release savepoint keep_cmd");
-        const err = error as { code?: string; message?: string };
+
+        if (!isRecord(error)) {
+          throw error;
+        }
 
         return {
-          rows: [] as Record<string, unknown>[],
-          code: err.code ?? "ERROR",
-          message: err.message ?? "",
+          rows: [],
+          code: readText(error.code ?? "ERROR"),
+          message: readText(error.message ?? ""),
         };
       }
     };
 
     const scope = (tenantKey: "TA" | "TB", assignmentKey: string) => ({
-      "x-asym-tenant": allIds[tenantKey]!,
-      "x-asym-assignment": allIds[assignmentKey]!,
+      "x-asym-tenant": allIds[tenantKey],
+      "x-asym-assignment": readText(allIds[assignmentKey]),
     });
 
     const INBOX_A1 = "inbox-a1";
@@ -247,8 +254,8 @@ describe.skipIf(!ADMIN_URL)(
           {
             sub: "UDEV",
             headers: {
-              "x-asym-tenant": allIds.TB!,
-              "x-asym-assignment": allIds.mDev!,
+              "x-asym-tenant": allIds.TB,
+              "x-asym-assignment": allIds.mDev,
             },
           },
           `select id from public.support_conversations`,
@@ -337,23 +344,18 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(reply.code, reply.message).toBeNull();
 
-        const replyPayload = reply.rows[0]?.res as {
-          message: {
-            author: { id: string; role: string };
-            type: string;
-            is_private: boolean;
-            delivery_state: string;
-          };
-        };
+        const replyMessage = readRow(
+          readColumn(reply.rows[0], "res", "message"),
+        );
 
-        expect(replyPayload.message.author).toMatchObject({
+        expect(replyMessage.author).toMatchObject({
           id: AGENT_DEV,
           role: "agent",
         });
-        expect(replyPayload.message.type).toBe("email");
-        expect(replyPayload.message.is_private).toBe(false);
+        expect(replyMessage.type).toBe("email");
+        expect(replyMessage.is_private).toBe(false);
         expect(
-          replyPayload.message.delivery_state,
+          replyMessage.delivery_state,
           "AL-2671 lane A4 fix round (N4): the writer keeps writing queued until the release-12 contract set, so the previous build never meets stored",
         ).toBe("queued");
 
@@ -365,8 +367,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(draft.code, draft.message).toBeNull();
         expect(
-          (draft.rows[0]?.res as { message: { delivery_state: string } })
-            .message.delivery_state,
+          readColumn(draft.rows[0], "res", "message", "delivery_state"),
         ).toBe("draft");
 
         const note = await as(
@@ -377,16 +378,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(note.code, note.message).toBeNull();
 
-        const notePayload = note.rows[0]?.res as {
-          message: {
-            author: { id: string; role: string };
-            type: string;
-            is_private: boolean;
-            delivery_state: string;
-          };
-        };
+        const noteMessage = readColumn(note.rows[0], "res", "message");
 
-        expect(notePayload.message).toMatchObject({
+        expect(noteMessage).toMatchObject({
           type: "note",
           is_private: true,
           delivery_state: "delivered",
@@ -660,12 +654,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstRoute.code, firstRoute.message).toBeNull();
 
-        const firstPayload = firstRoute.rows[0]?.res as {
-          outcome: string;
-          conversation_id: string;
-          message_id: string;
-          created: boolean;
-        };
+        const firstPayload = readRow(readColumn(firstRoute.rows[0], "res"));
 
         expect(firstPayload.outcome).toBe("routed");
         expect(firstPayload.created).toBe(true);
@@ -758,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
           { delivery_state: "queued", audited: "queued" },
         ]);
 
-        const admitted = await db.query(
+        const admitted = await db.query<{ delivery_state: string }>(
           `update public.support_messages set delivery_state = 'stored'
             where tenant_id = $1 and id = $2
             returning delivery_state`,
@@ -826,19 +815,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(retryOk.code, retryOk.message).toBeNull();
 
-        const retryPayload = retryOk.rows[0]?.res as {
-          status: string;
-          claim_id: string;
-          request: { id: string; status: string };
-        };
+        const retryPayload = readRow(readColumn(retryOk.rows[0], "res"));
+        const claimId = readText(retryPayload.claim_id);
+        const requestId = readRowId(retryPayload.request);
 
         expect(retryPayload.status).toBe("retry_dispatched");
-        expect(retryPayload.request.status).toBe("pending");
+        expect(readColumn(retryPayload.request, "status")).toBe("pending");
 
         const wrongUserRelease = await asKeep(
           "authenticated",
           { sub: "UADM", headers: scope("TA", "mAdm") },
-          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${claimId}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
         );
 
         expect(wrongUserRelease.code, wrongUserRelease.message).toBeNull();
@@ -850,7 +837,7 @@ describe.skipIf(!ADMIN_URL)(
         const wrongKindRelease = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
-          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'attachments', null, null) as res`,
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${claimId}'::uuid, '${allIds.inboundA1}'::uuid, 'attachments', null, null) as res`,
         );
 
         expect(wrongKindRelease.code, wrongKindRelease.message).toBeNull();
@@ -862,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
         const ownRelease = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
-          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${claimId}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
         );
 
         expect(ownRelease.code, ownRelease.message).toBeNull();
@@ -873,7 +860,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pendingAfterRelease = await db.query(
           `select status from public.workflow_dispatch_requests where id = $1`,
-          [retryPayload.request.id],
+          [requestId],
         );
 
         expect(readColumn(pendingAfterRelease.rows[0], "status")).toBe(
@@ -883,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
         const recordFailure = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
-          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'network down') as res`,
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${requestId}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'network down') as res`,
         );
 
         expect(recordFailure.code, recordFailure.message).toBeNull();
@@ -895,7 +882,7 @@ describe.skipIf(!ADMIN_URL)(
           `update public.workflow_dispatch_requests
               set status = 'dead_letter', dead_letter_at = now()
             where id = $1`,
-          [retryPayload.request.id],
+          [requestId],
         );
         await db.query(
           `update public.email_inbound_messages
@@ -907,7 +894,7 @@ describe.skipIf(!ADMIN_URL)(
         const finishDeadLetter = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
-          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'should not alter') as res`,
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${requestId}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'should not alter') as res`,
         );
 
         expect(finishDeadLetter.code, finishDeadLetter.message).toBeNull();
@@ -1218,15 +1205,18 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ],
           );
-          const res = await client.query(sql);
+          const res = await client.query<Outcome["rows"][number]>(sql);
           await client.query("COMMIT");
 
-          return { code: null as string | null, rows: res.rows };
+          return { code: null, rows: res.rows };
         } catch (error) {
           await client.query("ROLLBACK");
-          const err = error as { code?: string };
 
-          return { code: err.code ?? "ERROR", rows: [] };
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return { code: readText(error.code ?? "ERROR"), rows: [] };
         }
       }
 

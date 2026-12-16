@@ -1,3 +1,4 @@
+import type { Outcome } from "./harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -15,8 +16,10 @@ import {
   readColumn,
   readOptionalColumn,
   readText,
+  readStrings,
 } from "../../../fixtures/pg-results";
 import { readMembershipIds } from "../issue-2676/membership-ids";
+import { readPgFailure } from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -42,7 +45,7 @@ describe.skipIf(!ADMIN_URL)(
         const sessionId = await fixtureSessionId(
           db,
           "authenticated",
-          id[caller.sub]!,
+          id[caller.sub],
         );
 
         await db.query("set local role authenticated");
@@ -53,23 +56,23 @@ describe.skipIf(!ADMIN_URL)(
           [
             JSON.stringify({
               session_id: sessionId,
-              sub: id[caller.sub]!,
+              sub: id[caller.sub],
               role: "authenticated",
             }),
             JSON.stringify(caller.headers),
           ],
         );
-        const r = await db.query(sql);
+        const r = await db.query<Outcome["rows"][number]>(sql);
         await db.query("reset role");
         await db.query("release savepoint mp2a_keep");
 
         return {
-          rows: r.rows as Record<string, unknown>[],
+          rows: r.rows,
           code: null,
           message: "",
         };
       } catch (error) {
-        const err = error as { code?: string; message?: string };
+        const err = readPgFailure(error);
         await db.query("rollback to savepoint mp2a_keep");
 
         return {
@@ -303,9 +306,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(attached1.code, attached1.message).toBeNull();
-        expect(
-          (attached1.rows[0] as { r: { avatar_url: string } }).r.avatar_url,
-        ).toBe(`/api/media/${asset1}`);
+        expect(readColumn(attached1.rows[0], "r", "avatar_url")).toBe(
+          `/api/media/${asset1}`,
+        );
 
         const donorBHijack = await as(
           "authenticated",
@@ -435,9 +438,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(replaced.code, replaced.message).toBeNull();
-        expect(
-          (replaced.rows[0] as { r: { avatar_url: string } }).r.avatar_url,
-        ).toBe(`/api/media/${asset2}`);
+        expect(readColumn(replaced.rows[0], "r", "avatar_url")).toBe(
+          `/api/media/${asset2}`,
+        );
 
         const oldAfterReplace = await db.query(
           `select status, deleted_at is not null as has_deleted,
@@ -478,15 +481,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(`reset role`);
 
-        const claims = (
-          claimRes.rows[0] as {
-            r: { claims: { storage_keys: string[] }[] };
-          }
-        ).r.claims;
+        const claims = readColumn(claimRes.rows[0], "r", "claims");
 
-        expect(claims.some((c) => c.storage_keys.includes(masterKey1))).toBe(
-          true,
-        );
+        if (!Array.isArray(claims)) {
+          throw new TypeError("Expected purge claims");
+        }
+
+        expect(
+          claims.some((c) =>
+            readStrings(readColumn(c, "storage_keys")).includes(masterKey1),
+          ),
+        ).toBe(true);
 
         const cleared = await asKeep(
           scopeA,
@@ -494,10 +499,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(cleared.code, cleared.message).toBeNull();
-        expect(
-          (cleared.rows[0] as { r: { avatar_url: string | null } }).r
-            .avatar_url,
-        ).toBeNull();
+        expect(readColumn(cleared.rows[0], "r", "avatar_url")).toBeNull();
 
         const afterClear = await db.query(
           `select a.status, d.avatar_url as donor_avatar, p.avatar_url as profile_avatar
@@ -562,17 +564,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(`reset role`);
-        expect(
-          (bfAttach1.rows[0] as { r: { outcome: string; avatar_url: string } })
-            .r,
-        ).toEqual({
+        expect(readColumn(bfAttach1.rows[0], "r")).toEqual({
           outcome: "migrated",
           asset_id: bfAsset,
           avatar_url: `/api/media/${bfAsset}`,
         });
-        expect(
-          (bfAttach2.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("skipped_changed");
+        expect(readColumn(bfAttach2.rows[0], "r", "outcome")).toBe(
+          "skipped_changed",
+        );
       }));
 
     it("enforces Fix Round 1 notes 1, 4, 5, 6, 9, and 10 on the stacked WP4b + PR 2a schema", () =>
@@ -947,14 +946,18 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(`reset role`);
-        expect(
-          (skippedRes.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("skipped_changed");
-        expect(
-          (discardRes.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("discarded");
+        expect(readColumn(skippedRes.rows[0], "r", "outcome")).toBe(
+          "skipped_changed",
+        );
+        expect(readColumn(discardRes.rows[0], "r", "outcome")).toBe(
+          "discarded",
+        );
 
-        const cleanedRows = await db.query(
+        const cleanedRows = await db.query<{
+          id: string;
+          status: string;
+          delayed: boolean | null;
+        }>(
           `select id, status, purge_after >= deleted_at + interval '35 days' as delayed
              from public.media_assets
             where id = any($1::uuid[])
@@ -1028,11 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("rollback to savepoint mp2a_svc_detail");
             await db.query("release savepoint mp2a_svc_detail");
 
-            const err = error as {
-              code?: string;
-              hint?: string;
-              message?: string;
-            };
+            const err = readPgFailure(error);
 
             return {
               rows: [],
@@ -1245,9 +1244,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("reset role");
-        expect(
-          (staleAttach.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("skipped_changed");
+        expect(readColumn(staleAttach.rows[0], "r", "outcome")).toBe(
+          "skipped_changed",
+        );
         expect(
           (
             await db.query(
@@ -1435,9 +1434,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("reset role");
-        expect(
-          (attachAfterClear.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("skipped_changed");
+        expect(readColumn(attachAfterClear.rows[0], "r", "outcome")).toBe(
+          "skipped_changed",
+        );
         expect(
           (
             await db.query(
@@ -1507,9 +1506,7 @@ describe.skipIf(!ADMIN_URL)(
           [tId, dId, uId, assetId, legacyUrl],
         );
 
-        expect(
-          (attachRes.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("migrated");
+        expect(readColumn(attachRes.rows[0], "r", "outcome")).toBe("migrated");
 
         await db2.query("begin");
         await db2.query("set local role service_role");
@@ -1526,9 +1523,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const discardRes = await discardPromise;
         await db2.query("commit");
-        expect(
-          (discardRes.rows[0] as { r: { outcome: string } }).r.outcome,
-        ).toBe("unchanged");
+        expect(readColumn(discardRes.rows[0], "r", "outcome")).toBe(
+          "unchanged",
+        );
         expect(
           (
             await db.query(

@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import {
   ADMIN_URL,
@@ -22,7 +32,13 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import { giftIntake, pay, storeEvent } from "../issue-2681/wp8a-rest1-harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { readMembershipIds } from "./membership-ids";
 
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
@@ -50,7 +66,8 @@ function downSqlFromMigration(file: string) {
   const sqlLines: string[] = [];
 
   for (let i = start + 1; i < lines.length; i += 1) {
-    const line = lines[i]!;
+    const line = lines[i];
+    assert.isDefined(line);
 
     if (!line.startsWith("--")) {
       break;
@@ -167,6 +184,8 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint acc2676s");
 
+      let rows: unknown[];
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -180,8 +199,8 @@ describe.skipIf(!ADMIN_URL)(
         const claims = JSON.stringify({
           session_id: sessionId,
           role,
-          ...(who.sub ? { sub: id[who.sub] } : {}),
-          ...(who.aal ? { aal: who.aal } : {}),
+          sub: who.sub ? id[who.sub] : undefined,
+          aal: who.aal || undefined,
         });
 
         await db.query(
@@ -190,25 +209,25 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', $2, true)`,
           [claims, who.headers ? JSON.stringify(who.headers) : ""],
         );
-        const result = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
         await db.query("reset role");
         await db.query("release savepoint acc2676s");
-
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          code: null,
-          message: "",
-        };
       } catch (error) {
         await db.query("rollback to savepoint acc2676s");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
           rows: [],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "?"),
+          message: readText(err?.message ?? String(error)),
         };
       }
+
+      return {
+        rows: readRows(rows),
+        code: null,
+        message: "",
+      };
     }
 
     function callStatus(
@@ -227,31 +246,28 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function tenantState(tenantId: string) {
-      return (
-        await db.query(
-          "select status, updated_at from public.tenants where id = $1",
-          [tenantId],
-        )
-      ).rows[0] as { status: string; updated_at: Date };
+      return readRequiredRow(
+        (
+          await db.query<{ status: string; updated_at: Date }>(
+            "select status, updated_at from public.tenants where id = $1",
+            [tenantId],
+          )
+        ).rows[0],
+      );
     }
 
     async function statusAuditRows(tenantId: string) {
-      return (
-        await db.query(
-          `select tenant_id, user_id, action, resource_type, resource_id, details
+      return readRows(
+        (
+          await db.query(
+            `select tenant_id, user_id, action, resource_type, resource_id, details
              from public.audit_logs
             where tenant_id = $1 and action = 'tenant_status_changed'
             order by created_at, id`,
-          [tenantId],
-        )
-      ).rows as {
-        tenant_id: string;
-        user_id: string;
-        action: string;
-        resource_type: string;
-        resource_id: string;
-        details: Record<string, unknown>;
-      }[];
+            [tenantId],
+          )
+        ).rows,
+      );
     }
 
     it("enforces catalog posture and exact EXECUTE grants for platform and public functions", () =>
@@ -401,7 +417,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const missionaryA: Who = {
           sub: "UMIS",
-          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMisA! },
+          headers: {
+            "x-asym-tenant": id.TA,
+            "x-asym-assignment": readText(id.mMisA),
+          },
         };
 
         const staffB: Who = {

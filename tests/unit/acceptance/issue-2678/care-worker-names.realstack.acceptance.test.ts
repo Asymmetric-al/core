@@ -5,7 +5,12 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
-import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRowId,
+  readRows,
+  readRow,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -144,7 +149,11 @@ describe.skipIf(!ADMIN_URL)(
       const noLogin = await worker("Party Heron", null);
       const withLogin = await worker("Party Plover", signedIn);
       const rows = await directory(carer);
-      const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+
+      const byId = Object.fromEntries(
+        rows.map((r) => [readRowId(r), readRow(r)]),
+      );
+
       expect(byId[noLogin]).toMatchObject({
         display_name: "Party Heron",
         full_name: null,

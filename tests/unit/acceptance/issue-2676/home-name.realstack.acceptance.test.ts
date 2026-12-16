@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import MANIFEST from "../../../../docs/security/field-policies/manifest.json";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -14,26 +13,11 @@ import {
   setProofsSql,
 } from "./site-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readStrings, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-const MANIFEST = JSON.parse(
-  readFileSync(
-    fileURLToPath(
-      new URL(
-        "../../../../docs/security/field-policies/manifest.json",
-        import.meta.url,
-      ),
-    ),
-    "utf-8",
-  ),
-) as {
-  surfaces: string[];
-  record_types: Record<string, Record<string, Record<string, string>>>;
-};
 
 describe.skipIf(!ADMIN_URL)(
   "the anonymous home read, public.resolve_home_host",
@@ -262,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
           const lookupAnswers = lookup.some(
             (row) =>
               row.state === "active" &&
-              (row.surfaces as string[]).includes("website") &&
+              readStrings(row.surfaces).includes("website") &&
               row.is_home === false,
           );
 
@@ -308,26 +292,32 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("holds the five field-policy rows of donor_portal_hosts.primary_domain to the manifest: public, visible on Mission Control and the public surface only", async () => {
-      const column = MANIFEST.record_types.donor_portal_hosts!.primary_domain!;
+      const column: Record<string, string | boolean> =
+        MANIFEST.record_types.donor_portal_hosts.primary_domain;
+
       expect(column.category).toBe("public");
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<{
+        surface: string;
+        visible: boolean;
+        editable: boolean;
+        exportable: boolean;
+        category: string;
+      }>(
         "select surface, visible, editable, exportable, sensitivity_category::text as category from public.field_policies where record_type='donor_portal_hosts' and field_key='primary_domain' and tenant_id is null order by surface",
       );
 
       expect(rows).toEqual(
         [...MANIFEST.surfaces].sort().map((surface) => ({
           surface,
-          visible: column[surface]!.startsWith("v"),
-          editable: column[surface]![1] === "e",
-          exportable: column[surface]![2] === "x",
+          visible: readText(column[surface]).startsWith("v"),
+          editable: readText(column[surface])[1] === "e",
+          exportable: readText(column[surface])[2] === "x",
           category: "public",
         })),
       );
       expect(
-        rows
-          .filter((row) => readColumn(row, "visible"))
-          .map((row) => row.surface),
+        rows.filter((row) => row.visible).map((row) => row.surface),
       ).toEqual(["mission_control", "public"]);
       expect(rows.some((row) => row.editable || row.exportable)).toBe(false);
     });

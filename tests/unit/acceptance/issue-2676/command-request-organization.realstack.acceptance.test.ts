@@ -4,13 +4,17 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
   readColumn,
   readInteger,
   readRequiredRow,
+  readRow,
   readRows,
   readStrings,
+  readText,
 } from "../../../fixtures/pg-results";
 
 const REFUSAL_MESSAGE =
@@ -27,7 +31,7 @@ const REQUIRED_CAPABILITIES = [
 type Outcome = {
   code: string | null;
   message: string;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 type Fixture = {
@@ -324,12 +328,14 @@ describe.skipIf(!ADMIN_URL)(
     async function invoke(
       role: "authenticated" | "tenant_guard",
       sub: string,
-      headers: Record<string, string>,
+      headers: { "x-asym-tenant"?: string; "x-asym-assignment"?: string },
       sql: string,
       params: unknown[],
       keepOnSuccess: boolean,
     ): Promise<Outcome> {
       await db.query("savepoint cmdorg_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(
@@ -349,37 +355,34 @@ describe.skipIf(!ADMIN_URL)(
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );
-        const res = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
         await db.query("reset role");
 
-        if (keepOnSuccess) {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
+        await db.query(
+          keepOnSuccess
+            ? `select set_config('request.jwt.claims', '', true),
                     set_config('request.headers', '', true),
-                    set_config('app.current_tenant_id', '', true)`,
-          );
-          await db.query("release savepoint cmdorg_call");
-        } else {
-          await db.query("rollback to savepoint cmdorg_call");
-          await db.query("release savepoint cmdorg_call");
-        }
-
-        return {
-          code: null,
-          message: "",
-          rows: res.rows as Record<string, unknown>[],
-        };
+                    set_config('app.current_tenant_id', '', true)`
+            : "rollback to savepoint cmdorg_call",
+        );
+        await db.query("release savepoint cmdorg_call");
       } catch (error) {
         await db.query("rollback to savepoint cmdorg_call");
         await db.query("release savepoint cmdorg_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          code: err.code ?? "UNKNOWN",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "UNKNOWN"),
+          message: readText(err?.message ?? String(error)),
           rows: [],
         };
       }
+
+      return {
+        code: null,
+        message: "",
+        rows: readRows(rows),
+      };
     }
 
     async function captureState(f: Fixture) {
@@ -731,10 +734,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(issued1.code, issued1.message).toBeNull();
 
-        const token1 = issued1.rows[0]!.result as {
-          selector: string;
-          verifier: string;
-        };
+        const token1 = readRow(readColumn(issued1.rows[0], "result"));
 
         const issued2 = await invoke(
           "authenticated",
@@ -747,10 +747,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(issued2.code, issued2.message).toBeNull();
 
-        const token2 = issued2.rows[0]!.result as {
-          selector: string;
-          verifier: string;
-        };
+        const token2 = readRow(readColumn(issued2.rows[0], "result"));
 
         const acceptNoHeaders = await invoke(
           "authenticated",

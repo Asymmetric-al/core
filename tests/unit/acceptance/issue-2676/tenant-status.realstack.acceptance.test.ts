@@ -1,6 +1,8 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { readText } from "../../../fixtures/pg-results";
+
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -31,13 +33,13 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         await db.query(fixtureSql(id));
 
         const policies = (
-          await db.query(
+          await db.query<{ permissive: string; qual: string | null }>(
             `select permissive, qual from pg_policies
               where schemaname = 'storage' and tablename = 'objects'
                 and cmd in ('DELETE', 'ALL')
                 and roles && array['authenticated', 'public']::name[]`,
           )
-        ).rows as { permissive: string; qual: string }[];
+        ).rows;
 
         const permissive = policies
           .filter((policy) => policy.permissive === "PERMISSIVE")
@@ -155,9 +157,9 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         ]) {
           const result = await queryAs("authenticated", caller, sql);
           expect(result.code).toBeNull();
-          expect(result.rows.map((row) => row.tenant_id).sort()).toEqual(
-            (status === "active" ? [id.TA, id.TB] : [id.TB]).sort(),
-          );
+          expect(
+            result.rows.map((row) => readText(row.tenant_id)).sort(),
+          ).toEqual((status === "active" ? [id.TA, id.TB] : [id.TB]).sort());
         }
 
         const assignment = await queryAs(

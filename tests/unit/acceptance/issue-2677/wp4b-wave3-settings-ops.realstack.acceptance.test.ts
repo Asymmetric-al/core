@@ -1,3 +1,5 @@
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -35,7 +37,10 @@ import {
   readColumn,
   readInteger,
   readOptionalColumn,
+  readRequiredRow,
+  readRow,
   readRowId,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -106,17 +111,26 @@ const SETTINGS_ROW = `SELECT is_connected, connection_verified_at::text AS conne
          deliverability_score, validation_snapshot
     FROM public.tenant_email_settings WHERE tenant_id = $1`;
 
-type AllowlistEntry = {
-  file: string;
-  kind: string;
-  count: number;
-  reason: string;
-};
-
 function readAllowlist() {
-  return JSON.parse(
-    readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-  ) as { entries: AllowlistEntry[] };
+  return z
+    .object({
+      entries: z.array(
+        z.object({
+          file: z.string(),
+          kind: z.string(),
+          count: z.number(),
+          reason: z.string(),
+        }),
+      ),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          "docs/security/service-role-client-allowlist.json",
+          "utf-8",
+        ),
+      ),
+    );
 }
 
 function outsideFunctionBodies(sql: string) {
@@ -169,7 +183,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(hub.map((entry) => [entry.kind, entry.count])).toEqual([
       ["admin_client", 1],
     ]);
-    expect(hub[0]!.reason).toMatch(/W4b-R26/);
+    expect(readRequiredRow(hub[0]).reason).toMatch(/W4b-R26/);
     expect(CEILING.get(`${HUB} admin_client`)).toBe(1);
     const gate = runServiceRoleClientGate();
     expect(gate.failures).toEqual([]);
@@ -184,7 +198,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
         /^export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gm,
       ),
     ]
-      .map((match) => match[1])
+      .map((match) => readText(match[1]))
       .sort();
 
     expect(exported).toEqual([
@@ -297,7 +311,12 @@ describe.skipIf(!ADMIN_URL)(
 
         return {};
       } catch (error) {
-        const e = error as { code?: string; detail?: string };
+        const e = z
+          .object({
+            code: z.string().optional(),
+            detail: z.string().optional(),
+          })
+          .parse(error);
 
         return { code: e.code, detail: e.detail };
       } finally {
@@ -447,29 +466,29 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("passes the seven retired tables on the committed deny-by-default list and fails each one put back on it (D-18, ADR 0012)", async () => {
-      const exceptions = JSON.parse(
-        readFileSync(
-          "docs/security/rls-deny-by-default-exceptions.json",
-          "utf-8",
-        ),
-      ) as { entries: { table: string }[] };
+      const exceptions = z
+        .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              "docs/security/rls-deny-by-default-exceptions.json",
+              "utf-8",
+            ),
+          ),
+        );
 
-      const catalog = await queryTenantRlsCatalog(db);
+      const {
+        rows: [row],
+      } = z
+        .object({ rows: z.tuple([z.looseObject({})]) })
+        .parse(await queryTenantRlsCatalog(db));
 
-      const snapshot = JSON.parse(
-        Object.values(catalog.rows[0] as object)[0] as string,
-      );
+      const snapshot: unknown = JSON.parse(readText(Object.values(row)[0]));
+      const retired = new Set<string>(RETIRED_TABLES);
 
       const retiredFailures = (list: typeof exceptions) =>
-        (
-          evaluateTenantRlsCatalog(snapshot, list).failures as {
-            code: string;
-            table?: string;
-          }[]
-        )
-          .filter((failure) =>
-            (RETIRED_TABLES as readonly string[]).includes(failure.table ?? ""),
-          )
+        readRows(evaluateTenantRlsCatalog(snapshot, list).failures)
+          .filter((failure) => retired.has(readText(failure.table ?? "")))
           .map((failure) => [failure.table, failure.code]);
 
       expect(retiredFailures(exceptions)).toEqual([]);
@@ -606,13 +625,13 @@ describe.skipIf(!ADMIN_URL)(
         const asserted = {
           ...PROVIDER_FACTS,
           inbound_domain_proven: victim,
-        } as Record<string, unknown>;
+        };
 
-        for (const key of Object.keys(asserted)) {
+        for (const [key, value] of Object.entries(asserted)) {
           expectRefused(
             await asCaller(db, adminA, upsert, [
               A,
-              JSON.stringify({ ...claim, [key]: asserted[key] }),
+              JSON.stringify({ ...claim, [key]: value }),
             ]),
             "22023",
           );
@@ -666,9 +685,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(saved.ok, saved.message ?? "").toBe(true);
 
-        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
-          connection_verified_at: string;
-        };
+        const before = readRequiredRow(
+          (
+            await db.query<{ connection_verified_at: string | null }>(
+              SETTINGS_ROW,
+              [T],
+            )
+          ).rows[0],
+        );
 
         const elsewhere = await asService(record, [
           adminU.assignment,
@@ -697,9 +721,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(saved.ok, saved.message ?? "").toBe(true);
 
-        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
-          connection_verified_at: string;
-        };
+        const before = readRequiredRow(
+          (
+            await db.query<{ connection_verified_at: string | null }>(
+              SETTINGS_ROW,
+              [T],
+            )
+          ).rows[0],
+        );
 
         const unchanged = async () =>
           expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([before]);
@@ -818,7 +847,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const created = await asCaller(db, staffA, upsert, [A, null]);
         expect(created.ok, created.message ?? "").toBe(true);
-        const id = String(readRowId(created.rows[0]?.r));
+        const id = readRowId(created.rows[0]?.r);
 
         const ownRead = await asCaller(
           db,
@@ -920,10 +949,7 @@ describe.skipIf(!ADMIN_URL)(
         const read =
           "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
 
-        const rows = (await asCaller(db, staffA, read)).rows as {
-          id: string;
-          full_name: string | null;
-        }[];
+        const rows = (await asCaller(db, staffA, read)).rows;
 
         expect(rows).toEqual(
           expect.arrayContaining([
@@ -1019,7 +1045,7 @@ describe.skipIf(!ADMIN_URL)(
           [versionA, A, templateA, versionB, B, templateB],
         );
 
-        const create = (payload: Record<string, unknown>) =>
+        const create = (payload: JsonObject) =>
           asCaller(
             db,
             admin,
@@ -1027,7 +1053,7 @@ describe.skipIf(!ADMIN_URL)(
             [A, JSON.stringify({ name: "Copy", design: {}, ...payload })],
           );
 
-        const update = (patch: Record<string, unknown>) =>
+        const update = (patch: JsonObject) =>
           asCaller(
             db,
             admin,
@@ -1130,9 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(edited.ok, edited.message ?? "").toBe(true);
-        expect((edited.rows[0]?.r as { content: string }).content).toBe(
-          "edited",
-        );
+        expect(readColumn(edited.rows[0], "r", "content")).toBe("edited");
 
         expectRefused(
           await asCaller(
@@ -1210,9 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
         const created = await asCaller(db, admin, create, [T, payload]);
         expect(created.ok, created.message ?? "").toBe(true);
 
-        const template = (
-          created.rows[0]?.r as { template: { id: string; version: number } }
-        ).template;
+        const template = readRow(readColumn(created.rows[0], "r", "template"));
 
         expect(template.version).toBe(1);
 
@@ -1266,16 +1288,19 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(settings.ok, settings.message ?? "").toBe(true);
 
-        const saved = (
-          await db.query(
-            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
-            [T],
-          )
-        ).rows[0] as {
-          id: string;
-          connection_verified_at: string;
-          last_error: string | null;
-        };
+        const saved = readRequiredRow(
+          (
+            await db.query<
+              Pick<
+                Tables<"tenant_email_settings">,
+                "id" | "connection_verified_at" | "last_error"
+              >
+            >(
+              "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0],
+        );
 
         expect(saved.last_error).toBeNull();
 
@@ -1291,16 +1316,19 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(facts.ok, facts.message ?? "").toBe(true);
 
-        const row = (
-          await db.query(
-            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
-            [T],
-          )
-        ).rows[0] as {
-          id: string;
-          connection_verified_at: string;
-          last_error: string;
-        };
+        const row = readRequiredRow(
+          (
+            await db.query<
+              Pick<
+                Tables<"tenant_email_settings">,
+                "id" | "connection_verified_at" | "last_error"
+              >
+            >(
+              "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0],
+        );
 
         expect(row.last_error).toBe("inbound_recovery_pending");
 
@@ -1419,16 +1447,19 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const sends = (
-          await db.query(
+          await db.query<{ id: string; status: string }>(
             `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status)
              VALUES ($1, $2, $2, 'sent'), ($1, $3, $3, 'suppressed')
              RETURNING id, status`,
             [T, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
           )
-        ).rows as { id: string; status: string }[];
+        ).rows;
 
-        const sent = sends.find((s) => s.status === "sent")!.id;
-        const suppressed = sends.find((s) => s.status === "suppressed")!.id;
+        const sent = readRowId(sends.find((s) => s.status === "sent"));
+
+        const suppressed = readRowId(
+          sends.find((s) => s.status === "suppressed"),
+        );
 
         const suppression =
           "SELECT public.record_mail_suppression_audit($1::uuid, '{}'::jsonb) AS r";
@@ -1448,7 +1479,7 @@ describe.skipIf(!ADMIN_URL)(
         const T = await eveOrg(db, "Wave3 refused after call");
 
         const sends = (
-          await db.query(
+          await db.query<{ id: string; status: string; error_code: string }>(
             `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status, error_code)
              VALUES ($1, $2, $2, 'unknown', 'refused_after_call'),
                     ($1, $3, $3, 'unknown', 'request_changed'),
@@ -1461,7 +1492,7 @@ describe.skipIf(!ADMIN_URL)(
               `wave3-${randomUUID()}`,
             ],
           )
-        ).rows as { id: string; status: string; error_code: string }[];
+        ).rows;
 
         const [refused, changed, failed] = sends.map((row) => row.id);
 
@@ -1637,7 +1668,12 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("keeps the dispatch insert allowlist restrictive and admits the inbound retry and resume shapes (L2)", async () => {
-      const policy = await db.query(
+      const policy = await db.query<{
+        permissive: string;
+        cmd: string;
+        roles: string[];
+        with_check: string | null;
+      }>(
         `SELECT permissive, cmd, roles::text[] AS roles, with_check
            FROM pg_policies
           WHERE schemaname = 'public' AND tablename = 'workflow_dispatch_requests'
@@ -1646,12 +1682,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(policy.rows).toHaveLength(1);
 
-      const row = policy.rows[0] as {
-        permissive: string;
-        cmd: string;
-        roles: string[];
-        with_check: string;
-      };
+      const row = readRequiredRow(policy.rows[0]);
 
       expect([row.permissive, row.cmd, row.roles]).toEqual([
         "RESTRICTIVE",
@@ -1723,7 +1754,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT tenant_id FROM public.current_user_assignments()";
 
       async function rowsOf(sql: string, params: unknown[]) {
-        return (await db.query(sql, params)).rows;
+        return readRows((await db.query(sql, params)).rows);
       }
 
       it("admin/comments/comment.ts: the comment edit and thread delete refuse, and the comment and its audit trail stay as they were", () =>
@@ -1861,7 +1892,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const created = await asCaller(db, staff, upsert, [T, null, "Base"]);
           expect(created.ok, created.message ?? "").toBe(true);
-          const id = String(readRowId(created.rows[0]?.r));
+          const id = readRowId(created.rows[0]?.r);
           const list = "SELECT id FROM public.locations";
 
           const picker =
@@ -2126,9 +2157,9 @@ describe.skipIf(!ADMIN_URL)(
           const created = await asCaller(db, admin, create, [T, payload]);
           expect(created.ok, created.message ?? "").toBe(true);
 
-          const template = (
-            created.rows[0]?.r as { template: { id: string; version: number } }
-          ).template;
+          const template = readRow(
+            readColumn(created.rows[0], "r", "template"),
+          );
 
           const templates = "SELECT id FROM public.email_templates";
 

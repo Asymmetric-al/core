@@ -14,7 +14,7 @@ import {
   migration,
 } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import { readColumn, readText, readRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -113,9 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const committed = async (file: string) =>
-      Object.values(
-        (await db.query(checkSql(file))).rows[0] as Record<string, unknown>,
-      )[0];
+      Object.values(readRow((await db.query(checkSql(file))).rows[0]))[0];
 
     const snapshot = async () => ({
       functions: (
@@ -224,17 +222,15 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = randomUUID();
       const party = randomUUID();
 
-      const ids = Object.fromEntries(
-        [
-          "corrected",
-          "blankEmail",
-          "text",
-          "phoneBefore",
-          "nbspEmail",
-          "hasEmail",
-          "notAdded",
-        ].map((key) => [key, randomUUID()]),
-      ) as Record<string, string>;
+      const ids = {
+        corrected: randomUUID(),
+        blankEmail: randomUUID(),
+        text: randomUUID(),
+        phoneBefore: randomUUID(),
+        nbspEmail: randomUUID(),
+        hasEmail: randomUUID(),
+        notAdded: randomUUID(),
+      };
 
       await db.query(
         "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2678 rest2', 'acc2678-rest2-' || $1::text)",
@@ -246,13 +242,13 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const rows: [string, string | null, string | null, string][] = [
-        [ids.corrected!, null, "+256 700 000 001", "email"],
-        [ids.blankEmail!, "", null, "email"],
-        [ids.text!, null, null, "text"],
-        [ids.phoneBefore!, null, "+256 700 000 002", "phone"],
-        [ids.nbspEmail!, " ", "+256 700 000 003", "email"],
-        [ids.hasEmail!, "kept@example.test", null, "email"],
-        [ids.notAdded!, null, null, "email"],
+        [ids.corrected, null, "+256 700 000 001", "email"],
+        [ids.blankEmail, "", null, "email"],
+        [ids.text, null, null, "text"],
+        [ids.phoneBefore, null, "+256 700 000 002", "phone"],
+        [ids.nbspEmail, " ", "+256 700 000 003", "email"],
+        [ids.hasEmail, "kept@example.test", null, "email"],
+        [ids.notAdded, null, null, "email"],
       ];
 
       for (const [id, email, phone, preferred] of rows) {
@@ -277,7 +273,11 @@ describe.skipIf(!ADMIN_URL)(
               [tenant],
             )
           ).rows.map((r) => [
-            Object.keys(ids).find((key) => ids[key] === readColumn(r, "id")),
+            readText(
+              Object.entries(ids).find(
+                ([, value]) => value === readColumn(r, "id"),
+              )?.[0],
+            ),
             readColumn(r, "preferred_contact"),
           ]),
         );
@@ -302,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
             notAdded: "email",
           });
           await expect(audited()).resolves.toEqual(
-            [ids.corrected!, ids.blankEmail!, ids.nbspEmail!].sort(),
+            [ids.corrected, ids.blankEmail, ids.nbspEmail].sort(),
           );
           await db.query(
             "update public.donors set preferred_contact = 'text' where id = $1",

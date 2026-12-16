@@ -10,6 +10,8 @@ import {
   readColumn,
   readInteger,
   readRowId,
+  readRow,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -38,18 +40,20 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(first.code).toBeNull();
 
-        const row = (
-          await db.query(
-            `select command_payload, to_jsonb(l)::text whole,
+        const row = readRow(
+          (
+            await db.query(
+              `select command_payload, to_jsonb(l)::text whole,
                     command_payload = jsonb_build_object('sha256', encode(sha256(convert_to(
                       jsonb_build_object('name', 'Partner Pat', 'phone', '+1 555 0100', 'type', 'Individual', 'frequency', 'Monthly', 'location', 'Kampala')::text,
                       'UTF8')), 'hex')) digest_of_canonical
                from public.crm_command_logs l where l.id = $1`,
-            [first.r!.commandLogId],
-          )
-        ).rows[0];
+              [readColumn(first.r, "commandLogId")],
+            )
+          ).rows[0],
+        );
 
-        expect(Object.keys(row.command_payload)).toEqual(["sha256"]);
+        expect(Object.keys(readRow(row.command_payload))).toEqual(["sha256"]);
         expect(row.digest_of_canonical).toBe(true);
 
         for (const typed of ["Partner Pat", "555 0100", "Kampala"]) {
@@ -65,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(retry.r).toEqual({ ...first.r, duplicate: true });
+        expect(retry.r).toEqual({ ...readRow(first.r), duplicate: true });
 
         const other = await attempt(
           id,
@@ -97,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.code).toBeNull();
         await db.query(
           `update public.crm_command_logs set command_payload = jsonb_build_object('name', 'Partner Pat', 'phone', '+1 555 0100', 'type', 'Individual', 'frequency', 'Monthly', 'location', 'Kampala') where id = $1`,
-          [first.r!.commandLogId],
+          [readColumn(first.r, "commandLogId")],
         );
         await db.query(
           `insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, idempotency_key, status, command_payload) values
@@ -153,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
           partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
-        expect(retry.r).toEqual({ ...first.r, duplicate: true });
+        expect(retry.r).toEqual({ ...readRow(first.r), duplicate: true });
       }));
 
     it("WP5 rest 2 item zero (f): a partner added with a phone and no e-mail prefers the phone, one with neither prefers no channel (red: both prefer e-mail)", () =>
@@ -174,18 +178,23 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "select id, email, phone, preferred_contact from public.donors where id = any($1::uuid[]) order by phone nulls last",
-              [[withPhone.r!.donorId, without.r!.donorId]],
+              [
+                [
+                  readColumn(withPhone.r, "donorId"),
+                  readColumn(without.r, "donorId"),
+                ],
+              ],
             )
           ).rows,
         ).toEqual([
           {
-            id: withPhone.r!.donorId,
+            id: readColumn(withPhone.r, "donorId"),
             email: null,
             phone: "+1 555 0100",
             preferred_contact: "phone",
           },
           {
-            id: without.r!.donorId,
+            id: readColumn(without.r, "donorId"),
             email: null,
             phone: null,
             preferred_contact: null,
@@ -207,16 +216,21 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const phone of ["+1 555 0100", null, "+1 555 0102"]) {
           added.push(
-            (
-              await attempt(
-                id,
-                caller(id, "UM", "mM", "TA"),
-                partner(id.TA, randomUUID(), {
-                  name: `Added ${phone ?? "none"}`,
-                  phone,
-                }),
-              )
-            ).r!.donorId as string,
+            readText(
+              readColumn(
+                (
+                  await attempt(
+                    id,
+                    caller(id, "UM", "mM", "TA"),
+                    partner(id.TA, randomUUID(), {
+                      name: `Added ${phone ?? "none"}`,
+                      phone,
+                    }),
+                  )
+                ).r,
+                "donorId",
+              ),
+            ),
           );
         }
 
@@ -254,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           (
-            await db.query(
+            await db.query<{ id: string; preferred_contact: string | null }>(
               "select id, preferred_contact from public.donors where id = any($1::uuid[])",
               [[...added, other]],
             )
@@ -265,12 +279,16 @@ describe.skipIf(!ADMIN_URL)(
             { id: added[1], preferred_contact: null },
             { id: added[2], preferred_contact: "email" },
             { id: other, preferred_contact: "email" },
-          ].sort((a, b) => a.id!.localeCompare(b.id!)),
+          ].sort((a, b) => readText(a.id).localeCompare(readText(b.id))),
         );
 
-        const said = notices
-          .map((m) => /preferred contact was corrected: (\d+)/.exec(m)?.[1])
-          .filter(Boolean);
+        const said = notices.flatMap((notice) => {
+          const count = /preferred contact was corrected: (\d+)/.exec(
+            notice,
+          )?.[1];
+
+          return count === undefined ? [] : [count];
+        });
 
         expect(said).toHaveLength(1);
         expect(Number(said[0])).toBeGreaterThanOrEqual(2);

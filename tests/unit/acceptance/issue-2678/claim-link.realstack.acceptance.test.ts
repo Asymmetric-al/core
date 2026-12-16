@@ -4,7 +4,13 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, keepAs } from "./harness";
-import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRowId,
+  readText,
+  readRequiredRow,
+  readRow,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -26,7 +32,7 @@ type Issued = {
   selector: string;
   sealed: Buffer;
   verifierDigest: Buffer;
-  answer: Record<string, unknown> | null;
+  answer: ReturnType<typeof readRow> | null;
   code: string | null;
 };
 
@@ -92,20 +98,20 @@ describe.skipIf(!ADMIN_URL)(
 
     const inOrg = (sub: string, tenant: string) => ({
       sub,
-      headers: { "x-asym-tenant": id[tenant] },
+      headers: { "x-asym-tenant": readText(id[tenant]) },
     });
 
     const start = (sub: string, tenant = "TA") =>
       act(
         "authenticated",
-        inOrg(sub, tenant) as never,
+        inOrg(sub, tenant),
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
 
     const redeem = (sub: string, token: string, tenant = "TA") =>
       act(
         "authenticated",
-        inOrg(sub, tenant) as never,
+        inOrg(sub, tenant),
         `select public.redeem_account_claim('${id[tenant]}', '${token}') as r`,
       );
 
@@ -121,25 +127,33 @@ describe.skipIf(!ADMIN_URL)(
 
       const out = await act(
         role,
-        {} as never,
+        {},
         `select public.issue_account_claim_link('${id[site]}', '${id[user]}', '${selector}', ${hex(
           verifierDigest,
         )}, ${hex(sealed)}, ${hex(sha256(token))}) as r`,
       );
+
+      const answer = out.rows[0]?.r;
 
       return {
         token,
         selector,
         sealed,
         verifierDigest,
-        answer: (out.rows[0]?.r as Record<string, unknown>) ?? null,
+        answer:
+          answer === null || answer === undefined ? null : readRow(answer),
         code: out.code,
       };
     }
 
     const claims = async (user: string, tenant = "TA") =>
       (
-        await db.query(
+        await db.query<{
+          id: string;
+          status: string;
+          token_sha256: Buffer | null;
+          token_expires_at: Date | null;
+        }>(
           "select id, status, token_sha256, token_expires_at from public.account_claim_requests where tenant_id = $1 and requested_by = $2 order by created_at, id",
           [id[tenant], id[user]],
         )
@@ -147,7 +161,12 @@ describe.skipIf(!ADMIN_URL)(
 
     const linksOf = async (user: string) =>
       (
-        await db.query(
+        await db.query<{
+          selector: string;
+          status: string;
+          sealed_credential: Buffer | null;
+          expires_at: Date;
+        }>(
           `select tenant_id, kind, surface, host, name_generation::int as generation, recipient_user_id,
                   recipient_email_normalized as email, recipient_epoch = private.login_link_epoch(recipient_user_id) as epoch_now,
                   selector, status, seal_version, sealed_credential, expires_at, created_at,
@@ -207,9 +226,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         const [claim] = await claims("U");
         expect(claim).toMatchObject({ status: "pending" });
-        expect(Buffer.from(claim.token_sha256 as Buffer)).toEqual(
-          sha256(issued.token),
-        );
+
+        if (!claim?.token_sha256 || !claim.token_expires_at) {
+          throw new TypeError(
+            "Expected an issued claim with a digest and expiry",
+          );
+        }
+
+        expect(Buffer.from(claim.token_sha256)).toEqual(sha256(issued.token));
         const links = await linksOf("U");
         expect(links).toHaveLength(1);
         expect(links[0]).toMatchObject({
@@ -225,15 +249,19 @@ describe.skipIf(!ADMIN_URL)(
           seal_version: 1,
           seconds: 3600,
         });
-        expect(Buffer.from(links[0].sealed_credential as Buffer)).toEqual(
-          issued.sealed,
+        const link = readRequiredRow(links[0]);
+
+        if (!link.sealed_credential) {
+          throw new TypeError("Expected a sealed credential");
+        }
+
+        expect(Buffer.from(link.sealed_credential)).toEqual(issued.sealed);
+        expect(link.expires_at.getTime()).toBe(
+          claim.token_expires_at.getTime(),
         );
-        expect((links[0].expires_at as Date).getTime()).toBe(
-          (claim.token_expires_at as Date).getTime(),
-        );
-        expect(new Date(issued.answer!.expires_at as string).getTime()).toBe(
-          (claim.token_expires_at as Date).getTime(),
-        );
+        expect(
+          new Date(readText(readColumn(issued.answer, "expires_at"))).getTime(),
+        ).toBe(claim.token_expires_at.getTime());
         expect((await redeem("U", issued.token)).rows).toEqual(LINKED);
       }));
 
@@ -303,7 +331,8 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
         expect(
-          (await claims("U")).find((c) => c.id === pending[0].id)?.token_sha256,
+          (await claims("U")).find((c) => c.id === readRowId(pending[0]))
+            ?.token_sha256,
         ).toEqual(sha256(second.token));
       }));
 
@@ -355,7 +384,7 @@ describe.skipIf(!ADMIN_URL)(
         const end = () =>
           act(
             "service_role",
-            {} as never,
+            {},
             `select public.end_unsent_protected_link('${first.selector}', ${hex(first.verifierDigest)}) as r`,
           );
 
@@ -387,7 +416,10 @@ describe.skipIf(!ADMIN_URL)(
           [second.selector]: "issued",
         });
         expect(
-          links.find((l) => l.selector === first.selector).sealed_credential,
+          readColumn(
+            links.find((l) => l.selector === first.selector),
+            "sealed_credential",
+          ),
         ).toBeNull();
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
         expect((await redeem("U", second.token)).rows).toEqual(LINKED);

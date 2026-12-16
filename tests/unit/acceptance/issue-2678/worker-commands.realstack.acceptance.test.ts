@@ -4,13 +4,20 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  readPgFailure,
+} from "./harness";
 import {
   readColumn,
   readInteger,
   readRowId,
   readRows,
   readText,
+  readRow,
+  readBoolean,
 } from "../../../fixtures/pg-results";
 import { readWorkerCounts } from "./fixture-counts";
 
@@ -42,7 +49,7 @@ async function blockedOrSettled(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (readColumn(r.rows[0], "blocked")) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       return true;
     }
 
@@ -141,12 +148,19 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, party, level, source],
         )
         .then(
-          (r) => ({ ok: true as const, r: r.rows[0].r }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code,
-            message: error.message,
+          (r) => ({
+            ok: true as const,
+            r: readRow(readColumn(r.rows[0], "r")),
           }),
+          (error: unknown) => {
+            const failure = readPgFailure(error);
+
+            return {
+              ok: false as const,
+              code: failure.code,
+              message: failure.message,
+            };
+          },
         );
 
     const lift = (c: Client, party: string) =>
@@ -235,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => null,
-            (error: { code?: string; where?: string }) => error,
+            (error: unknown) => readPgFailure(error),
           );
 
         expect(failure?.code).toBe("P0002");
@@ -359,13 +373,17 @@ describe.skipIf(!ADMIN_URL)(
         .then(
           (r) => ({
             ok: true as const,
-            r: r.rows[0].r as Record<string, unknown>,
+            r: readRow(readColumn(r.rows[0], "r")),
           }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code,
-            message: error.message,
-          }),
+          (error: unknown) => {
+            const failure = readPgFailure(error);
+
+            return {
+              ok: false as const,
+              code: failure.code,
+              message: failure.message,
+            };
+          },
         );
 
     const counts = async () =>
@@ -395,9 +413,9 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(made.ok, JSON.stringify(made)).toBe(true);
-      const answer = (made as { r: Record<string, unknown> }).r;
+      const answer = readRow(readColumn(made, "r"));
       expect(JSON.stringify(answer)).not.toContain("Legal Heron");
-      const party = answer.party_id as string;
+      const party = readText(answer.party_id);
       expect(
         (
           await admin.query(

@@ -1,3 +1,5 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -36,7 +38,7 @@ test.skipIf(!ADMIN_URL)(
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
       const anonymousDonor = randomUUID();
       const namedDonor = randomUUID();
@@ -110,13 +112,13 @@ test.skipIf(!ADMIN_URL)(
         exported,
       );
 
-      const {
-        rows: [row],
-      } = await db.query(
+      const inserted = await db.query<{ id: string }>(
         `insert into public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
          values ($1, $2, 'crm_export_created', 'crm_report', 'donors', $3) returning id`,
         [ids.TA, ids.UFC, details],
       );
+
+      const row = readRequiredRow(inserted.rows[0]);
 
       const read = await asRole(db, ids)(
         "authenticated",
@@ -128,10 +130,11 @@ test.skipIf(!ADMIN_URL)(
       );
 
       expect(read.rows).toHaveLength(1);
-      const text = JSON.stringify(read.rows[0].details);
+      const stored = readRequiredRow(read.rows[0]);
+      const text = JSON.stringify(stored.details);
       expect(text).toContain(namedDonor);
       expect(text).not.toContain(anonymousDonor);
-      expect(read.rows[0].details).toMatchObject({
+      expect(stored.details).toMatchObject({
         groupIds: [`donors:${namedDonor}`],
         anonymousGroups: 1,
         rowCount: 2,

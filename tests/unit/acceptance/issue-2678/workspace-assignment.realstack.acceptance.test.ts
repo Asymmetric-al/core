@@ -1,6 +1,8 @@
+import type { Outcome } from "./harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -8,30 +10,17 @@ import {
   IN_MIGRATE_JOB,
   backendPid,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
-import { readColumn, readInteger } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-const KEYS = [
-  "TA",
-  "TB",
-  ...["X", "Y", "U1", "U2", "U4", "U5", "U5b", "Z", "U6", "S", "R"],
-  ...["mXA", "mXB", "mYA", "mU1", "mU2", "mU4", "mU5", "mU5b", "mZ", "mU6"],
-  ...["mS", "mR"],
-  ...["pXA", "pXB", "pY", "pU2", "pU4", "pU5", "pZ", "pU6", "pU6b", "pS"],
-  "pR",
-  ...["wXA", "wXB", "wU2", "wU5", "wZ", "wU6", "wU6b", "wS", "wR"],
-  ...["pdXA", "pdXB", "pdY", "dXA", "dXB", "dY"],
-  ...["tXA", "tXB", "tY", "tNull", "tCross"],
-  ...["frXA", "frXB", "frY", "aXA", "aXB", "aY"],
-  ...["postXA", "postXPred", "postXOther", "postY"],
-  ...["dXA2", "dXAanon", "dXArestr", "pdXA2", "pdXAanon", "pdXAr"],
-] as const;
-
-type Key = (typeof KEYS)[number];
 
 const LOGINS = [
   "X",
@@ -60,10 +49,82 @@ const GRANTS = `
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: the workspace by assignment, on the migrated database (the resolver's five conditions; the entries' refusal, scope, key check and grants)",
   () => {
-    const id = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<
-      Key,
-      string
-    >;
+    const id = {
+      TA: randomUUID(),
+      TB: randomUUID(),
+      X: randomUUID(),
+      Y: randomUUID(),
+      U1: randomUUID(),
+      U2: randomUUID(),
+      U4: randomUUID(),
+      U5: randomUUID(),
+      U5b: randomUUID(),
+      Z: randomUUID(),
+      U6: randomUUID(),
+      S: randomUUID(),
+      R: randomUUID(),
+      mXA: randomUUID(),
+      mXB: randomUUID(),
+      mYA: randomUUID(),
+      mU1: randomUUID(),
+      mU2: randomUUID(),
+      mU4: randomUUID(),
+      mU5: randomUUID(),
+      mU5b: randomUUID(),
+      mZ: randomUUID(),
+      mU6: randomUUID(),
+      mS: randomUUID(),
+      mR: randomUUID(),
+      pXA: randomUUID(),
+      pXB: randomUUID(),
+      pY: randomUUID(),
+      pU2: randomUUID(),
+      pU4: randomUUID(),
+      pU5: randomUUID(),
+      pZ: randomUUID(),
+      pU6: randomUUID(),
+      pU6b: randomUUID(),
+      pS: randomUUID(),
+      pR: randomUUID(),
+      wXA: randomUUID(),
+      wXB: randomUUID(),
+      wU2: randomUUID(),
+      wU5: randomUUID(),
+      wZ: randomUUID(),
+      wU6: randomUUID(),
+      wU6b: randomUUID(),
+      wS: randomUUID(),
+      wR: randomUUID(),
+      pdXA: randomUUID(),
+      pdXB: randomUUID(),
+      pdY: randomUUID(),
+      dXA: randomUUID(),
+      dXB: randomUUID(),
+      dY: randomUUID(),
+      tXA: randomUUID(),
+      tXB: randomUUID(),
+      tY: randomUUID(),
+      tNull: randomUUID(),
+      tCross: randomUUID(),
+      frXA: randomUUID(),
+      frXB: randomUUID(),
+      frY: randomUUID(),
+      aXA: randomUUID(),
+      aXB: randomUUID(),
+      aY: randomUUID(),
+      postXA: randomUUID(),
+      postXPred: randomUUID(),
+      postXOther: randomUUID(),
+      postY: randomUUID(),
+      dXA2: randomUUID(),
+      dXAanon: randomUUID(),
+      dXArestr: randomUUID(),
+      pdXA2: randomUUID(),
+      pdXAanon: randomUUID(),
+      pdXAr: randomUUID(),
+    };
+
+    type Key = keyof typeof id;
 
     const wY = () => id.X;
     const admin = new Client({ connectionString: ADMIN_URL });
@@ -72,7 +133,9 @@ describe.skipIf(!ADMIN_URL)(
 
     type Failure = { code: string; hint: string | null; message: string };
 
-    async function asService<T = Record<string, unknown>>(
+    async function asService<
+      T extends pg.QueryResultRow = Outcome["rows"][number],
+    >(
       sql: string,
       params: unknown[] = [],
       then?: (client: Client) => Promise<void>,
@@ -84,16 +147,16 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("set local role service_role");
 
         try {
-          const result = await admin.query(sql, params);
+          const result = await admin.query<T>(sql, params);
           await admin.query("reset role");
 
           if (then) {
             await then(admin);
           }
 
-          return { rows: result.rows as T[] };
+          return { rows: result.rows };
         } catch (error) {
-          const e = error as { code?: string; hint?: string; message?: string };
+          const e = readPgFailure(error);
 
           return {
             code: e.code ?? "?",
@@ -226,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const keyOf = Object.fromEntries(
-        keys.rows.map((row) => [readColumn(row, "id"), readColumn(row, "key")]),
+        keys.rows.map((row) => [readRowId(row), readColumn(row, "key")]),
       );
 
       expect(keyOf).toEqual({
@@ -818,7 +881,12 @@ describe.skipIf(!ADMIN_URL)(
     it.each(Object.keys(RACES))(
       "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the non-record races take ministry_assignment_key explicitly in the unlink session to prove workspace_place_for_write still serializes on that lock while record_write still serializes on the worker row alone)",
       async (label) => {
-        const race = RACES[label]!;
+        const race = RACES[label];
+
+        if (!race) {
+          throw new Error(`Unknown race ${label}`);
+        }
+
         const pid1 = await backendPid(s1);
         const pid2 = await backendPid(s2);
 
@@ -842,10 +910,14 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
             () => ({ code: "answered", hint: null }),
-            (error: { code?: string; hint?: string }) => ({
-              code: error.code ?? "?",
-              hint: error.hint ?? null,
-            }),
+            (error: unknown) => {
+              const failure = readPgFailure(error);
+
+              return {
+                code: failure.code ?? "?",
+                hint: failure.hint ?? null,
+              };
+            },
           );
           await waitsOrSettles(admin, outcome, pid1, pid2);
           await s2.query("commit");

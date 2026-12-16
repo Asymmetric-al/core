@@ -4,9 +4,17 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { fixtureSessionId } from "../shared/provider-session";
-import { readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
 
@@ -24,7 +32,7 @@ const ROLLBACK_PATH =
 type RawOutcome = {
   code: string | null;
   message: string | null;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 async function runAs(
@@ -41,6 +49,8 @@ async function runAs(
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
 
+  let rows: unknown[];
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -49,11 +59,11 @@ async function runAs(
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
 
-    const claims: Record<string, unknown> = {
+    const claims = {
       session_id: sessionId,
       role: role === "tenant_guard" ? "authenticated" : role,
-      ...(sub ? { sub } : {}),
-      ...(opts?.aal ? { aal: opts.aal } : {}),
+      sub: sub || undefined,
+      aal: opts?.aal || undefined,
     };
 
     await client.query("select set_config('request.jwt.claims', $1, true)", [
@@ -64,7 +74,7 @@ async function runAs(
     ]);
 
     const headers = {
-      ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
+      ...(opts?.tenant && { "x-asym-tenant": opts.tenant }),
       ...opts?.headers,
     };
 
@@ -73,27 +83,27 @@ async function runAs(
       JSON.stringify(headers),
     ]);
     await client.query(`set local role ${role}`);
-    const res = await client.query(sql, opts?.params ?? []);
+    rows = (await client.query(sql, opts?.params ?? [])).rows;
     await client.query("reset role");
     await client.query("select set_config('app.current_tenant_id', '', true)");
     await client.query("release savepoint sp_run_as");
-
-    return {
-      code: null,
-      message: null,
-      rows: res.rows as Record<string, unknown>[],
-    };
   } catch (error) {
-    const err = error as { code?: string; message?: string };
+    const err = isRecord(error) ? error : undefined;
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
 
     return {
-      code: err.code ?? "UNKNOWN",
-      message: err.message ?? String(error),
+      code: readText(err?.code ?? "UNKNOWN"),
+      message: readText(err?.message ?? String(error)),
       rows: [],
     };
   }
+
+  return {
+    code: null,
+    message: null,
+    rows: readRows(rows),
+  };
 }
 
 function transactionBody(filePath: string): string {
@@ -223,10 +233,13 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(res.code, res.message ?? "").toBeNull();
 
-      return res.rows[0]!.r as {
-        invitation_id: string;
-        selector: string;
-        verifier: string;
+      const invitation = readRow(readColumn(res.rows[0], "r"));
+
+      return {
+        ...invitation,
+        invitation_id: readText(invitation.invitation_id),
+        selector: readText(invitation.selector),
+        verifier: readText(invitation.verifier),
       };
     }
 
@@ -298,11 +311,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(queuedRes.code, queuedRes.message ?? "").toBeNull();
 
-        const queued = queuedRes.rows[0]!.r as {
-          outcome: string;
-          invitation_id: string;
-          dispatch_id: string;
-        };
+        const queued = readRow(readColumn(queuedRes.rows[0], "r"));
 
         expect(queued.outcome).toBe("queued");
 
@@ -359,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
           action: string;
           resource_type: string;
           resource_id: string;
-          details: Record<string, unknown>;
+          details: unknown;
         }>(
           `select user_id, action, resource_type, resource_id, details
              from public.audit_logs
@@ -383,8 +392,12 @@ describe.skipIf(!ADMIN_URL)(
             invitation_id: audit.resource_id,
             purpose: "member_invite",
           });
-          expect(audit.details.email).toEqual(expect.any(String));
-          expect(audit.details.revoked_at).toEqual(expect.any(String));
+          expect(readColumn(audit.details, "email")).toEqual(
+            expect.any(String),
+          );
+          expect(readColumn(audit.details, "revoked_at")).toEqual(
+            expect.any(String),
+          );
           expect(audit.details).not.toHaveProperty("selector");
           expect(audit.details).not.toHaveProperty("verifier");
           expect(audit.details).not.toHaveProperty("verifier_digest");
@@ -487,20 +500,22 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(legacyList.code, legacyList.message ?? "").toBeNull();
         expect(legacyList.rows).toHaveLength(3);
-        expect(Object.keys(legacyList.rows[0]!).sort()).toEqual([
-          "created_at",
-          "delivery_mode",
-          "email",
-          "expires_at",
-          "id",
-          "is_tenant_admin",
-          "mail_delivery",
-          "purpose",
-          "role",
-          "staff_role",
-          "status",
-          "tenant_id",
-        ]);
+        expect(Object.keys(readRequiredRow(legacyList.rows[0])).sort()).toEqual(
+          [
+            "created_at",
+            "delivery_mode",
+            "email",
+            "expires_at",
+            "id",
+            "is_tenant_admin",
+            "mail_delivery",
+            "purpose",
+            "role",
+            "staff_role",
+            "status",
+            "tenant_id",
+          ],
+        );
       }));
 
     it("revokes open invitations when change_membership_role drops is_tenant_admin, keeps them when a sub-role change retains admin or another live admin row exists, and enforces on direct UPDATE/DELETE", () =>
@@ -532,9 +547,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(moveKeepAdmin.code, moveKeepAdmin.message ?? "").toBeNull();
 
-        const newAdminRowId = (
-          moveKeepAdmin.rows[0]!.r as { membership_id: string }
-        ).membership_id;
+        const newAdminRowId = readText(
+          readColumn(moveKeepAdmin.rows[0], "r", "membership_id"),
+        );
 
         const stillIssued = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
@@ -614,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(readRequiredRow(afterDemote.rows[0]).revoked_at).not.toBeNull();
 
         const demoteAudit = await db.query<{
-          details: Record<string, unknown>;
+          details: unknown;
         }>(
           "select details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, inviteRetainedSubrole.invitation_id],
@@ -706,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const audits = await db.query<{
           user_id: string | null;
-          details: Record<string, unknown>;
+          details: unknown;
         }>(
           "select user_id, details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, inviteOnDelete.invitation_id],
@@ -765,7 +780,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const setNullAudits = await db.query<{
-          details: Record<string, unknown>;
+          details: unknown;
         }>(
           "select details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, setNullOrderInvite.invitation_id],
@@ -862,8 +877,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(op1Res.code, op1Res.message ?? "").toBeNull();
 
-        const op1Id = (op1Res.rows[0]!.r as { invitation_id: string })
-          .invitation_id;
+        const op1Id = readText(
+          readColumn(op1Res.rows[0], "r", "invitation_id"),
+        );
 
         const op2Res = await runAs(
           db,
@@ -878,8 +894,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(op2Res.code, op2Res.message ?? "").toBeNull();
 
-        const op2Id = (op2Res.rows[0]!.r as { invitation_id: string })
-          .invitation_id;
+        const op2Id = readText(
+          readColumn(op2Res.rows[0], "r", "invitation_id"),
+        );
 
         const mNoAdminLoss = randomUUID();
         await db.query(
@@ -1044,8 +1061,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(liveOpInvite.code, liveOpInvite.message ?? "").toBeNull();
 
-        const liveOpId = (liveOpInvite.rows[0]!.r as { invitation_id: string })
-          .invitation_id;
+        const liveOpId = readText(
+          readColumn(liveOpInvite.rows[0], "r", "invitation_id"),
+        );
 
         await db.query(
           "update authz.memberships set is_active = false where id = $1",

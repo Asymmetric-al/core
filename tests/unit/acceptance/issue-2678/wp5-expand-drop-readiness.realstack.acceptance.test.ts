@@ -12,6 +12,7 @@ import {
   keepAs,
   migration,
   preflight,
+  readPgFailure,
 } from "./harness";
 import {
   callArities,
@@ -31,6 +32,7 @@ import {
   readRequiredRow,
   readRowId,
   readText,
+  readBoolean,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -237,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return result.rowCount === 1 ? null : `${result.rowCount ?? 0} rows`;
       } catch (error) {
-        return (error as { code?: string }).code ?? "unknown";
+        return readPgFailure(error).code ?? "unknown";
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_undone");
         await db.query("RELEASE SAVEPOINT wp5_expand_undone");
@@ -254,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
         return { code: null as string | null, message: "" };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_preflight");
-        const { code, message } = error as { code?: string; message: string };
+        const { code, message } = readPgFailure(error);
 
         return { code: code ?? null, message };
       }
@@ -277,7 +279,9 @@ describe.skipIf(!ADMIN_URL)(
                           WHERE al.tenant_id = m.tenant_id AND al.party_id = m.party_id) > 1) AS shared`,
       );
 
-      return [rows[0]!.donors, rows[0]!.workers, rows[0]!.shared];
+      const row = readRequiredRow(rows[0]);
+
+      return [row.donors, row.workers, row.shared];
     }
 
     it("the migration's preflight sits inside its one transaction before the first function it replaces, so a refusal applies nothing (review N2)", () => {
@@ -1279,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.donor_is_restricted_party(d) AS r FROM public.donors AS d WHERE d.id = $1",
               [id.dA],
             )
-            .then((r) => r.rows[0].r as boolean);
+            .then((r) => readBoolean(readColumn(r.rows[0], "r")));
 
         await expect(restricted()).resolves.toBe(false);
         await db.query(

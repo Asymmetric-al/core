@@ -2,7 +2,7 @@ import { Client } from "pg";
 import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readBoolean, readColumn } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -43,7 +43,12 @@ test.skipIf(!ADMIN_URL)(
 
     try {
       for (const [table, columns] of Object.entries(readColumns)) {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{
+          attname: string;
+          readable: boolean;
+          public_read: boolean;
+          writable: boolean;
+        }>(
           `select a.attname, has_column_privilege('authenticated',a.attrelid,a.attnum,'select') as readable,
          has_column_privilege('anon',a.attrelid,a.attnum,'select') as public_read,
          has_column_privilege('authenticated',a.attrelid,a.attnum,'insert,update') as writable
@@ -54,7 +59,7 @@ test.skipIf(!ADMIN_URL)(
 
         expect(
           rows
-            .filter((row) => readColumn(row, "readable"))
+            .filter((row) => readBoolean(readColumn(row, "readable")))
             .map((row) => row.attname),
           table,
         ).toEqual(columns.split(" "));

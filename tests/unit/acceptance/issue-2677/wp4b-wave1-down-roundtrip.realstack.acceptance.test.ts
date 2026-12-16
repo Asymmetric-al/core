@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -63,16 +64,12 @@ function extractUpBodySql(filePath: string) {
   const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
-  let commitIndex = -1;
 
-  for (let i = lines.length - 1; i > beginIndex; i -= 1) {
-    if (/^\s*COMMIT\s*;\s*$/i.test(lines[i]!)) {
-      commitIndex = i;
-      break;
-    }
-  }
+  const commitIndex = lines.findLastIndex(
+    (line, index) => index > beginIndex && /^\s*COMMIT\s*;\s*$/i.test(line),
+  );
 
-  if (beginIndex === -1 || commitIndex < 0) {
+  if (beginIndex === -1 || commitIndex === -1) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
 
@@ -152,7 +149,7 @@ const CREATE_BRACKET_ORDER: [string, RegExp][] = [
 function createBracketProblems(downSql: string) {
   const code = withoutDollarBodies(downSql);
   const problems: string[] = [];
-  const positions: number[] = [];
+  const positions: { label: string; index: number }[] = [];
 
   for (const [label, pattern] of CREATE_BRACKET_ORDER) {
     const found = [...code.matchAll(pattern)].map((match) => match.index);
@@ -161,19 +158,21 @@ function createBracketProblems(downSql: string) {
       problems.push(`${label} occurs ${found.length} times, not once`);
     }
 
-    positions.push(found[0] ?? -1);
+    positions.push({ label, index: found[0] ?? -1 });
   }
 
   if (problems.length > 0) {
     return problems;
   }
 
-  for (let i = 1; i < positions.length; i += 1) {
-    if (positions[i]! < positions[i - 1]!) {
-      problems.push(
-        `${CREATE_BRACKET_ORDER[i]![0]} comes before ${CREATE_BRACKET_ORDER[i - 1]![0]}`,
-      );
+  let previous;
+
+  for (const position of positions) {
+    if (previous !== undefined && position.index < previous.index) {
+      problems.push(`${position.label} comes before ${previous.label}`);
     }
+
+    previous = position;
   }
 
   return problems;
@@ -421,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("rollback to savepoint act");
 
-          return (error as { code?: string }).code ?? "?";
+          return isRecord(error) ? (error.code ?? "?") : "?";
         }
       };
 
@@ -439,7 +438,10 @@ describe.skipIf(!ADMIN_URL)(
 
       const notes = async (column: string, value: string) =>
         (
-          await db.query(
+          await db.query<{
+            tenant_id: string;
+            author_profile_id: string | null;
+          }>(
             `select tenant_id, author_profile_id from public.crm_notes where ${column} = $1`,
             [value],
           )

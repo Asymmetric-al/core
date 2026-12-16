@@ -5,8 +5,22 @@ import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
-import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  readPgFailure,
+} from "./harness";
+import {
+  readColumn,
+  readRowId,
+  readRows,
+  readRequiredRow,
+  readRow,
+  readText,
+  readInteger,
+  readBoolean,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -38,7 +52,7 @@ async function blockedOrSettled(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (readColumn(r.rows[0], "blocked")) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       return true;
     }
 
@@ -53,17 +67,21 @@ async function blockedOrSettled(
 }
 
 type Outcome =
-  | { ok: true; r: Record<string, unknown> }
+  | { ok: true; r: ReturnType<typeof readRow> }
   | { ok: false; code?: string; message?: string };
 
 const outcome = (call: Promise<QueryResult>): Promise<Outcome> =>
   call.then(
-    (r) => ({ ok: true as const, r: r.rows[0].r as Record<string, unknown> }),
-    (error: { code?: string; message?: string }) => ({
-      ok: false as const,
-      code: error.code,
-      message: error.message,
-    }),
+    (r) => ({ ok: true as const, r: readRow(readColumn(r.rows[0], "r")) }),
+    (error: unknown) => {
+      const failure = readPgFailure(error);
+
+      return {
+        ok: false as const,
+        code: failure.code,
+        message: failure.message,
+      };
+    },
   );
 
 describe.skipIf(!ADMIN_URL)(
@@ -226,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-    const accept = (c: Client, link: Record<string, unknown>) =>
+    const accept = (c: Client, link: ReturnType<typeof readRow>) =>
       outcome(
         c.query("select public.accept_membership_invitation($1, $2) as r", [
           link.selector,
@@ -243,11 +261,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
 
-      return (answer as { r: Record<string, unknown> }).r;
+      return readRow(readColumn(answer, "r"));
     }
 
     const q = async (sql: string, args: unknown[] = [tenant]) =>
-      (await admin.query(sql, args)).rows;
+      readRows((await admin.query(sql, args)).rows);
 
     async function written(user: string) {
       return {
@@ -269,15 +287,17 @@ describe.skipIf(!ADMIN_URL)(
     const nothing = { memberships: [], links: [], workers: [] };
 
     async function counts() {
-      return (
-        await q(
-          `select (select count(*)::int from public.parties where tenant_id = $1) parties,
+      return readRequiredRow(
+        (
+          await q(
+            `select (select count(*)::int from public.parties where tenant_id = $1) parties,
                   (select count(*)::int from public.missionaries where tenant_id = $1) workers,
                   (select count(*)::int from public.membership_invitations where tenant_id = $1) invitations,
                   (select count(*)::int from public.account_links where tenant_id = $1) links,
                   (select count(*)::int from public.audit_logs where tenant_id = $1) audits`,
-        )
-      )[0];
+          )
+        )[0],
+      );
     }
 
     const statusOf = async (invitation: unknown) =>
@@ -355,7 +375,7 @@ describe.skipIf(!ADMIN_URL)(
       const before = await counts();
       const answer = await committed(by, (c) => inviteNew(c, mail));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      const r = (answer as { r: Record<string, unknown> }).r;
+      const r = readRow(readColumn(answer, "r"));
       expect(JSON.stringify(r)).not.toContain(LEGAL);
       expect(r).toMatchObject({
         role: "missionary",
@@ -391,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
             [tenant, by],
           )
         )
-          .map((row) => row.action)
+          .map((row) => readText(row.action))
           .sort(),
       ).toEqual(
         [
@@ -402,10 +422,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       await expect(counts()).resolves.toEqual({
         ...before,
-        parties: before.parties + 1,
-        workers: before.workers + 1,
-        invitations: before.invitations + 1,
-        audits: before.audits + 3,
+        parties: readInteger(before.parties) + 1,
+        workers: readInteger(before.workers) + 1,
+        invitations: readInteger(before.invitations) + 1,
+        audits: readInteger(before.audits) + 3,
       });
     });
 
@@ -461,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const answer = await committed(user, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect((answer as { r: Record<string, unknown> }).r).toMatchObject({
+      expect(readRow(readColumn(answer, "r"))).toMatchObject({
         role: "missionary",
         user_id: user,
         party_id: w.party,
@@ -682,7 +702,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(locks.rows).toHaveLength(1);
         await accepting.query("commit");
-        const made = (await gift).rows[0] as { donor_id: string };
+        const made = readRow((await gift).rows[0]);
         await giver.query("commit");
         await expect(
           q("select party_id from public.donors where id = $1", [
@@ -714,11 +734,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(issuedPlain.ok, JSON.stringify(issuedPlain)).toBe(true);
 
       const answer = await committed(user, (c) =>
-        accept(c, (issuedPlain as { r: Record<string, unknown> }).r),
+        accept(c, readRow(readColumn(issuedPlain, "r"))),
       );
 
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(Object.keys((answer as { r: object }).r).sort()).toEqual(
+      expect(Object.keys(readRow(readColumn(answer, "r"))).sort()).toEqual(
         [
           "accepted_at",
           "invitation_id",
@@ -808,7 +828,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "answered",
-            (error: { where?: string }) => error.where ?? "",
+            (error: unknown) => readPgFailure(error).where ?? "",
           );
         await c.query("rollback to savepoint w5");
         answer = await inviteExisting(c, mail, w.party);

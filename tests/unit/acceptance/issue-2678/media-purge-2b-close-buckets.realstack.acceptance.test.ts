@@ -10,6 +10,8 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readPgFailure } from "./harness";
 
 const MIGRATION_PATH =
   "supabase/migrations/20270133010000_media_purge_2b_close_public_buckets.sql";
@@ -159,12 +161,7 @@ describe.skipIf(!ADMIN_URL)(
           hint: "",
         };
       } catch (error) {
-        const pgError = error as {
-          code?: string;
-          message?: string;
-          detail?: string;
-          hint?: string;
-        };
+        const pgError = readPgFailure(error);
 
         await db.query("ROLLBACK TO SAVEPOINT mp2b_run");
 
@@ -198,23 +195,25 @@ describe.skipIf(!ADMIN_URL)(
         public: false,
         size: IMAGE_LIMIT,
       });
-      expect([...(by.profiles!.types ?? [])].sort()).toEqual(IMAGE_TYPES);
+      expect([...(readRequiredRow(by.profiles).types ?? [])].sort()).toEqual(
+        IMAGE_TYPES,
+      );
 
       expect(by["document-uploads"]).toMatchObject({
         public: false,
         size: IMAGE_LIMIT,
       });
-      expect([...(by["document-uploads"]!.types ?? [])].sort()).toEqual(
-        IMAGE_TYPES,
-      );
+      expect(
+        [...(readRequiredRow(by["document-uploads"]).types ?? [])].sort(),
+      ).toEqual(IMAGE_TYPES);
 
       expect(by["email-assets"]).toMatchObject({
         public: true,
         size: IMAGE_LIMIT,
       });
-      expect([...(by["email-assets"]!.types ?? [])].sort()).toEqual(
-        IMAGE_TYPES,
-      );
+      expect(
+        [...(readRequiredRow(by["email-assets"]).types ?? [])].sort(),
+      ).toEqual(IMAGE_TYPES);
 
       expect(by["eve-replay-artifacts"]).toMatchObject({ public: false });
 
@@ -262,9 +261,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.code, outcome.message).toBeNull();
 
         const afterBuckets = await bucketPublicMap();
-        expect(afterBuckets.profiles!.public).toBe(false);
-        expect(afterBuckets["document-uploads"]!.public).toBe(false);
-        expect(afterBuckets["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(afterBuckets.profiles).public).toBe(false);
+        expect(readRequiredRow(afterBuckets["document-uploads"]).public).toBe(
+          false,
+        );
+        expect(readRequiredRow(afterBuckets["email-assets"]).public).toBe(true);
 
         const { rows: kept } = await db.query<{
           bucket_id: string;
@@ -381,8 +382,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.hint).toContain("render/image/public");
 
           const after = await bucketPublicMap();
-          expect(after.profiles!.public).toBe(true);
-          expect(after["document-uploads"]!.public).toBe(true);
+          expect(readRequiredRow(after.profiles).public).toBe(true);
+          expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
         });
       },
     );
@@ -419,8 +420,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(combined).not.toContain("public.donors.avatar_url=");
 
         const after = await bucketPublicMap();
-        expect(after.profiles!.public).toBe(true);
-        expect(after["document-uploads"]!.public).toBe(true);
+        expect(readRequiredRow(after.profiles).public).toBe(true);
+        expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
       });
     });
 
@@ -540,8 +541,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${outcome.message}\n${outcome.detail}`).toContain(policyName);
 
           const after = await bucketPublicMap();
-          expect(after.profiles!.public).toBe(true);
-          expect(after["document-uploads"]!.public).toBe(true);
+          expect(readRequiredRow(after.profiles).public).toBe(true);
+          expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
         });
       },
     );
@@ -560,9 +561,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.code, outcome.message).toBeNull();
 
         const after = await bucketPublicMap();
-        expect(after.profiles!.public).toBe(false);
-        expect(after["document-uploads"]!.public).toBe(false);
-        expect(after["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(after.profiles).public).toBe(false);
+        expect(readRequiredRow(after["document-uploads"]).public).toBe(false);
+        expect(readRequiredRow(after["email-assets"]).public).toBe(true);
       });
     });
 
@@ -591,21 +592,27 @@ describe.skipIf(!ADMIN_URL)(
         const rerun = await runMigrationInSavepoint(migrationSql);
         expect(rerun.code, rerun.message).toBeNull();
         const afterRerun = await bucketPublicMap();
-        expect(afterRerun.profiles!.public).toBe(false);
-        expect(afterRerun["document-uploads"]!.public).toBe(false);
-        expect(afterRerun["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(afterRerun.profiles).public).toBe(false);
+        expect(readRequiredRow(afterRerun["document-uploads"]).public).toBe(
+          false,
+        );
+        expect(readRequiredRow(afterRerun["email-assets"]).public).toBe(true);
 
         await db.query(downSql);
         const afterDown = await bucketPublicMap();
-        expect(afterDown.profiles!.public).toBe(true);
-        expect(afterDown["document-uploads"]!.public).toBe(true);
-        expect(afterDown["email-assets"]!.public).toBe(true);
-        expect(afterDown["eve-replay-artifacts"]!.public).toBe(false);
+        expect(readRequiredRow(afterDown.profiles).public).toBe(true);
+        expect(readRequiredRow(afterDown["document-uploads"]).public).toBe(
+          true,
+        );
+        expect(readRequiredRow(afterDown["email-assets"]).public).toBe(true);
+        expect(readRequiredRow(afterDown["eve-replay-artifacts"]).public).toBe(
+          false,
+        );
       });
 
       const restored = await bucketPublicMap();
-      expect(restored.profiles!.public).toBe(false);
-      expect(restored["document-uploads"]!.public).toBe(false);
+      expect(readRequiredRow(restored.profiles).public).toBe(false);
+      expect(readRequiredRow(restored["document-uploads"]).public).toBe(false);
     });
   },
 );

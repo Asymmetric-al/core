@@ -12,8 +12,9 @@ import {
   fixtureIds,
   fixtureSql,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 import { readWorkspaceCounts } from "./fixture-counts";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -91,10 +92,14 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (error: { code?: string; constraint?: string }) => ({
-              code: error.code ?? "?",
-              constraint: error.constraint ?? null,
-            }),
+            (error: unknown) => {
+              const failure = readPgFailure(error);
+
+              return {
+                code: failure.code ?? "?",
+                constraint: failure.constraint ?? null,
+              };
+            },
           );
 
         await db.query("rollback to savepoint second_link");
@@ -111,10 +116,14 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (error: { code?: string; constraint?: string }) => ({
-              code: error.code ?? "?",
-              constraint: error.constraint ?? null,
-            }),
+            (error: unknown) => {
+              const failure = readPgFailure(error);
+
+              return {
+                code: failure.code ?? "?",
+                constraint: failure.constraint ?? null,
+              };
+            },
           );
 
         await db.query("rollback to savepoint second_worker");
@@ -132,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
-          [added.r!.donorId],
+          [readColumn(added.r, "donorId")],
         );
 
         expect(readColumn(donor.rows[0], "key")).toBe(id.mA);
@@ -178,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
-          [added.r!.donorId],
+          [readColumn(added.r, "donorId")],
         );
 
         expect(readColumn(donor.rows[0], "key")).toBe(id.mA);
@@ -231,7 +240,8 @@ describe.skipIf(!ADMIN_URL)(
 
     const COMMANDS = {
       "Add Partner": {
-        sql: (id: Record<string, string>) => h.partner(id.TA!, randomUUID()),
+        sql: (id: Record<string, string>) =>
+          h.partner(readText(id.TA), randomUUID()),
         written:
           "select count(*)::int n from public.donors where tenant_id = $1 and name = 'Partner Pat'",
       },
@@ -299,7 +309,13 @@ describe.skipIf(!ADMIN_URL)(
             "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ministry_assignment_key'), pg_catalog.hashtext($1::text || ':' || $2::text))",
             [id.TA, id.UM],
           );
-          await RELINKS[relink]!(holder, id);
+          const changeLink = RELINKS[relink];
+
+          if (!changeLink) {
+            throw new Error("Unknown relink case");
+          }
+
+          await changeLink(holder, id);
           await callerClient.query("begin");
           await callerClient.query("set local role authenticated");
           await callerClient.query(
@@ -315,10 +331,14 @@ describe.skipIf(!ADMIN_URL)(
           await callerClient.query("savepoint raced");
           outcome = callerClient.query(COMMANDS[command].sql(id)).then(
             () => ({ code: "answered", hint: null }),
-            (error: { code?: string; hint?: string }) => ({
-              code: error.code ?? "?",
-              hint: error.hint ?? null,
-            }),
+            (error: unknown) => {
+              const failure = readPgFailure(error);
+
+              return {
+                code: failure.code ?? "?",
+                hint: failure.hint ?? null,
+              };
+            },
           );
           await waitsOrSettles(db, outcome, callerPid, holderPid);
           await holder.query("commit");

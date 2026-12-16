@@ -10,6 +10,7 @@ import {
   caller,
   fixtureIds,
   fixtureSql,
+  readPgFailure,
 } from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -58,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return null;
       } catch (error) {
-        return (error as { code?: string }).code ?? "?";
+        return readPgFailure(error).code ?? "?";
       } finally {
         await db.query("rollback to savepoint probe");
       }

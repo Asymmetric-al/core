@@ -147,13 +147,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [post, o.tenant],
       );
 
-      const [kept, removed] = (
+      const comments = (
         await db.query(
           `INSERT INTO public.post_comments (post_id, user_id, content)
            VALUES ($1, $2, 'kept before'), ($1, $2, 'removed before') RETURNING id`,
           [post, o.staff.user],
         )
-      ).rows.map((row) => readRowId(row));
+      ).rows;
+
+      const kept = readRowId(comments[0]);
+      const removed = readRowId(comments[1]);
 
       const edited = CommentAnswer.parse(
         await ok(
@@ -162,7 +165,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
               content: "edited",
             }),
-            route({ commentId: kept! }),
+            route({ commentId: kept }),
           ),
         ),
       );
@@ -173,7 +176,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "DELETE",
           deleteComment(
             call(o.staff, "DELETE", `/api/admin/comments/${removed}`),
-            route({ commentId: removed! }),
+            route({ commentId: removed }),
           ),
         ),
       ).resolves.toEqual({ success: true });
@@ -194,7 +197,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
             content: "after",
           }),
-          route({ commentId: kept! }),
+          route({ commentId: kept }),
         ),
         "edited",
       );
@@ -202,7 +205,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "DELETE",
         deleteComment(
           call(o.staff, "DELETE", `/api/admin/comments/${kept}`),
-          route({ commentId: kept! }),
+          route({ commentId: kept }),
         ),
       );
       await expect(tenantState(o.tenant)).resolves.toEqual(before);

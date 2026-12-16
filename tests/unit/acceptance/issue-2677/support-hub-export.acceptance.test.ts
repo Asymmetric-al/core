@@ -1,3 +1,5 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -12,10 +14,10 @@ const { auditRpc, policy, data } = vi.hoisted(() => ({
   auditRpc: vi.fn(),
   policy: vi.fn(),
   data: {
-    conversations: [] as Record<string, unknown>[],
-    messages: [] as Record<string, unknown>[],
-    labels: [] as Record<string, unknown>[],
-    businessHours: [] as Record<string, unknown>[],
+    conversations: new Array<JsonObject>(),
+    messages: new Array<JsonObject>(),
+    labels: new Array<JsonObject>(),
+    businessHours: new Array<JsonObject>(),
   },
 }));
 
@@ -37,12 +39,12 @@ vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
 }));
 
 function makeSessionClient() {
-  const query = (rows: Record<string, unknown>[]) => {
-    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
+  const query = (rows: JsonObject[]) => {
+    const predicates: ((row: JsonObject) => boolean)[] = [];
     const orders: [string, boolean][] = [];
     let rangeSlice: [number, number] | null = null;
 
-    const chain: Record<string, unknown> = {
+    const chain = {
       select: () => chain,
       eq: (col: string, val: unknown) => {
         predicates.push((row) => (col in row ? row[col] === val : true));
@@ -61,7 +63,7 @@ function makeSessionClient() {
       },
       gte: (col: string, val: unknown) => {
         predicates.push((row) =>
-          col in row && row[col] != null
+          col in row && row[col] !== null && row[col] !== undefined
             ? String(row[col]) >= String(val)
             : false,
         );
@@ -70,7 +72,7 @@ function makeSessionClient() {
       },
       lt: (col: string, val: unknown) => {
         predicates.push((row) =>
-          col in row && row[col] != null
+          col in row && row[col] !== null && row[col] !== undefined
             ? String(row[col]) < String(val)
             : false,
         );
@@ -88,9 +90,7 @@ function makeSessionClient() {
 
         return chain;
       },
-      then(
-        resolve: (v: { data: Record<string, unknown>[]; error: null }) => void,
-      ) {
+      then(resolve: (v: { data: JsonObject[]; error: null }) => void) {
         let filtered = rows.filter((row) => predicates.every((fn) => fn(row)));
 
         if (orders.length > 0) {
@@ -100,7 +100,9 @@ function makeSessionClient() {
               const bv = String(b[col] ?? "");
 
               if (av !== bv) {
-                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+                const ascending = av < bv ? -1 : 1;
+
+                return asc ? ascending : -ascending;
               }
             }
 
@@ -143,28 +145,33 @@ function makeSessionClient() {
 }
 
 function loadManifestSupportReportPolicies() {
-  const manifest = JSON.parse(
-    readFileSync(
-      path.resolve("docs/security/field-policies/manifest.json"),
-      "utf-8",
-    ),
-  ) as {
-    derived_record_types: {
-      support_hub_report_buckets: Record<
-        string,
-        {
-          category:
-            | "public"
-            | "contact"
-            | "internal"
-            | "financial"
-            | "care"
-            | "security";
-          mission_control: string;
-        }
-      >;
-    };
-  };
+  const manifest = z
+    .object({
+      derived_record_types: z.object({
+        support_hub_report_buckets: z.record(
+          z.string(),
+          z.object({
+            category: z.enum([
+              "public",
+              "contact",
+              "internal",
+              "financial",
+              "care",
+              "security",
+            ]),
+            mission_control: z.string(),
+          }),
+        ),
+      }),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          path.resolve("docs/security/field-policies/manifest.json"),
+          "utf-8",
+        ),
+      ),
+    );
 
   const entries = manifest.derived_record_types.support_hub_report_buckets;
 
@@ -181,10 +188,7 @@ function loadManifestSupportReportPolicies() {
   );
 }
 
-function run(
-  queryString: string,
-  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
-) {
+function run(queryString: string, headers?: Record<string, string>) {
   const auth = {
     isAuthenticated: true,
     tenantId: "11111111-1111-4111-8111-111111111111",
@@ -202,7 +206,7 @@ function run(
 
   const request = new Request(
     `http://localhost/api/admin/support/reports/export?${queryString}`,
-    { headers },
+    { headers: headers ?? { "sec-fetch-site": "same-origin" } },
   );
 
   return GET({
@@ -455,11 +459,13 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
 
     expect(jsonRes.status).toBe(200);
 
-    const parsed = (await jsonRes.json()) as {
-      total?: number;
-      columns: string[];
-      buckets: Record<string, unknown>[];
-    };
+    const parsed = z
+      .object({
+        total: z.number(),
+        columns: z.array(z.string()),
+        buckets: z.array(z.looseObject({})),
+      })
+      .parse(await jsonRes.json());
 
     expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);
     expect(parsed.total).toBe(15);

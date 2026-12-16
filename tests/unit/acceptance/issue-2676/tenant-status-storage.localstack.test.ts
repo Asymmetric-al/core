@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -35,15 +45,14 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   });
 
   const body = Buffer.from(await response.arrayBuffer());
-  let json: unknown = null;
 
   try {
-    json = JSON.parse(body.toString("utf-8"));
-  } catch {
-    json = null;
-  }
+    const json: unknown = JSON.parse(body.toString("utf-8"));
 
-  return { status: response.status, body, json };
+    return { status: response.status, body, json };
+  } catch {
+    return { status: response.status, body, json: null };
+  }
 }
 
 describe.skipIf(!READY)(
@@ -144,7 +153,7 @@ describe.skipIf(!READY)(
       });
 
       expect(created.status, created.body.toString("utf-8")).toBe(200);
-      donor.id = String((created.json as { id: string }).id);
+      donor.id = readText(readColumn(created.json, "id"));
       await db.query(
         "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true)",
         [donor.id, tenantId],
@@ -157,7 +166,7 @@ describe.skipIf(!READY)(
       });
 
       expect(session.status, session.body.toString("utf-8")).toBe(200);
-      token = String((session.json as { access_token: string }).access_token);
+      token = readText(readColumn(session.json, "access_token"));
     }
 
     beforeAll(prepareDonorSession);
@@ -230,9 +239,10 @@ describe.skipIf(!READY)(
       expect(read.body.equals(PNG)).toBe(true);
       const removed = await remove([path]);
       expect(removed.status, removed.body.toString("utf-8")).toBe(200);
-      expect(
-        (removed.json as { name: string }[]).map((object) => object.name),
-      ).toEqual([path]);
+      assert(Array.isArray(removed.json));
+      expect(readRows(removed.json).map((object) => object.name)).toEqual([
+        path,
+      ]);
       expect((await download(path)).status).not.toBe(200);
     });
 

@@ -1,7 +1,9 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import type { Caller, Outcome } from "../issue-2674/harness";
 import type pg from "pg";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 export const SITE_TABLES = [
   "sites",
@@ -78,6 +80,8 @@ export function caller(db: pg.Client, id: Record<string, string>) {
   ): Promise<Outcome> => {
     await db.query("savepoint site_call");
 
+    let rows: unknown[];
+
     try {
       const sessionId = await fixtureSessionId(
         db,
@@ -98,30 +102,30 @@ export function caller(db: pg.Client, id: Record<string, string>) {
           who.headers ? JSON.stringify(who.headers) : "",
         ],
       );
-      const result = await db.query(sql);
+      rows = (await db.query(sql)).rows;
       await db.query("reset role");
 
-      if (keep) {
-        await db.query("release savepoint site_call");
-      } else {
-        await db.query("rollback to savepoint site_call");
-      }
-
-      return {
-        rows: result.rows as Record<string, unknown>[],
-        code: null,
-        message: "",
-      };
+      await db.query(
+        keep
+          ? "release savepoint site_call"
+          : "rollback to savepoint site_call",
+      );
     } catch (error) {
       await db.query("rollback to savepoint site_call");
-      const err = error as { code?: string; message?: string };
+      const err = isRecord(error) ? error : undefined;
 
       return {
         rows: [],
-        code: err.code ?? "?",
-        message: err.message ?? String(error),
+        code: readText(err?.code ?? "?"),
+        message: readText(err?.message ?? String(error)),
       };
     }
+
+    return {
+      rows: readRows(rows),
+      code: null,
+      message: "",
+    };
   };
 }
 
@@ -136,7 +140,7 @@ export async function resolveAsAnon(db: pg.Client, host: string) {
       [host],
     );
 
-    return rows;
+    return readRows(rows);
   } finally {
     await db.query("rollback to savepoint anon_lookup");
   }
@@ -153,7 +157,7 @@ export async function homeAsAnon(db: pg.Client, host: string | null) {
       [host],
     );
 
-    return rows;
+    return readRows(rows);
   } finally {
     await db.query("rollback to savepoint anon_home");
   }
@@ -172,8 +176,26 @@ export async function expectCode(
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "?";
+    return isRecord(error) ? readText(error.code ?? "?") : "?";
   } finally {
     await db.query("rollback to savepoint site_refusal");
   }
+}
+
+export function observeQuery<T>(query: Promise<T>) {
+  let done = false;
+
+  async function observe() {
+    try {
+      await query;
+
+      return { error: null };
+    } catch (error) {
+      return { error };
+    } finally {
+      done = true;
+    }
+  }
+
+  return { query, settled: () => done, pending: observe() };
 }

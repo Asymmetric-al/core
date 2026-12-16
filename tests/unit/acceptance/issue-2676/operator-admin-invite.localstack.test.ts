@@ -2,7 +2,17 @@ import { spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -34,7 +44,7 @@ function base32(secret: string): Buffer {
   let bits = 0;
   let value = 0;
 
-  for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+  for (const char of secret.replace(/[=]+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
     if (index === -1) {
@@ -58,24 +68,22 @@ function totp(secret: string, at = Date.now()): string {
   const step = Buffer.alloc(8);
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
-  const offset = mac[mac.length - 1]! & 0x0f;
-
-  const code =
-    ((mac[offset]! & 0x7f) << 24) |
-    (mac[offset + 1]! << 16) |
-    (mac[offset + 2]! << 8) |
-    mac[offset + 3]!;
+  const offset = mac.readUInt8(mac.length - 1) & 0x0f;
+  const code = mac.readUInt32BE(offset) & 0x7f_ff_ff_ff;
 
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-function claims(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-  ) as Record<string, unknown>;
+function claims(token: string) {
+  const payload = token.split(".")[1];
+  assert(payload !== undefined);
+
+  return readRow(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+  );
 }
 
-type Reply = { status: number; json: Record<string, unknown> | null };
+type Reply = { status: number; json: unknown };
 
 async function call(url: string, init: RequestInit): Promise<Reply> {
   const response = await fetch(url, {
@@ -84,11 +92,9 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   });
 
   const text = await response.text();
+  const json: unknown = text ? JSON.parse(text) : null;
 
-  return {
-    status: response.status,
-    json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-  };
+  return { status: response.status, json };
 }
 
 function assertLoopbackHttp(url: string) {
@@ -144,7 +150,11 @@ describe.skipIf(!READY)(
       });
     }
 
-    function rpc(fn: string, token: string, body: Record<string, unknown>) {
+    function rpc(
+      fn: string,
+      token: string,
+      body: Record<string, string | null>,
+    ) {
       return call(`${API}/rest/v1/rpc/${fn}`, {
         method: "POST",
         headers: {
@@ -165,7 +175,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = readText(readColumn(created.json, "id"));
     }
 
     async function signIn(email: string) {
@@ -176,7 +186,7 @@ describe.skipIf(!READY)(
 
       expect(session.status, JSON.stringify(session.json)).toBe(200);
 
-      return String(session.json!.access_token);
+      return readText(readColumn(session.json, "access_token"));
     }
 
     async function secondFactor(token: string) {
@@ -187,20 +197,23 @@ describe.skipIf(!READY)(
       );
 
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = readText(readColumn(enrolled.json, "id"));
+      const secret = readText(readColumn(enrolled.json, "totp", "secret"));
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
 
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: readText(readColumn(challenge.json, "id")),
+          code: totp(secret),
+        },
         token,
       );
 
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
 
-      return String(verified.json!.access_token);
+      return readText(readColumn(verified.json, "access_token"));
     }
 
     async function mailCountFor(email: string): Promise<number> {
@@ -214,7 +227,12 @@ describe.skipIf(!READY)(
       );
 
       expect(res.status).toBe(200);
-      const data = (await res.json()) as { messages?: unknown[] };
+      const data = readRow(await res.json());
+      assert(
+        data.messages === null ||
+          data.messages === undefined ||
+          Array.isArray(data.messages),
+      );
 
       return data.messages?.length ?? 0;
     }
@@ -346,7 +364,10 @@ describe.skipIf(!READY)(
       };
 
       const anonRes = await rpc("issue_admin_invitation", ANON, args);
-      expect([anonRes.status, anonRes.json?.code]).toEqual([401, "42501"]);
+      expect([anonRes.status, readColumn(anonRes.json, "code")]).toEqual([
+        401,
+        "42501",
+      ]);
 
       expect(claims(operatorAal1).aal).toBe("aal1");
       const aal1Res = await rpc("issue_admin_invitation", operatorAal1, args);
@@ -386,7 +407,7 @@ describe.skipIf(!READY)(
         tenant_id: tenantId,
         staff_role: "development",
       });
-      firstInviteId = String(first.json!.invitation_id);
+      firstInviteId = readText(readColumn(first.json, "invitation_id"));
       expect(
         (
           await db.query(
@@ -417,8 +438,8 @@ describe.skipIf(!READY)(
 
       expect(second.status, JSON.stringify(second.json)).toBe(200);
       secondInvite = {
-        selector: String(second.json!.selector),
-        verifier: String(second.json!.verifier),
+        selector: readText(readColumn(second.json, "selector")),
+        verifier: readText(readColumn(second.json, "verifier")),
       };
 
       const third = await rpc("issue_admin_invitation", operatorAal2, {
@@ -430,8 +451,8 @@ describe.skipIf(!READY)(
 
       expect(third.status, JSON.stringify(third.json)).toBe(200);
       thirdInvite = {
-        selector: String(third.json!.selector),
-        verifier: String(third.json!.verifier),
+        selector: readText(readColumn(third.json, "selector")),
+        verifier: readText(readColumn(third.json, "verifier")),
       };
 
       const supersededAccept = await rpc(
@@ -466,16 +487,18 @@ describe.skipIf(!READY)(
       });
 
       expect(suspendedRes.status).toBe(500);
-      expect(suspendedRes.json?.code).toBe("55000");
+      expect(readColumn(suspendedRes.json, "code")).toBe("55000");
 
       await db.query(
         "update public.tenants set status = 'active' where id = $1",
         [tenantId],
       );
 
+      assert(thirdInvite !== null);
+
       const accepted = await rpc("accept_membership_invitation", inviteeToken, {
-        p_selector: thirdInvite!.selector,
-        p_verifier: thirdInvite!.verifier,
+        p_selector: thirdInvite.selector,
+        p_verifier: thirdInvite.verifier,
       });
 
       expect(accepted.status, JSON.stringify(accepted.json)).toBe(200);
@@ -494,7 +517,7 @@ describe.skipIf(!READY)(
       });
 
       expect(afterAdmin.status).toBe(403);
-      expect(afterAdmin.json?.code).toBe("42501");
+      expect(readColumn(afterAdmin.json, "code")).toBe("42501");
 
       await expect(mailCountFor(invitee.email)).resolves.toBe(0);
       await expect(mailCountFor(outsider.email)).resolves.toBe(0);

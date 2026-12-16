@@ -1,3 +1,5 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { expect, test } from "vitest";
@@ -22,15 +24,15 @@ test.skipIf(!ADMIN_URL)(
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
 
-      const {
-        rows: [row],
-      } = await db.query(
+      const inserted = await db.query<{ id: string }>(
         `insert into public.crm_command_logs (tenant_id,actor_user_id,action,resource_type,status,command_payload,result_summary,idempotency_key) values ($1,$2,'crm.note.create','note','succeeded','{"body":"fixture"}','{"count":1}','fixture-retry') returning id`,
         [ids.TA, ids.UDEV],
       );
+
+      const row = readRequiredRow(inserted.rows[0]);
 
       const caller = {
         sub: "UDEV",

@@ -1,9 +1,10 @@
+import type { Json } from "@asym/database/types";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, expect, vi } from "vitest";
+import { assert, afterAll, beforeAll, expect, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -157,10 +158,9 @@ export function suspendedHandlersFixture() {
       (entry) => entry.method === "POST" && entry.path === "/emails",
     ).length;
 
-  const people = {} as Record<
-    Person,
-    { user: string; token: string; email: string }
-  >;
+  const people: Partial<
+    Record<Person, { user: string; token: string; email: string }>
+  > = {};
 
   const authUsers: string[] = [];
   const tenants: string[] = [];
@@ -168,14 +168,16 @@ export function suspendedHandlersFixture() {
   let dbConnected = false;
   let tenantTables: string[] = [];
 
-  const api = (path: string, init: RequestInit & { key: string }) =>
+  const api = (
+    path: string,
+    init: Pick<RequestInit, "method" | "body"> & { key: string },
+  ) =>
     realFetch(`${url}/${path}`, {
       ...init,
       headers: {
         apikey: init.key,
         Authorization: `Bearer ${init.key}`,
         "Content-Type": "application/json",
-        ...init.headers,
       },
     });
 
@@ -185,7 +187,7 @@ export function suspendedHandlersFixture() {
     resendCalls.push({ method, path: pathname });
 
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), {
+      Response.json(body, {
         status,
         headers: { "content-type": "application/json" },
       });
@@ -232,8 +234,7 @@ export function suspendedHandlersFixture() {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-      const target =
-        input instanceof Request ? input.url : String(input as URL | string);
+      const target = input instanceof Request ? input.url : String(input);
 
       return target.startsWith("https://api.resend.com/")
         ? Promise.resolve(
@@ -258,7 +259,7 @@ export function suspendedHandlersFixture() {
       });
 
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-      expect((await created.json()).id).toBe(user);
+      expect(readRowId(await created.json())).toBe(user);
 
       const login = await api("auth/v1/token?grant_type=password", {
         key: anon,
@@ -269,7 +270,7 @@ export function suspendedHandlersFixture() {
       expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
       people[who] = {
         user,
-        token: (await login.json()).access_token,
+        token: readText(readColumn(await login.json(), "access_token")),
         email: credentials.email,
       };
     }
@@ -288,28 +289,6 @@ export function suspendedHandlersFixture() {
     ).rows.map((row) => readText(readColumn(row, "table_name")));
   });
 
-  afterAll(async () => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-
-    const failures = await cleanupWave3Fixtures({
-      removeRows: async (errors) => {
-        if (dbConnected) {
-          await removeTenantFixtures(errors);
-        }
-      },
-      close: () => db.end(),
-      authUsers,
-      removeUser: (user) =>
-        api(`auth/v1/admin/users/${user}`, {
-          key: service!,
-          method: "DELETE",
-        }),
-    });
-
-    expect(failures, "fixture rows the suite could not remove").toEqual([]);
-  });
-
   async function removeTenantFixtures(failures: string[]) {
     const objects = (
       await db.query(
@@ -319,7 +298,10 @@ export function suspendedHandlersFixture() {
     ).rows.map((row) => readText(readColumn(row, "name")));
 
     if (objects.length > 0) {
-      const removed = await createClient(url!, service!, {
+      assert.isDefined(url);
+      assert.isDefined(service);
+
+      const removed = await createClient(url, service, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
         .storage.from("email-assets")
@@ -361,6 +343,31 @@ export function suspendedHandlersFixture() {
     }
   }
 
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    const failures = await cleanupWave3Fixtures({
+      removeRows: async (errors) => {
+        if (dbConnected) {
+          await removeTenantFixtures(errors);
+        }
+      },
+      close: () => db.end(),
+      authUsers,
+      removeUser: (user) => {
+        assert.isDefined(service);
+
+        return api(`auth/v1/admin/users/${user}`, {
+          key: service,
+          method: "DELETE",
+        });
+      },
+    });
+
+    expect(failures, "fixture rows the suite could not remove").toEqual([]);
+  });
+
   async function org(label: string): Promise<Org> {
     const tenant = randomUUID();
     tenants.push(tenant);
@@ -368,12 +375,14 @@ export function suspendedHandlersFixture() {
       "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, $2, 'wave3-handlers-' || $1::text)",
       [tenant, `Wave3 handlers ${label}`],
     );
-    const seats = {} as Record<Person, Seat>;
+    const seats: Partial<Record<Person, Seat>> = {};
 
     for (const who of PEOPLE) {
+      const person = people[who];
+      assert.isDefined(person);
       await db.query(
         "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
-        [people[who].user, tenant],
+        [person.user, tenant],
       );
 
       const assignment = readRowId(
@@ -382,7 +391,7 @@ export function suspendedHandlersFixture() {
             `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
             [
-              people[who].user,
+              person.user,
               tenant,
               who === "admin" ? "finance" : "development",
               who === "admin",
@@ -392,14 +401,18 @@ export function suspendedHandlersFixture() {
       );
 
       seats[who] = {
-        user: people[who].user,
-        token: people[who].token,
+        user: person.user,
+        token: person.token,
         tenant,
         assignment,
       };
     }
 
-    return { tenant, ...seats };
+    const { admin, staff } = seats;
+    assert.isDefined(admin);
+    assert.isDefined(staff);
+
+    return { tenant, admin, staff };
   }
 
   async function suspend(tenant: string) {
@@ -410,26 +423,27 @@ export function suspendedHandlersFixture() {
   }
 
   function call(who: Seat, method: string, path: string, body?: unknown) {
-    const form = body instanceof FormData;
+    const headers = new Headers({
+      authorization: `Bearer ${who.token}`,
+      "x-asym-tenant": who.tenant,
+      "x-asym-assignment": who.assignment,
+      "x-asym-role-class": "staff",
+      "sec-fetch-site": "same-origin",
+    });
+
+    let payload: BodyInit | undefined;
+
+    if (body instanceof FormData) {
+      payload = body;
+    } else if (body !== undefined) {
+      headers.set("content-type", "application/json");
+      payload = JSON.stringify(body);
+    }
 
     return new NextRequest(new URL(path, "http://localhost"), {
       method,
-      headers: {
-        authorization: `Bearer ${who.token}`,
-        "x-asym-tenant": who.tenant,
-        "x-asym-assignment": who.assignment,
-        "x-asym-role-class": "staff",
-        "sec-fetch-site": "same-origin",
-        ...(body === undefined || form
-          ? {}
-          : { "content-type": "application/json" }),
-      },
-      body:
-        body === undefined
-          ? undefined
-          : form
-            ? (body as FormData)
-            : JSON.stringify(body),
+      headers,
+      body: payload,
     });
   }
 
@@ -437,18 +451,17 @@ export function suspendedHandlersFixture() {
     params: Promise.resolve(params),
   });
 
-  async function read(response: Response | Promise<Response>) {
+  async function read(response: Response | Promise<Response>): Promise<Answer> {
     const res = await response;
     const text = await res.text();
-    let body: unknown = {};
 
     try {
-      body = text ? JSON.parse(text) : {};
-    } catch {
-      body = {};
-    }
+      const body: unknown = text ? JSON.parse(text) : {};
 
-    return { status: res.status, text, body } satisfies Answer;
+      return { status: res.status, text, body };
+    } catch {
+      return { status: res.status, text, body: {} };
+    }
   }
 
   async function ok(
@@ -485,18 +498,30 @@ export function suspendedHandlersFixture() {
         `SELECT '${table}' AS t, count(*)::int AS n, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public."${table}" x WHERE tenant_id = $1`,
     );
 
-    const rows = (await db.query(parts.join(" UNION ALL "), [tenant])).rows;
+    const rows = (
+      await db.query<{ t: string; n: number; h: string }>(
+        parts.join(" UNION ALL "),
+        [tenant],
+      )
+    ).rows;
 
     return Object.fromEntries(
       rows
         .filter((row) => row.n > 0)
-        .map((row) => [row.t as string, `${row.n}:${row.h}`]),
+        .map((row) => [row.t, `${row.n}:${row.h}`]),
     );
   }
 
   async function storedAssets(tenant: string) {
     return (
-      await db.query(
+      await db.query<{
+        id: string;
+        name: string;
+        version: string | null;
+        metadata: Json | null;
+        created_at: string | null;
+        updated_at: string | null;
+      }>(
         `SELECT id::text, name, version, metadata, created_at::text, updated_at::text
            FROM storage.objects
           WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = $1

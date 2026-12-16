@@ -6,8 +6,15 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MIG,
+  migration,
+  readPgFailure,
+} from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { readRow, readColumn, readRowId } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -83,7 +90,13 @@ describe.skipIf(!ADMIN_URL)(
       await admin.end();
     });
 
-    const q = (sql: string, params: unknown[] = []) => db!.query(sql, params);
+    const q = (sql: string, params: unknown[] = []) => {
+      if (!db) {
+        throw new Error("Backfill database has not been prepared");
+      }
+
+      return db.query(sql, params);
+    };
 
     async function rolledBack(fn: () => Promise<void>) {
       await q("begin");
@@ -114,7 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await q("rollback to savepoint attempt");
 
-        return error as { code?: string; message?: string };
+        return readPgFailure(error);
       }
     }
 
@@ -166,8 +179,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       return {
-        placed: placed.rows.map((r) => r.tenant_id),
-        aside: aside.rows.map((r) => r.set_aside_reason),
+        placed: placed.rows.map((r) => readColumn(r, "tenant_id")),
+        aside: aside.rows.map((r) => readColumn(r, "set_aside_reason")),
       };
     }
 
@@ -177,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
                 not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name in ('donor_activities', 'follower_requests', 'missionary_tasks') and column_name = 'tenant_id') no_column`,
       );
 
-      return r.rows[0];
+      return readRow(r.rows[0]);
     }
 
     it("F-A1: a donorless task of a profile whose user_id is still NULL, with memberships in two organizations and a missionary row in one, is set aside, not placed", () =>
@@ -349,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(donors.rows, "all four donor rows remain").toHaveLength(4);
 
         const party = Object.fromEntries(
-          donors.rows.map((r) => [r.id, r.party_id]),
+          donors.rows.map((r) => [readRowId(r), readColumn(r, "party_id")]),
         );
 
         expect(party[dup1]).toBeTypeOf("string");

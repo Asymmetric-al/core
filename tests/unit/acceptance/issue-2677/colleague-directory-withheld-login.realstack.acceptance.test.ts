@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -229,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
       const found = rows.find((row) => row.id === worker[key].id);
       expect(found, `${key} is in the directory`).toBeDefined();
 
-      return found!;
+      return readRequiredRow(found);
     };
 
     async function prepareDirectory() {
@@ -392,9 +394,16 @@ describe.skipIf(!ADMIN_URL)(
         const text = await response.text();
         expect(response.status, text).toBe(200);
 
-        const { missionaries } = JSON.parse(text) as {
-          missionaries: { id: string; profile: { id: string } | null }[];
-        };
+        const { missionaries } = z
+          .object({
+            missionaries: z.array(
+              z.looseObject({
+                id: z.string(),
+                profile: z.looseObject({ id: z.string() }).nullable(),
+              }),
+            ),
+          })
+          .parse(JSON.parse(text));
 
         expect(missionaries.map((row) => row.id).sort()).toEqual(
           IN_A.map((key) => worker[key].id).sort(),

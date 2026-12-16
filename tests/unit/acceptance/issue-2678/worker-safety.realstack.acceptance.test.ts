@@ -1,3 +1,4 @@
+import type { Caller } from "./harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -14,6 +15,7 @@ import {
   fixtureSql,
   keepAs,
   waitsOn,
+  readPgFailure,
 } from "./harness";
 import { readColumn } from "../../../fixtures/pg-results";
 
@@ -89,7 +91,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
-      await db.query(fixtureSql(id as never));
+      await db.query(fixtureSql(id));
       await db.query(
         "update authz.memberships set is_tenant_admin = true where id = $1",
         [id.mS],
@@ -117,14 +119,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const run = (who: object, sql: string) =>
-      queryAs("authenticated", who as never, sql);
+    const run = (who: Caller, sql: string) =>
+      queryAs("authenticated", who, sql);
 
-    const act = (who: object, sql: string) =>
-      writeAs("authenticated", who as never, sql);
+    const act = (who: Caller, sql: string) =>
+      writeAs("authenticated", who, sql);
 
     const setIdentity = (
-      who: object,
+      who: Caller,
       party: string,
       level: string | null,
       alias: string | null,
@@ -344,13 +346,15 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
 
-        for (const who of [
+        const callers: Caller[] = [
           { sub: "US", headers: { "x-asym-assignment": id.mS } },
           {
             sub: "US",
             headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mS },
           },
-        ]) {
+        ];
+
+        for (const who of callers) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd', true, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -405,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return null;
           } catch (error) {
-            const err = error as { code?: string; message?: string };
+            const err = readPgFailure(error);
 
             return `${err.code ?? "?"} ${err.message ?? ""}`;
           } finally {
@@ -482,7 +486,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return null;
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -693,7 +697,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return null;
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -863,7 +867,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(direct.message).toBe("permission denied for schema private");
         }
 
-        const reveal = (who: object) =>
+        const reveal = (who: Caller) =>
           act(
             who,
             `select public.reveal_worker_identity('${id.TA}', '${id.pMA}', 'Field security review') as r`,
@@ -937,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       for (const row of seeded.rows) {
-        expect(row.n).not.toBe(row.legal_name);
+        expect(readColumn(row, "n")).not.toBe(readColumn(row, "legal_name"));
       }
     });
 
@@ -1010,7 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
           "Closed Country",
           "Exact City",
         ]) {
-          expect(row[0].text, text).not.toContain(text);
+          expect(readColumn(row[0], "text"), text).not.toContain(text);
         }
       } finally {
         await db.query("rollback to savepoint s");
@@ -1058,10 +1062,10 @@ describe.skipIf(!ADMIN_URL)(
           "Precise Place",
           "Shown Name",
         ]) {
-          expect(row[0].text, text).not.toContain(text);
+          expect(readColumn(row[0], "text"), text).not.toContain(text);
         }
 
-        const others = await db.query(
+        const others = await db.query<{ action: string; text: string | null }>(
           "select action, details::text as text from public.audit_logs where tenant_id = $1 and action like 'worker_%'",
           [id.TA],
         );
@@ -1221,17 +1225,14 @@ describe.skipIf(!ADMIN_URL)(
         "redeem_account_claim",
       ];
 
-      const bodies = await db.query(
+      const bodies = await db.query<{ name: string; body: string }>(
         "select p.proname as name, p.prosrc as body from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = any($1::text[]) order by 1",
         [[...safety, ...claims]],
       );
 
       expect(bodies.rows).toHaveLength(6);
 
-      for (const { name, body } of bodies.rows as {
-        name: string;
-        body: string;
-      }[]) {
+      for (const { name, body } of bodies.rows) {
         const lock = body.indexOf("private.share_lock_tenant(");
 
         const target = body.search(
@@ -1380,8 +1381,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (error) => {
-              const err = error as { code?: string; message?: string };
+            (error: unknown) => {
+              const err = readPgFailure(error);
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },
@@ -1426,8 +1427,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (error) => {
-              const err = error as { code?: string; message?: string };
+            (error: unknown) => {
+              const err = readPgFailure(error);
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },

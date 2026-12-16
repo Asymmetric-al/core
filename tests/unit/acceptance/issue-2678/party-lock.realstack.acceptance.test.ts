@@ -8,11 +8,15 @@ import {
   IN_MIGRATE_JOB,
   backendPid,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
 import {
   readColumn,
   readInteger,
   readRowId,
+  readRow,
+  readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -245,7 +249,7 @@ const legacyGiftCode = (
     )
     .then(
       () => "ok",
-      (error: { code?: string }) => error.code ?? "?",
+      (error: unknown) => readPgFailure(error).code ?? "?",
     );
 
 async function droppedFor(w: World, user: string | null) {
@@ -274,7 +278,7 @@ async function droppedFor(w: World, user: string | null) {
 const redeem = (c: Client, tenant: string, t: string) =>
   c
     .query("select public.redeem_account_claim($1, $2) r", [tenant, t])
-    .then((r) => r.rows[0].r as { status: string });
+    .then((r) => readRow(readColumn(r.rows[0], "r")));
 
 async function finish(...clients: (Client & { pid: number })[]) {
   for (const c of clients) {
@@ -286,29 +290,29 @@ async function finish(...clients: (Client & { pid: number })[]) {
 
 async function state(w: World, user: string) {
   const q = (sql: string, args: unknown[] = [w.tenant]) =>
-    w.admin.query(sql, args).then((r) => r.rows);
+    w.admin.query(sql, args).then((r) => readRows(r.rows));
 
   return {
-    parties: (await q(
+    parties: await q(
       "select id from public.parties where tenant_id = $1 order by id",
-    )) as { id: string }[],
-    donors: (await q(
+    ),
+    donors: await q(
       "select id, party_id, profile_id from public.donors where tenant_id = $1 order by id",
-    )) as { id: string; party_id: string; profile_id: string | null }[],
-    gifts: (await q(
+    ),
+    gifts: await q(
       "select donor_id from public.donations where tenant_id = $1 order by created_at, id",
-    )) as { donor_id: string }[],
-    links: (await q(
+    ),
+    links: await q(
       "select party_id from public.account_links where tenant_id = $1 and user_id = $2",
       [w.tenant, user],
-    )) as { party_id: string }[],
-    refusals: (await q(
+    ),
+    refusals: await q(
       "select details->>'reason' reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused' order by created_at",
       [w.tenant, user],
-    )) as { reason: string }[],
-    candidates: (await q(
+    ),
+    candidates: await q(
       "select existing_donor_id, incoming_donor_id, confidence, status from public.donor_merge_candidates where tenant_id = $1",
-    )) as Record<string, string>[],
+    ),
   };
 }
 
@@ -346,13 +350,15 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
 
-        const stored = (
-          await w.admin.query(
-            `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
+        const stored = readRow(
+          (
+            await w.admin.query(
+              `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
              values ($1, public.donor_party_for_insert($1, $2, null, null), '{}'::jsonb, 0) returning id, party_id`,
-            [w.tenant, user],
-          )
-        ).rows[0] as { id: string; party_id: string };
+              [w.tenant, user],
+            )
+          ).rows[0],
+        );
 
         const own = stored.id;
         await w.admin.query(
@@ -531,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const first = await session(firstUser, w.tenant);
           let second: Awaited<ReturnType<typeof session>> | undefined;
-          let pending: Promise<{ status: string }> | undefined;
+          let pending: ReturnType<typeof redeem> | undefined;
 
           try {
             second = await session(secondUser, w.tenant);
@@ -635,9 +641,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          r.rows.map(({ prosrc, ...rest }) => ({
+          readRows(r.rows).map(({ prosrc, ...rest }) => ({
             ...rest,
-            readsAuth: /\bauth\s*\./i.test(prosrc as string),
+            readsAuth: /\bauth\s*\./i.test(readText(prosrc)),
           })),
         ).toEqual(
           [
@@ -668,7 +674,7 @@ describe.skipIf(!ADMIN_URL)(
           try {
             answer = await redeem(claim, w.tenant, t).then(
               (r) => r,
-              (error: { code?: string }) => error.code,
+              (error: unknown) => readPgFailure(error).code,
             );
             await claim.query("commit").catch(() => undefined);
           } finally {
@@ -705,11 +711,16 @@ describe.skipIf(!ADMIN_URL)(
 
     it("(issue 2835, 28 November, items 1 and 4) the claim's catalog comment gives its true order: READ COMMITTED only, the organization's row share-locked first, then the donor writer's lock before any other row lock, and when a refusal offers a pair to staff (red: the writer's lock before every row lock)", () =>
       inWorld(async (w) => {
-        const comment = (
-          await w.admin.query(
-            "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
-          )
-        ).rows[0].c as string;
+        const comment = readText(
+          readColumn(
+            (
+              await w.admin.query(
+                "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
+              )
+            ).rows[0],
+            "c",
+          ),
+        );
 
         expect(comment).toContain(
           "It runs only at READ COMMITTED (25001 otherwise, before any read).",

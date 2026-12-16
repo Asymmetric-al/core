@@ -1,3 +1,6 @@
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -76,7 +79,7 @@ type AdjustmentRow = {
   id: string;
   donation_id: string;
   status: string;
-  effective_values: Record<string, unknown>;
+  effective_values: JsonObject;
   created_at: string;
 };
 
@@ -270,13 +273,18 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     async function staffRuleNetShares(workerId: string, giftIds: string[]) {
-      const gifts = await db.query<Record<string, unknown>>(
+      const gifts = await db.query<
+        Pick<
+          Tables<"donations">,
+          "id" | "currency" | "status" | "fund_id" | "missionary_id"
+        > & { amount: string; refund_amount: string }
+      >(
         `SELECT id, amount, refund_amount, currency, status, fund_id, missionary_id
            FROM public.donations WHERE id = ANY ($1::uuid[])`,
         [giftIds],
       );
 
-      const adjustments = await db.query<Record<string, unknown>>(
+      const adjustments = await db.query<AdjustmentRow>(
         `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
            FROM public.contribution_adjustments
           WHERE donation_id = ANY ($1::uuid[]) AND status = 'applied'
@@ -286,10 +294,12 @@ describe.skipIf(!ADMIN_URL)(
 
       return Object.fromEntries(
         giftIds.map((giftId) => {
-          const gift = gifts.rows.find((row) => row.id === giftId)!;
+          const gift = readRequiredRow(
+            gifts.rows.find((row) => row.id === giftId),
+          );
 
           const worker = toWorkerLegacyGift(
-            gift as never,
+            gift,
             adjustments.rows
               .filter((row) => row.donation_id === giftId)
               .map((row) => mapContributionAdjustmentRow(row)),
@@ -298,7 +308,9 @@ describe.skipIf(!ADMIN_URL)(
 
           return [
             giftId,
-            worker ? { net: worker.amount, status: worker.status } : null,
+            worker === null
+              ? null
+              : { net: worker.amount, status: worker.status },
           ];
         }),
       );
@@ -390,7 +402,7 @@ describe.skipIf(!ADMIN_URL)(
             return query;
           },
           contains(column: string, value: unknown) {
-            const needle =
+            const needle: unknown =
               typeof value === "string" ? JSON.parse(value) : value;
 
             filters.push((row) => containsAll(jsonAt(row, column), needle));
@@ -482,7 +494,25 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function staffTenantTables() {
-      const donations = await asCaller<Record<string, unknown>>(
+      const donations = await asCaller<
+        Pick<
+          Tables<"donations">,
+          | "id"
+          | "tenant_id"
+          | "donor_id"
+          | "is_anonymous"
+          | "missionary_id"
+          | "fund_id"
+          | "currency"
+          | "status"
+          | "donation_type"
+          | "intake_format"
+          | "gift_date"
+          | "created_at"
+          | "amount"
+          | "refund_amount"
+        > & { donor_worker_id: string | null }
+      >(
         staffCtx,
         `SELECT gift.id::text AS id, gift.tenant_id::text AS tenant_id, gift.donor_id::text AS donor_id,
                 gift.is_anonymous, donor.ministry_assignment_id AS donor_worker_id,
@@ -496,7 +526,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.tenantA],
       );
 
-      const adjustments = await asCaller<Record<string, unknown>>(
+      const adjustments = await asCaller<AdjustmentRow & { tenant_id: string }>(
         staffCtx,
         `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
                 status, effective_values,
@@ -768,8 +798,14 @@ describe.skipIf(!ADMIN_URL)(
         "worker B: net 3,866 and refund 133, on B's fund, with no donor named for a gift corrected onto B",
       ).toEqual([[id.split, 3999, 133, id.fundB, null, null, "completed"]]);
       expect(
-        Number(giftsA.find((gift) => gift.id === id.split)!.refund_amount) +
-          Number(giftsB.find((gift) => gift.id === id.split)!.refund_amount),
+        Number(
+          readRequiredRow(giftsA.find((gift) => gift.id === id.split))
+            .refund_amount,
+        ) +
+          Number(
+            readRequiredRow(giftsB.find((gift) => gift.id === id.split))
+              .refund_amount,
+          ),
       ).toBe(333);
       expect(JSON.stringify(giftsB)).not.toContain(id.fundA);
       expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
@@ -780,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
     it("B1: the SQL split share is the app's splitCents share, line by line and for several lines together, over seeded totals and weights with zeros and ties", async () => {
       let seed = 2671;
 
-      const next = (bound: number) => {
+      const draw = (bound: number) => {
         seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
 
         return seed % bound;
@@ -789,10 +825,10 @@ describe.skipIf(!ADMIN_URL)(
       const mismatches: unknown[] = [];
 
       for (let round = 0; round < 300; round += 1) {
-        const lines = 1 + next(5);
+        const lines = 1 + draw(5);
 
         const weights = Array.from({ length: lines }, () => {
-          const pick = next(6);
+          const pick = draw(6);
 
           if (pick === 0) {
             return 0;
@@ -802,10 +838,10 @@ describe.skipIf(!ADMIN_URL)(
             return 2500;
           }
 
-          return next(20_000);
+          return draw(20_000);
         });
 
-        const total = next(4) === 0 ? next(10) : next(1_000_000);
+        const total = draw(4) === 0 ? draw(10) : draw(1_000_000);
         const expected = splitCents(total, weights);
 
         const masks = weights.map((_, index) =>
@@ -926,14 +962,18 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(response.status).toBe(200);
 
-        const staff: {
-          donations: {
-            id: string;
-            amount: number;
-            status: string;
-            donor_id: string | null;
-          }[];
-        } = await response.json();
+        const staff = z
+          .object({
+            donations: z.array(
+              z.looseObject({
+                id: z.string(),
+                amount: z.number(),
+                status: z.string(),
+                donor_id: z.string().nullable(),
+              }),
+            ),
+          })
+          .parse(await response.json());
 
         const home = projectMetricsMoney(
           (await giftsFor(ctx)).map((gift) => ({

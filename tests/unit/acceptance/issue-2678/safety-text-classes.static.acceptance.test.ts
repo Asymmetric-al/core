@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -30,31 +31,39 @@ function patterns(marker: string, repeated: boolean): string[] {
     "gs",
   );
 
-  return [...text.matchAll(re)].map((m) => m[1]!);
+  return [...text.matchAll(re)].map((m) => {
+    assert.ok(m[1] !== undefined, "Expected a character class");
+
+    return m[1];
+  });
 }
 
 function codePoints(klass: string): Set<number> {
   const out = new Set<number>();
   const token = /\\u([0-9A-F]{4})|\\U([0-9A-F]{8})/gy;
 
-  const next = () => {
+  const readEscape = () => {
     const m = token.exec(klass);
 
     if (!m) {
       throw new Error(`unreadable class at ${token.lastIndex}`);
     }
 
-    return parseInt(m[1] ?? m[2]!, 16);
+    const digits = m[1] ?? m[2];
+
+    assert.ok(digits !== undefined, "Expected a Unicode escape");
+
+    return Number.parseInt(digits, 16);
   };
 
   token.lastIndex = 0;
 
   while (token.lastIndex < klass.length) {
-    const first = next();
+    const first = readEscape();
 
     if (klass[token.lastIndex] === "-") {
       token.lastIndex += 1;
-      const last = next();
+      const last = readEscape();
 
       for (let c = first; c <= last; c++) {
         out.add(c);
@@ -101,9 +110,9 @@ describe(`AL-2678 r1: the safety text's classes, derived from this runtime's Uni
 
   it("the blank characters no Unicode property marks are removed: the Braille blank, the Egyptian hieroglyph full and half blanks, the musical null notehead, and the Syriac abbreviation mark, which draws nothing on its own (C2, C3)", () => {
     expect(
-      [...NOT_IGNORABLE_BUT_BLANK, ...FORMAT_BUT_BLANK]
-        .filter((c) => !removed.has(c))
-        .map(hex),
+      [...NOT_IGNORABLE_BUT_BLANK, ...FORMAT_BUT_BLANK].flatMap((c) =>
+        removed.has(c) ? [] : [hex(c)],
+      ),
     ).toEqual([]);
   });
 
@@ -163,7 +172,9 @@ describe(`AL-2678 r1: the safety text's classes, derived from this runtime's Uni
     }
 
     expect(extra).toEqual([]);
-    expect([...removed].filter((c) => spaces.has(c)).map(hex)).toEqual([]);
+    expect(
+      [...removed].flatMap((c) => (spaces.has(c) ? [hex(c)] : [])),
+    ).toEqual([]);
 
     for (const [a, b] of KEPT_FORMAT) {
       for (let c = a; c <= b; c++) {

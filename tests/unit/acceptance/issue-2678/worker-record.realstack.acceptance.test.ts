@@ -17,6 +17,7 @@ import {
   fixtureSql,
   keepAs,
   migration,
+  readPgFailure,
 } from "./harness";
 import type { Caller } from "./harness";
 import { normalizesToNothing } from "../../../../packages/api/src/admin/workers/safety-text";
@@ -29,6 +30,9 @@ import {
   readBoolean,
   readColumn,
   readRows,
+  readRequiredRow,
+  readRow,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -147,48 +151,24 @@ describe.skipIf(!ADMIN_URL)(
 
     const id = {
       ...fixtureIds(),
-      ...(Object.fromEntries(
-        [
-          "UP",
-          "mP",
-          "UDS",
-          "mDSA",
-          "mDSB",
-          "UOP",
-          "UN",
-          "pU",
-          "wU",
-          "pK",
-          "wK",
-          "pV",
-          "wV",
-          "pZ",
-          "wZ",
-          "pS",
-          "pX",
-          "pY",
-        ].map((k) => [k, randomUUID()]),
-      ) as Record<
-        | "UP"
-        | "mP"
-        | "UDS"
-        | "mDSA"
-        | "mDSB"
-        | "UOP"
-        | "UN"
-        | "pU"
-        | "wU"
-        | "pK"
-        | "wK"
-        | "pV"
-        | "wV"
-        | "pZ"
-        | "wZ"
-        | "pS"
-        | "pX"
-        | "pY",
-        string
-      >),
+      UP: randomUUID(),
+      mP: randomUUID(),
+      UDS: randomUUID(),
+      mDSA: randomUUID(),
+      mDSB: randomUUID(),
+      UOP: randomUUID(),
+      UN: randomUUID(),
+      pU: randomUUID(),
+      wU: randomUUID(),
+      pK: randomUUID(),
+      wK: randomUUID(),
+      pV: randomUUID(),
+      wV: randomUUID(),
+      pZ: randomUUID(),
+      wZ: randomUUID(),
+      pS: randomUUID(),
+      pX: randomUUID(),
+      pY: randomUUID(),
     };
 
     const run = asRole(db, id);
@@ -239,11 +219,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const audits = async (party: string) =>
       (
-        await db.query(
+        await db.query<{ action: string; details: unknown }>(
           "select action, details from public.audit_logs where resource_type = 'party' and resource_id = $1 order by created_at, id",
           [party],
         )
-      ).rows as { action: string; details: Record<string, unknown> }[];
+      ).rows;
 
     beforeAll(async () => {
       await db.connect();
@@ -316,7 +296,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(all.code, all.message).toBeNull();
 
       const byAssignment = Object.fromEntries(
-        all.rows.map((row) => [row.assignment_id as string, row]),
+        all.rows.map((row) => [readText(row.assignment_id), row]),
       );
 
       expect(Object.keys(byAssignment).sort()).toEqual(
@@ -357,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
     it("plain staff read the same workers with has_legal_identity NULL on every row, recorded identity included (R-P7)", async () => {
       const all = await records(plain);
       expect(all.code, all.message).toBeNull();
-      expect(all.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(all.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
 
@@ -371,19 +351,26 @@ describe.skipIf(!ADMIN_URL)(
     it("another organization's administrator, with its own header or a forged one, gets none of the organization's workers; a person with staff rows in both gets each organization's under its own header, never both", async () => {
       const b = await records(adminB);
       expect(b.code, b.message).toBeNull();
-      expect(b.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(b.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mB, id.wZ].sort(),
       );
       expect(b.rows.find((row) => row.assignment_id === id.wZ)).toMatchObject({
         has_legal_identity: true,
       });
       expect((await records(adminBforgedA)).rows).toEqual([]);
-      const inA = (await records(dualA)).rows.map((r) => r.assignment_id);
-      const inB = (await records(dualB)).rows.map((r) => r.assignment_id);
+
+      const inA = (await records(dualA)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
+      const inB = (await records(dualB)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
       expect(inA.sort()).toEqual([id.mA, id.m2, id.wU, id.wK, id.wV].sort());
       expect(inB.sort()).toEqual([id.mB, id.wZ].sort());
 
-      for (const row of [...(await records(dualA)).rows]) {
+      for (const row of (await records(dualA)).rows) {
         expect(row.has_legal_identity).toBeNull();
       }
     });
@@ -441,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const after = await audits(id.pK);
         expect(after.length - before.length).toBe(1);
-        const row = after.at(-1)!;
+        const row = readRequiredRow(after.at(-1));
         expect(row.action).toBe("worker_identity_revealed");
         expect(row.details).toEqual({
           reason: "Field visit check",
@@ -567,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return { code: null as string | null, message: "", rows: r.rows };
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return {
             code: err.code ?? "?",
@@ -848,7 +835,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const committed = async () =>
-      (await db.query(COMMITTED)).rows[0].committed as boolean;
+      readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
 
     async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
@@ -906,7 +893,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
-        (error: { code?: string; message?: string }) => error,
+        (error: unknown) => error,
       );
 
       await db.query("rollback");
@@ -965,17 +952,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(functionText(down, downAt)).toBe(written);
 
       const catalog = async () =>
-        (
-          await db.query(
-            `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
+        readRow(
+          (
+            await db.query(
+              `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
                     p.proacl::text[] as acl, obj_description(p.oid, 'pg_proc') as comment
                from pg_proc as p where p.oid = '${RESTRICT}(uuid,uuid,text,text,boolean,text)'::regprocedure`,
-          )
-        ).rows[0] as Record<string, unknown>;
+            )
+          ).rows[0],
+        );
 
       const schemasWithCreate = async () =>
         (
-          await db.query(
+          await db.query<{ nspname: string }>(
             "select n.nspname from pg_namespace as n where has_schema_privilege('tenant_guard', n.oid, 'CREATE') order by 1",
           )
         ).rows;

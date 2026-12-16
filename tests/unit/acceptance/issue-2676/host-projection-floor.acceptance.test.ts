@@ -36,14 +36,7 @@ describe("anonymous host projection", () => {
       },
       "sites.name": { category: "public", floor: "contact" },
     });
-    expect(
-      (
-        manifest.derived_record_types as Record<
-          string,
-          Record<string, unknown> | undefined
-        >
-      ).organization_website_hosts,
-    ).toEqual({
+    expect(manifest.derived_record_types.organization_website_hosts).toEqual({
       host: {
         type: "text",
         nullable: false,
@@ -207,12 +200,15 @@ describe("anonymous host projection", () => {
     ["missionaries", "id"],
     ["funds", "id"],
   ] as const)("rejects an obsolete %s.%s exception", (record, column) => {
-    const copy = structuredClone(manifest) as {
-      record_types: Record<string, Record<string, { category: string }>>;
-    };
+    const copy = structuredClone(manifest);
 
-    copy.record_types[record]![column]!.category = "internal";
-    expect(census.manifestProblems(copy as typeof manifest).join("\n")).toMatch(
+    const policy =
+      record === "site_release_heads"
+        ? copy.record_types[record].release_id
+        : copy.record_types[record].id;
+
+    policy.category = "internal";
+    expect(census.manifestProblems(copy).join("\n")).toMatch(
       new RegExp(`FLOOR .*${record}\\.${column}.*stale`),
     );
   });
@@ -241,8 +237,11 @@ describe("anonymous host projection", () => {
 
   it("rejects the override once its column leaves a manifest that keeps the table", () => {
     const copy = structuredClone(manifest);
-    delete (copy.record_types.site_domains as Record<string, unknown>)
-      .tenant_id;
+
+    const fields: Partial<typeof copy.record_types.site_domains> =
+      copy.record_types.site_domains;
+
+    delete fields.tenant_id;
     expect(census.manifestProblems(copy).join("\n")).toMatch(
       /FLOOR .*site_domains\.tenant_id.*stale/,
     );
@@ -253,14 +252,12 @@ describe("anonymous host projection", () => {
       "public",
     );
 
-    const copy = structuredClone(manifest) as {
-      record_types: Record<string, unknown>;
-    };
-
-    delete copy.record_types.site_domains;
+    const copy = structuredClone(manifest);
+    const tables: Partial<typeof copy.record_types> = copy.record_types;
+    delete tables.site_domains;
     expect(
       census
-        .manifestProblems(copy as typeof manifest)
+        .manifestProblems(copy)
         .filter((problem: string) => problem.startsWith("FLOOR")),
     ).toEqual([]);
   });

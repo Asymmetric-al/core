@@ -36,11 +36,39 @@ vi.mock(
 
 afterEach(cleanup);
 
-const conversation = {
+const receivedAt = "2026-06-01T10:00:00.000Z";
+
+const conversation: SupportConversation = {
   id: "conv-honesty-1",
   externalContactName: "Maria",
   externalContactEmail: "maria@example.test",
-} as SupportConversation;
+  tenantId: "tenant-honesty-1",
+  inboxId: "inbox-honesty-1",
+  subject: "Receipt help",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
+  contact: null,
+  labels: [],
+  unreadCount: 1,
+  messageCount: 1,
+  firstMessageAt: receivedAt,
+  lastMessageAt: receivedAt,
+  lastCustomerMessageAt: receivedAt,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: receivedAt,
+  updatedAt: receivedAt,
+};
 
 describe("AL-2677 WP4b PR 2: honest reply composer", () => {
   it("states plainly that replies are stored in Support Hub and not sent by email", () => {

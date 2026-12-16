@@ -1,9 +1,11 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 const ROOTS = [
   /^packages\/api\/src\/missionary-portal\//,
@@ -107,7 +109,12 @@ function parseSelect(text: string): Item[] | null {
       return null;
     }
 
-    const rest = m[3]!.trim();
+    assert.ok(
+      m[1] !== undefined && m[3] !== undefined,
+      "Malformed projection captures",
+    );
+
+    const rest = m[3].trim();
     let children: Item[] | null = null;
 
     if (rest) {
@@ -122,7 +129,7 @@ function parseSelect(text: string): Item[] | null {
       }
     }
 
-    items.push({ name: m[1]!, children });
+    items.push({ name: m[1], children });
   }
 
   return items;
@@ -396,8 +403,10 @@ function withoutComments(sql: string): string {
 const AFTER_BARE_SCHEMA = /^"?\s*\./;
 
 function isBareSchema(sql: string, header: RegExpExecArray): boolean {
+  assert.ok(header[1] !== undefined, "Expected a table name");
+
   return (
-    header[1]!.toLowerCase() === "public" &&
+    header[1].toLowerCase() === "public" &&
     AFTER_BARE_SCHEMA.test(sql.slice(header.index + header[0].length))
   );
 }
@@ -415,7 +424,7 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
     const lineOf = (index: number) => sql.slice(0, index).split("\n").length;
 
     for (const reference of sql.matchAll(DONORS_REFERENCE)) {
-      const header = headers.filter((h) => h.index < reference.index).at(-1);
+      const header = headers.findLast((h) => h.index < reference.index);
 
       if (header && !sql.slice(header.index, reference.index).includes(";")) {
         if (isBareSchema(sql, header)) {
@@ -424,14 +433,19 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
           );
         }
 
-        tables.add(header[1]!.toLowerCase());
+        assert.ok(header[1] !== undefined, "Expected a table name");
+        tables.add(header[1].toLowerCase());
       } else {
         unplaced.push(`${file}:${lineOf(reference.index)}`);
       }
     }
 
     for (const rename of sql.matchAll(TABLE_RENAME)) {
-      renames.push([rename[1]!.toLowerCase(), rename[2]!.toLowerCase()]);
+      assert.ok(
+        rename[1] !== undefined && rename[2] !== undefined,
+        "Expected old and new table names",
+      );
+      renames.push([rename[1].toLowerCase(), rename[2].toLowerCase()]);
     }
   }
 
@@ -584,7 +598,11 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const violations: Violation[] = [];
 
   const report = (file: string, node: ts.Node, rule: Rule, text: string) => {
-    const sf = facts.get(file)!.sf;
+    const fact = facts.get(file);
+
+    assert.ok(fact, file);
+
+    const { sf } = fact;
     violations.push({
       file,
       line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
@@ -681,7 +699,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
         propertyName(p.name) === name,
     );
 
-    return found.length === 1 ? found[0]! : null;
+    return found.length === 1 && found[0] ? found[0] : null;
   };
 
   const schemaFields = new Map<string, Set<ts.Node>>();
@@ -697,7 +715,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
 
     const declaredObject = (name: string) => {
       const declared = fact.values.get(name) ?? [];
-      const value = declared.length === 1 ? unwrap(declared[0]!) : null;
+
+      const value =
+        declared.length === 1 && declared[0] ? unwrap(declared[0]) : null;
 
       return value && ts.isObjectLiteralExpression(value) ? value : null;
     };
@@ -805,14 +825,15 @@ function scanSources(sources: Map<string, string>): Violation[] {
         report(file, node, "S3", node.getText(fact.sf));
       }
 
+      const callee =
+        inRoots && ts.isCallExpression(node) ? unwrap(node.expression) : null;
+
       if (
-        inRoots &&
         ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(unwrap(node.expression)) &&
-        (unwrap(node.expression) as ts.PropertyAccessExpression).name.text ===
-          "select"
+        callee &&
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === "select"
       ) {
-        const callee = unwrap(node.expression) as ts.PropertyAccessExpression;
         const arg = node.arguments[0] && unwrap(node.arguments[0]);
 
         if (arg && isOwnSelect(file, fact, arg)) {
@@ -945,7 +966,7 @@ function readSources(
     try {
       sources.set(file, read(file));
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
+      const code = isRecord(error) ? error.code : undefined;
 
       if (code !== "ENOENT") {
         unreadable.push(`${file} (${String(code)})`);

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import {
+  assert,
   afterAll,
   beforeAll,
   beforeEach,
@@ -9,6 +10,8 @@ import {
   it,
   test,
 } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import {
   codeOf,
@@ -34,7 +37,12 @@ import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -123,16 +131,17 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function readOf(org: Org) {
-      const row = await w.inTx<{
-        result: { domains: Record<string, unknown>[] };
-      }>(
+      const row = await w.inTx(
         s1,
         (c) => w.asStaff(c, org),
         "select public.read_tenant_domain_onboarding($1) as result",
         [org.tenantId],
       );
 
-      return row.result.domains.find((domain) => domain.host === org.host);
+      const domains = readColumn(row, "result", "domains");
+      assert(Array.isArray(domains));
+
+      return readRows(domains).find((domain) => domain.host === org.host);
     }
 
     async function latestRefusalsAt(org: Org) {
@@ -270,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
 
       const evidence = await observer.query<{
-        evidence: Record<string, unknown>;
+        evidence: unknown;
       }>(
         "select evidence from public.site_domain_proof_evidence where tenant_id=$1 and proof_step='activation'",
         [org.tenantId],
@@ -363,7 +372,11 @@ describe.skipIf(!ADMIN_URL)(
 
           return "";
         } catch (error) {
-          return String((error as Error).message);
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return readText(error.message);
         }
       };
 

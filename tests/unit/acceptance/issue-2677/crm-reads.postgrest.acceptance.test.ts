@@ -1,12 +1,14 @@
+import { z } from "zod";
+import type { Database, JsonObject, Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  GET as notes,
+  GET as listNotes,
   POST as createNote,
 } from "../../../../packages/api/src/admin/crm/notes";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
@@ -42,12 +44,16 @@ vi.mock("@asym/database/supabase/admin", () => ({
     from(table: string) {
       throw new Error(`Unexpected privileged table ${table}`);
     },
-    rpc(fn: string, args: Record<string, unknown>) {
+    rpc(fn: string, args: JsonObject) {
       if (fn !== "record_export_audit") {
         throw new Error(`Unexpected privileged call ${fn}`);
       }
 
-      return createClient(url!, process.env.CRM_READ_IT_AUDIT_KEY!, {
+      const auditKey = process.env.CRM_READ_IT_AUDIT_KEY;
+      assert.isDefined(url);
+      assert.isDefined(auditKey);
+
+      return createClient(url, auditKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).rpc(fn, args);
     },
@@ -56,6 +62,20 @@ vi.mock("@asym/database/supabase/admin", () => ({
     throw new Error("CRM read used the service key");
   }),
 }));
+
+const identified = z.looseObject({ id: z.string() });
+
+const noteReply = z.looseObject({
+  note: identified,
+  commandLogId: z.string(),
+  duplicate: z.boolean(),
+  requestId: z.string(),
+});
+
+const reportRows = z.looseObject({
+  completeness: z.looseObject({ complete: z.boolean() }),
+  rows: z.array(z.looseObject({ label: z.string() })),
+});
 
 const url = process.env.CRM_READ_IT_SUPABASE_URL;
 const tenantA = "00000000-0000-0000-0000-000000000001";
@@ -101,7 +121,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const key = process.env.CRM_READ_IT_ANON_KEY;
 
       const local = (value?: string) =>
-        value && ["127.0.0.1", "localhost"].includes(new URL(value).hostname);
+        value !== undefined &&
+        value !== "" &&
+        ["127.0.0.1", "localhost"].includes(new URL(value).hostname);
 
       if (
         !local(url) ||
@@ -128,10 +150,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         tenantA,
         tenantB,
       ]);
-      [entityA, entityB] = entities.rows.map((row) => row.id) as [
-        string,
-        string,
-      ];
+      entityA = readRequiredRow(entities.rows[0]).id;
+      entityB = readRequiredRow(entities.rows[1]).id;
       await db.query(
         "insert into authz.memberships (id,user_id,tenant_id,role,staff_role,is_active,revoked_at) values ($1,$2,$3,'staff','development',false,now())",
         [revokedOwner, "33333333-3333-3333-3333-333333333333", tenantA],
@@ -244,8 +264,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         [fieldPolicyRecordType, fieldPolicyKey, tenantB],
       );
 
+      const publicKey = key;
+
       async function signIn(email: string, proofTenant?: string) {
-        const client = createClient(url!, key!, {
+        assert.isDefined(url);
+
+        const client = createClient<Database>(url, publicKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
@@ -254,19 +278,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           password: "demo-password",
         });
 
-        if (error || !data.session) {
+        if (!data.session || error !== null) {
           throw new Error("Fixture sign-in failed");
         }
 
         const assignments = await client.rpc("current_user_assignments");
 
-        if (assignments.error) {
+        if (assignments.error !== null) {
           throw assignments.error;
         }
 
         const assignment = assignments.data.find(
-          (row: { tenant_id: string; role: string }) =>
-            row.role === "staff" && row.tenant_id === tenantA,
+          (row) => row.role === "staff" && row.tenant_id === tenantA,
         );
 
         expect(assignment).toBeTruthy();
@@ -282,7 +305,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             state: "active",
             user_id: data.user.id,
           });
-          provedSession = current.data.session_id;
+          provedSession = readText(readColumn(current.data, "session_id"));
 
           const proof = await db.query(
             "select public.record_staff_proof($1,$2,$3,'password') as recorded",
@@ -294,7 +317,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
         return {
           token: data.session.access_token,
-          assignment: assignment.id as string,
+          assignment: readRowId(assignment),
         };
       }
 
@@ -307,7 +330,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     afterAll(async () => {
       vi.unstubAllEnvs();
 
-      if (db) {
+      if (db !== undefined) {
         const failedTables: string[] = [];
 
         if (provedSession) {
@@ -530,7 +553,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
               if (more) {
                 expect(page.nextCursor).toBeTruthy();
-                query.set("after", page.nextCursor!);
+                assert.isNotNull(page.nextCursor);
+                query.set("after", page.nextCursor);
               } else {
                 expect(page.nextCursor).toBeNull();
               }
@@ -550,7 +574,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       function post(
         key: string | null,
-        input: Record<string, unknown> = {},
+        input: JsonObject = {},
         person = dual,
         tenant = tenantA,
       ) {
@@ -573,15 +597,15 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       }
 
       async function persisted(key: string) {
-        const notes = await db.query(
-          "select * from public.crm_notes where idempotency_key=$1",
-          [key],
-        );
+        const notes = await db.query<
+          Pick<Tables<"crm_notes">, "tenant_id" | "id">
+        >("select * from public.crm_notes where idempotency_key=$1", [key]);
 
-        const logs = await db.query(
-          "select * from public.crm_command_logs where idempotency_key=$1",
-          [key],
-        );
+        const logs = await db.query<
+          Pick<Tables<"crm_command_logs">, "tenant_id" | "id">
+        >("select * from public.crm_command_logs where idempotency_key=$1", [
+          key,
+        ]);
 
         return { notes: notes.rows, logs: logs.rows };
       }
@@ -617,7 +641,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         });
 
         expect(res.status).toBe(201);
-        const reply = await res.json();
+        const reply = noteReply.parse(await res.json());
         const rows = await persisted(key);
         expect(rows.notes).toEqual([
           expect.objectContaining({
@@ -698,13 +722,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const key = randomUUID();
         const responses = await Promise.all([post(key), post(key)]);
         expect(responses.map((res) => res.status)).toEqual([201, 201]);
-        const replies = await Promise.all(responses.map((res) => res.json()));
+
+        const replies = z
+          .tuple([noteReply, noteReply])
+          .parse(await Promise.all(responses.map((res) => res.json())));
+
         expect(replies[0].note.id).toBe(replies[1].note.id);
         expect(replies[0].commandLogId).toBe(replies[1].commandLogId);
         expect(
           replies
-            .map((reply: { duplicate: boolean }) => reply.duplicate)
-            .sort(),
+            .map((reply) => reply.duplicate)
+            .sort((a, b) => Number(a) - Number(b)),
         ).toEqual([false, true]);
         expect(replies[0].requestId).not.toBe(replies[1].requestId);
         const rows = await persisted(key);
@@ -780,7 +808,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ["tags", tags, "/api/admin/crm/tags"],
           ["detail", detail, `/api/admin/crm/records/${donorIds[0]}`],
           ["relationships", relationships, "/api/admin/crm/relationships"],
-          ["notes", notes, "/api/admin/crm/notes"],
+          ["notes", listNotes, "/api/admin/crm/notes"],
           ["report", report, "/api/admin/crm/reports?slice=funds"],
           ["export", download, "/api/admin/crm/reports/export?slice=funds"],
           ["preferences", preferences, settings],
@@ -886,7 +914,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         }
 
         expect(res.status).toBe(200);
-        const body = await res.json();
+        const body: unknown = await res.json();
 
         if (operation === "preferences") {
           expect(body).toMatchObject({
@@ -901,13 +929,24 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         }
 
         if (operation === "views") {
-          expect(body.views.map((view: { id: string }) => view.id)).toEqual([
-            viewIds[0],
-          ]);
+          expect(
+            z
+              .object({ views: z.array(identified) })
+              .parse(body)
+              .views.map((view) => view.id),
+          ).toEqual([viewIds[0]]);
         }
 
         if (operation === "default pre-check") {
-          expect(body.tenantDefault.settings.columns.statusLine).toBe(true);
+          expect(
+            readColumn(
+              body,
+              "tenantDefault",
+              "settings",
+              "columns",
+              "statusLine",
+            ),
+          ).toBe(true);
         }
 
         expect(getAdminClient).not.toHaveBeenCalled();
@@ -948,28 +987,26 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const req = request(path, dual);
         const list = await handler(req);
         expect(list.status).toBe(200);
-        const body = await list.json();
+        const body: unknown = await list.json();
 
         if (kind === "records") {
-          expect(body.rows.map((r: { id: string }) => r.id).sort()).toEqual(
+          const { rows } = z.object({ rows: z.array(identified) }).parse(body);
+          expect(rows.map((r) => r.id).sort()).toEqual(
             donorIds.slice(0, 2).sort(),
           );
 
-          const named = body.rows.find(
-            (r: { id: string }) => r.id === donorIds[0],
-          );
+          const named = rows.find((r) => r.id === donorIds[0]);
+          assert.isDefined(named);
 
           expect(named.assignedMissionaryName).toBeTruthy();
           expect(named.ownerAssignmentId).toBe(otherProfile);
-          expect(
-            body.rows.find((r: { id: string }) => r.id === donorIds[1]),
-          ).toMatchObject({
+          expect(rows.find((r) => r.id === donorIds[1])).toMatchObject({
             assignedMissionaryName: null,
             ownerAssignmentId: null,
           });
         } else {
-          expect(body.tags).toContain(marker);
-          expect(body.tags).not.toContain(`${marker}-B`);
+          expect(readColumn(body, "tags")).toContain(marker);
+          expect(readColumn(body, "tags")).not.toContain(`${marker}-B`);
         }
 
         const scoped = await createRequestSessionClient(req, {
@@ -998,7 +1035,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const req = request(path);
       const res = await relationships(req);
       expect(res.status).toBe(200);
-      const body = await res.json();
+
+      const body = z
+        .looseObject({ rows: z.array(z.unknown()) })
+        .parse(await res.json());
+
       expect(body.rows).toContainEqual(
         expect.objectContaining({
           recordId: workerIds[0],
@@ -1042,7 +1083,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       for (const side of [0, 1] as const) {
         const res = await detail(request(path(donorIds[side])));
         expect(res.status).toBe(200);
-        const body = await res.json();
+
+        const body = z
+          .looseObject({ donor: identified })
+          .parse(await res.json());
+
         expect(body.donor.id).toBe(donorIds[side]);
         expect(body.duplicateWarnings).toEqual([
           expect.objectContaining({
@@ -1074,7 +1119,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
         const res = await report(request(path));
         expect(res.status).toBe(200);
-        const body = await res.json();
+
+        const body = z
+          .looseObject({ rows: z.array(identified) })
+          .parse(await res.json());
 
         const ids = {
           donors: donorIds,
@@ -1083,9 +1131,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "sync-failures": syncIds,
         }[slice];
 
-        expect(body.rows.map((row: { id: string }) => row.id)).toContain(
-          ids[0],
-        );
+        expect(body.rows.map((row) => row.id)).toContain(ids[0]);
         expect(JSON.stringify(body)).not.toContain(ids.at(-1));
 
         if (slice !== "sync-failures") {
@@ -1098,7 +1144,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               missionaries: "Riley Okafor",
             }[slice],
           });
-          expect(body.completeness.complete).toBe(true);
+          expect(readColumn(body, "completeness", "complete")).toBe(true);
         }
 
         expect(getAdminClient).not.toHaveBeenCalled();
@@ -1129,7 +1175,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       const audit = async () =>
         (
-          await db.query(
+          await db.query<
+            Pick<Tables<"audit_logs">, "tenant_id" | "user_id" | "details">
+          >(
             "select tenant_id,user_id,details from public.audit_logs where user_agent=$1 order by created_at",
             [auditMarker],
           )
@@ -1179,7 +1227,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             user_id: dualUser,
             details: { anonymousGroups: 1, rowCount: 3 },
           });
-          const details = exportAudit.details;
+
+          const details = z
+            .looseObject({ groupIds: z.array(z.string()) })
+            .parse(readRequiredRow(exportAudit).details);
+
           expect(details.groupIds.sort()).toEqual(
             [ids[0], ids[2]].map((id) => `donors:${id}`).sort(),
           );
@@ -1201,8 +1253,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
           expect(searched.status).toBe(200);
           expect((await searched.text()).includes(names[1])).toBe(finance);
-          const searchedDetails = (await audit()).at(-1).details;
-          expect(searchedDetails.rowCount).toBe(finance ? 1 : 0);
+
+          const searchedDetails = readRequiredRow(
+            (await audit()).at(-1),
+          ).details;
+
+          expect(readColumn(searchedDetails, "rowCount")).toBe(finance ? 1 : 0);
           const serializedSearchedDetails = JSON.stringify(searchedDetails);
           expect(serializedSearchedDetails).not.toContain(ids[1]);
           expect(serializedSearchedDetails).not.toContain(names[1]);
@@ -1314,7 +1370,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [tenant],
           );
 
-          if (policy.rowCount) {
+          if (
+            policy.rowCount !== null &&
+            policy.rowCount !== 0 &&
+            !Number.isNaN(policy.rowCount)
+          ) {
             addedPolicies.push(tenant);
           }
         }
@@ -1420,6 +1480,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             syncIds[0],
           ],
         ] as const) {
+          assert.isDefined(id);
+
           const allowed = await scoped
             .from(table)
             .select(columns)
@@ -1465,9 +1527,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           );
 
           expect(res.status).toBe(200);
-          const body = await res.json();
+          const body = reportRows.parse(await res.json());
           expect(body.completeness.complete).toBe(false);
-          expect(body.rows.map((row: { label: string }) => row.label)).toEqual([
+          expect(body.rows.map((row) => row.label)).toEqual([
             slice === "funds" ? "Unnamed fund" : "Unassigned",
           ]);
           const before = await exportAuditCount();
@@ -1570,19 +1632,21 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ["funds", "Fund"],
           ["missionaries", "Worker"],
         ] as const) {
-          const url = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-03-01&dateTo=2038-03-01`;
-          const response = await report(request(url));
+          const reportUrl = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-03-01&dateTo=2038-03-01`;
+          const response = await report(request(reportUrl));
           expect(response.status).toBe(200);
-          const body = await response.json();
+
+          const body = reportRows
+            .extend({
+              totals: z.looseObject({ giftCount: z.number() }),
+              rows: z.array(identified.extend({ label: z.string() })),
+            })
+            .parse(await response.json());
+
           expect(body.completeness.complete).toBe(true);
           expect(body.totals.giftCount).toBe(ids.length);
 
-          const labels = new Map(
-            body.rows.map((row: { id: string; label: string }) => [
-              row.id,
-              row.label,
-            ]),
-          );
+          const labels = new Map(body.rows.map((row) => [row.id, row.label]));
 
           ids.forEach((id, index) =>
             expect(labels.get(id)).toBe(
@@ -1633,7 +1697,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
     it("reads the selected tenant's notes and enforces restricted visibility in PostgREST", async () => {
       const path = "/api/admin/crm/notes";
-      const refused = await notes(request(path, sole, tenantB));
+      const refused = await listNotes(request(path, sole, tenantB));
       expect(refused.status).toBe(401);
       expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
 
@@ -1642,12 +1706,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         [sole, [noteA, restrictedA]],
       ] as const) {
         const req = request(path, person);
-        const res = await notes(req);
+        const res = await listNotes(req);
         expect(res.status).toBe(200);
 
-        const ids = (await res.json()).rows.map(
-          (row: { id: string }) => row.id,
-        );
+        const { rows } = z
+          .object({ rows: z.array(identified) })
+          .parse(await res.json());
+
+        const ids = rows.map((row) => row.id);
 
         expect(
           ids

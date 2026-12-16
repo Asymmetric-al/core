@@ -1,10 +1,11 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
@@ -81,7 +82,9 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     }
 
     async function signIn(email: string, password: string) {
-      const client = createClient(url!, anonKey, {
+      assert.isDefined(url);
+
+      const client = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -90,7 +93,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         password,
       });
 
-      if (error || !data.session) {
+      if (!data.session || error !== null) {
         throw new Error(`Sign-in failed for ${email}: ${error?.message}`);
       }
 
@@ -156,7 +159,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     afterAll(async () => {
       vi.unstubAllEnvs();
 
-      if (db) {
+      if (db !== undefined) {
         try {
           if (dualUserId) {
             await db.query(
@@ -198,13 +201,13 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         [CARE.userId],
       );
 
-      expect(rows[0]!.c).toBe("1");
+      expect(readRequiredRow(rows[0]).c).toBe("1");
     });
 
     it("the seed's care person opens Member Care and sees the seeded workers", async () => {
       const [row] = await liveStaffRows(CARE.userId);
       const token = await signIn(CARE.email, SEEDED_PASSWORD);
-      const result = await opens(token, row!.id);
+      const result = await opens(token, readRequiredRow(row).id);
       expect(result.dashboard).toBe(200);
       expect(result.directory).toBe(200);
       expect(result.total).toBeGreaterThan(0);
@@ -220,7 +223,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         },
       ]);
       const token = await signIn(OWNER.email, SEEDED_PASSWORD);
-      await expect(opens(token, rows[0]!.id)).resolves.toEqual({
+      await expect(opens(token, readRequiredRow(rows[0]).id)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,
@@ -286,7 +289,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
           is_tenant_admin: false,
         },
       ]);
-      const care = rows[1]!.id;
+      const care = readRequiredRow(rows[1]).id;
       dualMembershipIds.push(care);
 
       const token = await signIn(email, password);

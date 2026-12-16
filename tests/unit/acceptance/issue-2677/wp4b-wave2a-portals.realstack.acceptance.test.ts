@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +21,12 @@ import {
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
-import { readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -79,9 +85,17 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
       ),
     ).toBe(false);
 
-    const allowlist = JSON.parse(
-      readRepoFile("docs/security/service-role-client-allowlist.json"),
-    ) as { entries: { file: string; kind: string; count: number }[] };
+    const allowlist = z
+      .object({
+        entries: z.array(
+          z.object({ file: z.string(), kind: z.string(), count: z.number() }),
+        ),
+      })
+      .parse(
+        JSON.parse(
+          readRepoFile("docs/security/service-role-client-allowlist.json"),
+        ),
+      );
 
     const remainingFiles = new Set(
       allowlist.entries.map((entry) => entry.file),
@@ -135,26 +149,17 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
   });
 
   it("aligns missionaries.social_links in manifest.json: contact category, ve- on mission_control and missionary, denied on donor/public/export", () => {
-    const manifest = JSON.parse(
+    const manifest: unknown = JSON.parse(
       readRepoFile("docs/security/field-policies/manifest.json"),
-    ) as {
-      record_types: Record<
-        string,
-        Record<
-          string,
-          {
-            category: string;
-            mission_control: string;
-            donor: string;
-            missionary: string;
-            public: string;
-            export: string;
-          }
-        >
-      >;
-    };
+    );
 
-    const entry = manifest.record_types.missionaries?.social_links;
+    const entry = readColumn(
+      manifest,
+      "record_types",
+      "missionaries",
+      "social_links",
+    );
+
     expect(entry).toMatchObject({
       category: "contact",
       mission_control: "ve-",
@@ -351,8 +356,8 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((r) => {
-          setTimeout(r, 15);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 15);
         });
       }
 
@@ -1046,9 +1051,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(partnersRes.ok);
 
         {
-          const byId = new Map(
-            partnersRes.rows.map((r) => [r.id as string, r]),
-          );
+          const byId = new Map(partnersRes.rows.map((r) => [readRowId(r), r]));
 
           for (const hiddenId of [defaultAnonDonor, restrictedDonor]) {
             const row = byId.get(hiddenId);
@@ -1111,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
 
         {
           expect(otherByIdsRes.rows).toHaveLength(1);
-          const otherRow = otherByIdsRes.rows[0]!;
+          const otherRow = readRow(otherByIdsRes.rows[0]);
 
           for (const col of [
             ...maskedPartnerColumns,
@@ -1148,7 +1151,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         assert.isTrue(namedActsRes.ok);
-        expect(namedActsRes.rows.map((r) => r.id)).toContain(ids.activityA);
+        expect(namedActsRes.rows.map(readRowId)).toContain(ids.activityA);
 
         const tasksRes = await asCaller(
           admin,
@@ -1159,7 +1162,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(tasksRes.ok);
 
         {
-          const byId = new Map(tasksRes.rows.map((r) => [r.id as string, r]));
+          const byId = new Map(tasksRes.rows.map((r) => [readRowId(r), r]));
 
           for (const taskId of [defaultAnonTask, restrictedTask]) {
             const row = byId.get(taskId);
@@ -1181,7 +1184,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(reqsRes.ok);
 
         {
-          const byId = new Map(reqsRes.rows.map((r) => [r.id as string, r]));
+          const byId = new Map(reqsRes.rows.map((r) => [readRowId(r), r]));
 
           for (const reqId of [defaultAnonReq, restrictedReq]) {
             const row = byId.get(reqId);
@@ -1206,7 +1209,7 @@ describe.skipIf(!ADMIN_URL)(
 
           {
             expect(decided.rows).toHaveLength(1);
-            const row = decided.rows[0]!;
+            const row = readRow(decided.rows[0]);
             expect("donor_total_given" in row).toBe(false);
             expect(row.donor_id).toBeNull();
             expect(row.donor_name).toBeNull();
@@ -1225,7 +1228,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(decidedNamed.ok);
 
         {
-          const row = decidedNamed.rows[0]!;
+          const row = readRow(decidedNamed.rows[0]);
           expect("donor_total_given" in row).toBe(false);
           expect(row.donor_id).toBe(ids.donorA);
           expect(row.donor_name).toBe("Named Donor A");
@@ -1505,13 +1508,9 @@ describe.skipIf(!ADMIN_URL)(
 
         assert.isTrue(staffOkAvatar.ok);
 
-        {
-          const payload = staffOkAvatar.rows[0]?.res as {
-            profile: { avatar_url: string | null };
-          };
-
-          expect(payload.profile.avatar_url).toBe(validStaffAvatar);
-        }
+        expect(
+          readColumn(staffOkAvatar.rows[0], "res", "profile", "avatar_url"),
+        ).toBe(validStaffAvatar);
 
         const linkOnlyUpdate = await asCaller(
           admin,
@@ -1531,12 +1530,12 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(linkOnlyUpdate.ok);
 
         {
-          const payload = linkOnlyUpdate.rows[0]?.res as {
-            missionary: { id: string; location: string };
-          };
+          const missionary = readRow(
+            readColumn(linkOnlyUpdate.rows[0], "res", "missionary"),
+          );
 
-          expect(payload.missionary.id).toBe(linkOnlyWorker);
-          expect(payload.missionary.location).toBe("Account Link City");
+          expect(missionary.id).toBe(linkOnlyWorker);
+          expect(missionary.location).toBe("Account Link City");
         }
 
         const dirOk = await asCaller(
@@ -1548,7 +1547,7 @@ describe.skipIf(!ADMIN_URL)(
         assert.isTrue(dirOk.ok);
 
         {
-          const returnedIds = dirOk.rows.map((r) => r.id as string);
+          const returnedIds = dirOk.rows.map((r) => readRowId(r));
           expect(returnedIds).toContain(ids.workerA);
           expect(returnedIds).not.toContain(ids.workerB);
         }
@@ -1711,8 +1710,8 @@ describe.skipIf(!ADMIN_URL)(
       assert.isTrue(ownRecA.ok);
       expect(ownRecA.rows).toHaveLength(1);
       expect(ownRecA.rows[0]?.id).toBe(ids.workerA);
-      expect("health_status" in ownRecA.rows[0]!).toBe(false);
-      expect("profile_id" in ownRecA.rows[0]!).toBe(false);
+      expect("health_status" in readRow(ownRecA.rows[0])).toBe(false);
+      expect("profile_id" in readRow(ownRecA.rows[0])).toBe(false);
 
       const ownRecS = await asCaller(
         admin,
@@ -1771,10 +1770,7 @@ describe.skipIf(!ADMIN_URL)(
       {
         expect(donorGiftA.rows.length).toBeGreaterThan(0);
 
-        const rawDonation = donorGiftA.rows[0]?.donation as Record<
-          string,
-          unknown
-        >;
+        const rawDonation = readRow(readColumn(donorGiftA.rows[0], "donation"));
 
         expect("stripe_payment_intent_id" in rawDonation).toBe(false);
         expect("stripe_charge_id" in rawDonation).toBe(false);

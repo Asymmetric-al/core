@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import type { AddressInfo } from "node:net";
+import { z } from "zod";
 
 import { NextRequest } from "next/server";
 import { describe, expect, it, test } from "vitest";
@@ -87,20 +87,28 @@ test("gives a write with neither length nor transfer encoding no body on Node's 
       let total = 0;
 
       for await (const chunk of incoming) {
-        total += (chunk as Buffer).length;
+        if (!Buffer.isBuffer(chunk)) {
+          throw new TypeError("Expected a binary HTTP chunk");
+        }
+
+        total += chunk.length;
       }
 
       return total;
-    })();
-    void bodyBytes.then(() => response.end());
+    })().then((total) => {
+      response.end();
+
+      return total;
+    });
   });
 
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
-  const { port } = server.address() as AddressInfo;
 
   try {
+    const { port } = z.object({ port: z.number() }).parse(server.address());
+
     const reply = await new Promise<string>((resolve, reject) => {
       const socket = connect(port, "127.0.0.1");
       let text = "";
@@ -213,11 +221,13 @@ describe.each([admin, donor, missionary])(
           "1",
         );
 
-        for (const framing of [
+        const framings: Record<string, string>[] = [
           { "transfer-encoding": "chunked" },
           { "content-length": "5" },
           { "content-length": "0", "transfer-encoding": "chunked" },
-        ]) {
+        ];
+
+        for (const framing of framings) {
           expect((await proxy(write(framing))).status).toBe(415);
         }
       },

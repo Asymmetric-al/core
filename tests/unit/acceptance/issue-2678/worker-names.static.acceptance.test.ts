@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -77,7 +78,12 @@ function parseSelect(text: string): Item[] | null {
       return null;
     }
 
-    const rest = m[3]!.trim();
+    assert.ok(
+      m[1] !== undefined && m[3] !== undefined && m[2] !== undefined,
+      "Malformed projection captures",
+    );
+
+    const rest = m[3].trim();
     let children: Item[] | null = null;
 
     if (rest) {
@@ -93,8 +99,8 @@ function parseSelect(text: string): Item[] | null {
     }
 
     items.push({
-      name: m[1]!,
-      hints: m[2]!
+      name: m[1],
+      hints: m[2]
         .split("!")
         .map((h) => h.trim())
         .filter(Boolean),
@@ -719,10 +725,15 @@ function embedsIn(text: string): Embed[] {
   const out: Embed[] = [];
 
   for (const m of text.matchAll(EMBED_RE)) {
+    assert.ok(
+      m[1] !== undefined && m[2] !== undefined,
+      "Malformed embed captures",
+    );
+
     const open = m.index + m[0].length - 1;
     out.push({
-      resource: m[1]!,
-      hints: m[2]!
+      resource: m[1],
+      hints: m[2]
         .split("!")
         .map((h) => h.trim())
         .filter(Boolean),
@@ -761,8 +772,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
     const imported = imports.get(file)?.get(name);
     const resolved = imported && resolveModule(file, imported.specifier, files);
 
-    const theirs =
-      resolved && strings.get(resolved)?.get(imported.importedName);
+    const theirs = resolved
+      ? strings.get(resolved)?.get(imported.importedName)
+      : undefined;
 
     if (own && theirs) {
       return new Set([...own, ...theirs]);
@@ -774,13 +786,18 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const facts = new Map<string, FileFacts>();
 
   for (const [file, sf] of parsed) {
-    facts.set(file, factsOf(file, sf, imports.get(file)!, valuesOf));
+    const imported = imports.get(file);
+
+    assert.ok(imported, file);
+    facts.set(file, factsOf(file, sf, imported, valuesOf));
   }
 
   const varRoots = new Map<string, Set<string>>();
 
   const bind = (file: string, name: string, root: string) => {
-    const f = facts.get(file)!;
+    const f = facts.get(file);
+
+    assert.ok(f, file);
     const targets: [string, string][] = [];
 
     if (f.varSpans.has(name)) {
@@ -790,8 +807,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
     const imp = f.imports.get(name);
     const resolved = imp && resolveModule(file, imp.specifier, files);
 
-    if (resolved && facts.get(resolved)!.varSpans.has(imp.importedName)) {
-      targets.push([resolved, imp.importedName]);
+    if (resolved) {
+      const source = facts.get(resolved);
+
+      assert.ok(source, resolved);
+
+      if (source.varSpans.has(imp.importedName)) {
+        targets.push([resolved, imp.importedName]);
+      }
     }
 
     for (const [targetFile, targetName] of targets) {

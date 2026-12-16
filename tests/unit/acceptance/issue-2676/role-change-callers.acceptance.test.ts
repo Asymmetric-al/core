@@ -22,7 +22,7 @@ function skipSpacesAndComments(source: string, index: number): number {
   let i = index;
 
   while (i < source.length) {
-    const c = source[i]!;
+    const c = source.charAt(i);
 
     if (/\s/.test(c)) {
       i += 1;
@@ -73,7 +73,7 @@ function findObjectEnd(source: string, openBrace: number): number {
   let depth = 0;
 
   for (let i = openBrace; i < source.length; i += 1) {
-    const c = source[i]!;
+    const c = source.charAt(i);
 
     if (c === "/" && (source[i + 1] === "/" || source[i + 1] === "*")) {
       i = skipSpacesAndComments(source, i) - 1;
@@ -120,7 +120,7 @@ function objectNamesKey(
       return false;
     }
 
-    const c = source[i]!;
+    const c = source.charAt(i);
 
     if (depth === 0 && atKey) {
       let matchedEnd = -1;

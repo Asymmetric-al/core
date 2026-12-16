@@ -5,8 +5,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
+import { observeQuery } from "./site-fixture";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { VERIFIED_NAME_TIMEOUT_MS } from "../../../../packages/auth/verified-name";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -15,6 +26,7 @@ import {
   readInteger,
   readOptionalColumn,
   readRequiredRow,
+  readRow,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -209,7 +221,13 @@ describe.skipIf(!ADMIN_URL)(
               [table],
             );
 
-            if (readOptionalColumn(exists.rows[0], "oid")) {
+            const relation = readOptionalColumn(exists.rows[0], "oid");
+
+            if (
+              relation !== null &&
+              relation !== undefined &&
+              readText(relation).length > 0
+            ) {
               await observer.query(
                 `delete from ${table} where tenant_id = any($1::uuid[])`,
                 [tenants],
@@ -302,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
             session_id: sessionId,
             sub: opts.sub,
             role,
-            ...(opts.aal ? { aal: opts.aal } : {}),
+            aal: opts.aal || undefined,
           })
         : "";
 
@@ -369,51 +387,39 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
 
-        const winRes = (
-          await s1.query(
-            `select public.claim_verified_domain('${attemptA}', now(), '{"winner":"A"}'::jsonb) as result`,
-          )
-        ).rows[0].result as {
-          claimed: boolean;
-          domain: {
-            tenant_id: string;
-            generation: number;
-            claim_attempt_id: string;
-          };
-        };
+        const winRes = readRow(
+          readColumn(
+            (
+              await s1.query(
+                `select public.claim_verified_domain('${attemptA}', now(), '{"winner":"A"}'::jsonb) as result`,
+              )
+            ).rows[0],
+            "result",
+          ),
+        );
 
         expect(winRes.claimed).toBe(true);
-        expect(winRes.domain.tenant_id).toBe(orgA.tenantId);
-        expect(winRes.domain.claim_attempt_id).toBe(attemptA);
+        expect(readColumn(winRes, "domain", "tenant_id")).toBe(orgA.tenantId);
+        expect(readColumn(winRes, "domain", "claim_attempt_id")).toBe(attemptA);
 
         await s2.query("begin");
         await setCallerSession(s2, "service_role", {});
-        let s2Done = false;
-        let s2Outcome: Record<string, unknown> | undefined;
-        let s2Err: unknown;
 
-        const s2Pending = s2
-          .query(
+        const s2Pending = observeQuery(
+          s2.query(
             `select public.claim_verified_domain('${attemptB}', now(), '{"loser":"B"}'::jsonb) as result`,
-          )
-          .then(
-            (r) => {
-              s2Done = true;
-              s2Outcome = r.rows[0].result as Record<string, unknown>;
-            },
-            (error: unknown) => {
-              s2Done = true;
-              s2Err = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid2, pid1, () => s2Done, s2Pending);
+        await waitForBlocker(
+          observer,
+          pid2,
+          pid1,
+          s2Pending.settled,
+          s2Pending.pending,
+        );
         await s1.query("commit");
-        await s2Pending;
-
-        if (s2Err) {
-          throw s2Err;
-        }
+        const s2Outcome = readColumn((await s2Pending.query).rows[0], "result");
 
         await s2.query("commit");
 
@@ -505,28 +511,25 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
-        let done1 = false;
-        let err1: { code?: string } | undefined;
 
-        const pending1 = s1
-          .query(
+        const pending1 = observeQuery(
+          s1.query(
             `select public.claim_verified_domain('${demoteCase.attemptId}', now(), '{}'::jsonb)`,
-          )
-          .then(
-            () => {
-              done1 = true;
-            },
-            (error: { code?: string }) => {
-              done1 = true;
-              err1 = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => done1, pending1);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          pending1.settled,
+          pending1.pending,
+        );
         await s2.query("commit");
-        await pending1;
+        const { error: err1 } = await pending1.pending;
         await s1.query("rollback").catch(() => {});
-        expect(err1?.code).toBe("42501");
+        assert(isRecord(err1));
+        expect(err1.code).toBe("42501");
 
         const demoteDomains = await observer.query(
           "select count(*)::int as n from public.site_domains where host = $1",
@@ -553,28 +556,25 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
-        let done2 = false;
-        let err2: { code?: string } | undefined;
 
-        const pending2 = s1
-          .query(
+        const pending2 = observeQuery(
+          s1.query(
             `select public.claim_verified_domain('${suspendCase.attemptId}', now(), '{}'::jsonb)`,
-          )
-          .then(
-            () => {
-              done2 = true;
-            },
-            (error: { code?: string }) => {
-              done2 = true;
-              err2 = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => done2, pending2);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          pending2.settled,
+          pending2.pending,
+        );
         await s2.query("commit");
-        await pending2;
+        const { error: err2 } = await pending2.pending;
         await s1.query("rollback").catch(() => {});
-        expect(err2?.code).toBe("42501");
+        assert(isRecord(err2));
+        expect(err2.code).toBe("42501");
         expect(
           readInteger(
             readColumn(
@@ -623,28 +623,25 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
-        let done3 = false;
-        let err3: { code?: string } | undefined;
 
-        const pending3 = s1
-          .query(
+        const pending3 = observeQuery(
+          s1.query(
             `select public.claim_verified_domain('${opAttemptId}', now(), '{}'::jsonb)`,
-          )
-          .then(
-            () => {
-              done3 = true;
-            },
-            (error: { code?: string }) => {
-              done3 = true;
-              err3 = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => done3, pending3);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          pending3.settled,
+          pending3.pending,
+        );
         await s2.query("commit");
-        await pending3;
+        const { error: err3 } = await pending3.pending;
         await s1.query("rollback").catch(() => {});
-        expect(err3?.code).toBe("42501");
+        assert(isRecord(err3));
+        expect(err3.code).toBe("42501");
         expect(
           readInteger(
             readColumn(
@@ -760,28 +757,19 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": orgH1.membershipId,
           },
         });
-        let doneAct = false;
-        let errAct: { code?: string } | undefined;
 
-        const pAct = s1
-          .query(
+        const pAct = observeQuery(
+          s1.query(
             `select public.activate_domain('${orgH1.tenantId}','${readyHost1}')`,
-          )
-          .then(
-            () => {
-              doneAct = true;
-            },
-            (error: { code?: string }) => {
-              doneAct = true;
-              errAct = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => doneAct, pAct);
+        await waitForBlocker(observer, pid1, pid2, pAct.settled, pAct.pending);
         await s2.query("commit");
-        await pAct;
+        const { error: errAct } = await pAct.pending;
         await s1.query("rollback").catch(() => {});
-        expect(errAct?.code).toBe("42501");
+        assert(isRecord(errAct));
+        expect(errAct.code).toBe("42501");
         expect(
           readColumn(
             (
@@ -807,28 +795,25 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": orgH3.membershipId,
           },
         });
-        let doneStart = false;
-        let errStart: { code?: string } | undefined;
 
-        const pStart = s1
-          .query(
+        const pStart = observeQuery(
+          s1.query(
             `select public.start_domain_verification('${orgH3.tenantId}','new-${orgH3.tenantId.slice(0, 8)}.hope-missions.org','${orgH3.siteId}',array['website']::text[],'production')`,
-          )
-          .then(
-            () => {
-              doneStart = true;
-            },
-            (error: { code?: string }) => {
-              doneStart = true;
-              errStart = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => doneStart, pStart);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          pStart.settled,
+          pStart.pending,
+        );
         await s2.query("commit");
-        await pStart;
+        const { error: errStart } = await pStart.pending;
         await s1.query("rollback").catch(() => {});
-        expect(errStart?.code).toBe("42501");
+        assert(isRecord(errStart));
+        expect(errStart.code).toBe("42501");
         expect(
           readInteger(
             readColumn(
@@ -850,28 +835,19 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
-        let doneAtt = false;
-        let errAtt: { code?: string } | undefined;
 
-        const pAtt = s1
-          .query(
+        const pAtt = observeQuery(
+          s1.query(
             `select public.record_domain_attachment('${orgOp1.tenantId}','${claimedOpHost}','race attach')`,
-          )
-          .then(
-            () => {
-              doneAtt = true;
-            },
-            (error: { code?: string }) => {
-              doneAtt = true;
-              errAtt = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => doneAtt, pAtt);
+        await waitForBlocker(observer, pid1, pid2, pAtt.settled, pAtt.pending);
         await s2.query("commit");
-        await pAtt;
+        const { error: errAtt } = await pAtt.pending;
         await s1.query("rollback").catch(() => {});
-        expect(errAtt?.code).toBe("42501");
+        assert(isRecord(errAtt));
+        expect(errAtt.code).toBe("42501");
         expect(
           readColumn(
             (
@@ -948,46 +924,38 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("begin");
         await setCallerSession(s2, "service_role", {});
 
-        const winB = (
-          await s2.query(
-            `select public.claim_verified_domain('${attemptB}', null, '{"winner":"B"}'::jsonb) as result`,
-          )
-        ).rows[0].result as {
-          claimed: boolean;
-          domain: { tenant_id: string };
-        };
+        const winB = readRow(
+          readColumn(
+            (
+              await s2.query(
+                `select public.claim_verified_domain('${attemptB}', null, '{"winner":"B"}'::jsonb) as result`,
+              )
+            ).rows[0],
+            "result",
+          ),
+        );
 
         expect(winB.claimed).toBe(true);
-        expect(winB.domain.tenant_id).toBe(orgB.tenantId);
+        expect(readColumn(winB, "domain", "tenant_id")).toBe(orgB.tenantId);
 
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
-        let s1Done = false;
-        let s1Outcome: Record<string, unknown> | undefined;
-        let s1Err: unknown;
 
-        const s1Pending = s1
-          .query(
+        const s1Pending = observeQuery(
+          s1.query(
             `select public.claim_verified_domain('${attemptA}', null, '{"loser":"A"}'::jsonb) as result`,
-          )
-          .then(
-            (r) => {
-              s1Done = true;
-              s1Outcome = r.rows[0].result as Record<string, unknown>;
-            },
-            (error: unknown) => {
-              s1Done = true;
-              s1Err = error;
-            },
-          );
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => s1Done, s1Pending);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          s1Pending.settled,
+          s1Pending.pending,
+        );
         await s2.query("commit");
-        await s1Pending;
-
-        if (s1Err) {
-          throw s1Err;
-        }
+        const s1Outcome = readColumn((await s1Pending.query).rows[0], "result");
 
         await s1.query("commit");
         expect(s1Outcome).toEqual({
@@ -1032,46 +1000,37 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
 
-        const revClaim = (
-          await s1.query(
-            `select public.claim_verified_domain('${revAttemptId}', null, '{}'::jsonb) as result`,
-          )
-        ).rows[0].result as { claimed: boolean };
+        const revClaim = readRow(
+          readColumn(
+            (
+              await s1.query(
+                `select public.claim_verified_domain('${revAttemptId}', null, '{}'::jsonb) as result`,
+              )
+            ).rows[0],
+            "result",
+          ),
+        );
 
         expect(revClaim.claimed).toBe(true);
 
         await s2.query("begin");
-        let demoteDone = false;
-        let demoteErr: unknown;
 
-        const demotePending = s2
-          .query(
+        const demotePending = observeQuery(
+          s2.query(
             "update authz.memberships set is_tenant_admin = false where id = $1",
             [orgRev.membershipId],
-          )
-          .then(
-            () => {
-              demoteDone = true;
-            },
-            (error: unknown) => {
-              demoteDone = true;
-              demoteErr = error;
-            },
-          );
+          ),
+        );
 
         await waitForBlocker(
           observer,
           pid2,
           pid1,
-          () => demoteDone,
-          demotePending,
+          demotePending.settled,
+          demotePending.pending,
         );
         await s1.query("commit");
-        await demotePending;
-
-        if (demoteErr) {
-          throw demoteErr;
-        }
+        await demotePending.query;
 
         await s2.query("commit");
 
@@ -1103,46 +1062,37 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "service_role", {});
 
-        const susClaim = (
-          await s1.query(
-            `select public.claim_verified_domain('${susAttemptId}', null, '{}'::jsonb) as result`,
-          )
-        ).rows[0].result as { claimed: boolean };
+        const susClaim = readRow(
+          readColumn(
+            (
+              await s1.query(
+                `select public.claim_verified_domain('${susAttemptId}', null, '{}'::jsonb) as result`,
+              )
+            ).rows[0],
+            "result",
+          ),
+        );
 
         expect(susClaim.claimed).toBe(true);
 
         await s2.query("begin");
-        let suspendDone = false;
-        let suspendErr: unknown;
 
-        const suspendPending = s2
-          .query(
+        const suspendPending = observeQuery(
+          s2.query(
             "update public.tenants set status = 'suspended' where id = $1",
             [orgSus.tenantId],
-          )
-          .then(
-            () => {
-              suspendDone = true;
-            },
-            (error: unknown) => {
-              suspendDone = true;
-              suspendErr = error;
-            },
-          );
+          ),
+        );
 
         await waitForBlocker(
           observer,
           pid2,
           pid1,
-          () => suspendDone,
-          suspendPending,
+          suspendPending.settled,
+          suspendPending.pending,
         );
         await s1.query("commit");
-        await suspendPending;
-
-        if (suspendErr) {
-          throw suspendErr;
-        }
+        await suspendPending.query;
 
         await s2.query("commit");
 
@@ -1165,36 +1115,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await s2.query("begin");
-        let opDelDone = false;
-        let opDelErr: unknown;
 
-        const opDelPending = s2
-          .query("delete from authz.platform_operators where user_id = $1", [
+        const opDelPending = observeQuery(
+          s2.query("delete from authz.platform_operators where user_id = $1", [
             opRev,
-          ])
-          .then(
-            () => {
-              opDelDone = true;
-            },
-            (error: unknown) => {
-              opDelDone = true;
-              opDelErr = error;
-            },
-          );
+          ]),
+        );
 
         await waitForBlocker(
           observer,
           pid2,
           pid1,
-          () => opDelDone,
-          opDelPending,
+          opDelPending.settled,
+          opDelPending.pending,
         );
         await s1.query("commit");
-        await opDelPending;
-
-        if (opDelErr) {
-          throw opDelErr;
-        }
+        await opDelPending.query;
 
         await s2.query("commit");
 
@@ -1210,7 +1146,8 @@ describe.skipIf(!ADMIN_URL)(
             `select public.designate_first_home('${orgOp.tenantId}','${opHost}','after operator removal')`,
           );
         } catch (error) {
-          postDelCode = (error as { code?: string }).code;
+          assert(isRecord(error));
+          postDelCode = readText(error.code);
         }
 
         await s1.query("rollback");
@@ -1264,9 +1201,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("commit");
 
-        const gen = (
-          claimed.rows[0].result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", {
@@ -1320,28 +1257,27 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": org.membershipId,
           },
         });
-        let actDone = false;
-        let actErr: { code?: string; message?: string } | null = null;
 
-        const actPending = s1
-          .query(`select public.activate_domain('${org.tenantId}','${host}')`)
-          .then(
-            () => {
-              actDone = true;
-            },
-            (error: unknown) => {
-              actDone = true;
-              actErr = error as { code?: string; message?: string };
-            },
-          );
+        const actPending = observeQuery(
+          s1.query(
+            `select public.activate_domain('${org.tenantId}','${host}')`,
+          ),
+        );
 
-        await waitForBlocker(observer, pid1, pid2, () => actDone, actPending);
+        await waitForBlocker(
+          observer,
+          pid1,
+          pid2,
+          actPending.settled,
+          actPending.pending,
+        );
         await s2.query("select pg_sleep(2.5)");
         await s2.query("commit");
-        await actPending;
+        const { error: actErr } = await actPending.pending;
         await s1.query("rollback").catch(() => {});
 
-        expect(actErr?.code).toBe("23514");
+        assert(isRecord(actErr));
+        expect(actErr.code).toBe("23514");
         expect(actErr?.message ?? "").toMatch(/10 minutes|fresh/i);
       } finally {
         await cleanup([org], [op]);
@@ -1357,7 +1293,9 @@ describe.skipIf(!ADMIN_URL)(
           `missing DO $locks$ NOWAIT block in ${relPath}`,
         ).not.toBeNull();
 
-        return match![0];
+        assert(match !== null);
+
+        return match[0];
       };
 
       const tablesLockBlock = extractLockBlock(
@@ -1489,27 +1427,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await s2.query("begin");
-          let s2Done = false;
-          let s2Err: unknown;
-
-          const s2Pending = s2.query(lockBlock).then(
-            () => {
-              s2Done = true;
-            },
-            (error: unknown) => {
-              s2Done = true;
-              s2Err = error;
-            },
-          );
+          const s2Pending = observeQuery(s2.query(lockBlock));
 
           await waitForRetryObservation(
             label,
             noticePrefix,
-            () => s2Done,
-            s2Pending,
+            s2Pending.settled,
+            s2Pending.pending,
           );
           expect(
-            s2Done,
+            s2Pending.settled(),
             `${label} must retry while s1 holds site_domains`,
           ).toBe(false);
 
@@ -1526,11 +1453,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(readerSecondQuery.rows).toEqual([]);
           await s1.query("commit");
 
-          await s2Pending;
-
-          if (s2Err) {
-            throw s2Err;
-          }
+          await s2Pending.query;
 
           await s2.query("rollback");
         }
@@ -1541,26 +1464,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await s2.query("begin");
-        let waitDone = false;
-        let waitErr: unknown;
-
-        const waitPending = s2.query(tablesLockBlock).then(
-          () => {
-            waitDone = true;
-          },
-          (error: unknown) => {
-            waitDone = true;
-            waitErr = error;
-          },
-        );
+        const waitPending = observeQuery(s2.query(tablesLockBlock));
 
         await waitForRetryObservation(
           "tables Up blocked on field_policies",
           "n5_1_domain_onboarding_tables_lock_retry",
-          () => waitDone,
-          waitPending,
+          waitPending.settled,
+          waitPending.pending,
         );
-        expect(waitDone).toBe(false);
+        expect(waitPending.settled()).toBe(false);
 
         const siteDomainsReadWhileWaiting = await observer.query(
           "select * from public.resolve_verified_host('g2-no-hold-while-wait.hope-missions.org')",
@@ -1569,11 +1481,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(siteDomainsReadWhileWaiting.rows).toEqual([]);
 
         await s1.query("commit");
-        await waitPending;
-
-        if (waitErr) {
-          throw waitErr;
-        }
+        await waitPending.query;
 
         await s2.query("rollback");
       } finally {
@@ -1612,9 +1520,11 @@ describe.skipIf(!ADMIN_URL)(
         "rollback file must set a shorter SET LOCAL lock_timeout after the $locks$ block",
       ).not.toBeNull();
 
+      assert(timeoutMatch !== null);
+
       const timeoutMs =
-        Number(timeoutMatch![1]) *
-        (timeoutMatch![2]!.toLowerCase() === "s" ? 1000 : 1);
+        Number(timeoutMatch[1]) *
+        (readText(timeoutMatch[2]).toLowerCase() === "s" ? 1000 : 1);
 
       expect(timeoutMs).toBeLessThan(VERIFIED_NAME_TIMEOUT_MS);
 

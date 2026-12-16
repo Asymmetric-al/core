@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { captureError } from "@asym/lib/monitoring/sentry";
@@ -43,7 +44,7 @@ const caller = { kind: "caller" };
 
 function run(
   query: string,
-  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+  headers?: Record<string, string>,
   staffRole: "finance" | "development" = "finance",
 ) {
   const auth = {
@@ -62,7 +63,7 @@ function run(
   };
 
   const request = new Request(`http://localhost/api/crm/export?${query}`, {
-    headers,
+    headers: headers ?? { "sec-fetch-site": "same-origin" },
   });
 
   return GET({
@@ -217,9 +218,9 @@ describe("governed CRM report export", () => {
       const csv = await response.text();
       expect(csv.includes("Quiet Giver")).toBe(named);
 
-      const stored = auditRpc.mock.calls.at(-1)?.[1] as {
-        p_details: Record<string, unknown>;
-      };
+      const stored = z
+        .looseObject({ p_details: z.looseObject({}) })
+        .parse(auditRpc.mock.calls.at(-1)?.[1]);
 
       expect(JSON.stringify(stored)).not.toContain("donor-withheld-7f3c");
       expect(stored.p_details).toMatchObject({

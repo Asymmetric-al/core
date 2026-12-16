@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
@@ -23,9 +24,15 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import {
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
 
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
+const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
+  auth: null,
 }));
 
 vi.mock("@asym/auth/context", async (orig) => ({
@@ -89,29 +96,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       };
 
       const serviceClient = () =>
-        createClient(url!, service!, {
+        createClient(fixtureSetting(url), fixtureSetting(service), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
-      const asDonor = (): AuthContext =>
-        ({
+      const asDonor = (): AuthContext => ({
+        userId: user.giver,
+        email: null,
+        tenantId: TA,
+        role: "donor",
+        memberships: membershipsForRole("donor", TA),
+        profileId: user.giver,
+        isAuthenticated: true,
+        assignment: {
+          assignmentId: ids.mGiver,
           userId: user.giver,
-          email: null,
           tenantId: TA,
-          role: "donor",
-          memberships: membershipsForRole("donor", TA),
-          profileId: user.giver,
-          isAuthenticated: true,
-          assignment: {
-            assignmentId: ids.mGiver!,
-            userId: user.giver,
-            tenantId: TA,
-            revision: "1",
-            membershipRole: "donor",
-            staffRole: null,
-            isTenantAdmin: false,
-          },
-        }) as AuthContext;
+          revision: "1",
+          membershipRole: "donor",
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      });
 
       async function prepareWorkerNames() {
         process.env.NEXT_PUBLIC_SUPABASE_URL = url;
@@ -138,22 +144,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(restricted.status, JSON.stringify(await body(restricted))).toBe(
           200,
         );
-        await fx.db!.query("begin");
+        await fx.db.query("begin");
 
         try {
-          await fx.db!.query(
+          await fx.db.query(
             "alter table public.parties disable trigger parties_alias_check",
           );
-          await fx.db!.query(
+          await fx.db.query(
             "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
             [ids.pX],
           );
-          await fx.db!.query(
+          await fx.db.query(
             "alter table public.parties enable trigger parties_alias_check",
           );
-          await fx.db!.query("commit");
+          await fx.db.query("commit");
         } catch (error) {
-          await fx.db!.query("rollback");
+          await fx.db.query("rollback");
           throw error;
         }
       }
@@ -171,21 +177,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           { key: service, bearer: service },
         );
 
-        const workerRows = await body(workers);
+        const workerRows = readResponseRows(await body(workers));
         expect(workers.status, JSON.stringify(workerRows)).toBe(200);
         expect(
           Object.fromEntries(
-            workerRows.map(
-              (r: { id: string; worker_public_name: string | null }) => [
-                r.id,
-                r.worker_public_name,
-              ],
-            ),
+            workerRows.map((r) => [
+              readResponseText(r, "id"),
+              r.worker_public_name,
+            ]),
           ),
         ).toEqual({
-          [ids.mW!]: "Cedar",
-          [ids.mV!]: "Party Vale",
-          [ids.mX!]: null,
+          [ids.mW]: "Cedar",
+          [ids.mV]: "Party Vale",
+          [ids.mX]: null,
         });
 
         const posts = await api(
@@ -193,36 +197,35 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           { key: service, bearer: service },
         );
 
-        const postRows = await body(posts);
+        const postRows = readResponseRows(await body(posts));
         expect(posts.status, JSON.stringify(postRows)).toBe(200);
         expect(
           Object.fromEntries(
-            postRows.map(
-              (r: { id: string; post_author_public_name: string | null }) => [
-                r.id,
-                r.post_author_public_name,
-              ],
-            ),
+            postRows.map((r) => [
+              readResponseText(r, "id"),
+              r.post_author_public_name,
+            ]),
           ),
-        ).toEqual({ [ids.postW!]: "Cedar", [ids.postX!]: null });
+        ).toEqual({ [ids.postW]: "Cedar", [ids.postX]: null });
         expect(JSON.stringify([workerRows, postRows])).not.toMatch(FORBIDDEN);
       });
 
       it("anonymous, a donor and a staff member reach neither computed column nor its function: as a column, and over rpc with valid row arguments that the service key's call binds and answers (B4), each is refused 42501, and no name comes back (AL-2680 fix round S5: anon reads only the posts columns that existed before review, so the column over the whole row is refused at the table)", async () => {
-        const rpcCalls = (): [string, Record<string, unknown>][] => [
-          ["worker_public_name", { p_worker: { id: ids.mW, tenant_id: TA } }],
+        const rpcCalls = () =>
           [
-            "post_author_public_name",
-            {
-              p_post: {
-                id: ids.postW,
-                tenant_id: TA,
-                missionary_id: worker.W,
-                ministry_assignment_id: ids.mW,
+            ["worker_public_name", { p_worker: { id: ids.mW, tenant_id: TA } }],
+            [
+              "post_author_public_name",
+              {
+                p_post: {
+                  id: ids.postW,
+                  tenant_id: TA,
+                  missionary_id: worker.W,
+                  ministry_assignment_id: ids.mW,
+                },
               },
-            },
-          ],
-        ];
+            ],
+          ] as const;
 
         for (const [fn, args] of rpcCalls()) {
           const served = await api(`rest/v1/rpc/${fn}`, {
@@ -251,7 +254,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             `rest/v1/missionaries?select=id,worker_public_name&id=eq.${ids.mW}`,
           );
 
-          const refused = await body(workers);
+          const refused = readResponse(await body(workers));
           expect(workers.status, `${label} missionaries`).toBe(
             label === "anon" ? 401 : 403,
           );
@@ -264,7 +267,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             `rest/v1/posts?select=id,post_author_public_name&id=eq.${ids.postW}`,
           );
 
-          const postBody = await body(posts);
+          const postBody = readResponse(await body(posts));
           expect(
             posts.status,
             `${label} posts ${JSON.stringify(postBody)}`,
@@ -278,7 +281,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
           for (const [fn, args] of rpcCalls()) {
             const rpc = await call(`rest/v1/rpc/${fn}`, { body: args });
-            const rpcBody = await body(rpc);
+            const rpcBody = readResponse(await body(rpc));
             expect(rpc.status, `${label} rpc ${fn}`).toBe(
               label === "anon" ? 401 : 403,
             );
@@ -293,19 +296,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       it("the donor portal's own code names W by the alias and V by the Party name on gifts, recurring gifts, a receipt's gift and a statement's gifts, and a gift to X as Missionary support; no response holds a forbidden name", async () => {
-        const giverClient = createClient(url!, anon!, {
-          auth: { persistSession: false, autoRefreshToken: false },
-          global: {
-            headers: {
-              Authorization: `Bearer ${token.giver}`,
-              "x-asym-tenant": TA,
-              "x-asym-assignment": ids.mGiver!,
+        const giverClient = createClient<Database>(
+          fixtureSetting(url),
+          fixtureSetting(anon),
+          {
+            auth: { persistSession: false, autoRefreshToken: false },
+            global: {
+              headers: {
+                Authorization: `Bearer ${token.giver}`,
+                "x-asym-tenant": TA,
+                "x-asym-assignment": ids.mGiver,
+              },
             },
           },
-        });
+        );
 
         const snapshot = await getDonorPortalSnapshot({
-          sessionClient: giverClient as never,
+          sessionClient: giverClient,
           profileId: user.giver,
           tenantId: TA,
         });
@@ -329,8 +336,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ]),
           ),
         ).toEqual({
-          [ids.plW!]: ["Cedar", "Cedar"],
-          [ids.plV!]: ["Party Vale", "Party Vale"],
+          [ids.plW]: ["Cedar", "Cedar"],
+          [ids.plV]: ["Party Vale", "Party Vale"],
         });
 
         const statement = await loadAnnualActivity(
@@ -363,7 +370,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               postAuthorName(post),
             ]),
           ),
-        ).toEqual({ [ids.postW!]: "Cedar", [ids.postX!]: "Missionary" });
+        ).toEqual({ [ids.postW]: "Cedar", [ids.postX]: "Missionary" });
 
         for (const post of computed.data ?? []) {
           expect(post.post_author_photo).toBeNull();
@@ -385,27 +392,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         );
 
-        const restBody = (await rest.json()) as {
-          donations?: {
-            id: string;
-            missionary: {
-              worker_public_name: string | null;
-              profile: object | null;
-            };
-          }[];
-        };
+        const restBody = readResponse(await rest.json());
 
         expect(rest.status, JSON.stringify(restBody)).toBe(200);
 
         const byGift = Object.fromEntries(
-          (restBody.donations ?? []).map((d) => [d.id, d.missionary]),
+          readResponseRows(restBody.donations ?? []).map((d) => [
+            readResponseText(d, "id"),
+            readResponse(d.missionary),
+          ]),
         );
 
-        expect(byGift[ids.gW!]?.worker_public_name).toBe("Cedar");
-        expect(byGift[ids.gV!]?.worker_public_name).toBe("Party Vale");
-        expect(byGift[ids.gX!]?.worker_public_name).toBeNull();
-        expect(byGift[ids.gW!]?.profile).toBeNull();
-        expect(byGift[ids.gX!]?.profile).toBeNull();
+        expect(byGift[ids.gW]?.worker_public_name).toBe("Cedar");
+        expect(byGift[ids.gV]?.worker_public_name).toBe("Party Vale");
+        expect(byGift[ids.gX]?.worker_public_name).toBeNull();
+        expect(byGift[ids.gW]?.profile).toBeNull();
+        expect(byGift[ids.gX]?.profile).toBeNull();
 
         for (const [gift, missionary] of Object.entries(byGift)) {
           if (gift !== ids.gW && gift !== ids.gX) {
@@ -431,25 +433,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         );
 
-        const restBody = (await rest.json()) as {
-          donations?: {
-            id: string;
-            missionary: Record<string, unknown>;
-          }[];
-        };
+        const restBody = readResponse(await rest.json());
 
         expect(rest.status, JSON.stringify(restBody)).toBe(200);
 
-        const worker = (restBody.donations ?? []).find(
-          (d) => d.id === ids.gW,
-        )!.missionary;
+        const gifts = readResponseRows(restBody.donations ?? []);
 
-        expect(worker.worker_public_name).toBe("Cedar");
+        const restrictedWorker = readResponse(
+          readResponse(gifts.find((d) => d.id === ids.gW)).missionary,
+        );
 
-        for (const d of restBody.donations ?? []) {
+        expect(restrictedWorker.worker_public_name).toBe("Cedar");
+
+        for (const d of gifts) {
           expect(
-            PRIVATE_WORKER_COLUMNS.filter((c) => c in d.missionary),
-            d.id,
+            PRIVATE_WORKER_COLUMNS.filter(
+              (c) => c in readResponse(d.missionary),
+            ),
+            readResponseText(d, "id"),
           ).toEqual([]);
         }
 
@@ -536,7 +537,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
           expect(lifted.status, JSON.stringify(await body(lifted))).toBe(200);
 
-          const cleared = await fx.db!.query(
+          const cleared = await fx.db.query(
             "update public.parties set public_alias = null where id = $1",
             [ids.pV],
           );
@@ -547,7 +548,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         beforeAll(async () => {
           process.env.NEXT_PUBLIC_SUPABASE_URL = url;
           process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
-          const db = fx.db!;
+          const db = fx.db;
           await db.query("begin");
 
           try {
@@ -608,17 +609,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             { body: { p_post_id: postV } },
           );
 
-          const rows = (await body(rpc)) as {
-            id: string;
-            author_name: string | null;
-            author_avatar_url: string | null;
-          }[];
+          const rows = readResponseRows(await body(rpc));
 
           expect(rpc.status, JSON.stringify(rows)).toBe(200);
           expect(
             Object.fromEntries(
               rows.map((r) => [
-                commentBy.get(r.id),
+                commentBy.get(readResponseText(r, "id")),
                 [r.author_name, r.author_avatar_url],
               ]),
             ),
@@ -629,7 +626,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [user.giver]: ["Donor Dee", giverAvatar],
           });
 
-          s.auth = asMember(user.giver, ids.mGiver!, "donor");
+          s.auth = asMember(user.giver, ids.mGiver, "donor");
 
           const route = await getComments(
             new NextRequest(`http://localhost/api/posts/${postV}/comments`, {
@@ -638,20 +635,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             { params: Promise.resolve({ postId: postV }) },
           );
 
-          const routeBody = (await route.json()) as {
-            comments?: {
-              id: string;
-              user: { first_name: string; avatar_url: string | null };
-            }[];
-          };
+          const routeBody = readResponse(await route.json());
 
           expect(route.status, JSON.stringify(routeBody)).toBe(200);
           expect(
             Object.fromEntries(
-              (routeBody.comments ?? []).map((c) => [
-                commentBy.get(c.id),
-                [c.user.first_name, c.user.avatar_url],
-              ]),
+              readResponseRows(routeBody.comments ?? []).map((c) => {
+                const author = readResponse(c.user);
+
+                return [
+                  commentBy.get(readResponseText(c, "id")),
+                  [author.first_name, author.avatar_url],
+                ];
+              }),
             ),
           ).toEqual({
             [worker.W]: ["Cedar", null],
@@ -680,7 +676,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).toBe(false));
 
         it("r2a test 6, guard (\"use cache\" is inert under vitest, so this passes on the base; rule 2 of the contract is the red), amended by WP7 pull request 1 (AL-2680): the feed's GET, on the donor's own token, names V Party Vale and leaves out the restricted W and X, and after V is restricted through the Data API, with no handler and no revalidateTag, the next GET leaves V's update out too", async () => {
-          s.auth = asMember(user.giver, ids.mGiver!, "donor");
+          s.auth = asMember(user.giver, ids.mGiver, "donor");
 
           const feed = async () => {
             const response = await getFeed(
@@ -689,16 +685,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               }),
             );
 
-            const json = (await response.json()) as {
-              posts?: { id: string; post_author_public_name: string | null }[];
-            };
+            const json = readResponse(await response.json());
 
             expect(response.status, JSON.stringify(json)).toBe(200);
 
             return Object.fromEntries(
-              (json.posts ?? [])
-                .filter((p) => [ids.postW, ids.postX, postV].includes(p.id))
-                .map((p) => [p.id, p.post_author_public_name]),
+              readResponseRows(json.posts ?? []).flatMap((p) => {
+                const postId = readResponseText(p, "id");
+
+                return postId === ids.postW ||
+                  postId === ids.postX ||
+                  postId === postV
+                  ? [[postId, p.post_author_public_name]]
+                  : [];
+              }),
             );
           };
 

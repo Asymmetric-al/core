@@ -7,14 +7,27 @@ import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, MIG, downSql, migration } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MIG,
+  downSql,
+  migration,
+  readResponseRows,
+  readResponse,
+} from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 import { reviewLater } from "../issue-2680/later-gate-data";
-import { readBoolean, readColumn } from "../../../fixtures/pg-results";
+import {
+  readBoolean,
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const SUFFIX = "_wp5_2r3_assignment_keys";
 
@@ -59,7 +72,13 @@ describe.skipIf(!ADMIN_URL)(
 
     const definitions = async () =>
       (
-        await db.query(
+        await db.query<{
+          fn: string;
+          def: string;
+          acl: string | null;
+          comment: string | null;
+          owner: string;
+        }>(
           `select p.oid::regprocedure::text as fn, pg_get_functiondef(p.oid) as def, p.proacl::text as acl,
                   obj_description(p.oid, 'pg_proc') as comment, p.proowner::regrole::text as owner
              from pg_proc p where p.oid = any(array['public.missionary_owned_tasks(uuid,uuid,uuid)',
@@ -72,14 +91,20 @@ describe.skipIf(!ADMIN_URL)(
       readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
 
     const policies = async () =>
-      (
-        await db.query(
-          `select count(*) filter (where p.record_type = 'donors' and p.field_key = 'ministry_assignment_id')::int as key_rows,
+      readRequiredRow(
+        (
+          await db.query<{
+            key_rows: number;
+            total: number;
+            digest: string | null;
+          }>(
+            `select count(*) filter (where p.record_type = 'donors' and p.field_key = 'ministry_assignment_id')::int as key_rows,
                   count(*)::int as total,
                   md5(string_agg(p::text, E'\\n' order by p::text)) as digest
              from public.field_policies p`,
-        )
-      ).rows[0] as { key_rows: number; total: number; digest: string };
+          )
+        ).rows[0],
+      );
 
     async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
@@ -95,7 +120,7 @@ describe.skipIf(!ADMIN_URL)(
         .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f.slice(0, 14) < version)
         .sort();
 
-      through = replayed.at(-1)!.slice(0, 14);
+      through = readText(replayed.at(-1)).slice(0, 14);
 
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
@@ -143,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
-        (error: { code?: string; message?: string }) => error,
+        (error: unknown) => error,
       );
 
       await db.query("rollback");
@@ -184,19 +209,31 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         },
       );
 
-      const verdict = JSON.parse(
-        gate.stdout.trim().split("\n").pop() || "{}",
-      ) as {
-        ok?: boolean;
-        failures?: {
-          code: string;
-          table?: string;
-          detail?: string;
-          function?: string;
-        }[];
-      };
+      const verdict = readResponse(
+        JSON.parse(gate.stdout.trim().split("\n").pop() || "{}"),
+      );
 
       expect(verdict.failures, gate.stderr).toBeInstanceOf(Array);
+
+      function isFailure(row: ReturnType<typeof readResponse>): row is {
+        code: string;
+        table?: string;
+        function?: string;
+        detail?: string;
+      } {
+        return (
+          typeof row.code === "string" &&
+          (row.table === undefined || typeof row.table === "string") &&
+          (row.detail === undefined || typeof row.detail === "string") &&
+          (row.function === undefined || typeof row.function === "string")
+        );
+      }
+
+      const failures = readResponseRows(verdict.failures);
+
+      if (!failures.every(isFailure)) {
+        throw new TypeError("Malformed catalog failure");
+      }
 
       const noSuperAdminBody = readFileSync(
         migration("_wp2c_rest_no_super_admin"),
@@ -231,7 +268,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         f.code === "SESSION_CLAIM_READER_STALE" &&
         f.function === "private.staff_request_session_id()";
 
-      expect(verdict.failures!.filter(sessionReaderAddedLater)).toHaveLength(1);
+      expect(failures.filter(sessionReaderAddedLater)).toHaveLength(1);
 
       const staffSessionLeafAddedLater = (f: {
         code: string;
@@ -241,9 +278,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
 
-      expect(verdict.failures!.filter(staffSessionLeafAddedLater)).toHaveLength(
-        1,
-      );
+      expect(failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
 
       const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
@@ -254,15 +289,13 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "eve_policy_decisions",
         ].includes(f.table ?? "");
 
-      expect(verdict.failures!.filter(launchPolicyAddedLater)).toHaveLength(4);
+      expect(failures.filter(launchPolicyAddedLater)).toHaveLength(4);
 
       const attentionPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         f.table === "mission_control_attention_items";
 
-      expect(verdict.failures!.filter(attentionPolicyAddedLater)).toHaveLength(
-        1,
-      );
+      expect(failures.filter(attentionPolicyAddedLater)).toHaveLength(1);
 
       const supportHubPolicyAddedLater = (f: {
         code: string;
@@ -276,9 +309,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "support_inbound_routing_reviews",
         ].includes(f.table ?? "");
 
-      expect(verdict.failures!.filter(supportHubPolicyAddedLater)).toHaveLength(
-        4,
-      );
+      expect(failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
 
       const later = (f: {
         code: string;
@@ -336,8 +367,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           ].includes(f.code));
 
       expect(
-        verdict
-          .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")
+        failures
+          .filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
       ).toEqual([
         "contribution_receipt_snapshots",
@@ -378,7 +409,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         }),
       ).toBe(false);
       expect(
-        verdict.failures!.filter((f) => !later(f)),
+        failures.filter((f) => !later(f)),
         gate.stderr,
       ).toEqual([]);
     }, 300_000);

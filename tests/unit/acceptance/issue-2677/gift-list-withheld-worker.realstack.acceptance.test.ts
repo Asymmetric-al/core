@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -12,7 +13,11 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 import type * as SessionClientModule from "../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../packages/auth/context";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+} from "../../../fixtures/pg-results";
 
 const donorSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
 
@@ -42,7 +47,9 @@ type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
 
-type Json = Record<string, unknown>;
+const giftSchema = z.looseObject({ id: z.string() });
+
+type ListedGift = z.infer<typeof giftSchema>;
 
 type WorkerSpec = {
   tenant: "A" | "B";
@@ -209,9 +216,9 @@ describe.skipIf(!ADMIN_URL)(
       ];
     };
 
-    const present = (value: unknown): Json =>
+    const present = (value: unknown) =>
       Object.fromEntries(
-        Object.entries((value ?? {}) as Json).filter(
+        Object.entries(readRow(value ?? {})).filter(
           ([, field]) => field !== null && field !== undefined,
         ),
       );
@@ -301,8 +308,8 @@ describe.skipIf(!ADMIN_URL)(
       });
     }
 
-    async function giftListAsDonor(who: DonorKey): Promise<Json[]> {
-      const outcome = await asCaller<{ gifts: Json[] }>(
+    async function giftListAsDonor(who: DonorKey): Promise<ListedGift[]> {
+      const outcome = await asCaller<{ gifts: ListedGift[] }>(
         ctxOf(who),
         "SELECT public.donor_own_donations(200, 0) AS gifts",
       );
@@ -425,15 +432,17 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         text,
-        donations: (JSON.parse(text) as { donations: Json[] }).donations,
+        donations: z
+          .object({ donations: z.array(giftSchema) })
+          .parse(JSON.parse(text)).donations,
       };
     }
 
-    const giftTo = (gifts: Json[], giftId: string) => {
+    const giftTo = (gifts: ListedGift[], giftId: string) => {
       const found = gifts.find((row) => row.id === giftId);
       expect(found, `gift ${giftId} is in the list`).toBeDefined();
 
-      return found!;
+      return readRequiredRow(found);
     };
 
     async function prepareGiftList() {
@@ -608,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(present(row.missionary)).sort(),
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
-        const missionary = row.missionary as Json;
+        const missionary = readRow(row.missionary);
         expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
@@ -643,7 +652,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const key of PUBLISHABLE_A) {
         const w = worker[key];
-        const missionary = giftTo(gifts, gift.self[key]).missionary as Json;
+        const missionary = readRow(giftTo(gifts, gift.self[key]).missionary);
         expect(missionary, key).toMatchObject({
           id: w.id,
           tenant_id: tenant.A,
@@ -740,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(
       const otherOrganization = await giftListAsDonor("tenantB");
       expect(otherOrganization.map((row) => row.id)).toEqual([gift.tenantB]);
       const w = worker.tenantB;
-      expect(otherOrganization[0]!.missionary).toMatchObject({
+      expect(readRequiredRow(otherOrganization[0]).missionary).toMatchObject({
         id: w.id,
         tenant_id: tenant.B,
         mission_field: w.missionField,

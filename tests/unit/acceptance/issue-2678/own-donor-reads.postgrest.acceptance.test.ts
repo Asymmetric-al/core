@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -25,12 +26,20 @@ import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 
-import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
-import { readRowId } from "../../../fixtures/pg-results";
+import { readRowId, readText } from "../../../fixtures/pg-results";
+import {
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
+  auth: null,
+}));
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
@@ -80,40 +89,38 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const TA = randomUUID();
     const TB = randomUUID();
 
-    const k = Object.fromEntries(
-      [
-        "pLA",
-        "pLB",
-        "pC",
-        "pS",
-        "pX",
-        "pR",
-        "pR2",
-        "pT",
-        "pT2",
-        "dLA",
-        "dLB",
-        "dC",
-        "dS",
-        "dX",
-        "dR",
-        "dT1",
-        "dT2",
-        "gLA",
-        "gLB",
-        "gC",
-        "gS",
-        "gX",
-        "gR",
-        "gT1",
-        "gT2",
-        "plC",
-      ].map((key) => [key, randomUUID()]),
-    ) as Record<string, string>;
+    const k = {
+      pLA: randomUUID(),
+      pLB: randomUUID(),
+      pC: randomUUID(),
+      pS: randomUUID(),
+      pX: randomUUID(),
+      pR: randomUUID(),
+      pR2: randomUUID(),
+      pT: randomUUID(),
+      pT2: randomUUID(),
+      dLA: randomUUID(),
+      dLB: randomUUID(),
+      dC: randomUUID(),
+      dS: randomUUID(),
+      dX: randomUUID(),
+      dR: randomUUID(),
+      dT1: randomUUID(),
+      dT2: randomUUID(),
+      gLA: randomUUID(),
+      gLB: randomUUID(),
+      gC: randomUUID(),
+      gS: randomUUID(),
+      gX: randomUUID(),
+      gR: randomUUID(),
+      gT1: randomUUID(),
+      gT2: randomUUID(),
+      plC: randomUUID(),
+    };
 
-    const user = {} as Record<Person, string>;
-    const token = {} as Record<Person, string>;
-    const membership = {} as Record<string, string>;
+    const user: Partial<Record<Person, string>> = {};
+    const token: Partial<Record<Person, string>> = {};
+    const membership: Record<string, string> = {};
 
     const role: Record<Person, "donor" | "staff"> = {
       linked: "donor",
@@ -133,11 +140,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const db = new Client({ connectionString: database });
 
     const admin = () =>
-      createClient(url!, service!, {
+      createClient(fixtureSetting(url), fixtureSetting(service), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-    const api = (path: string, init: RequestInit & { key: string }) =>
+    const api = (
+      path: string,
+      init: Omit<RequestInit, "headers"> & {
+        key: string;
+        headers?: Record<string, string>;
+      },
+    ) =>
       fetch(`${url}/${path}`, {
         ...init,
         headers: {
@@ -148,46 +161,49 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    const auth = (who: Person, tenant = TA): AuthContext =>
-      ({
-        userId: user[who],
+    const auth = (who: Person, tenant = TA): AuthContext => {
+      const userId = readResponseText(user, who);
+
+      return {
+        userId,
         email: null,
         tenantId: tenant,
         role: role[who],
         memberships: membershipsForRole(role[who], tenant),
-        profileId: user[who],
+        profileId: userId,
         isAuthenticated: true,
         assignment: {
-          assignmentId: membership[`${who}:${tenant}`],
-          userId: user[who],
+          assignmentId: readText(membership[`${who}:${tenant}`]),
+          userId,
           tenantId: tenant,
           revision: "1",
           membershipRole: role[who],
           staffRole: role[who] === "staff" ? "development" : null,
           isTenantAdmin: false,
         },
-      }) as AuthContext;
+      };
+    };
 
     const request = (path: string, who: Person, tenant = TA) =>
       new NextRequest(`http://localhost${path}`, {
         headers: {
           authorization: `Bearer ${token[who]}`,
           "x-asym-tenant": tenant,
-          "x-asym-assignment": membership[`${who}:${tenant}`]!,
+          "x-asym-assignment": readText(membership[`${who}:${tenant}`]),
         },
       });
 
     const asUser = (who: Person, tenant = TA) =>
-      createClient(url!, anon!, {
+      createClient<Database>(fixtureSetting(url), fixtureSetting(anon), {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
             Authorization: `Bearer ${token[who]}`,
             "x-asym-tenant": tenant,
-            "x-asym-assignment": membership[`${who}:${tenant}`]!,
+            "x-asym-assignment": readText(membership[`${who}:${tenant}`]),
           },
         },
-      }) as unknown as RequestSessionClient;
+      });
 
     async function prepareDonors() {
       if (
@@ -218,7 +234,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        user[who] = readResponseText(await created.json(), "id");
 
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
@@ -227,7 +243,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        token[who] = (await login.json()).access_token;
+        token[who] = readResponseText(await login.json(), "access_token");
       }
 
       await db.connect();
@@ -276,14 +292,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const donors: [string, string, string, string | null][] = [
-          [k.dLA!, TA, k.pLA!, user.linked],
-          [k.dLB!, TB, k.pLB!, user.linked],
-          [k.dC!, TA, k.pC!, null],
-          [k.dS!, TA, k.pS!, user.staffOwn],
-          [k.dX!, TA, k.pX!, user.stale],
-          [k.dR!, TA, k.pR!, user.relinked],
-          [k.dT1!, TA, k.pT!, null],
-          [k.dT2!, TA, k.pT2!, null],
+          [k.dLA, TA, k.pLA, readResponseText(user, "linked")],
+          [k.dLB, TB, k.pLB, readResponseText(user, "linked")],
+          [k.dC, TA, k.pC, null],
+          [k.dS, TA, k.pS, readResponseText(user, "staffOwn")],
+          [k.dX, TA, k.pX, readResponseText(user, "stale")],
+          [k.dR, TA, k.pR, readResponseText(user, "relinked")],
+          [k.dT1, TA, k.pT, null],
+          [k.dT2, TA, k.pT2, null],
         ];
 
         for (const [id, tenant, party, profile] of donors) {
@@ -375,7 +391,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
-              key: service!,
+              key: fixtureSetting(service),
               method: "DELETE",
             });
 
@@ -393,10 +409,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     async function readAll(who: Person, tenant = TA) {
       s.auth = auth(who, tenant);
-      const service = admin();
-      const out: Record<string, unknown> = {};
-      out.resolver = await findOwnDonor(service, {
-        userId: user[who],
+      const serviceClient = admin();
+      const userId = readResponseText(user, who);
+
+      type Reads = {
+        resolver?: Awaited<ReturnType<typeof findOwnDonor>>;
+        snapshot?: unknown;
+        statements?: string[];
+        portal?: number;
+        portalGifts?: string[];
+        donations?: string[] | number;
+        feed?: string | number;
+      };
+
+      const out: Reads = {};
+      out.resolver = await findOwnDonor(serviceClient, {
+        userId,
         tenantId: tenant,
       });
 
@@ -405,7 +433,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const snapshot = await getDonorPortalSnapshot({
           sessionClient: userSession,
-          profileId: user[who],
+          profileId: userId,
           tenantId: tenant,
         });
 
@@ -413,23 +441,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           gifts: snapshot.donations.map((g) => g.id).sort(),
           pledges: snapshot.recurringGifts.map((p) => p.id).sort(),
         };
-        await resolveDonorPortalContext(userSession, user[who], tenant);
+        await resolveDonorPortalContext(userSession, userId, tenant);
         out.statements = (
           await loadAnnualActivity(userSession, new Date().getUTCFullYear())
         ).gifts
           .map((g) => g.id)
           .sort();
       } catch (error) {
-        out.snapshot = (error as { status?: number }).status ?? String(error);
+        out.snapshot =
+          (isRecord(error) ? error.status : undefined) ?? String(error);
       }
 
       const portal = await getPortal(request("/api/donor/portal", who, tenant));
       out.portal = portal.status;
 
       if (portal.status === 200) {
-        const body = await portal.json();
-        out.portalGifts = body.portal.donations
-          .map((gift: { id: string }) => gift.id)
+        const body = readResponse(await portal.json());
+        out.portalGifts = readResponseRows(readResponse(body.portal).donations)
+          .map((gift) => readResponseText(gift, "id"))
           .sort();
       }
 
@@ -439,8 +468,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       out.donations =
         donations.status === 200
-          ? ((await donations.json()).donations as { id: string }[])
-              .map((g) => g.id)
+          ? readResponseRows(readResponse(await donations.json()).donations)
+              .map((gift) => readResponseText(gift, "id"))
               .sort()
           : donations.status;
 
@@ -448,12 +477,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         request("/api/donor/feed-preferences", who, tenant),
       );
 
-      out.feed =
-        feed.status === 200
-          ? (await feed.json()).followOrg === true
+      if (!feed) {
+        throw new TypeError("Expected a feed preferences response");
+      }
+
+      if (feed.status === 200) {
+        out.feed =
+          readResponse(await feed.json()).followOrg === true
             ? "stored"
-            : "default"
-          : feed.status;
+            : "default";
+      } else {
+        out.feed = feed.status;
+      }
 
       return out;
     }
@@ -516,7 +551,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await db.query("begin");
 
       try {
-        await expectSecondDonorRefused(db, TA, k.pT!);
+        await expectSecondDonorRefused(db, TA, k.pT);
       } finally {
         await db.query("rollback");
       }
@@ -543,8 +578,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const sorted = ids.rows.map((row) => readRowId(row)).sort();
 
-      const first = sorted[0]!;
-      const last = sorted.at(-1)!;
+      const first = readText(sorted[0]);
+      const last = readText(sorted.at(-1));
 
       const late = readRowId(
         (
@@ -662,19 +697,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         s.auth = auth("claimed");
         const res = await getDonations(request("/api/donations", "claimed"));
 
-        const body = (await res.json()) as {
-          donations: {
-            id: string;
-            missionary: Record<string, unknown> | null;
-            [field: string]: unknown;
-          }[];
-        };
+        const body = readResponse(await res.json());
 
         expect(res.status, JSON.stringify(body)).toBe(200);
-        expect(body.donations.map((row) => row.id).sort()).toEqual(
+        const gifts = readResponseRows(body.donations);
+
+        expect(gifts.map((row) => readResponseText(row, "id")).sort()).toEqual(
           [k.gC, gift].sort(),
         );
-        const row = body.donations.find((entry) => entry.id === gift)!;
+        const row = readResponse(gifts.find((entry) => entry.id === gift));
         expect(row).toMatchObject({
           donor_id: k.dC,
           missionary_id: missionary,
@@ -688,7 +719,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             profile: { id: worker, avatar_url: null },
           },
         });
-        expect(Object.keys(row.missionary!).sort()).toEqual([
+        expect(Object.keys(readResponse(row.missionary)).sort()).toEqual([
           "bio",
           "created_at",
           "current_funding",
@@ -701,7 +732,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "worker_public_name",
         ]);
         expect(
-          body.donations.find((entry) => entry.id === k.gC)!.missionary,
+          readResponse(gifts.find((entry) => entry.id === k.gC)).missionary,
         ).toBeNull();
       } finally {
         for (const [sql, value] of [

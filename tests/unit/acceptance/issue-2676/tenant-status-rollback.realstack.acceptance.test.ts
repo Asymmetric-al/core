@@ -5,6 +5,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
@@ -63,10 +66,17 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     try {
       await db.query(setup);
 
-      return await db.query(body).then(
-        () => null,
-        (error: Error) => error.message,
-      );
+      try {
+        await db.query(body);
+
+        return null;
+      } catch (error) {
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return readText(error.message);
+      }
     } finally {
       await db.query("rollback");
     }
@@ -79,10 +89,11 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     admin = new Client({ connectionString: ADMIN_URL });
     db = new Client({ connectionString: url });
     await admin.connect();
-    const [self] = (await admin.query("select current_database() as d")).rows;
-    expect(self.d, "the throwaway name differs from the CI database").not.toBe(
-      name,
-    );
+    const { rows } = await admin.query("select current_database() as d");
+    expect(
+      readColumn(rows[0], "d"),
+      "the throwaway name differs from the CI database",
+    ).not.toBe(name);
     await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
     created = true;
 

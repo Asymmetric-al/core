@@ -3,7 +3,18 @@ import { createHmac, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+
+import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -30,7 +41,7 @@ function base32(secret: string): Buffer {
   let bits = 0;
   let value = 0;
 
-  for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+  for (const char of secret.replace(/[=]+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
     if (index === -1) {
@@ -54,24 +65,22 @@ function totp(secret: string, at = Date.now()): string {
   const step = Buffer.alloc(8);
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
-  const offset = mac[mac.length - 1]! & 0x0f;
-
-  const code =
-    ((mac[offset]! & 0x7f) << 24) |
-    (mac[offset + 1]! << 16) |
-    (mac[offset + 2]! << 8) |
-    mac[offset + 3]!;
+  const offset = mac.readUInt8(mac.length - 1) & 0x0f;
+  const code = mac.readUInt32BE(offset) & 0x7f_ff_ff_ff;
 
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-function claims(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-  ) as Record<string, unknown>;
+function claims(token: string) {
+  const payload = token.split(".")[1];
+  assert(payload !== undefined);
+
+  return readRow(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+  );
 }
 
-type Reply = { status: number; json: Record<string, unknown> | null };
+type Reply = { status: number; json: unknown };
 
 async function call(url: string, init: RequestInit): Promise<Reply> {
   const response = await fetch(url, {
@@ -81,17 +90,13 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   });
 
   const text = await response.text();
+  const json: unknown = text ? JSON.parse(text) : null;
 
-  return {
-    status: response.status,
-    json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-  };
+  return { status: response.status, json };
 }
 
-type StatusRoute = (
-  request: NextRequest,
-  context: { params: Promise<Record<string, string>> },
-) => Promise<Response>;
+type StatusRoute =
+  typeof import("../../../../packages/api/src/operator/tenant-status").POST;
 
 describe.skipIf(!READY)(
   "AL-2676 WP3a part 2b: the operator status route with a real second factor on local Supabase",
@@ -146,7 +151,7 @@ describe.skipIf(!READY)(
       );
 
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = readText(readColumn(created.json, "id"));
     }
 
     async function signIn(email: string) {
@@ -157,7 +162,7 @@ describe.skipIf(!READY)(
 
       expect(session.status, JSON.stringify(session.json)).toBe(200);
 
-      return String(session.json!.access_token);
+      return readText(readColumn(session.json, "access_token"));
     }
 
     async function secondFactor(token: string) {
@@ -168,20 +173,23 @@ describe.skipIf(!READY)(
       );
 
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = readText(readColumn(enrolled.json, "id"));
+      const secret = readText(readColumn(enrolled.json, "totp", "secret"));
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
 
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: readText(readColumn(challenge.json, "id")),
+          code: totp(secret),
+        },
         token,
       );
 
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
 
-      return String(verified.json!.access_token);
+      return readText(readColumn(verified.json, "access_token"));
     }
 
     async function post(token: string | null, host = OPS_HOST) {
@@ -193,7 +201,7 @@ describe.skipIf(!READY)(
             headers: {
               host,
               "content-type": "application/json",
-              ...(token ? { authorization: `Bearer ${token}` } : {}),
+              ...(token && { authorization: `Bearer ${token}` }),
             },
             body: JSON.stringify({
               status: "suspended",
@@ -205,11 +213,9 @@ describe.skipIf(!READY)(
       );
 
       const text = await response.text();
+      const json: unknown = text ? JSON.parse(text) : null;
 
-      return {
-        status: response.status,
-        json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-      };
+      return { status: response.status, json };
     }
 
     async function stored() {
@@ -221,7 +227,7 @@ describe.skipIf(!READY)(
         [tenantId],
       );
 
-      return rows[0] as { status: string; changes: number };
+      return readRow(rows[0]);
     }
 
     async function prepareOperator() {
@@ -242,9 +248,7 @@ describe.skipIf(!READY)(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
       vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
       ({ POST: setStatus } =
-        (await import("../../../../packages/api/src/operator/tenant-status")) as unknown as {
-          POST: StatusRoute;
-        });
+        await import("../../../../packages/api/src/operator/tenant-status"));
 
       await db.connect();
       connected = true;

@@ -12,8 +12,9 @@ import {
   fixtureSql,
   keepAs,
   waitsOn,
+  readPgFailure,
 } from "./harness";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { readColumn, readRowId, readRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -121,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(out.code, out.message).toBeNull();
-        const result = out.rows[0]!.r as Record<string, unknown>;
+        const result = readRow(readColumn(out.rows[0], "r"));
         expect(result).toMatchObject({ duplicate: false });
         await expect(counts(id.TA)).resolves.toEqual({
           ...before,
@@ -199,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(again.code, again.message).toBeNull();
         expect(readColumn(again.rows[0], "r")).toEqual({
-          ...(first.rows[0]!.r as object),
+          ...readRow(readColumn(first.rows[0], "r")),
           duplicate: true,
         });
 
@@ -302,8 +303,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(known.code).toBeNull();
-        expect(Object.keys(known.r!).sort()).toEqual(
-          Object.keys(fresh.r!).sort(),
+        expect(Object.keys(readRow(known.r)).sort()).toEqual(
+          Object.keys(readRow(fresh.r)).sort(),
         );
         expect(known.r).toMatchObject({ duplicate: false });
         await expect(counts(id.TA)).resolves.toEqual({
@@ -317,7 +318,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "select email, party_id <> all($2::uuid[]) new_party from public.donors where id = $1",
               [
-                known.r!.donorId,
+                readColumn(known.r, "donorId"),
                 readColumn(
                   (
                     await db.query(
@@ -347,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.code).toBeNull();
         await db.query(
           "update public.donors set name = 'Edited Pat', location = 'Entebbe' where id = $1",
-          [first.r!.donorId],
+          [readColumn(first.r, "donorId")],
         );
         const after = await counts(id.TA);
 
@@ -358,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(retry.code).toBeNull();
-        expect(retry.r).toEqual({ ...first.r, duplicate: true });
+        expect(retry.r).toEqual({ ...readRow(first.r), duplicate: true });
 
         const asEdited = await attempt(
           id,
@@ -376,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query(
           "update public.donors set giving_preferences = '{\"defaultAnonymousToRecipient\": true}' where id = $1",
-          [first.r!.donorId],
+          [readColumn(first.r, "donorId")],
         );
 
         const afterChoice = await attempt(
@@ -385,12 +386,12 @@ describe.skipIf(!ADMIN_URL)(
           partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
-        expect(afterChoice.r).toEqual({ ...first.r, duplicate: true });
+        expect(afterChoice.r).toEqual({ ...readRow(first.r), duplicate: true });
         expect(
           (
             await db.query(
               "select giving_preferences::text p from public.donors where id = $1",
-              [first.r!.donorId],
+              [readColumn(first.r, "donorId")],
             )
           ).rows,
         ).toEqual([{ p: '{"defaultAnonymousToRecipient": true}' }]);
@@ -674,7 +675,7 @@ describe.skipIf(!ADMIN_URL)(
         const two = await racing;
         await second.query("commit");
         expect(readColumn(two.rows[0], "r")).toEqual({
-          ...one.rows[0].r,
+          ...readRow(readColumn(one.rows[0], "r")),
           duplicate: true,
         });
 
@@ -764,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const waiting = callerClient.query(partner(id.TA, key)).then(
             () => null,
-            (error: { code?: string }) => error.code ?? "?",
+            (error: unknown) => readPgFailure(error).code ?? "?",
           );
 
           await waitsOn(db, callerPid, holderPid);

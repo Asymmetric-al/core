@@ -25,8 +25,16 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 import { readOptionalColumn } from "../../../fixtures/pg-results";
+import {
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
+  auth: null,
+}));
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
@@ -63,10 +71,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2678 WP5 rest, fix round F1 and F7 (the ruling on an added partner's visibility, items 1, 4, 5 and 6, and F1 rule 7): a partner added by hand is named, with its name and phone and no e-mail, to the missionary who added it and to no one else; a restricted Party or a preference that is not false hides it again; on real tokens and a real stack",
   () => {
     const TA = randomUUID();
-    const user = {} as Record<Person, string>;
-    const token = {} as Record<Person, string>;
-    const membership = {} as Record<Person, string>;
-    const workerParty = {} as Record<Person, string>;
+    const user: Partial<Record<Person, string>> = {};
+    const token: Partial<Record<Person, string>> = {};
+    const membership: Partial<Record<Person, string>> = {};
+    const workerParty: Partial<Record<Person, string>> = {};
 
     const partner = {
       name: `Hand Added ${TA.slice(0, 6)}`,
@@ -85,7 +93,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const db = new Client({ connectionString: database });
 
-    const api = (path: string, init: RequestInit & { key: string }) =>
+    const api = (
+      path: string,
+      init: Omit<RequestInit, "headers"> & {
+        key: string;
+        headers?: Record<string, string>;
+      },
+    ) =>
       fetch(`${url}/${path}`, {
         ...init,
         headers: {
@@ -96,25 +110,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    const auth = (who: Person): AuthContext =>
-      ({
-        userId: user[who],
+    const auth = (who: Person): AuthContext => {
+      const userId = readResponseText(user, who);
+
+      return {
+        userId,
         email: null,
         tenantId: TA,
         role: "missionary",
         memberships: membershipsForRole("missionary", TA),
-        profileId: user[who],
+        profileId: userId,
         isAuthenticated: true,
         assignment: {
-          assignmentId: membership[who],
-          userId: user[who],
+          assignmentId: readResponseText(membership, who),
+          userId,
           tenantId: TA,
           revision: "1",
           membershipRole: "missionary",
           staffRole: null,
           isTenantAdmin: false,
         },
-      }) as AuthContext;
+      };
+    };
 
     const request = (
       who: Person,
@@ -125,16 +142,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ) => {
       s.auth = auth(who);
 
-      return new NextRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${token[who]}`,
-          "sec-fetch-site": "same-origin",
-          ...(body ? { "content-type": "application/json" } : {}),
-          ...headers,
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      const requestHeaders = {
+        authorization: `Bearer ${token[who]}`,
+        "sec-fetch-site": "same-origin",
+      };
+
+      const hasBody = Boolean(body);
+
+      const init = hasBody
+        ? {
+            method,
+            headers: {
+              ...requestHeaders,
+              "content-type": "application/json",
+              ...headers,
+            },
+            body: JSON.stringify(body),
+          }
+        : { method, headers: { ...requestHeaders, ...headers } };
+
+      return new NextRequest(`http://localhost${path}`, init);
     };
 
     const withDonor = (donorId = added.donorId) => ({
@@ -166,12 +193,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     const rowOf = async (donorId: string) =>
-      (
-        await db.query(
-          "select to_jsonb(d) - 'updated_at' as row from public.donors d where d.id = $1",
-          [donorId],
-        )
-      ).rows[0]?.row as Record<string, unknown> | undefined;
+      readOptionalColumn(
+        (
+          await db.query(
+            "select to_jsonb(d) - 'updated_at' as row from public.donors d where d.id = $1",
+            [donorId],
+          )
+        ).rows[0],
+        "row",
+      );
 
     async function listed(who: Person) {
       const response = await listPartners(
@@ -180,15 +210,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(response.status).toBe(200);
 
-      const { donors } = (await response.json()) as {
-        donors: {
-          id: string;
-          name: string;
-          email: string;
-          phone: string;
-          is_anonymous: boolean;
-        }[];
-      };
+      const donors = readResponseRows(
+        readResponse(await response.json()).donors,
+      );
 
       const row = donors.find((donor) => donor.id === added.donorId);
 
@@ -259,7 +283,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        user[who] = readResponseText(await created.json(), "id");
 
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
@@ -268,7 +292,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        token[who] = (await login.json()).access_token;
+        token[who] = readResponseText(await login.json(), "access_token");
         membership[who] = randomUUID();
         workerParty[who] = randomUUID();
       }
@@ -350,7 +374,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
-              key: service!,
+              key: fixtureSetting(service),
               method: "DELETE",
             });
 
@@ -420,7 +444,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(response.status).toBe(201);
-      const { donorId } = (await response.json()) as { donorId: string };
+      const donorId = readResponseText(await response.json(), "donorId");
 
       const stored = async () =>
         readOptionalColumn(
@@ -439,23 +463,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         request("adder", "GET", "/api/missionary/donors"),
       );
 
-      const row = (
-        (await list.json()) as {
-          donors: { id: string; preferred_contact: unknown }[];
-        }
-      ).donors.find((donor) => donor.id === donorId);
+      const row = readResponseRows(readResponse(await list.json()).donors).find(
+        (donor) => donor.id === donorId,
+      );
 
       const snapshot = await getSnapshot(
         request("adder", "GET", "/api/missionary/portal"),
       );
 
-      const relationship = (
-        (await snapshot.json()) as {
-          portal: {
-            donorRelationships: { id: string; preferredContact: unknown }[];
-          };
-        }
-      ).portal.donorRelationships.find((donor) => donor.id === donorId);
+      const relationship = readResponseRows(
+        readResponse(readResponse(await snapshot.json()).portal)
+          .donorRelationships,
+      ).find((donor) => donor.id === donorId);
 
       expect({
         list: row?.preferred_contact,

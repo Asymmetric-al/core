@@ -15,11 +15,14 @@ import {
   fixtureIds,
   fixtureSql,
   migration,
+  readPgFailure,
 } from "./harness";
 import {
   readColumn,
   readInteger,
   readRowId,
+  readRow,
+  readText,
 } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -44,7 +47,7 @@ async function failure(db: Client, sql: string, params: unknown[] = []) {
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "?";
+    return readPgFailure(error).code ?? "?";
   } finally {
     await db.query("rollback to savepoint probe");
   }
@@ -297,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
           committed: Object.values(
-            (await db.query(committedQuery)).rows[0] as Record<string, unknown>,
+            readRow((await db.query(committedQuery)).rows[0]),
           )[0],
         });
 
@@ -311,12 +314,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query("savepoint gate_probe");
-        let caught: { code?: string; message?: string } = {};
+        let caught: ReturnType<typeof readPgFailure> = {};
 
         try {
           await db.query(upBody);
         } catch (error) {
-          caught = error as { code?: string; message?: string };
+          caught = readPgFailure(error);
         } finally {
           await db.query("rollback to savepoint gate_probe");
         }
@@ -368,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         });
 
-        expect(omitting.map((r) => r.fn)).toEqual([]);
+        expect(omitting.map((r) => readColumn(r, "fn"))).toEqual([]);
         expect(writers.rows.map((r) => readColumn(r, "fn"))).toEqual([
           "private.insert_giver_donor",
           "tenant_guard.add_partner",
@@ -404,12 +407,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(partner.code, partner.message).toBeNull();
 
-        const partnerResult = partner.rows[0]?.r as {
-          donorId: string;
-          partyId: string;
-        };
+        const partnerResult = readRow(partner.rows[0]?.r);
 
-        await verifyDonor(partnerResult.donorId, partnerResult.partyId);
+        await verifyDonor(
+          readText(partnerResult.donorId),
+          readText(partnerResult.partyId),
+        );
 
         await db.query("savepoint giver_donor");
         let giverId = "";

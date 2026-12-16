@@ -1,8 +1,9 @@
 import { fixtureSessionId } from "../shared/provider-session";
-import { fixtureIds, fixtureSql } from "./harness";
+import { fixtureIds, fixtureSql, readPgFailure } from "./harness";
 
 import type pg from "pg";
 import { readPartnerCounts } from "./fixture-counts";
+import { readText } from "../../../fixtures/pg-results";
 
 export function addPartnerHarness(db: pg.Client) {
   async function tx<T>(
@@ -69,7 +70,7 @@ export function addPartnerHarness(db: pg.Client) {
           JSON.stringify(who.headers),
         ],
       );
-      const r = await db.query(sql);
+      const r = await db.query<{ r: unknown }>(sql);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -79,11 +80,11 @@ export function addPartnerHarness(db: pg.Client) {
       return {
         code: null,
         hint: null,
-        r: r.rows[0]?.r as Record<string, unknown>,
+        r: r.rows[0]?.r,
       };
     } catch (error) {
       await db.query("rollback to savepoint attempt");
-      const err = error as { code?: string; hint?: string };
+      const err = readPgFailure(error);
 
       return { code: err.code ?? "?", hint: err.hint ?? null, r: null };
     }
@@ -91,7 +92,7 @@ export function addPartnerHarness(db: pg.Client) {
 
   const donorRows = async (ids: string[]) =>
     (
-      await db.query(
+      await db.query<{ row: unknown }>(
         "select to_jsonb(d) - 'updated_at' row from public.donors d where d.id = any($1::uuid[]) order by d.id",
         [ids],
       )
@@ -116,13 +117,16 @@ export function addPartnerHarness(db: pg.Client) {
     user: string,
     membership: string | null,
     tenant: string,
-  ) => ({
-    sub: user,
-    headers: {
-      "x-asym-tenant": id[tenant]!,
-      ...(membership ? { "x-asym-assignment": id[membership]! } : {}),
-    },
-  });
+  ) => {
+    const headers: Record<string, string> = {};
+    headers["x-asym-tenant"] = readText(id[tenant]);
+
+    if (membership) {
+      headers["x-asym-assignment"] = readText(id[membership]);
+    }
+
+    return { sub: user, headers };
+  };
 
   return { tx, partner, attempt, donorRows, counts, caller };
 }

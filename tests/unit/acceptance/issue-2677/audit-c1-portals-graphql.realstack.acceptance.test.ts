@@ -1,3 +1,5 @@
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -18,7 +20,7 @@ import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin
 import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
-import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readRequiredRow, readRow } from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -696,13 +698,20 @@ describe.skipIf(!ADMIN_URL)(
         [ids.donorA, JSON.stringify(staffAddress)],
       );
 
-      const manifest = JSON.parse(
-        readRepoFile("docs/security/field-policies/manifest.json"),
-      ) as {
-        record_types: {
-          donors: Record<string, { missionary?: string }>;
-        };
-      };
+      const manifest = z
+        .object({
+          record_types: z.object({
+            donors: z.record(
+              z.string(),
+              z.object({ missionary: z.string().optional() }),
+            ),
+          }),
+        })
+        .parse(
+          JSON.parse(
+            readRepoFile("docs/security/field-policies/manifest.json"),
+          ),
+        );
 
       const donorPolicy = manifest.record_types.donors;
 
@@ -791,7 +800,19 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(clearing.ok, clearing.ok ? "" : clearing.message).toBe(true);
 
-      const afterClearing = await db.query<Record<string, unknown>>(
+      const afterClearing = await db.query<
+        Pick<
+          Tables<"donors">,
+          | "mobile"
+          | "type"
+          | "status"
+          | "title"
+          | "notes"
+          | "address"
+          | "tags"
+          | "frequency"
+        >
+      >(
         "SELECT mobile, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
@@ -832,7 +853,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(allowed.ok, allowed.ok ? "" : allowed.message).toBe(true);
 
-        const afterAllowed = await db.query<Record<string, unknown>>(
+        const afterAllowed = await db.query<
+          Pick<Tables<"donors">, keyof typeof eleven>
+        >(
           `SELECT name, phone, mobile, work_phone, preferred_contact, location,
                   website, organization, spouse,
                   birthday::text AS birthday, anniversary::text AS anniversary
@@ -1095,7 +1118,7 @@ describe.skipIf(!ADMIN_URL)(
         const cases: {
           label: string;
           before: [string | null, string | null, string | null];
-          patch: Record<string, unknown>;
+          patch: JsonObject;
           after: [string | null, string | null, string | null];
         }[] = [
           {
@@ -1228,7 +1251,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(byId.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
 
-      const denied = await asCaller<Record<string, unknown>>(
+      const denied = await asCaller(
         missACtx,
         `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date,
                 created_at, updated_at
@@ -1240,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
 
       {
         expect(denied.rows).toHaveLength(1);
-        const row = denied.rows[0]!;
+        const row = readRow(denied.rows[0]);
         expect(row.name).toBe("UK Partner A");
         expect(row.phone).not.toBeNull();
 
@@ -1369,7 +1392,7 @@ describe.skipIf(!ADMIN_URL)(
 
       {
         expect(own.rows).toHaveLength(1);
-        const row = own.rows[0]!;
+        const row = readRequiredRow(own.rows[0]);
         expect(row.id).toBe(ids.adjAppliedA);
         expect(row.donation_id).toBe(ids.donLegacyA);
         expect(row.status).toBe("applied");
@@ -1432,7 +1455,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const own = await asCaller<{
           id: string;
-          effective_values: Record<string, unknown>;
+          effective_values: JsonObject;
         }>(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
@@ -1519,8 +1542,8 @@ describe.skipIf(!ADMIN_URL)(
           id: string;
           donation_id: string;
           status: string;
-          effective_values: Record<string, unknown>;
-          created_at: string;
+          effective_values: JsonObject;
+          created_at: Date;
         }>(
           missACtx,
           "SELECT id, donation_id, status, effective_values, created_at FROM public.missionary_own_legacy_adjustments($1::uuid[])",
@@ -1556,7 +1579,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(own.rows)).not.toContain(movedAdj);
         expect(JSON.stringify(own.rows)).not.toContain("STAFF ONLY F4 MEMO");
 
-        const stored = await db.query<Record<string, unknown>>(
+        const stored = await db.query<
+          Pick<
+            Tables<"contribution_adjustments">,
+            "id" | "donation_id" | "status" | "effective_values" | "created_at"
+          >
+        >(
           `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
              FROM public.contribution_adjustments
             WHERE donation_id = ANY ($1::uuid[])`,
@@ -1565,11 +1593,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const giftRows = await db.query<{
           id: string;
-          amount: number;
+          amount: string;
           currency: string;
-          status: string;
-          fund_id: string;
-          missionary_id: string;
+          status: string | null;
+          fund_id: string | null;
+          missionary_id: string | null;
         }>(
           `SELECT id, amount, currency, status, fund_id, missionary_id
              FROM public.donations
@@ -1577,7 +1605,10 @@ describe.skipIf(!ADMIN_URL)(
           [gifts],
         );
 
-        const byGift = (rows: Record<string, unknown>[], giftId: string) =>
+        const byGift = (
+          rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
+          giftId: string,
+        ) =>
           rows
             .filter((row) => row.donation_id === giftId)
             .map((row) =>
@@ -1587,9 +1618,13 @@ describe.skipIf(!ADMIN_URL)(
               }),
             );
 
-        const shares = (rows: Record<string, unknown>[]) =>
+        const shares = (
+          rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
+        ) =>
           gifts.map((giftId) => {
-            const gift = giftRows.rows.find((row) => row.id === giftId)!;
+            const gift = readRequiredRow(
+              giftRows.rows.find((row) => row.id === giftId),
+            );
 
             return (
               toWorkerLegacyGift(gift, byGift(rows, giftId), ids.workerA)
@@ -1676,7 +1711,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const own = await asCaller<{
           id: string;
-          effective_values: Record<string, unknown>;
+          effective_values: JsonObject;
         }>(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",

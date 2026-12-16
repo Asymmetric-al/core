@@ -4,19 +4,23 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
+  readBoolean,
   readColumn,
   readInteger,
   readRequiredRow,
   readRow,
   readRows,
+  readText,
 } from "../../../fixtures/pg-results";
 
 type RawOutcome = {
   code: string | null;
   message: string | null;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 async function runAs(
@@ -33,6 +37,8 @@ async function runAs(
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
 
+  let rows: unknown[];
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -41,11 +47,11 @@ async function runAs(
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
 
-    const claims: Record<string, unknown> = {
+    const claims = {
       session_id: sessionId,
       role,
-      ...(sub ? { sub } : {}),
-      ...(opts?.aal ? { aal: opts.aal } : {}),
+      sub: sub || undefined,
+      aal: opts?.aal || undefined,
     };
 
     await client.query("select set_config('request.jwt.claims', $1, true)", [
@@ -56,7 +62,7 @@ async function runAs(
     ]);
 
     const headers = {
-      ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
+      ...(opts?.tenant && { "x-asym-tenant": opts.tenant }),
       ...opts?.headers,
     };
 
@@ -64,26 +70,26 @@ async function runAs(
       JSON.stringify(headers),
     ]);
     await client.query(`set local role ${role}`);
-    const res = await client.query(sql, opts?.params ?? []);
+    rows = (await client.query(sql, opts?.params ?? [])).rows;
     await client.query("reset role");
     await client.query("release savepoint sp_run_as");
-
-    return {
-      code: null,
-      message: null,
-      rows: res.rows as Record<string, unknown>[],
-    };
   } catch (error) {
-    const err = error as { code?: string; message?: string };
+    const err = isRecord(error) ? error : undefined;
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
 
     return {
-      code: err.code ?? "UNKNOWN",
-      message: err.message ?? String(error),
+      code: readText(err?.code ?? "UNKNOWN"),
+      message: readText(err?.message ?? String(error)),
       rows: [],
     };
   }
+
+  return {
+    code: null,
+    message: null,
+    rows: readRows(rows),
+  };
 }
 
 async function runCommittedAs(
@@ -100,6 +106,8 @@ async function runCommittedAs(
 ): Promise<RawOutcome> {
   await client.query("begin");
 
+  let rows: unknown[];
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -108,11 +116,11 @@ async function runCommittedAs(
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
 
-    const claims: Record<string, unknown> = {
+    const claims = {
       session_id: sessionId,
       role,
-      ...(sub ? { sub } : {}),
-      ...(opts?.aal ? { aal: opts.aal } : {}),
+      sub: sub || undefined,
+      aal: opts?.aal || undefined,
     };
 
     await client.query("select set_config('request.jwt.claims', $1, true)", [
@@ -123,7 +131,7 @@ async function runCommittedAs(
     ]);
 
     const headers = {
-      ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
+      ...(opts?.tenant && { "x-asym-tenant": opts.tenant }),
       ...opts?.headers,
     };
 
@@ -131,25 +139,25 @@ async function runCommittedAs(
       JSON.stringify(headers),
     ]);
     await client.query(`set local role ${role}`);
-    const res = await client.query(sql, opts?.params ?? []);
+    rows = (await client.query(sql, opts?.params ?? [])).rows;
     await client.query("reset role");
     await client.query("commit");
-
-    return {
-      code: null,
-      message: null,
-      rows: res.rows as Record<string, unknown>[],
-    };
   } catch (error) {
-    const err = error as { code?: string; message?: string };
+    const err = isRecord(error) ? error : undefined;
     await client.query("rollback");
 
     return {
-      code: err.code ?? "UNKNOWN",
-      message: err.message ?? String(error),
+      code: readText(err?.code ?? "UNKNOWN"),
+      message: readText(err?.message ?? String(error)),
       rows: [],
     };
   }
+
+  return {
+    code: null,
+    message: null,
+    rows: readRows(rows),
+  };
 }
 
 function makeIds() {
@@ -621,8 +629,8 @@ describe.skipIf(!ADMIN_URL)(
               },
             );
 
-            await new Promise((r) => {
-              setTimeout(r, 120);
+            await new Promise((resolve) => {
+              setTimeout(resolve, 120);
             });
             await barrier.query("rollback");
             const [resA, resB] = await Promise.all([pA, pB]);
@@ -636,11 +644,12 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(wins, combo.name).toHaveLength(1);
             expect(losses, combo.name).toHaveLength(1);
-            expect(losses[0]!.code, combo.name).toBe("40001");
+            expect(readRequiredRow(losses[0]).code, combo.name).toBe("40001");
 
-            const winnerId = String(
-              (wins[0]!.out.rows[0]!.r as Record<string, unknown>)
-                .membership_id,
+            const winner = readRequiredRow(wins[0]);
+
+            const winnerId = readText(
+              readColumn(winner.out.rows[0], "r", "membership_id"),
             );
 
             const finalRow = readRows(
@@ -653,8 +662,8 @@ describe.skipIf(!ADMIN_URL)(
             )[0];
 
             expect(finalRow, combo.name).toEqual({
-              staff_role: wins[0]!.req.staff,
-              is_tenant_admin: wins[0]!.req.admin,
+              staff_role: winner.req.staff,
+              is_tenant_admin: winner.req.admin,
               is_active: true,
             });
           } finally {
@@ -712,8 +721,8 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => {
-            setTimeout(r, 120);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
           });
           await barrier.query("rollback");
 
@@ -801,8 +810,8 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => {
-            setTimeout(r, 120);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
           });
           await barrier.query("rollback");
           const [m1, m2] = await Promise.all([pMove1, pMove2]);
@@ -810,7 +819,7 @@ describe.skipIf(!ADMIN_URL)(
           const failMoves = [m1, m2].filter((r) => r.code !== null);
           expect(okMoves).toHaveLength(1);
           expect(failMoves).toHaveLength(1);
-          expect(failMoves[0]!.code).toBe("23505");
+          expect(readRequiredRow(failMoves[0]).code).toBe("23505");
         } finally {
           await barrier.query("rollback").catch(() => undefined);
           await cleanupFixture(barrier, i640).catch(() => undefined);
@@ -877,8 +886,8 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => {
-            setTimeout(r, 120);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
           });
           await barrier.query("rollback");
           const [s1, s2] = await Promise.all([pSelf1, pSelf2]);
@@ -969,8 +978,8 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => {
-            setTimeout(r, 120);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
           });
           await barrier.query("rollback");
           const [promOut, opOut] = await Promise.all([pPromote, pOpIssue]);
@@ -984,18 +993,21 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(readColumn(invState.rows[0], "status")).toBe("revoked");
 
-          const invariant = (
-            await barrier.query(
-              `select
+          const invariant = readRow(
+            (
+              await barrier.query(
+                `select
                  exists (select 1 from authz.memberships m where m.tenant_id = $1 and m.is_active and m.revoked_at is null and m.is_tenant_admin) as has_admin,
                  exists (select 1 from public.membership_invitations mi where mi.tenant_id = $1 and mi.purpose = 'operator_admin_invite' and mi.status = 'issued') as has_live_op_invite`,
-              [iF1.tenant],
-            )
-          ).rows[0] as { has_admin: boolean; has_live_op_invite: boolean };
-
-          expect(invariant.has_admin && invariant.has_live_op_invite).toBe(
-            false,
+                [iF1.tenant],
+              )
+            ).rows[0],
           );
+
+          expect(
+            readBoolean(readColumn(invariant, "has_admin")) &&
+              readBoolean(readColumn(invariant, "has_live_op_invite")),
+          ).toBe(false);
         } finally {
           await barrier.query("rollback").catch(() => undefined);
           await cleanupFixture(barrier, iF1).catch(() => undefined);
@@ -1023,8 +1035,8 @@ describe.skipIf(!ADMIN_URL)(
             return;
           }
 
-          await new Promise((r) => {
-            setTimeout(r, 20);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
           });
         }
 
@@ -1048,12 +1060,10 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const c2Pid = Number(
-          readRequiredRow(
-            (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
-              .rows[0],
-          ).pid,
-        );
+        const c2Pid = readRequiredRow(
+          (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
+            .rows[0],
+        ).pid;
 
         await c1.query("begin");
         await c1.query(
@@ -1096,7 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(order1Revoke.code, order1Revoke.message ?? "").toBeNull();
         expect(order1RoleOut.code, order1RoleOut.message ?? "").toBeNull();
 
-        const updatedDev = order1RoleOut.rows[0]!.r as Record<string, string>;
+        const updatedDev = readRow(readColumn(order1RoleOut.rows[0], "r"));
         await c1.query("begin");
 
         const order2Role = await runAs(

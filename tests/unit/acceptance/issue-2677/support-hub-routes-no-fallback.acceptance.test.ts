@@ -105,12 +105,12 @@ const ROUTE_ID = "44444444-4444-4444-8444-444444444444";
 const BATCH_ID = "55555555-5555-4555-8555-555555555555";
 
 function chain(result: { data: unknown; error: unknown }) {
-  const proxy: Record<string, unknown> = new Proxy(
+  const proxy = new Proxy(
     {},
     {
       get(_t, prop) {
         if (prop === "then") {
-          return (resolve: (v: unknown) => unknown) => resolve(result);
+          return (resolve: (v: typeof result) => void) => resolve(result);
         }
 
         if (prop === "maybeSingle" || prop === "single") {
@@ -633,9 +633,11 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       }
 
       expect(bodyFailureError).toBeInstanceOf(Error);
-      expect((bodyFailureError as Error).message).toBe(
-        "inbound_body_retrieval_failed: inbound_body_provider_error",
-      );
+      expect(
+        bodyFailureError instanceof Error
+          ? bodyFailureError.message
+          : undefined,
+      ).toBe("inbound_body_retrieval_failed: inbound_body_provider_error");
 
       const attachmentFailure = await listInboundAttachments(
         workerClient as never,
