@@ -529,6 +529,36 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[1]).toEqual(sent[0]);
     });
 
+    it("keeps an unreadable allowance pending without sending a replacement", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        () => CUT_OFF,
+      );
+
+      const first = show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      await screen.findByText(NOT_CONFIRMED);
+      first.unmount();
+
+      for (const [key, raw] of storedNow()) {
+        window.localStorage.setItem(
+          key,
+          raw.replace('"override_budget"', '"unreadable"'),
+        );
+      }
+
+      show(EveApprovalBudgetPanel);
+      await screen.findByText(NOT_CONFIRMED);
+      await pressWhenOffered();
+      await screen.findByText(
+        "The earlier allowance could not be read. Check it before starting a new one.",
+      );
+      expect(sent).toHaveLength(1);
+      expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
+      expect(screen.getByRole("button", { name: START_NEW })).toBeTruthy();
+    });
+
     it("asks with a new identity once a read shows the allowance the first one applied", async () => {
       const sent = grantRoute(path, showing, (body, all) =>
         all.length === 1 ? CUT_OFF : receipt(body, all),

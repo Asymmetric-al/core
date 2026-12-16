@@ -916,6 +916,41 @@ describe("dispatch recovery scan (#289)", () => {
     },
   );
 
+  it("breaks a tie between the two due queues by request id before applying the limit", async () => {
+    const otherQueue = recoverableRow({
+      id: "88888888-8888-4888-8888-888888888888",
+    });
+
+    const inboundQueue = recoverableRow({
+      workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+    });
+
+    const mock = createScanClientMock({
+      rows: [otherQueue],
+      inboundRows: [inboundQueue],
+      acquireResults: [],
+    });
+
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+
+    await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 1 },
+    );
+
+    const inboundEnvelope: unknown = expect.objectContaining({
+      dispatchRequestId: inboundQueue.id,
+    });
+
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ envelope: inboundEnvelope }),
+    );
+  });
+
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],

@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import {
   isText,
   isNumeric,
@@ -73,7 +74,7 @@ type Due = {
   detail: string | null;
 };
 
-type RpcArgs = Parameters<MoneyScheduleRpc>[1];
+type RpcArgs = Parameters<MoneyScheduleRpc>[1] & JsonObject;
 
 const hasReply = (args: RpcArgs) => Boolean(args.p_reply);
 
@@ -2238,7 +2239,9 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       }
 
       if (fn === "auto_post_staged_gift") {
-        const answer = answers[GIFTS.indexOf(String(args.p_staged_gift_id))];
+        const answer =
+          answers[GIFTS.indexOf(z.string().parse(args.p_staged_gift_id))];
+
         assert.isDefined(answer);
 
         if (answer instanceof Error) {
@@ -7084,4 +7087,584 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       createStripeClientMock.mockReset();
     }
   });
+});
+
+describe("AL-2728: the money schedule sends, reads and counts as it did before its lint repair", () => {
+  const accountDue = (): Due => ({
+    kind: "account",
+    id: ACCOUNT_ROW,
+    tenant_id: TENANT,
+    detail: "acct_alpha1",
+  });
+
+  const position = (kind: string) => ({
+    data: { outcome: "position", kind, cursor: null, created_gte: null },
+    error: null,
+  });
+
+  const compared = (kind: string) => ({
+    data: { outcome: "compared", kind, complete: true, cursor: null },
+    error: null,
+  });
+
+  type Listed = { startingAfter?: string; createdGte: number };
+
+  type StripeListParams = {
+    limit: number;
+    starting_after?: string;
+    created: { gte: number };
+    expand?: string[];
+  };
+
+  it.each([null, undefined, {}])(
+    "passes through a schedule result without parts (%j)",
+    async (value) => {
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => value),
+      ).resolves.toBe(value);
+    },
+  );
+
+  async function compareOnce(reconciled: {
+    outcome: string;
+    payments_cursor: null;
+    binding_id?: string;
+  }) {
+    const reversalAnswers = [
+      position("refund"),
+      position("dispute"),
+      compared("refund"),
+      compared("dispute"),
+    ];
+
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: { data: reconciled, error: null },
+      compare_provider_payments: comparedPage,
+      compare_provider_reversals: () => {
+        const next = reversalAnswers.shift();
+        assert.isDefined(next);
+
+        return next;
+      },
+    });
+
+    const read = {
+      list: vi.fn(async (_account: string, _page: Listed) => ({
+        payments: [],
+        hasMore: false,
+      })),
+      listRefunds: vi.fn(async (_account: string, _page: Listed) => ({
+        items: [],
+        hasMore: false,
+      })),
+      listDisputes: vi.fn(async (_account: string, _page: Listed) => ({
+        items: [],
+        hasMore: false,
+      })),
+    };
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => read }, rpc),
+    );
+
+    return {
+      read,
+      reconciliation: result.parts.find((p) => p.part === "reconciliation"),
+      sent: calls
+        .filter((c) => c.fn.startsWith("compare_provider_"))
+        .map((c) => {
+          const page = c.args.p_page;
+          assert(isObjectValue(page) && !Array.isArray(page));
+
+          return Object.keys(page);
+        }),
+    };
+  }
+
+  const pageKeys = [
+    "complete",
+    "next_cursor",
+    "listed_at",
+    "created_gte",
+    "starting_after",
+  ];
+
+  it("sends each probe and page with the keys in the order it always sent them, with no binding_id when there is no binding", async () => {
+    const { read, reconciliation, sent } = await compareOnce({
+      outcome: "in_line",
+      payments_cursor: null,
+    });
+
+    expect(reconciliation).toMatchObject({
+      status: "done",
+      handled: 1,
+      failures: 0,
+    });
+    expect(sent).toStrictEqual([
+      ["kind", "position"],
+      ["kind", "position"],
+      ["payments", ...pageKeys],
+      ["kind", "items", ...pageKeys],
+      ["kind", "items", ...pageKeys],
+    ]);
+    expect(
+      [read.list, read.listRefunds, read.listDisputes].flatMap((list) =>
+        list.mock.calls.map(([account, page]) => [account, Object.keys(page)]),
+      ),
+    ).toStrictEqual([
+      ["acct_alpha1", ["createdGte"]],
+      ["acct_alpha1", ["createdGte"]],
+      ["acct_alpha1", ["createdGte"]],
+    ]);
+  });
+
+  it("sends the binding_id after the position on a probe and after listed_at on a page", async () => {
+    const { reconciliation, sent } = await compareOnce({
+      outcome: "in_line",
+      payments_cursor: null,
+      binding_id: OP2,
+    });
+
+    const boundKeys = [
+      "complete",
+      "next_cursor",
+      "listed_at",
+      "binding_id",
+      "created_gte",
+      "starting_after",
+    ];
+
+    expect(reconciliation).toMatchObject({
+      status: "done",
+      handled: 1,
+      failures: 0,
+    });
+    expect(sent).toStrictEqual([
+      ["kind", "position", "binding_id"],
+      ["kind", "position", "binding_id"],
+      ["payments", ...boundKeys],
+      ["kind", "items", ...boundKeys],
+      ["kind", "items", ...boundKeys],
+    ]);
+  });
+
+  it("counts an account whose binding ended during the payment comparison as handled, never as a failure", async () => {
+    const { rpc } = fakeRpc([accountDue()], {
+      compare_provider_payments: {
+        data: { outcome: "no_binding" },
+        error: null,
+      },
+    });
+
+    const result = await runMoneySchedule(
+      deps(
+        {
+          paymentReader: () => ({
+            list: vi.fn(async () => ({ payments: [], hasMore: false })),
+          }),
+        },
+        rpc,
+      ),
+    );
+
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { status: "done", handled: 1, failures: 0, deferred: 0, unfinished: 0 },
+    );
+  });
+
+  it.each([
+    { kind: "account", id: ACCOUNT_ROW, tenant_id: TENANT, detail: 7 },
+    { kind: "account", id: ACCOUNT_ROW, tenant_id: TENANT },
+  ])(
+    "reads a due row whose detail is not text as a row with no detail",
+    async (row) => {
+      const retrieve = vi.fn(async (id: string) => ({ id, livemode: false }));
+      const { rpc } = fakeRpc([]);
+
+      await runMoneySchedule(
+        deps({
+          rpc: async (fn, args) =>
+            fn === "money_due_work"
+              ? { data: [row], error: null }
+              : await rpc(fn, args),
+          accountReader: () => ({ retrieve }),
+        }),
+      );
+
+      expect(retrieve).toHaveBeenCalledExactlyOnceWith("");
+    },
+  );
+
+  it.each([
+    ["7", "7"],
+    [0, 0],
+    [-1, -1],
+    [undefined, undefined],
+  ] as const)(
+    "passes a deferred refund's claimed attempt %s to the reducer as it came",
+    async (attempt, sent) => {
+      const { rpc, calls } = fakeRpc(
+        [{ kind: "refund_event", id: EVENT, tenant_id: TENANT, detail: null }],
+        {
+          claim_deferred_refund: {
+            data: { claimed: true, attempt },
+            error: null,
+          },
+          reduce_deferred_refund: {
+            data: { outcome: "applied" },
+            error: null,
+          },
+        },
+      );
+
+      await runMoneySchedule(deps({}, rpc));
+
+      expect(
+        calls
+          .filter((c) => c.fn === "reduce_deferred_refund")
+          .map((c) => c.args),
+      ).toStrictEqual([{ p_event_id: EVENT, p_attempt: sent }]);
+    },
+  );
+
+  it("asks Stripe for payments, refunds and disputes with the same parameters in the same order, with a cursor only when there is one", async () => {
+    const listed = () =>
+      vi.fn(
+        async (
+          _params: StripeListParams,
+          _options: { stripeAccount: string },
+        ) => ({
+          data: [],
+          has_more: false,
+        }),
+      );
+
+    const intents = listed();
+    const refunds = listed();
+    const disputes = listed();
+
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: intents },
+      refunds: { list: refunds },
+      disputes: { list: disputes },
+    });
+
+    const reader = paymentReaderFor("sk_test_schedule_reader");
+
+    await reader.list("acct_alpha1", { createdGte: 1_890_000_000 });
+    await reader.list("acct_alpha1", {
+      startingAfter: "pi_after",
+      createdGte: 1_890_000_000,
+    });
+    await reader.listRefunds?.("acct_alpha1", { createdGte: 1_890_000_000 });
+    await reader.listDisputes?.("acct_alpha1", {
+      startingAfter: "du_after",
+      createdGte: 1_890_000_000,
+    });
+
+    const account = { stripeAccount: "acct_alpha1" };
+
+    expect(intents.mock.calls).toStrictEqual([
+      [
+        {
+          limit: 100,
+          created: { gte: 1_890_000_000 },
+          expand: ["data.latest_charge"],
+        },
+        account,
+      ],
+      [
+        {
+          limit: 100,
+          starting_after: "pi_after",
+          created: { gte: 1_890_000_000 },
+          expand: ["data.latest_charge"],
+        },
+        account,
+      ],
+    ]);
+    expect(refunds.mock.calls).toStrictEqual([
+      [{ limit: 100, created: { gte: 1_890_000_000 } }, account],
+    ]);
+    expect(disputes.mock.calls).toStrictEqual([
+      [
+        {
+          limit: 100,
+          starting_after: "du_after",
+          created: { gte: 1_890_000_000 },
+        },
+        account,
+      ],
+    ]);
+    expect(
+      [intents, refunds, disputes].flatMap((list) =>
+        list.mock.calls.map(([params]) => Object.keys(params)),
+      ),
+    ).toStrictEqual([
+      ["limit", "created", "expand"],
+      ["limit", "starting_after", "created", "expand"],
+      ["limit", "created"],
+      ["limit", "starting_after", "created"],
+    ]);
+  });
+
+  it("hands the schedule the connected account snapshot exactly as the account read made it", async () => {
+    const retrieve = vi.fn(
+      async (_id: string, _params: { include: string[] }) => ({
+        id: "acct_alpha1",
+        livemode: false,
+        closed: true,
+        configuration: {
+          merchant: { capabilities: { card_payments: { status: "active" } } },
+        },
+        metadata: { asym_onboarding_intent: "intent_1" },
+      }),
+    );
+
+    createStripeClientMock.mockReturnValueOnce({
+      v2: { core: { accounts: { retrieve } } },
+    });
+
+    await expect(
+      accountReaderFor("sk_test_schedule_reader").retrieve("acct_alpha1"),
+    ).resolves.toStrictEqual({
+      id: "acct_alpha1",
+      livemode: false,
+      closed: true,
+      dashboard: null,
+      card_payments_status: "active",
+      metadata: { asym_onboarding_intent: "intent_1" },
+    });
+  });
+
+  it.each([
+    [0, 0],
+    [-1, -1],
+    [Number.NaN, Number.NaN],
+    [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
+    [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY],
+    ["12", null],
+    [undefined, null],
+  ])(
+    "sends a listed amount %s to the comparison as %s",
+    async (amount, sent) => {
+      createStripeClientMock.mockReturnValueOnce({
+        paymentIntents: {
+          list: vi.fn(async () => ({
+            data: [
+              {
+                id: "pi_amount1",
+                object: "payment_intent",
+                status: "succeeded",
+                amount,
+                amount_received: amount,
+                currency: "usd",
+                livemode: false,
+                created: 1_895_000_000,
+              },
+            ],
+            has_more: false,
+          })),
+        },
+      });
+
+      const page = await paymentReaderFor("sk_test_schedule_reader").list(
+        "acct_alpha1",
+        { createdGte: 1_890_000_000 },
+      );
+
+      expect(page.payments).toStrictEqual([
+        {
+          id: "pi_amount1",
+          object: "payment_intent",
+          status: "succeeded",
+          amount: sent,
+          amount_received: sent,
+          currency: "usd",
+          livemode: false,
+          created: 1_895_000_000,
+          paid_at: null,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["pi_text1", "pi_text1"],
+    [{ id: "pi_object1", object: "payment_intent" }, "pi_object1"],
+    [{ object: "payment_intent" }, null],
+    [{ id: 7, object: "payment_intent" }, null],
+    [["pi_listed1"], null],
+    [7, null],
+    [null, null],
+  ])(
+    "reads a refund's payment intent %j as %s",
+    async (paymentIntent, sent) => {
+      createStripeClientMock.mockReturnValueOnce({
+        refunds: {
+          list: vi.fn(async () => ({
+            data: [
+              {
+                id: "re_one1",
+                object: "refund",
+                status: "succeeded",
+                amount: 500,
+                currency: "usd",
+                payment_intent: paymentIntent,
+                created: 1_895_000_000,
+              },
+            ],
+            has_more: false,
+          })),
+        },
+      });
+
+      const refunds = await paymentReaderFor(
+        "sk_test_schedule_reader",
+      ).listRefunds?.("acct_alpha1", { createdGte: 1_890_000_000 });
+
+      expect(refunds?.items.map((item) => item.payment_intent)).toStrictEqual([
+        sent,
+      ]);
+    },
+  );
+
+  it.each([
+    ["not-an-operation", 0],
+    [7, 0],
+    [OP3, 1],
+  ])(
+    "sends a cancel the apply queued as %s only when it names an operation",
+    async (cancel, sends) => {
+      const { rpc } = fakeRpc(
+        [
+          {
+            kind: "payment_event",
+            id: EVENT,
+            tenant_id: TENANT,
+            detail: "payment_intent.payment_failed",
+          },
+        ],
+        {
+          apply_payment_outcome: {
+            data: { outcome: "abandoned", cancel_operation_id: cancel },
+            error: null,
+          },
+        },
+      );
+
+      const send = vi.fn(async () => {
+        throw new Error("Stripe unavailable");
+      });
+
+      await runMoneySchedule(deps({ runOperation: send }, rpc));
+
+      expect(send).toHaveBeenCalledTimes(sends);
+    },
+  );
+
+  it("builds one payment adapter in a tick and lends the worker's adapter to a cancel the events queue", async () => {
+    const { rpc } = fakeRpc(
+      [
+        { kind: "operation", id: OP, tenant_id: TENANT, detail: null },
+        {
+          kind: "payment_event",
+          id: EVENT,
+          tenant_id: TENANT,
+          detail: "payment_intent.payment_failed",
+        },
+      ],
+      {
+        apply_payment_outcome: {
+          data: { outcome: "abandoned", cancel_operation_id: OP3 },
+          error: null,
+        },
+      },
+    );
+
+    const adapter = { createPayment: vi.fn(), cancelPayment: vi.fn() };
+    const paymentAdapter = vi.fn(() => adapter);
+
+    const send = vi.fn(async (_input: { operationId: string }) => {
+      throw new Error("Stripe unavailable");
+    });
+
+    await runMoneySchedule(deps({ paymentAdapter, runOperation: send }, rpc));
+
+    expect(paymentAdapter).toHaveBeenCalledOnce();
+    expect(send.mock.calls.map(([input]) => input.operationId)).toStrictEqual([
+      OP,
+      OP3,
+    ]);
+  });
+
+  it.each([
+    ["usd", "usd"],
+    [840, "840"],
+    [undefined, "undefined"],
+  ])(
+    "sends a listed currency %s to the comparison as the text %s",
+    async (currency, sent) => {
+      createStripeClientMock.mockReturnValueOnce({
+        paymentIntents: {
+          list: vi.fn(async () => ({
+            data: [
+              {
+                id: "pi_currency1",
+                object: "payment_intent",
+                status: "succeeded",
+                amount: 500,
+                amount_received: 500,
+                currency,
+                livemode: false,
+                created: 1_895_000_000,
+              },
+            ],
+            has_more: false,
+          })),
+        },
+      });
+
+      const page = await paymentReaderFor("sk_test_schedule_reader").list(
+        "acct_alpha1",
+        { createdGte: 1_890_000_000 },
+      );
+
+      expect(page.payments.map((payment) => payment.currency)).toStrictEqual([
+        sent,
+      ]);
+    },
+  );
+
+  it.each([
+    [true, true],
+    [false, false],
+    ["true", false],
+    [1, false],
+    [undefined, false],
+  ])(
+    "reads a Stripe page whose has_more is %s as hasMore %s",
+    async (hasMore, sent) => {
+      const empty = vi.fn(async () => ({ data: [], has_more: hasMore }));
+
+      createStripeClientMock.mockReturnValueOnce({
+        paymentIntents: { list: empty },
+        refunds: { list: empty },
+        disputes: { list: empty },
+      });
+
+      const reader = paymentReaderFor("sk_test_schedule_reader");
+      const page = { createdGte: 1_890_000_000 };
+
+      expect([
+        await reader.list("acct_alpha1", page),
+        await reader.listRefunds?.("acct_alpha1", page),
+        await reader.listDisputes?.("acct_alpha1", page),
+      ]).toStrictEqual([
+        { payments: [], hasMore: sent },
+        { items: [], hasMore: sent },
+        { items: [], hasMore: sent },
+      ]);
+    },
+  );
 });

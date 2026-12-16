@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   digestQualificationValue,
@@ -15,6 +17,8 @@ import type {
   RendererQualificationManifest,
 } from "./types";
 
+const plainObjectSchema = z.object({}).loose();
+
 /**
  * Detect field, collection, fixture, or role tampering in a frozen charter.
  * Digest recomputation catches any byte change; structural revalidation
@@ -22,15 +26,12 @@ import type {
  * content could never have legitimately frozen.
  */
 export function verifyRendererQualificationCharter(
-  charter: unknown,
+  charter: FrozenRendererQualificationCharter,
 ): CharterVerificationResult {
   const failures: CharterVerificationFailure[] = [];
+  const parsedCharter = plainObjectSchema.safeParse(charter);
 
-  if (
-    typeof charter !== "object" ||
-    charter === null ||
-    Array.isArray(charter)
-  ) {
+  if (!parsedCharter.success) {
     return {
       valid: false,
       failures: [
@@ -42,7 +43,7 @@ export function verifyRendererQualificationCharter(
     };
   }
 
-  const record = charter as Record<string, unknown>;
+  const record = parsedCharter.data;
 
   if (record.schema_version !== RENDERER_QUALIFICATION_SCHEMA_VERSION) {
     return {
@@ -97,7 +98,7 @@ export function verifyRendererQualificationCharter(
   const malformed = [
     ...requiredArrays.filter((field) => !Array.isArray(record[field])),
     ...requiredObjects.filter(
-      (field) => typeof record[field] !== "object" || record[field] === null,
+      (field) => !plainObjectSchema.safeParse(record[field]).success,
     ),
   ];
 
@@ -114,14 +115,12 @@ export function verifyRendererQualificationCharter(
   }
 
   try {
-    const frozenCharter = charter as FrozenRendererQualificationCharter;
-
     const {
       schema_version,
       serializer_version,
       manifest_digest,
       ...frozenFields
-    } = frozenCharter;
+    } = charter;
 
     const normalizedFrozenFields =
       normalizeRendererQualificationCharterInput(frozenFields);

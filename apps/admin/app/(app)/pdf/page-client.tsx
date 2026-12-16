@@ -70,6 +70,7 @@ import {
   FieldDescription,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import {
   Select,
   SelectContent,
@@ -2404,11 +2405,17 @@ export default function PDFStudio() {
             onPreview={() => runDetached(handlePreview(previewDevice))}
           />
         ) : (
-          <div
-            role="region"
-            aria-label="PDF editor canvas"
-            tabIndex={0}
-            className="absolute inset-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          <ScrollArea
+            className="h-full"
+            scrollbars="horizontal"
+            viewportProps={{
+              role: "region",
+              "aria-label": "PDF editor canvas",
+              tabIndex: 0,
+              className:
+                "overflow-x-auto! overflow-y-hidden! focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            }}
+            contentClassName="h-full"
           >
             <div
               className={cn(
@@ -2434,7 +2441,7 @@ export default function PDFStudio() {
                 }}
               />
             </div>
-          </div>
+          </ScrollArea>
         )}
       </div>
 

@@ -173,6 +173,17 @@ describe("CRM notes workspace", () => {
     }
   });
 
+  it("reports an incomplete CRM note without treating missing visibility as standard", () => {
+    notesHook.mockReturnValue({
+      ...notesState(),
+      notes: [{ id: "n1" }],
+      hasIncompleteRows: true,
+    });
+    render(<NotesPage />);
+    expect(screen.getByText("Couldn't load CRM notes")).toBeTruthy();
+    expect(screen.queryByText("No CRM notes")).toBeNull();
+  });
+
   it("renders every loaded note and says when all are loaded", () => {
     render(<NotesPage />);
     expect(

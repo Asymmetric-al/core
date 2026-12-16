@@ -91,6 +91,42 @@ test("offers Try again instead of asking the donor to refresh the page", () => {
   expect(screen.queryByText(/Refresh the page/)).toBeNull();
 });
 
+test.each([
+  {
+    missing: "donations",
+    data: { recurringGifts: [], donationsComplete: true },
+  },
+  { missing: "recurring gifts", data: { donations: [] } },
+])("retries a successful response missing $missing", async ({ data }) => {
+  const pending = deferred<unknown>();
+  portal.data = { profile: snapshot.profile, ...data };
+  portal.refetch.mockReturnValue(pending.promise);
+  const view = render(<Overview />);
+
+  expect(screen.queryByText("$0.00")).toBeNull();
+  expect(screen.queryByText("0 gifts")).toBeNull();
+  expect(screen.queryByText("None scheduled")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "We couldn’t load your giving summary.",
+  );
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    "Welcome back, Avery",
+  );
+  expect(screen.getByRole("link", { name: "All updates" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(portal.refetch).toHaveBeenCalledExactlyOnceWith();
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBeTruthy();
+
+  portal.data = snapshot;
+  view.rerender(<Overview />);
+  await act(async () => pending.resolve({ isError: false, data: snapshot }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("$0.00")).toBeTruthy();
+  expect(screen.getByText("0 gifts")).toBeTruthy();
+  expect(screen.getByText("None scheduled")).toBeTruthy();
+});
+
 test("keeps focus on Try again while it retries, then moves it to the heading once the summary loads", async () => {
   const pending = deferred<unknown>();
   portal.refetch.mockReturnValue(pending.promise);

@@ -205,6 +205,27 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     vi.clearAllMocks();
   });
 
+  it("reports an incomplete CRM report without presenting empty giving or enabling export", () => {
+    useAdminCrmReportMock.mockReturnValue({
+      report: {
+        slice: "funds",
+        filters: { dateFrom: null, dateTo: null, search: null },
+        rows: [],
+      },
+      isError: false,
+      isLoading: false,
+      isUpdating: false,
+    });
+    const view = renderWithUrl(<ReportsPage />);
+    expect(view.getByText("Could not load reports")).toBeTruthy();
+    expect(view.queryByText("No settled giving to report yet")).toBeNull();
+    expect(
+      view
+        .getByRole("button", { name: /export csv/i })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
   it("discloses a capped report and never shows failed figures as zero", () => {
     const view = render(
       <ReportsPageView

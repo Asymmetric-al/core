@@ -112,6 +112,34 @@ describe("workflow run summaries (#298)", () => {
     },
   );
 
+  it("normalizes PostgreSQL dates and preserves PostgREST timestamp precision", async () => {
+    const mock = createSummariesClientMock({
+      ledgerRows: [
+        {
+          ...ledgerRow(),
+          created_at: new Date("2026-06-10T19:00:00.123-05:00"),
+          dispatched_at: new Date("2026-06-11T00:00:01.456Z"),
+        },
+        ledgerRow({
+          id: "req-2",
+          status: "pending",
+          created_at: "2026-06-11T00:00:02.123456+00:00",
+          dispatched_at: null,
+        }),
+      ],
+    });
+
+    await expect(
+      summarizeWorkflowRuns(mock.client, TENANT_ID),
+    ).resolves.toMatchObject([
+      {
+        createdAt: "2026-06-11T00:00:00.123Z",
+        dispatchedAt: "2026-06-11T00:00:01.456Z",
+      },
+      { createdAt: "2026-06-11T00:00:02.123456+00:00", dispatchedAt: null },
+    ]);
+  });
+
   it("projects ledger and product state into staff-facing summary states", async () => {
     const mock = createSummariesClientMock({
       ledgerRows: [

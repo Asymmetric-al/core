@@ -126,6 +126,21 @@ describe("a failed recovery run as the workflow SDK serialises it", () => {
     expect(listed[10]).toBe("and 15 more");
   });
 
+  it("names a step that concerns an inbound message by its message id", () => {
+    const { message } = serializeError(
+      new DispatchRecoveryRunError(SUMMARY, [
+        {
+          operation: "dispatch-message",
+          messageId: "77777777-7777-4777-8777-777777777777",
+        },
+      ]),
+    );
+
+    expect(message).toBe(
+      "workflow_recovery_run_failed: 1 step(s) failed for a cause that is not a row's own: dispatch-message 77777777-7777-4777-8777-777777777777",
+    );
+  });
+
   it("names a step that concerns a list by its operation alone", () => {
     const { message } = serializeError(
       new DispatchRecoveryRunError(SUMMARY, [

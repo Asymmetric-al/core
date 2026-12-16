@@ -160,6 +160,7 @@ function donationFixture() {
     missionary_id: "missionary-1",
     fund_id: null,
     amount: 2500,
+    refund_amount: 0,
     currency: "usd",
     status: "completed",
     donor: { id: "donor-1", profile: { id: "profile-d" } },

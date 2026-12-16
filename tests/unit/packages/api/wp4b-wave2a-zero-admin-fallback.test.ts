@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -130,6 +131,63 @@ beforeEach(() => {
 });
 
 describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardening", () => {
+  const donation = {
+    id: "gift-1",
+    tenant_id: TENANT_ID,
+    donor_id: DONOR_ID,
+    amount: 100,
+    currency: "USD",
+    status: "completed",
+    refund_amount: null,
+  };
+
+  async function readDonationPage(data: Json) {
+    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    mocks.sessionFrom.mockReturnValue(makeChain({ data: [], error: null }));
+    mocks.sessionRpc.mockResolvedValue({ data, error: null });
+
+    const { GET } =
+      await import("../../../../packages/api/src/donations/index");
+
+    return await GET(
+      new NextRequest("http://localhost/api/donations", {
+        headers: AUTH_HEADERS,
+      }),
+    );
+  }
+
+  it.each([
+    { data: null },
+    { data: { rows: [donation] } },
+    { data: [donation, null] },
+    { data: [donation, { ...donation, id: null }] },
+    { data: [donation, { ...donation, amount: "100" }] },
+    { data: [donation, { ...donation, tenant_id: "other" }] },
+  ])(
+    "rejects the entire malformed donor donation response %j",
+    async ({ data }) => {
+      const response = await readDonationPage(data);
+
+      expect(response.status).toBe(500);
+
+      const body: unknown = await response.json();
+
+      expect(body).toHaveProperty("error", "Failed to load donations");
+      expect(body).toHaveProperty("requestId", expect.any(String));
+      expect(body).not.toHaveProperty("donations");
+      expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns the donor's complete valid donation page", async () => {
+    const response = await readDonationPage([donation]);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      donations: [{ id: "gift-1", tenant_id: TENANT_ID }],
+    });
+  });
+
   it("never calls getAdminClient across missionary workspace, follower requests, donor portal, donations, posts, reactions, and profile handlers", async () => {
     mocks.sessionFrom.mockImplementation((table: string) => {
       if (table === "field_policies") {

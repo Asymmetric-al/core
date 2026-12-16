@@ -1,5 +1,6 @@
+import { callerHeaders, offlineCaller } from "./offline-supabase";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { mapMissionaryTask } from "../../src/missionary-portal/model";
@@ -9,68 +10,44 @@ import {
   POST,
 } from "../../src/missionary-portal/tasks";
 
-const fake = vi.hoisted(() => ({ rpc: vi.fn() }));
-
-const auth = {
-  profileId: "00000000-0000-4000-8000-000000000001",
-  tenantId: "00000000-0000-4000-8000-000000000002",
-  assignment: { assignmentId: "00000000-0000-4000-8000-000000000003" },
-};
-
 const taskId = "00000000-0000-4000-8000-000000000004";
 
 const tasksResponseSchema = z.object({
   tasks: z.array(z.looseObject({ id: z.string(), title: z.string() })),
 });
 
-vi.mock("../../src/shared/with-operation", () => ({
-  withOperation:
-    (handler: (ctx: unknown, routeContext?: unknown) => Promise<Response>) =>
-    (incomingRequest: NextRequest, routeContext?: unknown) =>
-      handler(
-        { sessionClient: { rpc: fake.rpc }, auth, request: incomingRequest },
-        routeContext,
-      ),
-}));
-
 function request(method: string, body: unknown) {
   return new NextRequest("https://app.test/api/missionary/tasks", {
     method,
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: {
+      ...callerHeaders("missionary"),
+      "content-type": "application/json",
+    },
   });
 }
 
 describe("missionary task routes (AL-2678)", () => {
-  const select = vi.fn((_columns: string) => ({
-    single: async () => ({
-      data: { id: taskId, title: "task", sort_key: 15.5, donor: null },
-      error: null,
-    }),
-  }));
-
-  beforeEach(() => {
-    fake.rpc.mockReset();
-    fake.rpc.mockReturnValue({ select });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it("lists a task without adding the caller's login to the row or response", async () => {
-    fake.rpc.mockReturnValue({
-      order: vi.fn().mockReturnThis(),
-      data: [{ id: taskId, title: "Call", donor_id: null, sort_key: 1 }],
-      error: null,
-    });
+    const calls: string[] = [];
+    offlineCaller(
+      async (url, req) => {
+        calls.push(url.pathname);
+        await expect(req.json()).resolves.toEqual({});
 
-    const mapper = vi.fn(mapMissionaryTask);
+        return Response.json([
+          { id: taskId, title: "Call", donor_id: null, sort_key: 1 },
+        ]);
+      },
+      { role: "missionary" },
+    );
+
+    const mapper = vi.fn(mapMissionaryTask<string>);
     const getHandler = createMissionaryTasksGetHandler({ mapTask: mapper });
     const response = await getHandler(request("GET", undefined));
     expect(mapper.mock.calls[0]?.[0]).toMatchObject({ id: taskId });
     expect(mapper.mock.calls[0]?.[0]).not.toHaveProperty("missionary_id");
-    expect(fake.rpc).toHaveBeenCalledWith("missionary_own_tasks");
+    expect(calls).toEqual(["/rest/v1/rpc/missionary_own_tasks"]);
     const { tasks } = tasksResponseSchema.parse(await response.json());
     expect(tasks).toMatchObject([{ id: taskId, title: "Call" }]);
     expect(tasks[0]).not.toHaveProperty("missionary_id");
@@ -88,14 +65,30 @@ describe("missionary task routes (AL-2678)", () => {
   ])(
     "%s preserves the fractional midpoint and selects only task fields",
     async (_, call) => {
+      const writes: { path: string; body: unknown; select: string[] }[] = [];
+      offlineCaller(
+        async (url, req) => {
+          writes.push({
+            path: url.pathname,
+            body: await req.json(),
+            select: url.searchParams.get("select")?.split(",") ?? [],
+          });
+
+          return Response.json({
+            id: taskId,
+            title: "task",
+            sort_key: 15.5,
+            donor: null,
+          });
+        },
+        { role: "missionary" },
+      );
       const response = await call();
       expect(response.status).toBeLessThan(300);
-      expect(fake.rpc.mock.calls[0]?.[0]).toBe("write_missionary_task");
-      expect(fake.rpc.mock.calls[0]?.[1]).toMatchObject({
-        p_patch: { sort_key: 15.5 },
-      });
-      expect(select).toHaveBeenCalledOnce();
-      expect(select.mock.calls[0]?.[0].split(/,\s*/)).toEqual([
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.path).toBe("/rest/v1/rpc/write_missionary_task");
+      expect(writes[0]?.body).toMatchObject({ p_patch: { sort_key: 15.5 } });
+      expect(writes[0]?.select).toEqual([
         "id",
         "donor_id",
         "title",

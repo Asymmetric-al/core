@@ -1,8 +1,11 @@
 import { z } from "zod";
 
+import type { ContributionProviderData } from "./answers";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
+import type { ReceiptSendStatus } from "../../giving/receipts";
+import type { JsonObject } from "@asym/database/types";
 
 export type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 
@@ -75,9 +78,9 @@ export interface ContributionOperationAuditEventInput {
   reason?: string | null;
   correctionId?: string | null;
   providerOutcome?: ContributionProviderOutcome | null;
-  beforeSummary?: Record<string, unknown> | null;
-  afterSummary?: Record<string, unknown> | null;
-  downstreamEffects?: Record<string, unknown>;
+  beforeSummary?: JsonObject | null;
+  afterSummary?: JsonObject | null;
+  downstreamEffects?: JsonObject;
 }
 
 export type RefundRecordContext = Pick<
@@ -91,7 +94,7 @@ export interface ContributionProviderOutcome {
   referenceId?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
-  raw?: Record<string, unknown>;
+  raw?: ContributionProviderData;
 }
 
 /**
@@ -110,7 +113,11 @@ const FAILED_PROVIDER_OUTCOME_STATUSES: ReadonlySet<string> = new Set([
 export function isFailedProviderOutcomeStatus(
   status: string | null | undefined,
 ): boolean {
-  return status != null && FAILED_PROVIDER_OUTCOME_STATUSES.has(status);
+  return (
+    status !== null &&
+    status !== undefined &&
+    FAILED_PROVIDER_OUTCOME_STATUSES.has(status)
+  );
 }
 
 /**
@@ -142,8 +149,8 @@ export interface ContributionCorrectionRecordInput {
   correctionType: ContributionActionType;
   status?: "pending" | "applied" | "failed" | "voided";
   reason: string;
-  beforeSummary?: Record<string, unknown> | null;
-  afterSummary?: Record<string, unknown> | null;
+  beforeSummary?: JsonObject | null;
+  afterSummary?: JsonObject | null;
   providerOutcome?: ContributionProviderOutcome | null;
 }
 
@@ -172,7 +179,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     tenantId: string;
     contributionId: string;
     stagedGiftId: string;
-  }) => Promise<{ status: string; sendLogId?: string | null }>;
+  }) => Promise<{ status: ReceiptSendStatus; sendLogId?: string | null }>;
   relinkDonor?: (input: {
     tenantId: string;
     contributionId: string;
@@ -183,8 +190,8 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     reason?: string | null;
     stagedGiftId?: string | null;
   }) => Promise<{
-    before?: Record<string, unknown> | null;
-    after?: Record<string, unknown> | null;
+    before?: JsonObject | null;
+    after?: JsonObject | null;
   }>;
   appendAuditEvent?: (
     input: ContributionOperationAuditEventInput,

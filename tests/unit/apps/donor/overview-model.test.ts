@@ -5,7 +5,7 @@ import type {
   DonorPortalSnapshot,
   DonorWallet,
 } from "@asym/database/hooks";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   giveHref,
@@ -367,10 +367,19 @@ describe("givenThisYear completeness", () => {
   const thisYear = (id: string) =>
     donation({ id, date: "2026-02-01T15:00:00.000Z" });
 
+  it("distinguishes a missing history from a complete empty list", () => {
+    expect(givenThisYear({ donationsComplete: true }, NOW)).toBeNull();
+    expect(givenThisYear({ donations: [] }, NOW)).toEqual({
+      totals: [],
+      paidCount: 0,
+      complete: true,
+    });
+  });
+
   it("is complete when the portal loaded every gift", () => {
-    expect(
-      givenThisYear(snapshot({ donations: [thisYear("a")] }), NOW).complete,
-    ).toBe(true);
+    const year = givenThisYear(snapshot({ donations: [thisYear("a")] }), NOW);
+    assert.isNotNull(year);
+    expect(year.complete).toBe(true);
   });
 
   it("is incomplete when the gift list was capped inside this year", () => {
@@ -426,6 +435,7 @@ describe("givenThisYear refunds", () => {
       NOW,
     );
 
+    assert.isNotNull(year);
     expect(year.totals).toEqual([
       { currency: "JPY", paidUnits: 1250, processingUnits: 800 },
       { currency: "USD", paidUnits: 4500, processingUnits: 0 },

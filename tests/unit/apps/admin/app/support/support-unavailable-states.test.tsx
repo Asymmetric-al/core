@@ -191,6 +191,38 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["staff-1", "Ada", "Ada is responsible for the next response."],
+    ["staff-1", null, "A teammate is assigned. Name unavailable."],
+    [null, null, "No one is assigned to respond."],
+  ])(
+    "shows the assignment for %s and %s",
+    async (assignedTo, assignedToName, message) => {
+      mocks.loadSupportTicketDetail.mockResolvedValueOnce({
+        contacts: [],
+        queues: [],
+        ticket: {
+          id: "SUP-1",
+          queueId: "questions",
+          status: "open",
+          subject: "Address change",
+          priority: "normal",
+          assignedTo,
+          assignedToName,
+          tags: [],
+        },
+      });
+      render(
+        await SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-1" }),
+        }),
+      );
+      expect(
+        screen.getByText("Latest activity").nextElementSibling?.textContent,
+      ).toBe(`${message} Tags: none.`);
+    },
+  );
+
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
     mocks.loadSupportTicketDetail.mockRejectedValue(
       new ApiHttpError(

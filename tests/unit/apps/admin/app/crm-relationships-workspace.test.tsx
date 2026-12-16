@@ -225,6 +225,25 @@ describe("CRM relationships workspace", () => {
     }
   });
 
+  it("reports an incomplete CRM relationship and shows only the supplied summary figure", () => {
+    relationshipsHook.mockReturnValue({
+      ...relationshipsState(),
+      relationships: [{ id: "r1" }],
+      report: { totalRows: 91 },
+      hasIncompleteRows: true,
+    });
+    render(<RelationshipsPage />);
+    expect(screen.getByText("Couldn't load CRM relationships")).toBeTruthy();
+
+    const summary = screen.getByRole("region", {
+      name: "Relationship summary",
+    });
+
+    expect(within(summary).getByText("91")).toBeTruthy();
+    expect(within(summary).getAllByText("Not available")).toHaveLength(3);
+    expect(summary.textContent).not.toContain("From Member Care");
+  });
+
   it("renders every loaded relationship and says how many remain (D-18, AL-2678 WP5 rest r6: the footer counts against the listing's own total, the domain and search filter, which the page reads from Postgres; the report still covers every authorized row)", () => {
     relationshipsHook.mockReturnValue(
       relationshipsState({ hasMore: true, totalCount: 72 }),

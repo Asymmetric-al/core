@@ -88,6 +88,8 @@ describe("useFocusReturn with a record key", () => {
     // j from the board focuses the next card, then the pane shows it.
     third.focus();
     rerender(<Pane recordKey="three" />);
+    first.focus();
+    rerender(<Pane recordKey="three" />);
     getByRole("button", { name: "Close" }).focus();
 
     await act(async () => {

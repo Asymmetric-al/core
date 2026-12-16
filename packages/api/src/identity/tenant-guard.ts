@@ -1,5 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { WorkflowClaimsClient } from "../workflows/ledger-client";
 import type { Json, JsonObject } from "@asym/database/types";
 import { partialRpcArgs } from "@asym/database/types";
 import { z } from "zod";
@@ -46,7 +46,7 @@ export interface GuardedClient {
    * outside the allow-list, or a caller-supplied `p_tenant_id` for another
    * tenant.
    */
-  rpc: (name: string, args?: Record<string, unknown>) => Promise<JsonObject>;
+  rpc: (name: string, args?: JsonObject) => Promise<JsonObject>;
 }
 
 const uuidSchema = z.string().regex(UUID_PATTERN);
@@ -102,7 +102,7 @@ function canonicalTenantId(value: string): string {
 }
 
 function invokeGuardedRpc(
-  resolveClient: () => AdminSupabaseClient,
+  resolveClient: () => WorkflowClaimsClient,
   name: GuardedRpcName,
   rawArgs: JsonObject,
   tenant: string,
@@ -177,11 +177,11 @@ function sameTenant(value: Json | undefined, tenantId: string): boolean {
 export async function withTenant<T>(
   tenantId: string,
   fn: (guarded: GuardedClient) => T | Promise<T>,
-  client?: AdminSupabaseClient,
+  client?: WorkflowClaimsClient,
 ): Promise<T> {
   const tenant = canonicalTenantId(tenantId);
 
-  const resolveClient = (): AdminSupabaseClient => {
+  const resolveClient = (): WorkflowClaimsClient => {
     if (client) {
       return client;
     }

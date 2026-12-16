@@ -109,6 +109,14 @@ export function matchesSharedContributionFilter(
     case "payment_status": {
       return input.shared.paymentStatus === filter.value;
     }
+
+    default: {
+      const exhaustive: never = filter;
+
+      throw new Error(
+        `Unsupported shared contribution filter: ${JSON.stringify(exhaustive)}`,
+      );
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import {
   RendererCharterValidationError,
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
+  verifyRendererQualificationCharter,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
@@ -22,6 +23,19 @@ type BatchPolicies = Partial<
 type FairnessCases = Partial<
   Record<"heavy_item_shape" | "light_item_shape", string>
 >;
+
+const V1_FAIRNESS = {
+  heavy_tenant_items: 500,
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact heavy-item wire key (AL-2728).
+  heavy_item_shape: "long_100_plus_pages",
+  light_tenants: 19,
+  light_items_each: 10,
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact light-item wire key (AL-2728).
+  light_item_shape: "short_one_page",
+  claim_bound_multiplier: 2,
+  permitted_safety_throttle:
+    "explicitly recorded provider/queue safety throttle; any claim-bound miss must cite it",
+} as const;
 
 function issueCodes(input: RendererQualificationCharterInput): string[] {
   return validateRendererQualificationCharterInput(input).map(
@@ -51,6 +65,43 @@ describe("renderer qualification operational contract", () => {
     const { fairness } = charter.operational_suites;
     expect(fairness.heavy_item_shape).toBe("long_100_plus_pages");
     expect(fairness.light_item_shape).toBe("short_one_page");
+    expect(charter.operational_suites.fairness).toMatchObject(V1_FAIRNESS);
+  });
+
+  it("replays the version 1 fairness contract and its frozen manifest digest", () => {
+    const input = buildFixtureContestInput();
+
+    const manifestDigest =
+      "19f8bf5e5d6976318108c2398ad388d6ff5c4e5257b89dd730d0a5093908d113";
+
+    expect(
+      verifyRendererQualificationCharter({
+        ...input,
+        schema_version: "1",
+        serializer_version: "1",
+        manifest_digest: manifestDigest,
+        operational_suites: {
+          ...input.operational_suites,
+          fairness: V1_FAIRNESS,
+        },
+      }),
+    ).toEqual({ valid: true, failures: [] });
+    expect(freezeRendererQualificationCharter(input).manifest_digest).toBe(
+      manifestDigest,
+    );
+  });
+
+  it("rejects a fairness suite with an extra own data field", () => {
+    const input = buildFixtureContestInput();
+
+    const fairness = {
+      ...input.operational_suites.fairness,
+      ["__proto__"]: false,
+    };
+
+    input.operational_suites.fairness = fairness;
+
+    expect(issueCodes(input)).toContain("suite_invalid");
   });
 
   it.each([

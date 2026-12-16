@@ -144,7 +144,34 @@ const pledge = (donorId: string, missionaryId: string, amount: number) => ({
 });
 
 describe("missionary portal committed support", () => {
-  it("counts only recurring gifts made to this missionary", async () => {
+  function unlinkedPledges(currency: string) {
+    const unlinked = {
+      ...pledge("unlinked", MISSIONARY, 2000),
+      donor_id: null,
+      currency,
+    };
+
+    return [
+      {
+        ...unlinked,
+        id: "a-older",
+        amount: 3000,
+        created_at: "2026-10-01T00:00:00.000Z",
+      },
+      unlinked,
+      {
+        ...unlinked,
+        id: "another",
+        tenant_id: "tenant-2",
+        amount: 4000,
+        created_at: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+  }
+
+  async function snapshotWithPledges(
+    extra: ReturnType<typeof unlinkedPledges> = [],
+  ) {
     const supabase = fakeDatabase({
       profiles: [
         {
@@ -167,18 +194,41 @@ describe("missionary portal committed support", () => {
         pledge("taylor", MISSIONARY, 5000),
         // Avery also supports someone else; that commitment isn't Jordan's.
         pledge("avery", "missionary-someone-else", 9000),
+        ...extra,
       ],
       donations: [],
       missionary_tasks: [],
       posts: [],
     });
 
-    const snapshot = await getMissionaryPortalSnapshot({
+    return await getMissionaryPortalSnapshot({
       sessionClient: supabase,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
     });
+  }
+
+  it.each([
+    { currency: "USD", amount: 7000, expectedCurrency: "USD" },
+    { currency: "CAD", amount: null, expectedCurrency: null },
+  ])(
+    "counts the newest authorized $currency pledge without a donor link",
+    async ({ currency, amount, expectedCurrency }) => {
+      const snapshot = await snapshotWithPledges(unlinkedPledges(currency));
+
+      expect(snapshot.support.recurringMonthlyCents).toBe(amount);
+      expect(snapshot.support.recurringCurrency).toBe(expectedCurrency);
+      expect(snapshot.support.monthlyPartnerCount).toBe(2);
+      expect(snapshot.donorRelationships.map((partner) => partner.id)).toEqual([
+        "taylor",
+        "avery",
+      ]);
+    },
+  );
+
+  it("counts only recurring gifts made to this missionary", async () => {
+    const snapshot = await snapshotWithPledges();
 
     expect(snapshot.support.recurringMonthlyCents).toBe(5000);
     // One count for every page: partners giving monthly to this missionary.

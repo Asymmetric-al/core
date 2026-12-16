@@ -513,5 +513,38 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
       expect(h.captureError).toHaveBeenCalledOnce();
     });
+
+    it("answers a non-leaking 500 when a database error carries no SQLSTATE code on hold or threshold commands", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance", true));
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: RAW_DATABASE_TEXT },
+      });
+
+      const holdRes = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+
+      expect(holdRes.status).toBe(500);
+      expect(JSON.stringify(await bodyOf(holdRes))).not.toContain(
+        RAW_DATABASE_TEXT,
+      );
+
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: RAW_DATABASE_TEXT },
+      });
+
+      const thresholdRes = await setThreshold({
+        thresholdCents: null,
+        reason: "Board cleared the review threshold",
+      });
+
+      expect(thresholdRes.status).toBe(500);
+      expect(JSON.stringify(await bodyOf(thresholdRes))).not.toContain(
+        RAW_DATABASE_TEXT,
+      );
+    });
   });
 });

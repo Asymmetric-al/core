@@ -37,11 +37,15 @@ export interface CorrectionApprovalPolicyRow {
   escalation_hours?: number | null;
 }
 
-const OWNERSHIP_MODES: CorrectionApprovalOwnershipMode[] = [
-  "no_approval_required",
-  "one_approver",
-  "separation_of_duties",
-];
+function ownershipModeFor(
+  mode: CorrectionApprovalPolicyRow["ownership_mode"],
+): CorrectionApprovalOwnershipMode {
+  if (mode === "no_approval_required" || mode === "one_approver") {
+    return mode;
+  }
+
+  return "separation_of_duties";
+}
 
 const CONTRIBUTION_ACTION_TYPE_SET = new Set<string>(CONTRIBUTION_ACTION_TYPES);
 
@@ -56,14 +60,8 @@ function normalizeActionTypes(
 export function resolveCorrectionApprovalPolicy(
   row: CorrectionApprovalPolicyRow | null | undefined,
 ): CorrectionApprovalPolicy {
-  const ownershipMode = OWNERSHIP_MODES.includes(
-    row?.ownership_mode as CorrectionApprovalOwnershipMode,
-  )
-    ? (row?.ownership_mode as CorrectionApprovalOwnershipMode)
-    : "separation_of_duties";
-
   return {
-    ownershipMode,
+    ownershipMode: ownershipModeFor(row?.ownership_mode),
     suppressedGates: normalizeActionTypes(row?.suppressed_gates),
     strongerApprovalCategories: normalizeActionTypes(
       row?.stronger_approval_categories,

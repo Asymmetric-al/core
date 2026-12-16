@@ -1,15 +1,17 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { loadGiftHolds } from "../../../../../packages/api/src/shared/line-based-gifts";
 
-function holdsClient(rows: ReturnType<typeof hold>[]) {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    order: async () => ({ data: rows, error: null }),
-  };
+import type { Database } from "@asym/database/types";
 
-  return { from: () => query };
+function holdsClient(rows: ReturnType<typeof hold>[]) {
+  return createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      fetch: async () => Response.json(rows),
+    },
+  });
 }
 
 const hold = (id: string, reason: string) => ({

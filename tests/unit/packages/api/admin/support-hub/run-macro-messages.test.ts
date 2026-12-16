@@ -1,52 +1,22 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { seedSupportMacro } from "../../../../../../packages/api/tests/fixtures/support-macro";
+import { __resetInMemorySupportHubStore } from "../../../../../../packages/api/src/admin/support-hub/adapter";
 import { runSupportMacroOnServer } from "../../../../../../packages/api/src/admin/support-hub/mutations/run-macro";
 
-const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  macros: vi.fn(),
-  assign: vi.fn(),
-  toggleLabel: vi.fn(),
-  agents: vi.fn(),
-  labels: vi.fn(),
-}));
-
-vi.mock("../../../../../../packages/api/src/admin/support-hub/adapter", () => ({
-  supportHubAdapter: {
-    conversations: {
-      get: mocks.get,
-      assign: mocks.assign,
-      toggleLabel: mocks.toggleLabel,
-    },
-    macros: { list: mocks.macros },
-    agents: { list: mocks.agents },
-    labels: { list: mocks.labels },
-  },
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.get.mockResolvedValue({ id: "conversation-secret" });
-  mocks.agents.mockResolvedValue([{ id: "agent-secret", name: "Avery" }]);
-  mocks.labels.mockResolvedValue([{ id: "label-secret", name: "Receipts" }]);
-  mocks.assign.mockResolvedValue({});
-  mocks.toggleLabel.mockResolvedValue({});
-  mocks.macros.mockResolvedValue([
-    {
-      id: "macro-secret",
-      actions: [
-        { kind: "assign_agent", agentId: "agent-secret" },
-        { kind: "add_label", labelId: "label-secret" },
-        { kind: "assign_team", teamId: "team-secret" },
-      ],
-    },
-  ]);
-});
+afterEach(__resetInMemorySupportHubStore);
 
 test("reports names and honest unavailable team assignment without IDs or implementation phases", async () => {
-  const result = await runSupportMacroOnServer({
-    conversationId: "conversation-secret",
-    macroId: "macro-secret",
-    authorAgentId: "author",
+  const { adapter, agentId, input } = await seedSupportMacro();
+  const assign = vi.fn(adapter.conversations.assign);
+
+  const result = await runSupportMacroOnServer(input, {
+    ...adapter,
+    conversations: { ...adapter.conversations, assign },
+  });
+
+  expect(assign).toHaveBeenCalledExactlyOnceWith({
+    conversationId: input.conversationId,
+    assigneeAgentId: agentId,
   });
 
   expect(result.outcomes.map((outcome) => outcome.message)).toEqual([
@@ -58,13 +28,18 @@ test("reports names and honest unavailable team assignment without IDs or implem
 });
 
 test("does not leak adapter errors into action messages", async () => {
-  mocks.assign.mockRejectedValue(new Error("unknown agent-secret in table"));
+  const { adapter, input } = await seedSupportMacro();
 
-  const result = await runSupportMacroOnServer({
-    conversationId: "conversation-secret",
-    macroId: "macro-secret",
-    authorAgentId: "author",
+  const assign = vi
+    .fn<typeof adapter.conversations.assign>()
+    .mockRejectedValue(new Error("unknown agent-secret in table"));
+
+  const result = await runSupportMacroOnServer(input, {
+    ...adapter,
+    conversations: { ...adapter.conversations, assign },
   });
+
+  expect(assign).toHaveBeenCalledOnce();
 
   expect(result.outcomes[0]?.message).toBe(
     "Could not complete this action. Try again.",

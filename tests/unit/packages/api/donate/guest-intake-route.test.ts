@@ -1,6 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
+import type { GuestIntakeCommand } from "../../../../../packages/api/src/donate/guest/intake-handler";
 
 const env = vi.hoisted(() => ({
   serverEnv: {
@@ -86,7 +95,7 @@ vi.mock(
   () => provider,
 );
 
-const { POST, sessionGiver } =
+const { POST, serviceGivingRpc, sessionGiver } =
   await import("../../../../../packages/api/src/donate/guest/intake-route");
 
 function giftRequest() {
@@ -146,6 +155,60 @@ afterEach(() => {
 });
 
 describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's service-key site)", () => {
+  it.each([
+    {
+      fn: "take_intake_attempt",
+      args: {
+        p_address: "198.51.100.4",
+        p_client_key: "gift",
+        p_host: "give.test",
+        p_surface: "website",
+        p_user_id: null,
+      },
+    },
+    {
+      fn: "begin_line_gift",
+      args: {
+        p_actor: null,
+        p_client_key: "gift",
+        p_contact: {},
+        p_entry_surface: "website",
+        p_fee_cover: 0,
+        p_host: "give.test",
+        p_is_anonymous: false,
+        p_lines: [],
+        p_payment_method: "card",
+        p_site_id: null,
+        p_source_code: null,
+      },
+    },
+    {
+      fn: "signed_in_gift_for_fund",
+      args: { p_fund_id: "fund", p_request: {}, p_step: "guest_way" },
+    },
+    {
+      fn: "signed_in_gift_for_worker",
+      args: { p_missionary_id: "worker", p_request: {}, p_step: "guest_way" },
+    },
+  ] satisfies { fn: GuestIntakeCommand; args: JsonObject }[])(
+    "passes every required $fn argument and refuses omissions before dispatch",
+    async ({ fn, args }) => {
+      const rpc = serviceGivingRpc();
+      assert.isNotNull(rpc);
+      await rpc(fn, args);
+
+      for (const key of Object.keys(args)) {
+        const incomplete = Object.fromEntries(
+          Object.entries(args).filter(([name]) => name !== key),
+        );
+
+        await expect(rpc(fn, incomplete)).rejects.toThrow(key);
+      }
+
+      expect(admin.calls).toEqual([{ fn, args }]);
+    },
+  );
+
   it("a temporary Auth failure keeps the held reference, while a missing session is signed out", async () => {
     session.error = { name: "AuthApiError", status: 429 };
     await expect(sessionGiver()).rejects.toThrow("Session unavailable");

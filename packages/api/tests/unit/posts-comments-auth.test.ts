@@ -1,10 +1,14 @@
+import { sessionCookie, withRequestStore } from "./next-request-store";
+import {
+  offlineCaller,
+  offlineFetch,
+  tenantId,
+  assignmentId,
+} from "./offline-supabase";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, vi } from "vitest";
 
 import { GET, POST } from "../../src/posts/comments";
-
-import type * as AuthContext from "@asym/auth/context";
 
 /**
  * TDD — finding 06 Gap 3: posts/comments GET reads post_comments (+ joined
@@ -17,116 +21,65 @@ import type * as AuthContext from "@asym/auth/context";
  * they were, on that seam.
  */
 
-const { createClientMock, getAuthContextMock } = vi.hoisted(() => ({
-  createClientMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: createClientMock,
-}));
-
-vi.mock("@asym/auth/context", async () => {
-  const actual =
-    await vi.importActual<typeof AuthContext>("@asym/auth/context");
-
-  return { ...actual, getAuthContext: getAuthContextMock };
-});
-
-const cookiePolicySchema = z.object({ name: z.string() });
-
-const TENANT = "00000000-0000-0000-0000-000000000002";
-const ASSIGNMENT = "00000000-0000-4000-8000-000000000152";
 const POST_ID = "00000000-0000-4000-8000-0000000000a1";
 
 function ctx(postId = POST_ID) {
   return { params: Promise.resolve({ postId }) };
 }
 
-const request = new NextRequest(
-  `https://example.com/api/posts/${POST_ID}/comments`,
-);
-
-function signedIn(userId: string | null) {
-  getAuthContextMock.mockResolvedValue(
-    userId
-      ? {
-          isAuthenticated: true,
-          userId,
-          email: null,
-          tenantId: TENANT,
-          role: "missionary",
-          memberships: [
-            {
-              tenantId: TENANT,
-              role: "missionary",
-              staffRole: null,
-              isActive: true,
-              isTenantAdmin: false,
-            },
-          ],
-          assignment: {
-            assignmentId: ASSIGNMENT,
-            userId,
-            tenantId: TENANT,
-            revision: "1",
-            membershipRole: "missionary",
-            staffRole: null,
-            isTenantAdmin: false,
-          },
-          assignmentDenial: null,
-          profileId: "profile-1",
-        }
-      : {
-          isAuthenticated: false,
-          userId: null,
-          email: null,
-          tenantId: null,
-          role: null,
-          memberships: [],
-          assignment: null,
-          assignmentDenial: null,
-          profileId: null,
-        },
-  );
+function request() {
+  return new NextRequest(`https://example.com/api/posts/${POST_ID}/comments`, {
+    headers: {
+      cookie: `__Host-sb-127-auth-token=${sessionCookie()}`,
+      "x-asym-role-class": "missionary",
+    },
+  });
 }
 
-function mockClient() {
-  const order = vi.fn().mockResolvedValue({ data: [], error: null });
+function readComments() {
+  const incoming = request();
 
-  const maybeSingle = vi
-    .fn()
-    .mockResolvedValue({ data: { id: POST_ID }, error: null });
+  return withRequestStore(incoming, () => GET(incoming, ctx()));
+}
 
-  const eq: ReturnType<typeof vi.fn> = vi.fn(() => ({
-    eq,
-    order,
-    maybeSingle,
-  }));
+function comments(authenticated = true) {
+  const from = vi.fn();
+  const rpc = vi.fn();
 
-  const select = vi.fn(() => ({ eq }));
-  const from = vi.fn(() => ({ select }));
-  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  createClientMock.mockResolvedValue({ from, rpc });
+  const requests = offlineCaller(
+    async (url, req) => {
+      if (url.pathname === "/rest/v1/rpc/post_comments_for_reader") {
+        rpc("post_comments_for_reader", await req.json());
 
-  return { from, rpc };
+        return Response.json([]);
+      }
+
+      from(url.pathname.replace("/rest/v1/", ""));
+      expect(url.pathname).toBe("/rest/v1/posts");
+      expect(url.searchParams.get("id")).toBe(`eq.${POST_ID}`);
+      expect(url.searchParams.get("tenant_id")).toBe(`eq.${tenantId}`);
+
+      return Response.json([{ id: POST_ID }]);
+    },
+    { role: "missionary", authenticated },
+  );
+
+  return { from, rpc, requests };
 }
 
 describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => {
-  beforeEach(() => vi.clearAllMocks());
-
   it("returns 401 for an unauthenticated caller and never queries comments", async () => {
-    signedIn(null);
-    const { from } = mockClient();
-    const res = await GET(request, ctx());
+    const { from, rpc, requests } = comments(false);
+    const res = await readComments();
     expect(res.status).toBe(401);
     expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
   });
 
   it("returns comments for an authenticated caller (feature still works; AL-2671: through post_comments_for_reader, not the comment rows)", async () => {
-    signedIn("user-1");
-    const { from, rpc } = mockClient();
-    const res = await GET(request, ctx());
+    const { from, rpc } = comments();
+    const res = await readComments();
     expect(res.status).toBe(200);
     expect(from).toHaveBeenCalledWith("posts");
     expect(from).not.toHaveBeenCalledWith("post_comments");
@@ -136,31 +89,36 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
   });
 
   it("reads with a session client that sends the resolved tenant and assignment (D-18, AL-2671 N6 PR 1: the client names its cookie from the request's own address)", async () => {
-    signedIn("user-1");
-    mockClient();
-    await GET(request, ctx());
-    expect(getAuthContextMock).toHaveBeenCalledWith(request);
-    expect(createClientMock).toHaveBeenCalledOnce();
-    const firstCall = createClientMock.mock.calls[0];
-    expect(firstCall?.[0]).toEqual({
-      tenantId: TENANT,
-      assignmentId: ASSIGNMENT,
-    });
-    expect(firstCall?.[1]).toEqual({});
-    expect(cookiePolicySchema.parse(firstCall?.[2]).name).toMatch(
-      /^(?:__Host-)?sb-[^.]+-auth-token$/,
-    );
+    const { requests } = comments();
+    expect((await readComments()).status).toBe(200);
+    expect(requests.map((req) => new URL(req.url).pathname)).toEqual([
+      "/auth/v1/user",
+      "/rest/v1/profiles",
+      "/rest/v1/rpc/current_user_assignments",
+      "/rest/v1/posts",
+      "/rest/v1/rpc/post_comments_for_reader",
+    ]);
+
+    for (const req of requests.slice(3)) {
+      expect(req.headers.get("x-asym-tenant")).toBe(tenantId);
+      expect(req.headers.get("x-asym-assignment")).toBe(assignmentId);
+      expect(req.headers.get("authorization")).toBe("Bearer offline-user");
+    }
   });
 });
 
 describe("posts/comments POST — read-only demo no-op", () => {
   it("returns the demo no-op payload without writing a comment", async () => {
-    const res = await POST(request, ctx());
+    const requests = offlineFetch(() => {
+      throw new Error("Unexpected database request");
+    });
+
+    const res = await POST(request(), ctx());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({
       success: true,
       readOnlyDemo: true,
     });
-    expect(createClientMock).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
   });
 });

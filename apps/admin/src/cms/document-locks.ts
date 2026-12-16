@@ -70,6 +70,10 @@ type LockedDocumentData = {
   user?: { relationTo: string; value: Id };
 };
 
+function documentKey({ id }: { readonly id: Id }): string {
+  return String(id);
+}
+
 /** The field that names a document's organization, or `null` for a collection with none. */
 function organizationCollection(
   req: PayloadRequest,
@@ -125,7 +129,7 @@ async function documentsInOrganization(
     where,
   });
 
-  return new Set(docs.map((doc) => String(doc.id)));
+  return new Set(docs.map(documentKey));
 }
 
 /** Whether the person may hold a lock on this document. */
@@ -179,7 +183,7 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     }
 
     const entries = byCollection.get(slug) ?? [];
-    entries.push({ lock: String(row.id), doc });
+    entries.push({ lock: documentKey(row), doc });
     byCollection.set(slug, entries);
   }
 

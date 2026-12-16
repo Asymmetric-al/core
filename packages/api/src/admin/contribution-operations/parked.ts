@@ -1,4 +1,5 @@
 import { rpcArgs } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -60,7 +61,7 @@ const decision = z
   );
 
 function response(
-  data: unknown,
+  data: Json,
   error: { code: string; hint?: string | null } | null,
 ) {
   if (error) {

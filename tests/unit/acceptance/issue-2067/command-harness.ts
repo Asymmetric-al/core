@@ -74,6 +74,7 @@ import { READER_ROLE, fakePg } from "./fake-postgres";
 import { fakeDb } from "./fake-supabase";
 import { digestCanonicalValue } from "../../../../packages/api/src/document-cutover";
 
+import type { JsonObject } from "@asym/database/types";
 import type {
   DocumentCutoverDetector,
   DocumentCutoverProofStore,
@@ -632,7 +633,7 @@ export function cleanupProofFiles(): void {
   createdProofFiles.clear();
 }
 
-export function readProofFile(name: string): Record<string, unknown> {
+export function readProofFile(name: string): JsonObject {
   return JSON.parse(readFileSync(path.join(PROOFS_DIR, name), "utf-8"));
 }
 
@@ -663,9 +664,7 @@ export function collectKeys(
  * with the `digest` field left out (every other field, including `recordedBy`
  * and `proofPath`, is covered).
  */
-export async function expectedDigest(
-  proof: Record<string, unknown>,
-): Promise<string> {
+export async function expectedDigest(proof: JsonObject): Promise<string> {
   const body = { ...proof };
   delete body.digest;
 
@@ -673,9 +672,7 @@ export async function expectedDigest(
 }
 
 /** Re-seal a modified proof with the addendum rule so its digest is valid. */
-export async function reseal(
-  modified: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+export async function reseal(modified: JsonObject): Promise<JsonObject> {
   return { ...modified, digest: await expectedDigest(modified) };
 }
 
@@ -798,7 +795,7 @@ export interface MintedProof {
   relPath: string;
   absPath: string;
   bytes: Buffer;
-  proof: Record<string, unknown>;
+  proof: JsonObject;
   result: CommandResult;
 }
 

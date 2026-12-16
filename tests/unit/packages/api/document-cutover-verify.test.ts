@@ -35,6 +35,24 @@ async function cleanProof(): Promise<DocumentCutoverEnvironmentProof> {
 }
 
 describe("canonical serialization and digests", () => {
+  it("hashes all own data fields in either insertion order", async () => {
+    const digest =
+      "8684d572a9093f90fc2f6d4509ca44c9b711c0e883cad31350a94b55a4f398e5";
+
+    await expect(
+      digestCanonicalValue({ z: 1, ["__proto__"]: { z: 2, a: 1 }, a: 0 }),
+    ).resolves.toBe(digest);
+    await expect(
+      digestCanonicalValue({ a: 0, ["__proto__"]: { a: 1, z: 2 }, z: 1 }),
+    ).resolves.toBe(digest);
+  });
+
+  it("keeps non-finite numbers on the version 1 JSON path", async () => {
+    await expect(digestCanonicalValue({ z: 1, a: Number.NaN })).resolves.toBe(
+      "f05132fc58ca432244c4e24f194a2af06a656134dec4ff3a1e3cb60567466514",
+    );
+  });
+
   it("produces identical digests for logically identical values regardless of key order", async () => {
     const left = { b: 2, a: 1, nested: { y: [1, 2], x: "v" } };
     const right = { a: 1, nested: { x: "v", y: [1, 2] }, b: 2 };
@@ -352,6 +370,22 @@ describe("#2067 legacy attestation and target environment", () => {
 });
 
 describe("canonicalization hardening", () => {
+  it("keeps cutover leaves on the native JSON path in objects and arrays", () => {
+    const marker = Symbol("extra");
+
+    const raw = {
+      z: [undefined, marker, () => 1, new Date(0)],
+      [marker]: "ignored",
+      a: { z: marker, a: 2, missing: undefined },
+    };
+
+    expect(canonicalStringify(raw)).toBe(
+      '{"a":{"a":2},"z":[null,null,null,"1970-01-01T00:00:00.000Z"]}',
+    );
+    expect(() => canonicalStringify({ count: 1n })).toThrow(TypeError);
+    expect(() => canonicalStringify(new Date(Number.NaN))).toThrow(RangeError);
+  });
+
   it("canonicalizes Date values instead of silently losing them", async () => {
     const withDate = await digestCanonicalValue({
       at: new Date("2026-07-22T00:00:00.000Z"),

@@ -1,5 +1,7 @@
 import { ApiHttpError } from "../../shared/http-errors";
+import { isObjectValue, isText } from "../../shared/json-coerce";
 
+import type { Json } from "@asym/database/types";
 import type { ContributionAdjustmentEffectiveValues } from "../contribution-shared/effective-values";
 
 /**
@@ -44,11 +46,10 @@ const DELIVERY_CHOICES: ReceiptDeliveryChoice[] = ["email", "pdf", "defer"];
 export function resolveTenantReceiptDeliveryPolicy(
   row: TenantReceiptDeliveryPolicyRow | null | undefined,
 ): TenantReceiptDeliveryPolicy {
-  const defaultChoice = DELIVERY_CHOICES.includes(
-    row?.default_choice as ReceiptDeliveryChoice,
-  )
-    ? (row?.default_choice as ReceiptDeliveryChoice)
-    : "email";
+  const requestedChoice = row?.default_choice;
+
+  const defaultChoice =
+    DELIVERY_CHOICES.find((choice) => choice === requestedChoice) ?? "email";
 
   return {
     defaultChoice,
@@ -110,14 +111,13 @@ export type ResolvedReceiptDeliverySelection = ReceiptDeliverySelection & {
 
 /** Parses an untyped payload field into a delivery selection, if present. */
 export function parseReceiptDeliverySelection(
-  value: unknown,
+  value: Json | undefined,
 ): ResolvedReceiptDeliverySelection | null {
-  if (typeof value !== "object" || value === null) {
+  if (!isObjectValue(value) || !("choice" in value)) {
     return null;
   }
 
-  const record = value as Record<string, unknown>;
-  const choice = record.choice;
+  const { choice } = value;
 
   if (choice !== "email" && choice !== "pdf" && choice !== "defer") {
     return null;
@@ -126,7 +126,9 @@ export function parseReceiptDeliverySelection(
   return {
     choice,
     deferReason:
-      typeof record.deferReason === "string" ? record.deferReason : null,
+      "deferReason" in value && isText(value.deferReason)
+        ? value.deferReason
+        : null,
   };
 }
 

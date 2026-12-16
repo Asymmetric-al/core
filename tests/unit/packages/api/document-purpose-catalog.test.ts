@@ -20,7 +20,7 @@ import {
   assertDocumentPurposeContract,
   getDocumentPurposeContract,
   validateDocumentPurposeCatalog,
-  validateDocumentPurposeContractShape as validateContract,
+  validateDocumentPurposeContract,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
 
 import type { DocumentPurposeContract } from "../../../../packages/api/src/generated-documents/purpose-catalog";
@@ -284,10 +284,31 @@ describe("catalog validation fail-closed behavior", () => {
     expect(codes).toContain("unknown_purpose");
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    "reports numeric version %s as an unknown version and identity mismatch",
+    (version) => {
+      const contract = cloneContract("pledge.statement@1");
+      Object.assign(contract, { purpose_version: version });
+
+      const issues = validateDocumentPurposeContract(
+        "pledge.statement@1",
+        contract,
+      );
+
+      expect(issues.map((issue) => issue.code)).toEqual([
+        "mutable_identity",
+        "unknown_purpose_version",
+      ]);
+    },
+  );
+
   it("rejects a mutated key/version identity", () => {
     const contract = cloneContract("pledge.statement@1");
 
-    const issues = validateContract("pledge.statement@2", contract);
+    const issues = validateDocumentPurposeContract(
+      "pledge.statement@2",
+      contract,
+    );
 
     expect(issues.map((item) => item.code)).toContain("mutable_identity");
   });
@@ -310,7 +331,7 @@ describe("catalog validation fail-closed behavior", () => {
       gates: [...contract.launch.gates, "trust_me_flag"],
     });
 
-    const codes = validateContract(
+    const codes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
       contract,
     ).map((item) => item.code);
@@ -327,7 +348,7 @@ describe("catalog validation fail-closed behavior", () => {
       optional_blocks: [...collided.optional_blocks, "official_block@1"],
     });
 
-    const collidedCodes = validateContract(
+    const collidedCodes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
       collided,
     ).map((item) => item.code);
@@ -340,7 +361,7 @@ describe("catalog validation fail-closed behavior", () => {
       required_blocks: [...leaked.required_blocks, "official_block@1"],
     });
     expect(
-      validateContract("custom.business_document@1", leaked).map(
+      validateDocumentPurposeContract("custom.business_document@1", leaked).map(
         (item) => item.code,
       ),
     ).toContain("protected_block_exposed");
@@ -353,7 +374,7 @@ describe("catalog validation fail-closed behavior", () => {
     });
 
     expect(
-      validateContract("tribute.notification@1", contract).map(
+      validateDocumentPurposeContract("tribute.notification@1", contract).map(
         (item) => item.code,
       ),
     ).toContain("forbidden_fact_exposed");
@@ -367,7 +388,7 @@ describe("catalog validation fail-closed behavior", () => {
     };
     contract.release_evidence = [];
 
-    const codes = validateContract(
+    const codes = validateDocumentPurposeContract(
       "giving.summary.informational@1",
       contract,
     ).map((item) => item.code);
@@ -380,17 +401,19 @@ describe("catalog validation fail-closed behavior", () => {
     const officialNoIssuer = cloneContract("us.qcd.acknowledgment@1");
     officialNoIssuer.legal_issuer_requirement = "none";
     expect(
-      validateContract("us.qcd.acknowledgment@1", officialNoIssuer).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContract(
+        "us.qcd.acknowledgment@1",
+        officialNoIssuer,
+      ).map((item) => item.code),
     ).toContain("impossible_lane_issuer_combination");
 
     const customWithIssuer = cloneContract("custom.business_document@1");
     customWithIssuer.legal_issuer_requirement = "verified_us_issuer";
     expect(
-      validateContract("custom.business_document@1", customWithIssuer).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContract(
+        "custom.business_document@1",
+        customWithIssuer,
+      ).map((item) => item.code),
     ).toContain("impossible_lane_issuer_combination");
   });
 
@@ -398,9 +421,10 @@ describe("catalog validation fail-closed behavior", () => {
     const promoted = cloneContract("ca.official_receipt.individual_cash@1");
     promoted.launch = { state: "supported_after_gates", gates: [] };
     expect(
-      validateContract("ca.official_receipt.individual_cash@1", promoted).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContract(
+        "ca.official_receipt.individual_cash@1",
+        promoted,
+      ).map((item) => item.code),
     ).toContain("launch_state_promoted");
   });
 
@@ -411,9 +435,10 @@ describe("catalog validation fail-closed behavior", () => {
     };
 
     expect(
-      validateContract("custom.business_document@1", contract).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContract(
+        "custom.business_document@1",
+        contract,
+      ).map((item) => item.code),
     ).toContain("unknown_field");
   });
 });
@@ -474,9 +499,10 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     Object.assign(nullNested, { identity_policy: null });
     expect(
-      validateContract("custom.business_document@1", nullNested).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContract(
+        "custom.business_document@1",
+        nullNested,
+      ).map((item) => item.code),
     ).toContain("missing_field");
 
     const gatelessLaunch = cloneContract("pledge.statement@1");
@@ -485,7 +511,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
       launch: { state: "supported_after_gates" },
     });
     expect(
-      validateContract("pledge.statement@1", gatelessLaunch).map(
+      validateDocumentPurposeContract("pledge.statement@1", gatelessLaunch).map(
         (item) => item.code,
       ),
     ).toContain("invalid_field_shape");
@@ -494,7 +520,21 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     Object.assign(stringRegistry, { case_registry: "not-an-array" });
     expect(
-      validateContract("pledge.statement@1", stringRegistry).map(
+      validateDocumentPurposeContract("pledge.statement@1", stringRegistry).map(
+        (item) => item.code,
+      ),
+    ).toContain("invalid_field_shape");
+  });
+
+  it("stops at the structure gate when the contract is a list that carries every field", () => {
+    const listContract = Object.assign(
+      [],
+      cloneContract("pledge.statement@1"),
+      { launch: "supported_after_gates" },
+    );
+
+    expect(
+      validateDocumentPurposeContract("pledge.statement@1", listContract).map(
         (item) => item.code,
       ),
     ).toContain("invalid_field_shape");

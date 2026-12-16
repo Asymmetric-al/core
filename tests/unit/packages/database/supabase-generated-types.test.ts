@@ -19,10 +19,13 @@ import type { Database, Json, Tables } from "@asym/database/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import ts from "typescript";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
+import {
+  compileVirtualFixture,
+  lineRangeForFunction,
+} from "./generated-client-fixture";
 import {
   parseSitePublishIntentResponse,
   parseWithdrawSiteReleaseResponse,
@@ -60,135 +63,6 @@ const inventorySiteSchema = z.object({
   name: z.string(),
   database: z.enum(["generated", "untyped", "other", "structural"]),
 });
-
-function compileVirtualFixture(sourceText: string) {
-  const virtualFile = path
-    .join(
-      REPO_ROOT,
-      "tests/unit/packages/database/__supabase_generated_types_fixture__.ts",
-    )
-    .replaceAll("\\", "/");
-
-  const options: ts.CompilerOptions = {
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    target: ts.ScriptTarget.ES2022,
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    types: [],
-    paths: {
-      "@asym/database/types": [
-        path.join(REPO_ROOT, "packages/database/types/index.ts"),
-      ],
-      "@asym/database/supabase/admin": [
-        path.join(REPO_ROOT, "packages/database/supabase/admin.ts"),
-      ],
-      "@asym/database/supabase/server": [
-        path.join(REPO_ROOT, "packages/database/supabase/server.ts"),
-      ],
-      "@supabase/supabase-js": [
-        path.join(REPO_ROOT, "node_modules/@supabase/supabase-js"),
-      ],
-      "@supabase/ssr": [
-        path.join(REPO_ROOT, "packages/auth/node_modules/@supabase/ssr"),
-      ],
-    },
-  };
-
-  const cache = ts.createModuleResolutionCache(
-    REPO_ROOT,
-    ts.sys.useCaseSensitiveFileNames
-      ? (name) => name
-      : (name) => name.toLowerCase(),
-    options,
-  );
-
-  const host = ts.createCompilerHost(options);
-  const originalGetSourceFile = host.getSourceFile.bind(host);
-  const originalFileExists = host.fileExists.bind(host);
-  const originalReadFile = host.readFile.bind(host);
-
-  host.fileExists = (fileName) =>
-    fileName.replaceAll("\\", "/") === virtualFile ||
-    originalFileExists(fileName);
-
-  host.readFile = (fileName) =>
-    fileName.replaceAll("\\", "/") === virtualFile
-      ? sourceText
-      : originalReadFile(fileName);
-
-  host.getSourceFile = (fileName, languageVersion, ...rest) => {
-    const normalized = fileName.replaceAll("\\", "/");
-
-    if (normalized === virtualFile) {
-      return ts.createSourceFile(fileName, sourceText, languageVersion, true);
-    }
-
-    const skipDependency =
-      normalized.includes("/node_modules/") &&
-      !/\/(?:@supabase|typescript\/lib)\//.test(normalized);
-
-    return skipDependency
-      ? undefined
-      : originalGetSourceFile(fileName, languageVersion, ...rest);
-  };
-
-  host.resolveModuleNameLiterals = (imports, containingFile) =>
-    imports.map(({ text }) =>
-      ts.resolveModuleName(text, containingFile, options, ts.sys, cache),
-    );
-
-  const program = ts.createProgram([virtualFile], options, host);
-  const sourceFile = program.getSourceFile(virtualFile);
-
-  if (!sourceFile) {
-    throw new Error("Virtual fixture source file was not loaded.");
-  }
-
-  const diagnostics = ts
-    .getPreEmitDiagnostics(program, sourceFile)
-    .filter((diag) => diag.category === ts.DiagnosticCategory.Error)
-    .map((diag) => {
-      const start = diag.start ?? 0;
-      const { line } = sourceFile.getLineAndCharacterOfPosition(start);
-
-      return {
-        code: diag.code,
-        line: line + 1,
-        message: ts.flattenDiagnosticMessageText(diag.messageText, " "),
-      };
-    });
-
-  return { diagnostics, sourceFile };
-}
-
-function lineRangeForFunction(
-  sourceFile: ts.SourceFile,
-  name: string,
-): { startLine: number; endLine: number } {
-  let range: { startLine: number; endLine: number } | null = null;
-
-  const visit = (node: ts.Node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) {
-      const start = sourceFile.getLineAndCharacterOfPosition(node.getStart());
-      const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd());
-      range = { startLine: start.line + 1, endLine: end.line + 1 };
-
-      return;
-    }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
-
-  if (range === null) {
-    throw new Error(`Function ${name} not found in virtual fixture.`);
-  }
-
-  return range;
-}
 
 describe("generated Supabase Database types", () => {
   it("preserves exact generated field types on AdminSupabaseClient, ServerSupabaseClient, and typed RPCs", () => {
@@ -569,7 +443,11 @@ export async function negSeedDemoUsersTenantsWrongProjection(
 }
 `;
 
-    const { diagnostics, sourceFile } = compileVirtualFixture(fixture);
+    const { diagnostics, sourceFile } = compileVirtualFixture(
+      fixture,
+      "tests/unit/packages/database/__supabase_generated_types_fixture__.ts",
+    );
+
     const positiveRange = lineRangeForFunction(sourceFile, "positiveControl");
 
     const positiveDiagnostics = diagnostics.filter(

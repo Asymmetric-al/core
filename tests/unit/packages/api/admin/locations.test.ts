@@ -265,3 +265,57 @@ test("answers 404 when the command finds no location in the caller's tenant", as
 
   expect(deleted.status).toBe(404);
 });
+
+const seededLocationId = "95000000-0000-0000-0000-000000000001";
+
+function editRequest(id: string) {
+  return jsonRequest("POST", {
+    id,
+    title: "Updated location",
+    type: "custom",
+    lat: 10,
+    lng: 20,
+    status: "draft",
+  });
+}
+
+test("edits a seeded marker in the signed-in staff member's tenant", async () => {
+  const response = await POST(editRequest(seededLocationId));
+
+  expect(response.status).toBe(200);
+  expect(mocks.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+    "upsert_admin_location",
+    expect.objectContaining({
+      p_tenant_id: TENANT_ID,
+      p_location_id: seededLocationId,
+      p_title: "Updated location",
+    }),
+  );
+  expect(mocks.getAdminClient).not.toHaveBeenCalled();
+});
+
+test("deletes a seeded marker in the signed-in staff member's tenant", async () => {
+  const response = await DELETE(
+    jsonRequest("DELETE", { id: seededLocationId }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(mocks.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+    "delete_admin_location",
+    { p_tenant_id: TENANT_ID, p_location_id: seededLocationId },
+  );
+  expect(mocks.getAdminClient).not.toHaveBeenCalled();
+});
+
+test.each(["not-a-uuid", "95000000-0000-0000-0000-00000000000z", ""])(
+  "rejects malformed marker ID %j before editing or deleting",
+  async (id) => {
+    const edited = await POST(editRequest(id));
+    const deleted = await DELETE(jsonRequest("DELETE", { id }));
+
+    expect(edited.status).toBe(400);
+    expect(deleted.status).toBe(400);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+  },
+);

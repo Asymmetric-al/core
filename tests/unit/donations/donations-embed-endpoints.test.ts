@@ -201,6 +201,7 @@ const donation = (id: string, donor: typeof profiled) => ({
   donor_id: donor.id,
   missionary_id: missionary.id,
   amount: 2500,
+  refund_amount: 0,
   currency: "usd",
   status: "completed",
   created_at: date,
@@ -214,6 +215,7 @@ const as = (profileId: string, role: AuthContext["role"]): AuthContext => {
   const memberships = membershipsForRole(role, T);
   const first = memberships[0];
   assert.isDefined(first);
+  assert.isDefined(first.isTenantAdmin);
 
   return {
     userId: profileId,
@@ -343,4 +345,35 @@ describe("#2269 REST /api/donations (U)", () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ donations: [] });
   });
+
+  it.each([
+    { name: "a gift whose amount is text", change: { amount: "2500" } },
+    {
+      name: "a gift without its refunded amount",
+      change: { refund_amount: undefined },
+    },
+    { name: "a gift without its currency", change: { currency: null } },
+    {
+      name: "a gift that belongs to another organization",
+      change: { tenant_id: "tenant-b" },
+    },
+  ])(
+    "GET answers 500 and returns no gift when the database answers $name",
+    async ({ change }) => {
+      s.auth = as("profile-d", "donor");
+      s.tables.set("donors", [{ id: profiled.id }]);
+      s.tables.set("donations", [
+        donation("g1", profiled),
+        { ...donation("g2", profiled), ...change },
+      ]);
+
+      const res = await GET(rest("GET"));
+
+      const body: unknown = await res.json();
+
+      expect(res.status).toBe(500);
+      expect(body).toMatchObject({ error: "Failed to load donations" });
+      expect(body).not.toHaveProperty("donations");
+    },
+  );
 });

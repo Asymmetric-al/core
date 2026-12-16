@@ -131,6 +131,35 @@ describe("reaction route handlers", () => {
     });
   });
 
+  it.each([
+    { data: [{ applied: true }], applied: true },
+    { data: [{ applied: false }, { applied: true }], applied: false },
+    { data: [[{ applied: true }]], applied: false },
+    { data: { applied: "true" }, applied: false },
+    { data: [null, { applied: true }], applied: false },
+    { data: null, applied: false },
+  ])(
+    "only revalidates for a confirmed first reaction result $data",
+    async ({ data, applied }) => {
+      mocks.auth = donorIn("tenant-2");
+      mocks.rpc.mockResolvedValueOnce({ data, error: null });
+      const { POST } = await import("../../packages/api/src/posts/like");
+      const postId = crypto.randomUUID();
+
+      const res = await POST(
+        new NextRequest(`http://localhost/api/posts/${postId}/like`, {
+          method: "POST",
+          headers: { authorization: "Bearer test-token" },
+        }),
+        { params: Promise.resolve({ postId }) },
+      );
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual({ success: true, applied });
+      expect(mocks.revalidateTag).toHaveBeenCalledTimes(Number(applied));
+    },
+  );
+
   it("acts in the selected tenant for a person in two organizations, never reading profiles", async () => {
     mocks.auth = donorIn("tenant-2");
     const { POST } = await import("../../packages/api/src/posts/like");

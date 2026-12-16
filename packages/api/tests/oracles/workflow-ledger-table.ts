@@ -6,7 +6,6 @@ import {
   instant,
   only,
   present,
-  tableName,
   UnsupportedLedgerQueryError,
   uuidText,
   validate,
@@ -20,7 +19,8 @@ import type {
   Result,
 } from "./workflow-ledger-rows";
 
-import type { RequestWorkflowDispatchDeps } from "../../src/workflows/ledger";
+import type { Database, Json } from "@asym/database/types";
+import type { PostgrestSingleResponse } from "@supabase/supabase-js";
 
 export { UnsupportedLedgerQueryError } from "./workflow-ledger-rows";
 
@@ -56,35 +56,92 @@ const inboxOutcomeArguments = [
 
 type UpsertOptions = { onConflict?: string; ignoreDuplicates?: boolean };
 
-type AuxQuery = Promise<Result> & {
-  select: (columns?: string) => AuxQuery;
-  update: (fields: Fields) => AuxQuery;
-  eq: (field: string, value: unknown) => AuxQuery;
-  is: (field: string, value: unknown) => AuxQuery;
-  not: (field: string, operator: string, value: unknown) => AuxQuery;
-  lte: (field: string, value: unknown) => AuxQuery;
-  order: (field: string, options?: Fields) => AuxQuery;
-  limit: (count: number) => AuxQuery;
-  maybeSingle: () => Promise<Result>;
+type AuxQuery<Row, Single> = Promise<Result<Row[]>> & {
+  select: (columns?: string) => AuxQuery<Row, Single>;
+  update: (fields: Fields) => AuxQuery<Row, Single>;
+  eq: (field: string, value: unknown) => AuxQuery<Row, Single>;
+  is: (field: string, value: unknown) => AuxQuery<Row, Single>;
+  not: (
+    field: string,
+    operator: string,
+    value: unknown,
+  ) => AuxQuery<Row, Single>;
+  lte: (field: string, value: unknown) => AuxQuery<Row, Single>;
+  order: (field: string, options?: Fields) => AuxQuery<Row, Single>;
+  limit: (count: number) => AuxQuery<Row, Single>;
+  maybeSingle: () => Promise<Result<Single>>;
 };
 
-type LedgerAdapter = {
-  from: (table: string) =>
-    | {
-        select: (columns?: string) => LedgerQuery;
-        update: (fields: Fields, options?: { count: "exact" }) => LedgerQuery;
-        insert: (input: Fields) => LedgerQuery;
-        upsert: (input: Fields, options: UpsertOptions) => LedgerQuery;
-      }
-    | AuxQuery;
-  rpc: (
-    name:
-      | "acquire_workflow_work_claim"
-      | "release_workflow_work_claim"
-      | "record_workflow_dispatch_outcome"
-      | "mark_tenant_email_settings_inbound_proven",
+function auxQuery<Row, Single>(
+  many: (count: number) => Result<Row[]>,
+  one: (filters: Map<string, unknown>) => Result<Single>,
+) {
+  const eqFilters = new Map<string, unknown>();
+  let updating = false;
+  let count = Infinity;
+
+  const resolveMany = async (): Promise<Result<Row[]>> =>
+    updating ? { data: [], error: null } : many(count);
+
+  const resolveOne = async () => one(eqFilters);
+  let singleCalled = false;
+
+  const query: AuxQuery<Row, Single> = Object.assign(
+    new Promise<Result<Row[]>>((resolve, reject) => {
+      queueMicrotask(() => {
+        if (!singleCalled) {
+          resolveMany().then(resolve).catch(reject);
+        }
+      });
+    }),
+    {
+      select: () => query,
+      update: () => {
+        updating = true;
+
+        return query;
+      },
+      eq: (field: string, value: unknown) => {
+        eqFilters.set(field, value);
+
+        return query;
+      },
+      is: () => query,
+      not: () => query,
+      lte: () => query,
+      order: () => query,
+      limit: (value: number) => {
+        count = value;
+
+        return query;
+      },
+      maybeSingle: () => {
+        singleCalled = true;
+
+        return resolveOne();
+      },
+    },
+  );
+
+  return query;
+}
+
+type Commands = Pick<
+  Database["public"]["Functions"],
+  | "acquire_workflow_work_claim"
+  | "release_workflow_work_claim"
+  | "record_workflow_dispatch_outcome"
+  | "mark_tenant_email_settings_inbound_proven"
+  | "mail_inbound_store"
+>;
+
+type CommandHandlers = {
+  [Name in keyof Commands]: (
     args: Fields,
-  ) => Result | Promise<Result>;
+  ) => Name extends "mail_inbound_store"
+    ? PromiseLike<PostgrestSingleResponse<Commands[Name]["Returns"]>>
+    : | Result<Commands[Name]["Returns"]>
+      | Promise<Result<Commands[Name]["Returns"]>>;
 };
 
 const requiredOutcomeArguments = [
@@ -147,6 +204,9 @@ export class WorkflowLedgerTable {
   beforeWrite: (() => void) | null = null;
   beforeDeadLetter?: (patch: Fields, exactCount: boolean) => void;
   autoOwnInbound = false;
+  storeInbound?: (
+    args: Commands["mail_inbound_store"]["Args"],
+  ) => PromiseLike<PostgrestSingleResponse<Json>>;
   readonly inbox: InboxMessage[] = [];
   readonly deferredInboxes: DeferredInbox[] = [];
   readonly inboxOutcomes: { settingsId: string; outcome: string }[] = [];
@@ -325,7 +385,7 @@ export class WorkflowLedgerTable {
       }
     }
   }
-  private recordInboxOutcome(args: Fields): Result {
+  private recordInboxOutcome(args: Fields): Result<boolean> {
     only(Object.keys(args), inboxOutcomeArguments);
     const settingsId = uuidText.safeParse(args.p_settings_id);
     const verifiedAt = verificationInstant(args.p_connection_verified_at);
@@ -434,7 +494,7 @@ export class WorkflowLedgerTable {
 
     return structuredClone(row);
   }
-  private recordOutcome(args: Fields): Result {
+  private recordOutcome(args: Fields): Result<Json> {
     only(Object.keys(args), outcomeArguments);
     const sent = outcomeArguments.filter((name) => args[name] !== undefined);
 
@@ -535,7 +595,7 @@ export class WorkflowLedgerTable {
       );
     }
 
-    const answer = (outcome: "recorded" | "unchanged"): Result => ({
+    const answer = (outcome: "recorded" | "unchanged"): Result<Json> => ({
       data: {
         outcome,
         request: structuredClone(row),
@@ -589,15 +649,7 @@ export class WorkflowLedgerTable {
 
     return answer("recorded");
   }
-  private rpc(name: string, args: Fields) {
-    if (name === "record_workflow_dispatch_outcome") {
-      return this.recordOutcome(args);
-    }
-
-    if (name === "mark_tenant_email_settings_inbound_proven") {
-      return this.recordInboxOutcome(args);
-    }
-
+  private claim(name: string, args: Fields): Result<Json> {
     const claimTenant = uuidText.safeParse(args.p_tenant_id);
 
     if (!claimTenant.success) {
@@ -701,162 +753,141 @@ export class WorkflowLedgerTable {
       error: null,
     };
   }
-  private auxTable(
-    table: "email_inbound_messages" | "tenant_email_settings" | "tenants",
-  ): AuxQuery {
-    const eqFilters = new Map<string, unknown>();
-    let updating = false;
-    let count = Infinity;
-
-    const failed = (fault: InboxFault): Result | null =>
-      this.inboxFault === fault
-        ? { data: null, error: { message: "scripted inbox failure" } }
-        : null;
-
-    const resolveMany = async (): Promise<Result> => {
-      if (updating) {
-        return { data: [], error: null };
-      }
-
-      if (table === "email_inbound_messages") {
-        return (
-          failed("messages") ?? {
-            data: this.inbox
-              .filter((message) => message.initial_dispatch_request_id === null)
-              .slice(0, count)
-              .map(({ id, tenant_id, resend_email_id }) => ({
-                id,
-                tenant_id,
-                resend_email_id,
-              })),
-            error: null,
-          }
-        );
-      }
-
-      if (table === "tenant_email_settings") {
-        return (
-          failed("settings") ?? {
-            data: structuredClone(this.deferredInboxes.slice(0, count)),
-            error: null,
-          }
-        );
-      }
-
-      return { data: [], error: null };
-    };
-
-    const resolveOne = async (): Promise<Result> => {
-      if (table === "tenants") {
-        return { data: { status: "active" }, error: null };
-      }
-
-      const message = this.inbox.find(
-        (item) =>
-          item.id === eqFilters.get("id") &&
-          item.tenant_id === eqFilters.get("tenant_id"),
-      );
-
-      if (table === "email_inbound_messages" && message) {
-        return {
-          data: {
-            initial_dispatch_request_id: message.initial_dispatch_request_id,
-          },
-          error: null,
-        };
-      }
-
-      if (table === "email_inbound_messages" && this.autoOwnInbound) {
-        const subjectId = eqFilters.get("id");
-        const tenantId = eqFilters.get("tenant_id");
-
-        const owner = this.rows.find(
-          (row) => row.subject_id === subjectId && row.tenant_id === tenantId,
-        );
-
-        return {
-          data: { initial_dispatch_request_id: owner?.id ?? null },
-          error: null,
-        };
-      }
-
-      return { data: null, error: null };
-    };
-
-    let singleCalled = false;
-
-    const query: AuxQuery = Object.assign(
-      new Promise<Result>((resolve, reject) => {
-        queueMicrotask(() => {
-          if (!singleCalled) {
-            resolveMany().then(resolve).catch(reject);
-          }
-        });
-      }),
-      {
-        select: () => query,
-        update: () => {
-          updating = true;
-
-          return query;
-        },
-        eq: (field: string, value: unknown) => {
-          eqFilters.set(field, value);
-
-          return query;
-        },
-        is: () => query,
-        not: () => query,
-        lte: () => query,
-        order: () => query,
-        limit: (value: number) => {
-          count = value;
-
-          return query;
-        },
-        maybeSingle: () => {
-          singleCalled = true;
-
-          return resolveOne();
-        },
-      },
-    );
-
-    return query;
+  private inboxFailure(fault: InboxFault): Result | null {
+    return this.inboxFault === fault
+      ? { data: null, error: { message: "scripted inbox failure" } }
+      : null;
   }
-  client(beforeRecord?: () => Promise<void>) {
-    const adapter = {
-      from: (table: string) => {
-        if (
-          table === "email_inbound_messages" ||
-          table === "tenant_email_settings" ||
-          table === "tenants"
-        ) {
-          return this.auxTable(table);
+  private inboxTable() {
+    return auxQuery(
+      (count) =>
+        this.inboxFailure("messages") ?? {
+          data: this.inbox
+            .filter((message) => message.initial_dispatch_request_id === null)
+            .slice(0, count)
+            .map(({ id, tenant_id, resend_email_id }) => ({
+              id,
+              tenant_id,
+              resend_email_id,
+            })),
+          error: null,
+        },
+      (eqFilters) => {
+        const message = this.inbox.find(
+          (item) =>
+            item.id === eqFilters.get("id") &&
+            item.tenant_id === eqFilters.get("tenant_id"),
+        );
+
+        if (message) {
+          return {
+            data: {
+              initial_dispatch_request_id: message.initial_dispatch_request_id,
+            },
+            error: null,
+          };
         }
 
-        if (table !== tableName) {
+        if (this.autoOwnInbound) {
+          const subjectId = eqFilters.get("id");
+          const tenantId = eqFilters.get("tenant_id");
+
+          const owner = this.rows.find(
+            (row) => row.subject_id === subjectId && row.tenant_id === tenantId,
+          );
+
+          return {
+            data: { initial_dispatch_request_id: owner?.id ?? null },
+            error: null,
+          };
+        }
+
+        return { data: null, error: null };
+      },
+    );
+  }
+  private ledgerTable() {
+    this.outstanding++;
+
+    return {
+      select: <Name extends string>(selection: Name, ...options: unknown[]) =>
+        this.query("read", (rows) => rows).select(selection, ...options),
+      update: this.update.bind(this),
+      insert: (input: Fields) => this.insert(input),
+      upsert: this.insert.bind(this),
+    };
+  }
+  client(beforeRecord?: () => Promise<void>) {
+    const ledger = () => this.ledgerTable();
+    const inbox = () => this.inboxTable();
+
+    const settings = (count: number) =>
+      this.inboxFailure("settings") ?? {
+        data: structuredClone(this.deferredInboxes.slice(0, count)),
+        error: null,
+      };
+
+    const tables = {
+      get workflow_dispatch_requests() {
+        return ledger();
+      },
+      get email_inbound_messages() {
+        return inbox();
+      },
+      get tenant_email_settings() {
+        return auxQuery(settings, () => ({ data: null, error: null }));
+      },
+      get tenants() {
+        return auxQuery(
+          () => ({ data: [], error: null }),
+          () => ({ data: { status: "active" }, error: null }),
+        );
+      },
+    };
+
+    const commands: CommandHandlers = {
+      record_workflow_dispatch_outcome: (args) =>
+        beforeRecord
+          ? beforeRecord().then(() => this.recordOutcome(args))
+          : this.recordOutcome(args),
+      mark_tenant_email_settings_inbound_proven: (args) =>
+        this.recordInboxOutcome(args),
+      acquire_workflow_work_claim: (args) =>
+        this.claim("acquire_workflow_work_claim", args),
+      release_workflow_work_claim: (args) =>
+        this.claim("release_workflow_work_claim", args),
+      mail_inbound_store: (args) => {
+        if (!this.storeInbound || args.p_message === undefined) {
+          throw new UnsupportedLedgerQueryError(
+            "unmodelled ledger RPC mail_inbound_store",
+          );
+        }
+
+        only(Object.keys(args), ["p_message"]);
+
+        return this.storeInbound({ p_message: args.p_message });
+      },
+    };
+
+    return {
+      from: <Name extends keyof typeof tables>(table: Name) => {
+        if (!Object.hasOwn(tables, table)) {
           throw new UnsupportedLedgerQueryError(
             `unmodelled ledger table ${table}`,
           );
         }
 
-        this.outstanding++;
-
-        return {
-          select: (selection?: string, ...options: unknown[]) =>
-            this.query("read", (rows) => rows).select(selection, ...options),
-          update: this.update.bind(this),
-          insert: (input: Fields) => this.insert(input),
-          upsert: this.insert.bind(this),
-        };
+        return tables[table];
       },
-      rpc: (name, args) =>
-        beforeRecord && name === "record_workflow_dispatch_outcome"
-          ? beforeRecord().then(() => this.rpc(name, args))
-          : this.rpc(name, args),
-    } satisfies LedgerAdapter;
+      rpc: <Name extends keyof Commands>(name: Name, args: Fields) => {
+        if (!Object.hasOwn(commands, name)) {
+          throw new UnsupportedLedgerQueryError(
+            `unmodelled ledger RPC ${name}`,
+          );
+        }
 
-    return adapter as unknown as RequestWorkflowDispatchDeps["client"];
+        return commands[name](args);
+      },
+    };
   }
 }

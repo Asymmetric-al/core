@@ -76,12 +76,34 @@ afterEach(() => {
 });
 
 describe("Locations list", () => {
+  it("leaves a missing update date unreported on a legacy location", () => {
+    const legacy = location({
+      created_at: null,
+      type: null,
+      status: null,
+      updated_at: null,
+    });
+
+    render(
+      <LocationTable
+        data={[legacy]}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText(legacy.title)).toBeTruthy();
+    expect(within(table).getByText("—")).toBeTruthy();
+    expect(within(table).queryByText(/1969|1970/)).toBeNull();
+  });
+
   it("renders partner and unknown stored types without crashing", () => {
     render(
       <LocationTable
         data={[
           location({ type: "partner" }),
-          location({ id: "future", type: "future-kind" as Location["type"] }),
+          location({ id: "future", type: "future-kind" }),
         ]}
         onEdit={vi.fn<() => void>()}
         onDelete={vi.fn<() => void>()}

@@ -4,6 +4,7 @@ import {
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +26,7 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
+import type { Database } from "@asym/database/types";
 
 const MANIFEST_ROWS = z
   .array(
@@ -430,18 +432,23 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B4: preserves RPC error code and worker-state hints in posted effective-line loaders", async () => {
-    const workerNotSetUpClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            hint: "worker_record_not_set_up",
-            message: "worker record missing",
-          },
-        }),
-      }),
-    };
+    const rpcErrorClient = (error: {
+      code: string;
+      hint?: string;
+      message: string;
+    }) =>
+      createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: {
+          fetch: async () => Response.json(error, { status: 403 }),
+        },
+      });
+
+    const workerNotSetUpClient = rpcErrorClient({
+      code: "42501",
+      hint: "worker_record_not_set_up",
+      message: "worker record missing",
+    });
 
     await expect(
       loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
@@ -452,17 +459,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         err.code === "WORKER_RECORD_NOT_SET_UP",
     );
 
-    const forbiddenClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied",
-          },
-        }),
-      }),
-    };
+    const forbiddenClient = rpcErrorClient({
+      code: "42501",
+      message: "permission denied",
+    });
 
     await expect(
       loadPostedEffectiveLinesForStaff(forbiddenClient),
@@ -613,6 +613,61 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("B6: writeMissionaryTask reports a missing task timestamp as missing instead of dating it", async () => {
+    const writtenTask = {
+      id: "task-committed",
+      tenant_id: TENANT,
+      missionary_id: USER,
+      ministry_assignment_id: ASSIGNMENT,
+      donor_id: null,
+      title: "Send thank-you card",
+      description: null,
+      task_type: "note",
+      status: "pending",
+      priority: "medium",
+      sort_key: 1,
+      due_date: null,
+      completed_at: null,
+    };
+
+    const updateTask = async (timestamps: {
+      created_at: string | null;
+      updated_at: string | null;
+    }) =>
+      await writeMissionaryTask(
+        {
+          sessionClient: createClient<Database>(
+            "http://127.0.0.1:54321",
+            "test-anon-key",
+            {
+              auth: { autoRefreshToken: false, persistSession: false },
+              global: {
+                fetch: async () =>
+                  Response.json({ ...writtenTask, ...timestamps }),
+              },
+            },
+          ),
+          tenantId: TENANT,
+          profileId: USER,
+          assignmentId: ASSIGNMENT,
+        },
+        "update",
+        "task-committed",
+        { title: "Send thank-you card" },
+      );
+
+    await expect(
+      updateTask({ created_at: null, updated_at: null }),
+    ).resolves.toMatchObject({ created_at: null, updated_at: null });
+
+    await expect(
+      updateTask({ created_at: "2026-06-01T00:00:00.000Z", updated_at: null }),
+    ).resolves.toMatchObject({
+      created_at: "2026-06-01T00:00:00.000Z",
+      updated_at: "2026-06-01T00:00:00.000Z",
+    });
   });
 
   it("B7: GET /api/posts validates feed_post_authors RPC response with Zod at the boundary", async () => {

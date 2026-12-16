@@ -186,6 +186,22 @@ describe("admin comments tenant isolation", () => {
     expect(rpc).toHaveBeenCalledOnce();
   });
 
+  it("refuses a malformed comment author before looking up profiles", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: { id: "c-1", user_id: 17, content: "Edited" },
+      error: null,
+    });
+
+    session.client = { rpc };
+
+    const response = await PATCH(patchRequest("Edited"), {
+      params: Promise.resolve({ commentId: "c-1" }),
+    });
+
+    expect(response.status).toBe(500);
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+
   it(`PATCH sends the caller's tenant and the edited content to update_admin_post_comment ${D18}`, async () => {
     const rpc = vi.fn(async (name: string) =>
       name === "update_admin_post_comment"

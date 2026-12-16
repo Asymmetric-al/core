@@ -7,6 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
 
+import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
@@ -194,28 +195,6 @@ async function setMenu(status: "live" | "withdrawn") {
   );
 }
 
-async function setSite(status: "active" | "inactive") {
-  await db.query("UPDATE public.sites SET status = $2 WHERE id = $1", [
-    world.site,
-    status,
-  ]);
-}
-
-const ownAddress = (path: string) =>
-  `https://${world.host}:${PUBLIC_RELEASE_PORT}${path}`;
-
-test.afterAll(async () => {
-  if (givingReady) {
-    await removeGivingWorld(db, giving);
-  }
-
-  if (worldReady) {
-    await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
-  }
-
-  await db?.end();
-});
-
 async function withTemporaryMenu(
   items: { label: string; href: string }[],
   inspect: () => Promise<void>,
@@ -244,6 +223,28 @@ async function withTemporaryMenu(
     await setMenu("live");
   }
 }
+
+async function setSite(status: "active" | "inactive") {
+  await db.query("UPDATE public.sites SET status = $2 WHERE id = $1", [
+    world.site,
+    status,
+  ]);
+}
+
+const ownAddress = (path: string) =>
+  `https://${world.host}:${PUBLIC_RELEASE_PORT}${path}`;
+
+test.afterAll(async () => {
+  if (givingReady) {
+    await removeGivingWorld(db, giving);
+  }
+
+  if (worldReady) {
+    await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
+  }
+
+  await db?.end();
+});
 
 test("the donor optimizer accepts a bundled PNG and rejects custody media before fetching it", async () => {
   const optimize = (path: string) =>
@@ -1363,22 +1364,21 @@ test("the account checkout's way back, from the signed-in config of a giver with
 test("Web Studio's View live page for the live home page opens the Site's home page", async ({
   page,
 }) => {
-  const url = publishedPageURL(
-    {
-      id: randomUUID(),
-      status: "live",
-      path: "/",
-      releaseId: world.releases.home,
-      headRevision: 1,
-      reach: "listed",
-      sourceVersionId: null,
-      sourceUpdatedAt: null,
-      withdrawalCause: null,
-      publishedAt: null,
-      updatedAt: null,
-    },
-    world.host,
-  );
+  const head: DocumentReleaseHead = {
+    id: randomUUID(),
+    status: "live",
+    path: "/",
+    releaseId: world.releases.home,
+    headRevision: 1,
+    reach: "listed",
+    sourceVersionId: null,
+    sourceUpdatedAt: null,
+    withdrawalCause: null,
+    publishedAt: null,
+    updatedAt: null,
+  };
+
+  const url = publishedPageURL(head, world.host);
 
   expect(url).toBe(`https://${world.host}/`);
 

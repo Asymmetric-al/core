@@ -1,5 +1,7 @@
 import "server-only";
 
+import { z } from "zod";
+
 /**
  * Server-side donor-identity redaction for missionary + public surfaces.
  * Source: DONOR_ANONYMITY_GUEST_GIVING_SPEC §7.2 (missionary), §7.3 (public), §8.2 (per-gift vs donor default).
@@ -18,12 +20,13 @@ export type GivingPreferences = {
   defaultAnonymousToPublic?: boolean | null;
 } | null;
 
-function readPreferences(value: unknown): GivingPreferences {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as GivingPreferences;
-  }
+const givingPreferencesSchema = z.object({
+  defaultAnonymousToRecipient: z.boolean().nullish().catch(null),
+  defaultAnonymousToPublic: z.boolean().nullish().catch(null),
+});
 
-  return null;
+function isBoolean(value: boolean | null | undefined): value is boolean {
+  return typeof value === "boolean";
 }
 
 interface AnonymitySignal {
@@ -56,7 +59,7 @@ export function isAnonymousToRecipient(
     return true;
   }
 
-  if (typeof signal.giftAnonymousToRecipient === "boolean") {
+  if (isBoolean(signal.giftAnonymousToRecipient)) {
     return signal.giftAnonymousToRecipient;
   }
 
@@ -64,14 +67,13 @@ export function isAnonymousToRecipient(
     return false;
   }
 
-  return (
-    readPreferences(signal.givingPreferences)?.defaultAnonymousToRecipient !==
-    false
-  );
+  const parsed = givingPreferencesSchema.safeParse(signal.givingPreferences);
+
+  return !(parsed.success && parsed.data.defaultAnonymousToRecipient === false);
 }
 
-export function isWithheldFromWorker(namedToWorker: unknown): boolean {
-  return namedToWorker !== true;
+export function isNamedToWorker(namedToWorker: unknown): namedToWorker is true {
+  return namedToWorker === true;
 }
 
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {
@@ -79,14 +81,13 @@ export function isAnonymousToPublic(signal: AnonymitySignal): boolean {
     return true;
   }
 
-  if (typeof signal.giftAnonymousToPublic === "boolean") {
+  if (isBoolean(signal.giftAnonymousToPublic)) {
     return signal.giftAnonymousToPublic;
   }
 
-  return (
-    readPreferences(signal.givingPreferences)?.defaultAnonymousToPublic !==
-    false
-  );
+  const parsed = givingPreferencesSchema.safeParse(signal.givingPreferences);
+
+  return !(parsed.success && parsed.data.defaultAnonymousToPublic === false);
 }
 
 /** Fields that must be scrubbed on a redacted donor relationship. */

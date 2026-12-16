@@ -144,6 +144,20 @@ describe("ContributionDetailSheet gift calendar date", () => {
 });
 
 describe("ContributionDetailSheet loading and error states", () => {
+  it("explains when the lookup finished without contribution details", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={null}
+        isOpen
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(
+      view.getByText("Contribution details are unavailable."),
+    ).toBeTruthy();
+  });
+
   it("keeps the sheet open while contribution details are loading", () => {
     const view = render(
       <ContributionDetailSheet

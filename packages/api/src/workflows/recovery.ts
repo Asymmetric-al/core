@@ -1,12 +1,5 @@
-import { dispatchWorkflowEvent } from "./dispatch";
-import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
-import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
-import {
-  HandoffAndReleaseError,
-  dispatchWithWorkClaim,
-  mapWorkflowDispatchRequestRow,
-} from "./ledger";
-import type { WorkflowDispatchRequestRow } from "./ledger";
+import { z } from "zod";
+
 import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
@@ -18,11 +11,17 @@ import {
 } from "../email/inbound-recovery";
 import type { DeferredRecoveryFailure } from "../email/inbound-recovery";
 
-import type { getAdminClient } from "@asym/database/supabase/admin";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
+import {
+  HandoffAndReleaseError,
+  dispatchWithWorkClaim,
+  mapWorkflowDispatchRequestRow,
+  workflowDispatchRequestRowSchema,
+} from "./ledger";
 
-type WorkflowRecoveryClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowRecoveryClient } from "./ledger-client";
 
 const LEDGER_TABLE = "workflow_dispatch_requests";
 
@@ -69,14 +68,15 @@ const LISTED_FAILURES = 10;
 const RECORD_ID_LENGTH = 36;
 
 function describeFailure(failure: RecoveryFailure) {
-  const record =
-    "requestId" in failure
-      ? failure.requestId
-      : "messageId" in failure
-        ? failure.messageId
-        : "settingsId" in failure
-          ? failure.settingsId
-          : null;
+  let record: string | null = null;
+
+  if ("requestId" in failure) {
+    record = failure.requestId;
+  } else if ("messageId" in failure) {
+    record = failure.messageId;
+  } else if ("settingsId" in failure) {
+    record = failure.settingsId;
+  }
 
   if (record === null) {
     return failure.operation;
@@ -151,12 +151,14 @@ export async function runDispatchRecoveryScan(
 
   const failures: RecoveryFailure[] = [];
 
-  await resumeDeferredInboundRecovery(
-    deps.client,
-    now,
-    limit,
-    deps.inboundRecovery,
-  ).catch((error: unknown) => {
+  try {
+    await resumeDeferredInboundRecovery(
+      deps.client,
+      now,
+      limit,
+      deps.inboundRecovery,
+    );
+  } catch (error) {
     if (error instanceof DeferredRecoveryError) {
       failures.push(...error.failures);
     } else {
@@ -164,7 +166,7 @@ export async function runDispatchRecoveryScan(
     }
 
     console.error("[workflows] inbound_recovery_resume_failed");
-  });
+  }
 
   const missing = await findInboundMessagesWithoutDispatch(
     deps.client,
@@ -216,7 +218,7 @@ export async function runDispatchRecoveryScan(
     }
   }
 
-  const dueQuery = (columns: string) =>
+  const dueQuery = (columns: "*" | "*, tenants!inner(status)") =>
     deps.client
       .from(LEDGER_TABLE)
       .select(columns)
@@ -249,8 +251,8 @@ export async function runDispatchRecoveryScan(
   }
 
   const rows = [
-    ...((others.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
-    ...((inbound.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
+    ...z.array(workflowDispatchRequestRowSchema).parse(others.data ?? []),
+    ...z.array(workflowDispatchRequestRowSchema).parse(inbound.data ?? []),
   ]
     .sort(
       (a, b) =>
@@ -319,7 +321,7 @@ export async function runDispatchRecoveryScan(
         .in("id", exhaustedIds)
         .in("status", ["pending", "failed"]);
 
-      if (error || count == null) {
+      if (error || count === null || count === undefined) {
         throw new Error(
           `workflow_recovery_dead_letter_failed: ${error?.message ?? "missing affected row count"}`,
         );

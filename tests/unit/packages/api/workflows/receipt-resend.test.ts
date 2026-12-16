@@ -338,7 +338,7 @@ const SENDER = {
   replyToEmail: null,
 };
 
-function envelope(overrides: JsonObject = {}) {
+function envelope(overrides: JsonObject = {}): JsonObject {
   return {
     tenantId: TENANT,
     workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
@@ -356,7 +356,7 @@ function envelope(overrides: JsonObject = {}) {
 
 async function run(
   client: Fake,
-  data: unknown = envelope(),
+  data: JsonObject = envelope(),
   id = EVENT_ID,
   deps: MailDependencies = mail(),
 ) {

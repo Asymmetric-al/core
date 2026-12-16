@@ -6,6 +6,7 @@ import {
 } from "./renderer-qualification-test-fixture";
 import {
   digestQualificationValue,
+  digestSyntheticCorpusFixtureManifest,
   digestSyntheticCorpusProof,
   freezeRendererQualificationCharter,
   loadCandidateWorkPacket,
@@ -45,6 +46,62 @@ function replaceProofClaims(
 }
 
 describe("renderer qualification synthetic-corpus proof contract", () => {
+  it("binds every enumerable fixture field while ignoring key and case order", () => {
+    const open = {
+      case_id: "O01",
+      facts_digest: "a".repeat(64),
+      document_digest: "b".repeat(64),
+    } as const;
+
+    const held = {
+      case_id: "H01",
+      facts_digest: "c".repeat(64),
+      document_digest: "d".repeat(64),
+    } as const;
+
+    const extended = { ...open, source: { z: 2, a: 1 } };
+
+    const permuted = {
+      source: { a: 1, z: 2 },
+      document_digest: open.document_digest,
+      facts_digest: open.facts_digest,
+      case_id: open.case_id,
+    };
+
+    const extendedDigest =
+      "099ae1d9c2c1b1cf31e9c2c6200b92a6d4ae4c40fa7efc6d03a56cfe5035feab";
+
+    expect(digestSyntheticCorpusFixtureManifest([open, held])).toBe(
+      "4454896bede9559a7e03a8200c06d12f42305d391c5eb148584cb7a68b58050a",
+    );
+    expect(digestSyntheticCorpusFixtureManifest([extended, held])).toBe(
+      extendedDigest,
+    );
+    expect(digestSyntheticCorpusFixtureManifest([held, permuted])).toBe(
+      extendedDigest,
+    );
+  });
+
+  it("retains an own __proto__ data field in the fixture manifest", () => {
+    const open = {
+      case_id: "O01",
+      facts_digest: "a".repeat(64),
+      document_digest: "b".repeat(64),
+      ["__proto__"]: { z: 2, a: 1 },
+    } as const;
+
+    expect(
+      digestSyntheticCorpusFixtureManifest([
+        open,
+        {
+          case_id: "H01",
+          facts_digest: "c".repeat(64),
+          document_digest: "d".repeat(64),
+        },
+      ]),
+    ).toBe("fba38d58556c36a484d6e486bc81af984be0f2b5cfff7ba0c28a083890e8818d");
+  });
+
   it("does not accept caller-supplied fixture digests on synthetic=true alone", () => {
     const input = buildFixtureContestInput();
 

@@ -3,7 +3,7 @@ import {
   resolveSharedFundDisplayName,
   SHARED_FEE_COVER_FUND_NAME,
   SHARED_GENERAL_FUND_NAME,
-} from "./row-contract";
+} from "./fund-display";
 
 import type {
   ContributionDesignationLine,
@@ -71,27 +71,29 @@ export function deriveFundType(
     return "general";
   }
 
-  switch (fund.fund_kind) {
-    case "organization":
-    case "other":
-    case "system": {
-      return "general";
-    }
+  if (fund.fund_kind !== null && fund.fund_kind !== undefined) {
+    switch (fund.fund_kind) {
+      case "organization":
+      case "other":
+      case "system": {
+        return "general";
+      }
 
-    case "missionary": {
-      return "missionary";
-    }
+      case "missionary": {
+        return "missionary";
+      }
 
-    case "campaign": {
-      return "campaign";
-    }
+      case "campaign": {
+        return "campaign";
+      }
 
-    case "project": {
-      return "project";
-    }
+      case "project": {
+        return "project";
+      }
 
-    default: {
-      break;
+      default: {
+        break;
+      }
     }
   }
 
@@ -268,9 +270,9 @@ export function buildContributionDesignationSet(
 export function summarizeContributionDesignationSet(
   set: ContributionDesignationSet,
 ): SharedContributionDesignationSummary {
-  if (set.lines.length === 1) {
-    const line = set.lines[0]!;
+  const [line] = set.lines;
 
+  if (set.lines.length === 1 && line !== undefined) {
     return {
       fundId: line.fundId,
       fundName: line.fundName,

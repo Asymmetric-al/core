@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -34,18 +35,19 @@ const updateTaskSchema = z
     task_type: taskTypeSchema.optional(),
     status: taskStatusSchema.optional(),
     priority: taskPrioritySchema.optional(),
-    due_date: z.string().datetime().nullable().optional(),
-    donor_id: z.string().uuid().nullable().optional(),
-    sort_key: z.number().finite().optional(),
+    due_date: z.iso.datetime().nullable().optional(),
+    donor_id: z.uuid().nullable().optional(),
+    sort_key: z.number().optional(),
   })
   .strict();
 
 type TaskParams = { params: Promise<{ taskId: string }> };
 
-function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
-  const update: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
+function taskUpdateFromInput(
+  input: z.infer<typeof updateTaskSchema>,
+): JsonObject {
+  const update: JsonObject = {};
+  update.updated_at = new Date().toISOString();
 
   if (input.title !== undefined) {
     update.title = input.title;
@@ -86,7 +88,8 @@ function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
 
 const patchTaskHandler = withOperation<TaskParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const { taskId } = await routeContext!.params;
+    const params = await routeContext?.params;
+    const taskId = params?.taskId ?? "";
     const scope = missionaryScope(auth);
     const input = updateTaskSchema.parse(await ensureJsonBody(request));
 
@@ -104,7 +107,8 @@ const patchTaskHandler = withOperation<TaskParams>(
 
 const deleteTaskHandler = withOperation<TaskParams>(
   async ({ sessionClient, auth }, routeContext) => {
-    const { taskId } = await routeContext!.params;
+    const params = await routeContext?.params;
+    const taskId = params?.taskId ?? "";
     await writeMissionaryTask(
       { sessionClient, ...missionaryScope(auth) },
       "delete",

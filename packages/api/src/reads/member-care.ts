@@ -141,6 +141,44 @@ const regionSchema = z.enum([
 const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const memberCareSignalSchema = z
+  .number()
+  .nullable()
+  .transform((value) =>
+    value === null ? null : Math.min(100, Math.max(0, Math.round(value))),
+  )
+  .catch(null);
+
+const healthSignalsSchema = z
+  .object({
+    emotional: memberCareSignalSchema,
+    spiritual: memberCareSignalSchema,
+    physical: memberCareSignalSchema,
+    financial: memberCareSignalSchema,
+  })
+  .catch({
+    emotional: null,
+    spiritual: null,
+    physical: null,
+    financial: null,
+  });
+
+const lastContactActivityEntrySchema = z.object({
+  occurred_at: z.string(),
+});
+
+const lastContactRowSchema = z.object({
+  id: z.string(),
+  video_call: z.array(lastContactActivityEntrySchema).optional(),
+  in_person_visit: z.array(lastContactActivityEntrySchema).optional(),
+  check_in: z.array(lastContactActivityEntrySchema).optional(),
+  pastoral_note: z.array(lastContactActivityEntrySchema).optional(),
+  care_plan_update: z.array(lastContactActivityEntrySchema).optional(),
+  crisis_intervention: z.array(lastContactActivityEntrySchema).optional(),
+  birthday: z.array(lastContactActivityEntrySchema).optional(),
+  prayer_request: z.array(lastContactActivityEntrySchema).optional(),
+});
+
 const directoryRpcRowSchema = z.object({
   id: z.string().regex(PG_UUID_REGEX),
   location: z.string().nullable(),
@@ -150,7 +188,7 @@ const directoryRpcRowSchema = z.object({
   manual_attention: z.boolean().nullable(),
   region: regionSchema,
   mission_field: z.string().nullable(),
-  health_signals: z.unknown(),
+  health_signals: healthSignalsSchema,
   birth_date: z.string().nullable(),
   first_name: z.string().nullable(),
   last_name: z.string().nullable(),
@@ -206,7 +244,7 @@ function toQueryError(
     code?: string;
   };
 
-  if (typeof error?.code === "string") {
+  if (error?.code !== undefined) {
     err.code = error.code;
   }
 
@@ -214,6 +252,10 @@ function toQueryError(
 }
 
 function toPriority(value: string | null | undefined): MemberCarePriority {
+  if (!value) {
+    return "Healthy";
+  }
+
   switch (value) {
     case "crisis": {
       return "Crisis";
@@ -254,29 +296,27 @@ function displayNameFor(row: DirectoryRpcRow): string {
     .trim();
 }
 
-function toSignal(value: unknown): MemberCareSignal {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(100, Math.max(0, Math.round(value)))
-    : null;
-}
+function toGoalStatus(value: string): GoalRow["status"] {
+  switch (value) {
+    case "active":
+    case "completed":
+    case "pending": {
+      return value;
+    }
 
-function toHealthSignals(input: unknown): MemberCarePersonnel["healthSignals"] {
-  const value =
-    input && typeof input === "object"
-      ? (input as Record<string, unknown>)
-      : {};
-
-  return {
-    emotional: toSignal(value.emotional),
-    spiritual: toSignal(value.spiritual),
-    physical: toSignal(value.physical),
-    financial: toSignal(value.financial),
-  };
+    default: {
+      return "pending";
+    }
+  }
 }
 
 function toActivityType(
   value: string | null | undefined,
 ): MemberCareActivityType {
+  if (!value) {
+    return "Check-in";
+  }
+
   switch (value) {
     case "video_call": {
       return "Video Call";
@@ -327,7 +367,7 @@ function toPersonnel(row: DirectoryRpcRow): MemberCarePersonnel {
     avatarUrl: row.avatar_url ?? undefined,
     role: row.mission_field?.trim() || "Missionary",
     region: row.region,
-    healthSignals: toHealthSignals(row.health_signals),
+    healthSignals: row.health_signals,
     careGaps: [],
     manualAttention: row.manual_attention ?? false,
     birthDate: row.birth_date ?? undefined,
@@ -397,9 +437,8 @@ async function readDirectoryRows(
   }
 
   const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
-
-  const total =
-    rows.length === 0 ? 0 : Math.max(rows[0]!.total_count, rows.length);
+  const firstRow = rows[0];
+  const total = firstRow ? Math.max(firstRow.total_count, rows.length) : 0;
 
   return { rows, total };
 }
@@ -476,7 +515,10 @@ async function readGoalRows(
     throw toQueryError(error, "Failed to read member care goals.");
   }
 
-  const rows = (data ?? []) as GoalRow[];
+  const rows: GoalRow[] = (data ?? []).map((row) => ({
+    ...row,
+    status: toGoalStatus(row.status),
+  }));
 
   if (rows.length === 1000) {
     console.warn(
@@ -673,8 +715,12 @@ async function readLastContacts(
     throw toQueryError(error, "Failed to read member care last contacts.");
   }
 
+  const parsedRows: LastContactRow[] = z
+    .array(lastContactRowSchema)
+    .parse(data ?? []);
+
   return Object.fromEntries(
-    ((data ?? []) as unknown as LastContactRow[]).map((row) => [
+    parsedRows.map((row) => [
       row.id,
       Object.fromEntries(
         ACTIVITY_DB_TYPES.flatMap((type) => {

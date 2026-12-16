@@ -294,6 +294,38 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     expect(result.current.held("gift-a")).toBe(false);
   });
 
+  it("checks the matching read after remount without releasing another query", async () => {
+    const oldRead = reads();
+    const original = mount("retained", oldRead.refetch);
+    const other = reads();
+    const sibling = mount("sibling", other.refetch);
+
+    act(() => {
+      original.result.current.afterWriteError(
+        UNKNOWN,
+        "gift",
+        (data) => data === "confirmed",
+      );
+      sibling.result.current.afterWriteError(
+        UNKNOWN,
+        "gift",
+        (data) => data === "different",
+      );
+    });
+    original.unmount();
+
+    const fresh = reads();
+    const reopened = mount("retained", fresh.refetch);
+
+    await fresh.answer(0, true, "wrong");
+    expect(reopened.result.current.held("gift")).toBe(true);
+    act(() => reopened.result.current.readAgain());
+    await fresh.answer(1, true, "confirmed");
+    await other.answer(0, true, "confirmed");
+    expect(reopened.result.current.held("gift")).toBe(false);
+    expect(sibling.result.current.held("gift")).toBe(true);
+  });
+
   it("hands the read that released the things to the screen", async () => {
     const read = reads();
     const released = vi.fn<() => void>();

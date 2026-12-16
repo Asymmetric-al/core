@@ -2,7 +2,7 @@
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   crmReportExportHref,
@@ -251,4 +251,153 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
     expect(result.current.gifts).toBeNull();
     expect(result.current.errorStatus).toBe(404);
   });
+});
+
+describe("the organization funds read models", () => {
+  const completeness = {
+    complete: false,
+    donationLimit: 12,
+    includedGiftCount: 12,
+    cursor: "older",
+  };
+
+  const period = { dateFrom: null, dateTo: "2026-02-28" };
+
+  it("preserves unknown amounts, signed totals, extra fields and the exact period key", async () => {
+    const { useOrganizationFundsSummary } =
+      await import("../../../../packages/database/hooks/organization-funds");
+
+    const fund = {
+      id: "f1",
+      name: "Housing",
+      restrictionClass: "purpose_restricted",
+      publicVisibility: "direct_link_only",
+      shortcutRank: null,
+      netGivingCents: -125,
+      currencies: ["usd"],
+      giftCount: 1,
+      donorCount: 0,
+      awaitingReview: {
+        giftCount: 2,
+        amountCents: null,
+        currencies: ["usd", "cad"],
+        reviewed: false,
+      },
+    };
+
+    const payload = {
+      requestId: "req-1",
+      filters: period,
+      completeness,
+      funds: [
+        fund,
+        { ...fund, id: "f2", netGivingCents: 0 },
+        { ...fund, id: "f3", netGivingCents: null },
+      ],
+      future: true,
+    };
+
+    const send = vi.fn(async (_path: string, _init: RequestInit) =>
+      Response.json(payload),
+    );
+
+    vi.stubGlobal("fetch", send);
+    const input = { dateTo: period.dateTo, ignored: "other", dateFrom: null };
+
+    const { result } = renderHook(() => useOrganizationFundsSummary(input), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.summary).toStrictEqual(payload));
+    expect(send.mock.calls[0]?.[0]).toBe(
+      "/api/admin/organization-funds/summary?dateTo=2026-02-28",
+    );
+    expect(send.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal);
+    expect(
+      getQueryClient()
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey),
+    ).toEqual([["admin", "organization-funds", "summary", period]]);
+  });
+
+  it("keeps an incomplete multi-currency gift list and the caller's fund selection", async () => {
+    const { useOrganizationFundGifts } =
+      await import("../../../../packages/database/hooks/organization-funds");
+
+    const payload = {
+      fund: null,
+      donationIds: ["d2", "d1"],
+      giftCount: 2,
+      netGivingCents: null,
+      currencies: ["cad", "usd"],
+      completeness,
+      requestId: "req-2",
+      source: "posted",
+    };
+
+    vi.stubGlobal("fetch", async () => Response.json(payload));
+
+    const { result } = renderHook(
+      () => useOrganizationFundGifts({ fundId: null }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.gifts).toStrictEqual(payload));
+    expect(
+      getQueryClient().getQueryData([
+        "admin",
+        "organization-funds",
+        "gifts",
+        "all",
+      ]),
+    ).toStrictEqual(payload);
+  });
+});
+
+test("does not cache text as a fund's amount in cents", async () => {
+  const { useOrganizationFundsSummary } =
+    await import("../../../../packages/database/hooks/organization-funds");
+
+  const key = ["admin", "organization-funds", "summary"];
+  const client = getQueryClient();
+  const previous = client.getQueryDefaults(key);
+  client.setQueryDefaults(key, { retry: false });
+  const period = { dateFrom: null, dateTo: null };
+
+  const fund = {
+    id: "f",
+    name: "Fund",
+    restrictionClass: "unrestricted",
+    publicVisibility: "listed",
+    shortcutRank: 0,
+    netGivingCents: "100",
+    currencies: ["usd"],
+    giftCount: 1,
+    donorCount: 1,
+    awaitingReview: { giftCount: 0, amountCents: 0, currencies: [] },
+  };
+
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      filters: period,
+      funds: [fund],
+      completeness: {
+        complete: true,
+        donationLimit: null,
+        includedGiftCount: 1,
+      },
+    }),
+  );
+
+  const { result } = renderHook(() => useOrganizationFundsSummary(period), {
+    wrapper: Wrapper,
+  });
+
+  try {
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.summary).toBeNull();
+  } finally {
+    client.setQueryDefaults(key, previous);
+  }
 });

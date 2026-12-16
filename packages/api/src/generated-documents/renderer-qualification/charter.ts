@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST,
   digestRendererAdapterContract,
@@ -7,6 +9,7 @@ import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   compareQualificationKeys,
   digestQualificationValue,
+  isQualificationRecord,
 } from "./canonical";
 import {
   HELD_BACK_CASE_DEFINITIONS,
@@ -39,7 +42,6 @@ import {
 } from "./types";
 
 import type {
-  AbsoluteBudget,
   CharterApproval,
   CharterValidationIssue,
   FrozenRendererQualificationCharter,
@@ -239,14 +241,74 @@ const CHARTER_APPROVAL_FIELDS = [
 
 const ABSOLUTE_BUDGET_FIELDS = ["metric", "limit", "unit", "basis"] as const;
 
+const plainObjectSchema = z.object({}).loose();
+
+const OPEN_CASE_DEFINITION_MAP = new Map<
+  string,
+  (typeof OPEN_CASE_DEFINITIONS)[(typeof OPEN_CASE_IDS)[number]]
+>(OPEN_CASE_IDS.map((id) => [id, OPEN_CASE_DEFINITIONS[id]]));
+
+const HELD_BACK_CASE_DEFINITION_MAP = new Map<
+  string,
+  (typeof HELD_BACK_CASE_DEFINITIONS)[(typeof HELD_BACK_CASE_IDS)[number]]
+>(HELD_BACK_CASE_IDS.map((id) => [id, HELD_BACK_CASE_DEFINITIONS[id]]));
+
+const LATENCY_BUDGET_TIERS: readonly (readonly [
+  string,
+  RequiredBudgetMetric,
+  RequiredBudgetMetric,
+  RequiredBudgetMetric,
+])[] = [
+  [
+    "short",
+    "short_item_latency_p50_ms",
+    "short_item_latency_p95_ms",
+    "short_item_latency_p99_ms",
+  ],
+  [
+    "medium",
+    "medium_item_latency_p50_ms",
+    "medium_item_latency_p95_ms",
+    "medium_item_latency_p99_ms",
+  ],
+  [
+    "long",
+    "long_item_latency_p50_ms",
+    "long_item_latency_p95_ms",
+    "long_item_latency_p99_ms",
+  ],
+];
+
 const isSha256Hex = (value: string | undefined): boolean =>
   SHA256_HEX.test(value ?? "");
 
+type CharterFieldSubject =
+  | NonNullable<ValidationTool["assistive_technology_stacks"]>[number]
+  | NonNullable<ValidationTool["assistive_technology_stacks"]>[number]["viewer"]
+  | RendererQualificationCharterInput["evidence_rules"]
+  | RendererQualificationCharterInput["evidence_rules"]["validator_warning_policy"]
+  | RendererQualificationCharterInput["operational_suites"]
+  | RendererQualificationCharterInput["operational_suites"]["concurrency_staircase"]
+  | RendererQualificationCharterInput["operational_suites"]["failure_matrix"]
+  | RendererQualificationCharterInput["operational_suites"]["fairness"]
+  | RendererQualificationCharterInput["operational_suites"]["mixed_batch"]
+  | RendererQualificationCharterInput["operational_suites"]["outage_recovery"]
+  | RendererQualificationCharterInput["operational_suites"]["repeatability"]
+  | Partial<SyntheticCorpusProof>
+  | Partial<SyntheticCorpusProof["procedure"]>
+  | RendererQualificationCharterInput["roles"]["candidate_operators"]
+  | RendererQualificationCharterInput["remediation_policy"]
+  | RendererQualificationCharterInput["score_dimensions"][number]
+  | RendererQualificationCharterInput["scoring_rules"]
+  | ValidationTool
+  | z.infer<typeof plainObjectSchema>
+  | undefined;
+
 function hasExactOwnFields(
-  value: object | undefined,
+  value: CharterFieldSubject,
   expectedFields: readonly string[],
 ): boolean {
-  if (!value || Array.isArray(value)) {
+  if (!isQualificationRecord(value)) {
     return false;
   }
 
@@ -264,13 +326,15 @@ interface ParsedExplicitOffsetTimestamp {
 }
 
 function parseExplicitOffsetTimestamp(
-  value: unknown,
+  value: string | undefined,
 ): ParsedExplicitOffsetTimestamp | undefined {
-  if (typeof value !== "string") {
+  const parsedValue = z.string().safeParse(value);
+
+  if (!parsedValue.success) {
     return undefined;
   }
 
-  const match = EXPLICIT_OFFSET_TIMESTAMP.exec(value);
+  const match = EXPLICIT_OFFSET_TIMESTAMP.exec(parsedValue.data);
 
   if (!match) {
     return undefined;
@@ -376,7 +440,7 @@ function hasRequiredSelfHostedSandbox(
     policy?.killable === true &&
     policy.network_access === "denied" &&
     policy.ambient_host_filesystem_access === "denied" &&
-    policy.inputs_pre_vendored === true
+    z.literal(true).safeParse(policy.inputs_pre_vendored).success
   );
 }
 
@@ -471,7 +535,10 @@ function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
 
   const [primary, secondary] = stacks;
 
-  if (!primary || !secondary) {
+  if (
+    !plainObjectSchema.safeParse(primary).success ||
+    !plainObjectSchema.safeParse(secondary).success
+  ) {
     return false;
   }
 
@@ -619,17 +686,23 @@ function validateAdapterContract(
   input: RendererQualificationCharterInput,
   issues: CharterValidationIssue[],
 ): void {
+  const matchesProtocol = isPhase18RendererAdapterContract(
+    input.adapter_contract,
+  );
+
   let actualDigest = "";
 
   try {
-    actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    if (matchesProtocol) {
+      actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    }
   } catch {
     // The exact-value check below reports malformed or cyclic input as one
     // typed charter issue instead of leaking a serializer exception.
   }
 
   if (
-    !isPhase18RendererAdapterContract(input.adapter_contract) ||
+    !matchesProtocol ||
     input.adapter_contract_digest !== actualDigest ||
     input.adapter_contract_digest !== PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST
   ) {
@@ -673,7 +746,7 @@ function validateSyntheticCorpusProof(
     | Partial<SyntheticCorpusProof>
     | undefined;
 
-  if (!proof || typeof proof !== "object" || Array.isArray(proof)) {
+  if (!plainObjectSchema.safeParse(proof).success || !proof) {
     issues.push(
       issue(
         path,
@@ -751,15 +824,19 @@ function validateSyntheticCorpusProof(
     );
   }
 
-  const attestor = proof.attested_by;
+  const parsedAttestor = z.string().safeParse(proof.attested_by);
 
   const attestorIsCanonical =
-    typeof attestor === "string" &&
-    attestor === attestor.trim() &&
-    attestor.length > 0 &&
-    !INVISIBLE_ACTOR_CHARACTERS.test(attestor);
+    parsedAttestor.success &&
+    parsedAttestor.data === parsedAttestor.data.trim() &&
+    parsedAttestor.data.length > 0 &&
+    !INVISIBLE_ACTOR_CHARACTERS.test(parsedAttestor.data);
 
-  if (!attestorIsCanonical || attestor !== input.roles.corpus_custodian) {
+  if (
+    !attestorIsCanonical ||
+    !parsedAttestor.success ||
+    parsedAttestor.data !== input.roles.corpus_custodian
+  ) {
     issues.push(
       issue(
         `${path}.attested_by`,
@@ -786,7 +863,7 @@ function validateSyntheticCorpusProof(
     );
   }
 
-  const proofDigest = digestSyntheticCorpusProof(proof as SyntheticCorpusProof);
+  const proofDigest = digestSyntheticCorpusProof(input.synthetic_corpus_proof);
 
   if (proof.proof_digest !== proofDigest) {
     issues.push(
@@ -1058,7 +1135,7 @@ function validateCase(
     );
   }
 
-  if (manifest.synthetic !== true) {
+  if (!z.literal(true).safeParse(manifest.synthetic).success) {
     issues.push(
       issue(
         path,
@@ -1091,12 +1168,7 @@ function validateCase(
   scanForRealData(path, manifest.fixture.bounds, issues);
 
   if (kind === "open") {
-    const fixed =
-      manifest.case_id in OPEN_CASE_DEFINITIONS
-        ? OPEN_CASE_DEFINITIONS[
-            manifest.case_id as keyof typeof OPEN_CASE_DEFINITIONS
-          ]
-        : undefined;
+    const fixed = OPEN_CASE_DEFINITION_MAP.get(manifest.case_id);
 
     if (
       fixed &&
@@ -1169,12 +1241,7 @@ function validateCase(
       issues.push(issue(path, "corpus_invalid", "Open cases are not sealed."));
     }
   } else {
-    const fixed =
-      manifest.case_id in HELD_BACK_CASE_DEFINITIONS
-        ? HELD_BACK_CASE_DEFINITIONS[
-            manifest.case_id as keyof typeof HELD_BACK_CASE_DEFINITIONS
-          ]
-        : undefined;
+    const fixed = HELD_BACK_CASE_DEFINITION_MAP.get(manifest.case_id);
 
     if (
       fixed &&
@@ -1315,14 +1382,14 @@ function validateCorpus(
 
   for (const [index, entry] of input.held_back_seal.access_log.entries()) {
     const entryPath = `held_back_seal.access_log.${index}`;
-    const actor = (entry as { actor?: unknown }).actor;
-    const normalizedActor = typeof actor === "string" ? actor.trim() : "";
+    const parsedActor = z.string().safeParse(entry.actor);
+    const normalizedActor = parsedActor.success ? parsedActor.data.trim() : "";
 
     const actorIsCanonical =
-      typeof actor === "string" &&
-      actor === normalizedActor &&
+      parsedActor.success &&
+      parsedActor.data === normalizedActor &&
       normalizedActor.length > 0 &&
-      !INVISIBLE_ACTOR_CHARACTERS.test(actor);
+      !INVISIBLE_ACTOR_CHARACTERS.test(parsedActor.data);
 
     if (!actorIsCanonical) {
       issues.push(
@@ -1416,7 +1483,7 @@ function validateSuites(
 ): void {
   const suites = input.operational_suites;
 
-  if (!suites || typeof suites !== "object" || Array.isArray(suites)) {
+  if (!plainObjectSchema.safeParse(suites).success) {
     issues.push(
       issue(
         "operational_suites",
@@ -1791,11 +1858,7 @@ function validateApprovals(
   for (const [index, rawApproval] of rawApprovals.entries()) {
     const path = `approvals.${index}`;
 
-    if (
-      !rawApproval ||
-      typeof rawApproval !== "object" ||
-      Array.isArray(rawApproval)
-    ) {
+    if (!isQualificationRecord(rawApproval)) {
       issues.push(
         issue(
           path,
@@ -1806,7 +1869,7 @@ function validateApprovals(
       continue;
     }
 
-    const approval = rawApproval as Partial<CharterApproval>;
+    const approval = rawApproval;
     let approvalIsValid = true;
 
     if (!hasExactOwnFields(approval, CHARTER_APPROVAL_FIELDS)) {
@@ -1820,8 +1883,18 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    const actorIsCanonical = isCanonicalVisibleIdentity(approval.actor);
-    const roleIsCanonical = isCanonicalVisibleIdentity(approval.role);
+    const parsedActor = z.string().safeParse(approval.actor);
+    const parsedRole = z.string().safeParse(approval.role);
+    const parsedStatement = z.string().safeParse(approval.statement);
+    const parsedApprovedAtRaw = z.string().safeParse(approval.approved_at);
+
+    const actorIsCanonical = isCanonicalVisibleIdentity(
+      parsedActor.success ? parsedActor.data : undefined,
+    );
+
+    const roleIsCanonical = isCanonicalVisibleIdentity(
+      parsedRole.success ? parsedRole.data : undefined,
+    );
 
     if (!actorIsCanonical || !roleIsCanonical) {
       issues.push(
@@ -1834,14 +1907,14 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    if (roleIsCanonical && typeof approval.role === "string") {
+    if (roleIsCanonical && parsedRole.success) {
       approvalCountByRole.set(
-        approval.role,
-        (approvalCountByRole.get(approval.role) ?? 0) + 1,
+        parsedRole.data,
+        (approvalCountByRole.get(parsedRole.data) ?? 0) + 1,
       );
     }
 
-    if (typeof approval.statement !== "string" || !approval.statement.trim()) {
+    if (!parsedStatement.success || !parsedStatement.data.trim()) {
       issues.push(
         issue(
           path,
@@ -1852,7 +1925,9 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    const approvedAt = parseExplicitOffsetTimestamp(approval.approved_at);
+    const approvedAt = parseExplicitOffsetTimestamp(
+      parsedApprovedAtRaw.success ? parsedApprovedAtRaw.data : undefined,
+    );
 
     if (
       approvedAt === undefined ||
@@ -1872,11 +1947,11 @@ function validateApprovals(
     if (
       actorIsCanonical &&
       roleIsCanonical &&
-      typeof approval.actor === "string" &&
-      typeof approval.role === "string"
+      parsedActor.success &&
+      parsedRole.success
     ) {
-      const actor = approval.actor;
-      const role = approval.role;
+      const actor = parsedActor.data;
+      const role = parsedRole.data;
       const actors = actorsByRole.get(role) ?? new Set<string>();
 
       if (actors.has(actor)) {
@@ -1899,10 +1974,18 @@ function validateApprovals(
       approvedAt !== undefined &&
       actorIsCanonical &&
       roleIsCanonical &&
-      typeof approval.statement === "string"
+      parsedActor.success &&
+      parsedRole.success &&
+      parsedApprovedAtRaw.success &&
+      parsedStatement.success
     ) {
       validatedApprovals.push({
-        approval: approval as CharterApproval,
+        approval: {
+          actor: parsedActor.data,
+          role: parsedRole.data,
+          approved_at: parsedApprovedAtRaw.data,
+          statement: parsedStatement.data,
+        },
         approvedAt,
         index,
       });
@@ -2004,23 +2087,25 @@ function validateBudgetsValidatorsRoles(
     );
   }
 
-  const fixedBudgetDefinitions = new Map(
+  const fixedBudgetDefinitions = new Map<
+    string,
+    (typeof PHASE_18_BUDGET_DEFINITIONS)[number]
+  >(
     PHASE_18_BUDGET_DEFINITIONS.map((definition) => [
       definition.metric,
       definition,
     ]),
   );
 
-  const budgetMetrics = new Map<RequiredBudgetMetric, AbsoluteBudget>();
+  const budgetMetrics = new Map<
+    RequiredBudgetMetric,
+    { limit: number | undefined }
+  >();
 
   for (const [index, rawBudget] of rawBudgets.entries()) {
     const path = `budgets.${index}`;
 
-    if (
-      !rawBudget ||
-      typeof rawBudget !== "object" ||
-      Array.isArray(rawBudget)
-    ) {
+    if (!isQualificationRecord(rawBudget)) {
       issues.push(
         issue(
           path,
@@ -2031,7 +2116,7 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    const budget = rawBudget as Partial<AbsoluteBudget>;
+    const budget = rawBudget;
 
     if (!hasExactOwnFields(budget, ABSOLUTE_BUDGET_FIELDS)) {
       issues.push(
@@ -2043,10 +2128,13 @@ function validateBudgetsValidatorsRoles(
       );
     }
 
-    if (
-      typeof budget.metric !== "string" ||
-      !fixedBudgetDefinitions.has(budget.metric as RequiredBudgetMetric)
-    ) {
+    const parsedMetric = z.string().safeParse(budget.metric);
+
+    const fixed = parsedMetric.success
+      ? fixedBudgetDefinitions.get(parsedMetric.data)
+      : undefined;
+
+    if (!fixed) {
       issues.push(
         issue(
           path,
@@ -2057,7 +2145,7 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    const metric = budget.metric as RequiredBudgetMetric;
+    const metric = fixed.metric;
 
     if (budgetMetrics.has(metric)) {
       issues.push(
@@ -2066,13 +2154,12 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    budgetMetrics.set(metric, budget as AbsoluteBudget);
+    const parsedLimit = z.number().safeParse(budget.limit);
+    const limit = parsedLimit.success ? parsedLimit.data : undefined;
 
-    if (
-      typeof budget.limit !== "number" ||
-      !Number.isFinite(budget.limit) ||
-      budget.limit <= 0
-    ) {
+    budgetMetrics.set(metric, { limit });
+
+    if (limit === undefined || !Number.isFinite(limit) || limit <= 0) {
       issues.push(
         issue(
           `budgets.${metric}`,
@@ -2082,9 +2169,7 @@ function validateBudgetsValidatorsRoles(
       );
     }
 
-    const fixed = fixedBudgetDefinitions.get(metric);
-
-    if (fixed && (budget.unit !== fixed.unit || budget.basis !== fixed.basis)) {
+    if (budget.unit !== fixed.unit || budget.basis !== fixed.basis) {
       issues.push(
         issue(
           `budgets.${metric}`,
@@ -2110,17 +2195,14 @@ function validateBudgetsValidatorsRoles(
   const validLimit = (metric: RequiredBudgetMetric): number | undefined => {
     const limit = budgetMetrics.get(metric)?.limit;
 
-    return typeof limit === "number" && Number.isFinite(limit) && limit > 0
+    return limit !== undefined && Number.isFinite(limit) && limit > 0
       ? limit
       : undefined;
   };
 
   const deadline = validLimit("max_attempt_deadline_ms");
 
-  for (const shape of ["short", "medium", "long"] as const) {
-    const p50Metric = `${shape}_item_latency_p50_ms` as RequiredBudgetMetric;
-    const p95Metric = `${shape}_item_latency_p95_ms` as RequiredBudgetMetric;
-    const p99Metric = `${shape}_item_latency_p99_ms` as RequiredBudgetMetric;
+  for (const [tier, p50Metric, p95Metric, p99Metric] of LATENCY_BUDGET_TIERS) {
     const p50 = validLimit(p50Metric);
     const p95 = validLimit(p95Metric);
     const p99 = validLimit(p99Metric);
@@ -2130,7 +2212,7 @@ function validateBudgetsValidatorsRoles(
         issue(
           `budgets.${p50Metric}`,
           "budget_incoherent",
-          `${shape} p50 latency must not exceed its p95 latency budget.`,
+          `${tier} p50 latency must not exceed its p95 latency budget.`,
         ),
       );
     }
@@ -2140,7 +2222,7 @@ function validateBudgetsValidatorsRoles(
         issue(
           `budgets.${p95Metric}`,
           "budget_incoherent",
-          `${shape} p95 latency must not exceed its p99 latency budget.`,
+          `${tier} p95 latency must not exceed its p99 latency budget.`,
         ),
       );
     }
@@ -2150,7 +2232,7 @@ function validateBudgetsValidatorsRoles(
         issue(
           `budgets.${p99Metric}`,
           "budget_incoherent",
-          `${shape} p99 latency must not exceed the absolute attempt deadline.`,
+          `${tier} p99 latency must not exceed the absolute attempt deadline.`,
         ),
       );
     }
@@ -2502,6 +2584,9 @@ export function validateRendererQualificationCharterInput(
     EVIDENCE_RULE_FIELDS,
   );
 
+  const warningPolicy = evidenceRules.validator_warning_policy;
+  const hasWarningPolicy = plainObjectSchema.safeParse(warningPolicy).success;
+
   if (
     evidenceRules.package_schema_version !==
       PHASE_18_EVIDENCE_RULES.package_schema_version ||
@@ -2510,7 +2595,7 @@ export function validateRendererQualificationCharterInput(
     evidenceRules.retention_owner !== PHASE_18_EVIDENCE_RULES.retention_owner ||
     evidenceRules.retention_days !== PHASE_18_EVIDENCE_RULES.retention_days ||
     !Number.isFinite(evidenceRules.retention_days) ||
-    !evidenceRules.validator_warning_policy
+    !hasWarningPolicy
   ) {
     issues.push(
       issue(
@@ -2521,10 +2606,8 @@ export function validateRendererQualificationCharterInput(
     );
   }
 
-  const warningPolicy = evidenceRules.validator_warning_policy;
-
   if (
-    warningPolicy &&
+    hasWarningPolicy &&
     (!evidenceRuleFieldsMatch ||
       evidenceRules.decision_record_format !==
         PHASE_18_EVIDENCE_RULES.decision_record_format)
@@ -2539,12 +2622,18 @@ export function validateRendererQualificationCharterInput(
   }
 
   if (
-    warningPolicy &&
+    hasWarningPolicy &&
     (!hasExactOwnFields(warningPolicy, VALIDATOR_WARNING_POLICY_FIELDS) ||
-      warningPolicy.retain_all_warnings !== true ||
-      warningPolicy.adjudicate_warnings_individually !== true ||
-      warningPolicy.rule_override_requires_charter_reset_and_rerun !== true ||
-      warningPolicy.profile_declaration_is_not_a_pass !== true)
+      !z.literal(true).safeParse(warningPolicy.retain_all_warnings).success ||
+      !z.literal(true).safeParse(warningPolicy.adjudicate_warnings_individually)
+        .success ||
+      !z
+        .literal(true)
+        .safeParse(warningPolicy.rule_override_requires_charter_reset_and_rerun)
+        .success ||
+      !z
+        .literal(true)
+        .safeParse(warningPolicy.profile_declaration_is_not_a_pass).success)
   ) {
     issues.push(
       issue(
@@ -2690,11 +2779,19 @@ export function normalizeRendererQualificationCharterInput(
 }
 
 function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreeze(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  if (!isQualificationRecord(value)) {
     return value;
   }
 
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  for (const child of Object.values(value)) {
     deepFreeze(child);
   }
 

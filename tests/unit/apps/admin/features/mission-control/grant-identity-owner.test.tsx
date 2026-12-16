@@ -95,7 +95,7 @@ function asking(
 }
 
 function shownNow() {
-  return renderHook(() => useUnresolvedGrants<Body>("model")).result.current;
+  return renderHook(() => useUnresolvedGrants("model")).result.current;
 }
 
 function storedGrants() {

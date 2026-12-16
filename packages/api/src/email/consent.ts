@@ -38,7 +38,7 @@
 import { z } from "zod";
 
 import { withoutAddress } from "./address";
-import { asString } from "../shared/json-coerce";
+import { asString, isText } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -183,7 +183,7 @@ async function ownDonorOf(
   input: EvaluateEmailConsentInput,
   loginId: string,
 ): Promise<DonorConsentFlagRow[]> {
-  const own = await findOwnDonor<DonorConsentFlagRow>(
+  const own = await findOwnDonor(
     input.supabaseAdmin,
     { userId: loginId, tenantId: input.tenantId },
     DONOR_FLAGS,
@@ -369,7 +369,7 @@ async function loadSuppressions(input: {
 
   return parsedRows.data
     .map((row) => ({
-      id: asString(row.id),
+      id: isText(row.id) ? asString(row.id) : null,
       type: row.suppression_type,
     }))
     .filter((row) => row.type.length > 0);

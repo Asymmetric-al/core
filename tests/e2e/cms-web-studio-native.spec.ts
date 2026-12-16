@@ -490,11 +490,16 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       page,
     }) => {
       await signInAsAdmin(page);
-      const scripts = Promise.withResolvers<undefined>();
+      let releaseScripts: () => void = () => undefined;
+
+      const scripts = new Promise<void>((resolve) => {
+        releaseScripts = resolve;
+      });
+
       await page.route(
         (url) => url.pathname.endsWith(".js"),
         async (route) => {
-          await scripts.promise;
+          await scripts;
           await route.continue();
         },
       );
@@ -517,7 +522,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .soft(page.getByRole("table"))
           .toHaveCount(0, { timeout: 3000 });
       } finally {
-        scripts.resolve(undefined);
+        releaseScripts();
       }
 
       await page.waitForLoadState("load");
@@ -554,9 +559,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         });
 
         await expect(select).toBeVisible();
-        const size = await target.boundingBox();
-        expect(size?.width).toBeGreaterThanOrEqual(44);
-        expect(size?.height).toBeGreaterThanOrEqual(44);
+        await expect(async () => {
+          const size = await target.boundingBox();
+          expect(size?.width).toBeGreaterThanOrEqual(44);
+          expect(size?.height).toBeGreaterThanOrEqual(44);
+        }).toPass({ timeout: 5000 });
         await target.tap({ position: { x: 3, y: 3 } });
         await expect(select).toBeChecked();
         await select.tap();
@@ -708,7 +715,12 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     const table = page.getByRole("table");
     const link = table.getByRole("link").first();
     await expect(link).toBeVisible();
-    const name = (await link.textContent()).trim();
+
+    const name = z
+      .string()
+      .parse(await link.textContent())
+      .trim();
+
     await expect(link).toHaveAccessibleName(name);
     await link.click();
     const inspector = page.getByRole("region", { name: "Details" });

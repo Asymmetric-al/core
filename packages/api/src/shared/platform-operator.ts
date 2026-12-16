@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -5,12 +7,41 @@ import {
 
 import type { RequestScope } from "@asym/database/request-scope-headers";
 
+type OperatorSessionResponse = {
+  data: unknown;
+  error: { code?: string; message: string } | null;
+};
+
 /** The part of a Supabase client the check uses. */
 export interface OperatorCheckClient {
-  rpc(fn: string): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message: string } | null;
-  }>;
+  rpc: (
+    fn: "platform_operator_session",
+  ) => PromiseLike<OperatorSessionResponse>;
+}
+
+const platformOperatorSessionSchema = z.object({
+  operator_id: z.string(),
+});
+
+export function parsePlatformOperatorSession({
+  data,
+  error,
+}: OperatorSessionResponse): { operatorId: string } | null {
+  if (error) {
+    if (error.code === "42501") {
+      return null;
+    }
+
+    throw new Error(`The platform operator check failed: ${error.message}`);
+  }
+
+  const parsed = platformOperatorSessionSchema.safeParse(data);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return { operatorId: parsed.data.operator_id };
 }
 
 /**
@@ -39,25 +70,10 @@ export async function confirmPlatformOperator(input: {
 
   const client =
     input.client ??
-    ((await createRequestSessionClient(
-      input.request,
-      input.scope,
-    )) as unknown as OperatorCheckClient);
+    (await createRequestSessionClient(input.request, input.scope));
 
-  const { data, error } = await client.rpc("platform_operator_session");
+  const response = await client.rpc("platform_operator_session");
+  const operator = parsePlatformOperatorSession(response);
 
-  if (error) {
-    if (error.code === "42501") {
-      return false;
-    }
-
-    throw new Error(`The platform operator check failed: ${error.message}`);
-  }
-
-  const operatorId =
-    data !== null && typeof data === "object" && "operator_id" in data
-      ? (data as { operator_id: unknown }).operator_id
-      : null;
-
-  return typeof operatorId === "string" && operatorId === input.userId;
+  return operator !== null && operator.operatorId === input.userId;
 }

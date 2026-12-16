@@ -1,3 +1,5 @@
+export { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "./contribution-shared";
+
 export type {
   ContributionDesignationFundType,
   ContributionDesignationLine,

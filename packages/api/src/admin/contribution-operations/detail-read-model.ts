@@ -5,6 +5,7 @@ import type {
   ContributionActionAvailability,
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
+import type { ContributionProviderData } from "./answers";
 import { buildContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionCrmPostState,
@@ -211,7 +212,7 @@ export interface ContributionDetail {
       paymentIntentId: string | null;
       chargeId: string | null;
       refundIds: string[];
-      replayContext: Record<string, unknown> | null;
+      replayContext: ContributionProviderData | null;
       providerAccountRef?: string | null;
       livemode?: boolean | null;
     };
@@ -319,13 +320,13 @@ function displayNameFromDonor(
 function phoneNumbersFromDonor(
   donor: NonNullable<ContributionDetailDonorInput>,
 ): string[] {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       [donor.phone, donor.mobile].filter((value): value is string =>
         Boolean(value?.trim()),
       ),
     ),
-  );
+  ];
 }
 
 function donorVisibleStatus(
@@ -373,8 +374,8 @@ function refundStatus(input: {
 
 function effectiveValuesRevisionPayload(
   values: ContributionAdjustmentRecord["effectiveValues"],
-): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
+) {
+  const payload: ContributionAdjustmentRecord["effectiveValues"] = {};
 
   if (values.amountCents !== undefined) {
     payload.amountCents = values.amountCents;
@@ -691,7 +692,8 @@ export function buildContributionDetail(
     designationLineCount: designations.lines.length,
   });
 
-  const hasLoadedRecurringAgreement = input.recurringAgreement != null;
+  const hasLoadedRecurringAgreement =
+    input.recurringAgreement !== null && input.recurringAgreement !== undefined;
 
   const hasInternalRecurringLink = Boolean(
     donation.pledgeId || hasLoadedRecurringAgreement,

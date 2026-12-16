@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -14,6 +15,57 @@ import type {
 
 const SUMMARY_QUERY_KEY = ["admin", "organization-funds", "summary"] as const;
 const GIFTS_QUERY_KEY = ["admin", "organization-funds", "gifts"] as const;
+
+const completenessSchema = z.looseObject({
+  complete: z.boolean(),
+  includedGiftCount: z.number(),
+  donationLimit: z.number().nullable(),
+});
+
+const restrictionClassSchema = z.enum(["unrestricted", "purpose_restricted"]);
+
+const fundIdentity = {
+  id: z.string(),
+  name: z.string(),
+  restrictionClass: restrictionClassSchema,
+};
+
+const givingTotals = {
+  netGivingCents: z.number().nullable(),
+  currencies: z.array(z.string()),
+  giftCount: z.number(),
+};
+
+const summarySchema = z.looseObject({
+  filters: z.looseObject({
+    dateFrom: z.string().nullable(),
+    dateTo: z.string().nullable(),
+  }),
+  completeness: completenessSchema,
+  funds: z.array(
+    z.looseObject({
+      ...fundIdentity,
+      ...givingTotals,
+      publicVisibility: z.enum(["listed", "direct_link_only", "hidden"]),
+      shortcutRank: z.number().nullable(),
+      donorCount: z.number(),
+      awaitingReview: z.looseObject({
+        giftCount: z.number(),
+        amountCents: z.number().nullable(),
+        currencies: z.array(z.string()),
+      }),
+    }),
+  ),
+  requestId: z.string().optional(),
+});
+
+const giftsSchema = z.looseObject({
+  fund: z.looseObject({ ...fundIdentity, isActive: z.boolean() }).nullable(),
+  donationIds: z.array(z.string()),
+  ...givingTotals,
+  completeness: completenessSchema,
+  requestId: z.string().optional(),
+});
 
 class OrganizationFundsRequestError extends Error {
   readonly status: number;
@@ -61,7 +113,7 @@ async function fetchSummary(
     throw await readFailure(response, "Failed to load organization funds");
   }
 
-  return (await response.json()) as OrganizationFundsSummaryResponse;
+  return summarySchema.parse(await response.json());
 }
 
 export interface OrganizationFundGiftsSelection {
@@ -87,7 +139,7 @@ async function fetchGifts(
     throw await readFailure(response, "Failed to load the fund's gifts");
   }
 
-  return (await response.json()) as OrganizationFundGiftsResponse;
+  return giftsSchema.parse(await response.json());
 }
 
 function retryServerFailures(failureCount: number, error: Error) {

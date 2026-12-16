@@ -561,6 +561,8 @@ export async function mailRpc(
                   membership_id: "admin-membership",
                   profile_id: "profile_1",
                   role: "staff",
+                  user_id: "user_1",
+                  staff_role: "development",
                   is_tenant_admin: true,
                   is_live: true,
                 },

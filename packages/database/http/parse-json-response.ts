@@ -52,7 +52,7 @@ export async function readErrorText(
 
 export async function parseJsonResponse<T>(
   response: Response,
-  schema?: z.ZodType<T>,
+  schema: z.ZodType<T>,
 ): Promise<T> {
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
@@ -76,10 +76,6 @@ export async function parseJsonResponse<T>(
     payload === ""
   ) {
     throw new Error("Request returned an empty response.");
-  }
-
-  if (schema === undefined) {
-    return payload as T;
   }
 
   const parsed = schema.safeParse(payload);

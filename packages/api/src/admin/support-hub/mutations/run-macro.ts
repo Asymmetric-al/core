@@ -1,4 +1,4 @@
-import { supportHubAdapter } from "../adapter";
+import { supportHubAdapter as defaultAdapter } from "../adapter";
 
 import type {
   SupportAssignee,
@@ -37,6 +37,7 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export async function runSupportMacroOnServer(
   input: RunMacroInput,
+  supportHubAdapter = defaultAdapter,
 ): Promise<RunMacroResult> {
   if (supportHubAdapter.macros.run) {
     return await supportHubAdapter.macros.run({

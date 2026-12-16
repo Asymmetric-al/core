@@ -1,0 +1,506 @@
+[
+  {
+    "rule": "anti-slop/no-array-filter-map",
+    "file": "packages/api/anti-slop-no-array-filter-map.ts",
+    "fail": "export function doubles(values: number[]) { return values.filter((n) => n > 0).map((n) => n * 2); }\n",
+    "clean": "export function doubles(values: number[]) { return values.flatMap((n) => n > 0 ? [n * 2] : []); }\n"
+  },
+  {
+    "rule": "anti-slop/no-object-parameters",
+    "file": "packages/api/anti-slop-no-object-parameters.ts",
+    "fail": "export function keys(value: object) { return Object.keys(value); }\n",
+    "clean": "export function keys(value: Record<string, string>) { return Object.keys(value); }\n"
+  },
+  {
+    "rule": "eslint/default-case",
+    "file": "packages/api/eslint-default-case.ts",
+    "fail": "export function status(code: number) {\n  switch (code) {\n    case 200: { return \"ok\"; }\n\n    case 404: { return \"missing\"; }\n  }\n\n  return \"unknown\";\n}\n",
+    "clean": "export function status(code: number) {\n  switch (code) {\n    case 200: { return \"ok\"; }\n\n    case 404: { return \"missing\"; }\n\n    default: { return \"unknown\"; }\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/func-names",
+    "file": "packages/api/eslint-func-names.ts",
+    "fail": "export const double = function (n: number) { return n * 2; };\n",
+    "clean": "export const double = function double(n: number) { return n * 2; };\n"
+  },
+  {
+    "rule": "eslint/max-classes-per-file",
+    "file": "packages/api/eslint-max-classes-per-file.ts",
+    "fail": "export class Draft { published = false; }\n\nexport class Post { published = true; }\n",
+    "clean": "export class Draft { published = false; }\n\nexport const createPost = () => ({ published: true });\n"
+  },
+  {
+    "rule": "eslint/no-control-regex",
+    "file": "packages/api/eslint-no-control-regex.ts",
+    "fail": "export const lineBreak = /\\u000A/;\n",
+    "clean": "export const lineBreak = /\\n/;\n"
+  },
+  {
+    "rule": "eslint/no-div-regex",
+    "file": "packages/api/eslint-no-div-regex.ts",
+    "fail": "export const assignment = /=/;\n",
+    "clean": "export const assignment = /[=]/;\n"
+  },
+  {
+    "rule": "eslint/no-duplicate-imports",
+    "file": "packages/api/eslint-no-duplicate-imports.ts",
+    "fail": "import { domainToASCII } from \"node:url\";\nimport { domainToUnicode } from \"node:url\";\n\nexport const names = (host: string) => [domainToUnicode(host), domainToASCII(host)];\n",
+    "clean": "import { domainToASCII, domainToUnicode } from \"node:url\";\n\nexport const names = (host: string) => [domainToUnicode(host), domainToASCII(host)];\n"
+  },
+  {
+    "rule": "eslint/no-empty",
+    "file": "packages/api/eslint-no-empty.ts",
+    "fail": "export function parseLink(text: string) {\n  try {\n    return new URL(text);\n  } catch {}\n}\n",
+    "clean": "export function parseLink(text: string) {\n  try {\n    return new URL(text);\n  } catch {\n    return null;\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-empty-function",
+    "file": "packages/api/eslint-no-empty-function.ts",
+    "fail": "export const ignore = () => {};\n",
+    "clean": "export const ignore = () => undefined;\n"
+  },
+  {
+    "rule": "eslint/no-inner-declarations",
+    "file": "packages/api/eslint-no-inner-declarations.ts",
+    "fail": "export function price(discount: boolean, amount: number) {\n  if (discount) {\n    function halve(value: number) { return value / 2; }\n\n    return halve(amount);\n  }\n\n  return amount;\n}\n",
+    "clean": "function halve(value: number) { return value / 2; }\n\nexport function price(discount: boolean, amount: number) {\n  return discount ? halve(amount) : amount;\n}\n"
+  },
+  {
+    "rule": "eslint/no-loop-func",
+    "file": "packages/api/eslint-no-loop-func.ts",
+    "fail": "export function register(add: (read: () => number) => void) {\n  let index = 0;\n\n  while (index < 3) {\n    add(() => index);\n    index += 1;\n  }\n}\n",
+    "clean": "export function register(add: (read: () => number) => void) {\n  for (let index = 0; index < 3; index += 1) {\n    add(() => index);\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-multi-assign",
+    "file": "packages/api/eslint-no-multi-assign.ts",
+    "fail": "export function reset(point: { x: number; y: number }) {\n  point.x = point.y = 0;\n}\n",
+    "clean": "export function reset(point: { x: number; y: number }) {\n  point.x = 0;\n  point.y = 0;\n}\n"
+  },
+  {
+    "rule": "eslint/no-param-reassign",
+    "file": "packages/api/eslint-no-param-reassign.ts",
+    "fail": "export function next(value: number) {\n  value += 1;\n\n  return value;\n}\n",
+    "clean": "export function next(value: number) { return value + 1; }\n"
+  },
+  {
+    "rule": "eslint/no-regex-spaces",
+    "file": "packages/api/eslint-no-regex-spaces.ts",
+    "fail": "export const indent = /^    /;\n",
+    "clean": "export const indent = /^ {4}/;\n"
+  },
+  {
+    "rule": "eslint/no-script-url",
+    "file": "packages/api/eslint-no-script-url.ts",
+    "fail": "export const home = \"javascript:location.assign('/')\";\n",
+    "clean": "export const home = \"/\";\n"
+  },
+  {
+    "rule": "eslint/no-unmodified-loop-condition",
+    "file": "packages/api/eslint-no-unmodified-loop-condition.ts",
+    "fail": "export function repeat(count: number, print: () => void) {\n  let remaining = count;\n\n  while (count > 0) {\n    print();\n    remaining -= 1;\n  }\n}\n",
+    "clean": "export function repeat(count: number, print: () => void) {\n  let remaining = count;\n\n  while (remaining > 0) {\n    print();\n    remaining -= 1;\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-unsafe-finally",
+    "file": "packages/api/eslint-no-unsafe-finally.ts",
+    "fail": "export function read(load: () => string, close: () => void) {\n  try {\n    return load();\n  } finally {\n    close();\n\n    return \"\";\n  }\n}\n",
+    "clean": "export function read(load: () => string, close: () => void) {\n  try {\n    return load();\n  } finally {\n    close();\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-useless-escape",
+    "file": "packages/api/eslint-no-useless-escape.ts",
+    "fail": "export const tag = \"item\\:\";\n",
+    "clean": "export const tag = \"item:\";\n"
+  },
+  {
+    "rule": "eslint/no-useless-return",
+    "file": "packages/api/eslint-no-useless-return.ts",
+    "fail": "export function save(write: () => void) {\n  write();\n\n  return;\n}\n",
+    "clean": "export function save(write: () => void) { write(); }\n"
+  },
+  {
+    "rule": "eslint/prefer-arrow-callback",
+    "file": "packages/api/eslint-prefer-arrow-callback.ts",
+    "fail": "export const squares = [1, 2, 3].map(function square(n) { return n * n; });\n",
+    "clean": "export const squares = [1, 2, 3].map((n) => n * n);\n"
+  },
+  {
+    "rule": "eslint/radix",
+    "file": "packages/api/eslint-radix.ts",
+    "fail": "export function decimal(text: string) { return Number.parseInt(text); }\n",
+    "clean": "export function decimal(text: string) { return Number.parseInt(text, 10); }\n"
+  },
+  {
+    "rule": "import/namespace",
+    "file": "packages/api/import-namespace.ts",
+    "fail": "import * as schema from \"zod\";\n\nexport const title = schema.strng();\n",
+    "clean": "import * as schema from \"zod\";\n\nexport const title = schema.string();\n"
+  },
+  {
+    "rule": "import/no-named-as-default",
+    "file": "packages/api/import-no-named-as-default.ts",
+    "fail": "import z from \"zod\";\n\nexport const title = z.string();\n",
+    "clean": "import { z } from \"zod\";\n\nexport const title = z.string();\n"
+  },
+  {
+    "rule": "import/no-named-as-default-member",
+    "file": "packages/api/import-no-named-as-default-member.ts",
+    "fail": "import schema from \"zod\";\n\nexport const title = schema.z.string();\n",
+    "clean": "import { z } from \"zod\";\n\nexport const title = z.string();\n"
+  },
+  {
+    "rule": "jsx-a11y/click-events-have-key-events",
+    "file": "packages/api/jsx-a11y-click-events-have-key-events.tsx",
+    "fail": "export function Action({ run }: { run: () => void }) { return <div role=\"button\" tabIndex={0} onClick={run}>Run</div>; }\n",
+    "clean": "export function Action({ run }: { run: () => void }) { return <button type=\"button\" onClick={run}>Run</button>; }\n"
+  },
+  {
+    "rule": "node/callback-return",
+    "file": "packages/api/node-callback-return.ts",
+    "fail": "export function choose(valid: boolean, next: (value: string) => void) {\n  if (!valid) { next(\"invalid\"); }\n\n  next(\"ok\");\n}\n",
+    "clean": "export function choose(valid: boolean, next: (value: string) => void) {\n  next(valid ? \"ok\" : \"invalid\");\n}\n"
+  },
+  {
+    "rule": "oxc/branches-sharing-code",
+    "file": "packages/api/oxc-branches-sharing-code.ts",
+    "fail": "export function render(active: boolean, show: (label: string) => void) {\n  if (active) {\n    show(\"header\");\n    show(\"active\");\n  } else {\n    show(\"header\");\n    show(\"inactive\");\n  }\n}\n",
+    "clean": "export function render(active: boolean, show: (label: string) => void) {\n  show(\"header\");\n  show(active ? \"active\" : \"inactive\");\n}\n"
+  },
+  {
+    "rule": "promise/always-return",
+    "file": "packages/api/promise-always-return.ts",
+    "fail": "export function trimmed(value: Promise<string>) { return value.then((text) => { text.trim(); }); }\n",
+    "clean": "export function trimmed(value: Promise<string>) { return value.then((text) => text.trim()); }\n"
+  },
+  {
+    "rule": "promise/catch-or-return",
+    "file": "packages/api/promise-catch-or-return.ts",
+    "fail": "export function title(value: Promise<string>) { value.then((text) => text.trim()); }\n",
+    "clean": "export function title(value: Promise<string>) { return value.then((text) => text.trim()); }\n"
+  },
+  {
+    "rule": "promise/param-names",
+    "file": "packages/api/promise-param-names.ts",
+    "fail": "export function tick() { return new Promise<void>((done) => { queueMicrotask(done); }); }\n",
+    "clean": "export function tick() { return new Promise<void>((resolve) => { queueMicrotask(resolve); }); }\n"
+  },
+  {
+    "rule": "promise/prefer-await-to-callbacks",
+    "file": "packages/api/promise-prefer-await-to-callbacks.ts",
+    "fail": "export function pause(callback: () => void) { setTimeout(callback, 10); }\n",
+    "clean": "import { setTimeout } from \"node:timers/promises\";\n\nexport async function pause() { await setTimeout(10); }\n"
+  },
+  {
+    "rule": "promise/prefer-catch",
+    "file": "packages/api/promise-prefer-catch.ts",
+    "fail": "export function read(value: Promise<string>) { return value.then((text) => text.trim(), () => \"missing\"); }\n",
+    "clean": "export function read(value: Promise<string>) { return value.then((text) => text.trim()).catch(() => \"missing\"); }\n"
+  },
+  {
+    "rule": "react/no-clone-element",
+    "file": "packages/api/react-no-clone-element.tsx",
+    "fail": "import { cloneElement } from \"react\";\n\nexport function Notice() { return cloneElement(<span>Saved</span>, { title: \"Status\" }); }\n",
+    "clean": "export function Notice() { return <span title=\"Status\">Saved</span>; }\n"
+  },
+  {
+    "rule": "typescript/await-thenable",
+    "file": "packages/api/typescript-await-thenable.ts",
+    "fail": "export async function lengthOf(text: string) {\n  const trimmed = await text.trim();\n\n  return trimmed.length;\n}\n",
+    "clean": "export async function lengthOf(text: string) {\n  const trimmed = text.trim();\n\n  return trimmed.length;\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/consistent-return",
+    "file": "packages/api/typescript-consistent-return.ts",
+    "fail": "export function initials(text: string) { if (text) { return text[0]; } }\n",
+    "clean": "export function initials(text: string) { return text.at(0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-confusing-void-expression",
+    "file": "packages/api/typescript-no-confusing-void-expression.ts",
+    "fail": "export function finish(done: () => void) { return done(); }\n",
+    "clean": "export function finish(done: () => void) { done(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-dynamic-delete",
+    "file": "packages/api/typescript-no-dynamic-delete.ts",
+    "fail": "export function evict(cache: Record<string, string>, key: string) { delete cache[key]; }\n",
+    "clean": "export function evict(cache: Map<string, string>, key: string) { cache.delete(key); }\n"
+  },
+  {
+    "rule": "typescript/no-inferrable-types",
+    "file": "packages/api/typescript-no-inferrable-types.ts",
+    "fail": "export function next(page: number = 1) { return page + 1; }\n",
+    "clean": "export function next(page = 1) { return page + 1; }\n"
+  },
+  {
+    "rule": "typescript/no-invalid-void-type",
+    "file": "packages/api/typescript-no-invalid-void-type.ts",
+    "fail": "export type Result = string | void;\n",
+    "clean": "export type Result = string | undefined;\n"
+  },
+  {
+    "rule": "typescript/no-misused-promises",
+    "file": "packages/api/typescript-no-misused-promises.ts",
+    "fail": "export function notify(send: () => Promise<void>): () => void { return send; }\n",
+    "clean": "export function notify(send: () => Promise<void>): () => Promise<void> { return send; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-misused-spread",
+    "file": "packages/api/typescript-no-misused-spread.ts",
+    "fail": "export function entries(items: Map<string, number>) { return { ...items }; }\n",
+    "clean": "export function entries(items: Map<string, number>) { return Object.fromEntries(items); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-redundant-type-constituents",
+    "file": "packages/api/typescript-no-redundant-type-constituents.ts",
+    "fail": "export type Label = string | \"untitled\";\n",
+    "clean": "export type Label = string;\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-boolean-literal-compare",
+    "file": "packages/api/typescript-no-unnecessary-boolean-literal-compare.ts",
+    "fail": "export function enabled(active: boolean) { return active === true; }\n",
+    "clean": "export function enabled(active: boolean) { return active; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-type-conversion",
+    "file": "packages/api/typescript-no-unnecessary-type-conversion.ts",
+    "fail": "export function next(count: number) { return Number(count) + 1; }\n",
+    "clean": "export function next(count: number) { return count + 1; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-type-parameters",
+    "file": "packages/api/typescript-no-unnecessary-type-parameters.ts",
+    "fail": "export function lengthOf<T extends string>(text: T) { return text.length; }\n",
+    "clean": "export function lengthOf(text: string) { return text.length; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/only-throw-error",
+    "file": "packages/api/typescript-only-throw-error.ts",
+    "fail": "export function fail(message: string): never { throw message; }\n",
+    "clean": "export function fail(message: string): never { throw new Error(message); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/parameter-properties",
+    "file": "packages/api/typescript-parameter-properties.ts",
+    "fail": "export class Item { constructor(public readonly name: string) {} }\n",
+    "clean": "export class Item {\n  readonly name: string;\n\n  constructor(name: string) { this.name = name; }\n}\n"
+  },
+  {
+    "rule": "typescript/prefer-find",
+    "file": "packages/api/typescript-prefer-find.ts",
+    "fail": "export function firstPositive(values: number[]) { return values.filter((value) => value > 0)[0]; }\n",
+    "clean": "export function firstPositive(values: number[]) { return values.find((value) => value > 0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-nullish-coalescing",
+    "file": "packages/api/typescript-prefer-nullish-coalescing.ts",
+    "fail": "export function names(values: string[] | null) { return values || []; }\n",
+    "clean": "export function names(values: string[] | null) { return values ?? []; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-regexp-exec",
+    "file": "packages/api/typescript-prefer-regexp-exec.ts",
+    "fail": "export function digits(text: string) { return text.match(/[0-9]+/); }\n",
+    "clean": "export function digits(text: string) { return /[0-9]+/.exec(text); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/require-array-sort-compare",
+    "file": "packages/api/typescript-require-array-sort-compare.ts",
+    "fail": "export function sortKeys(keys: number[]) { return keys.sort(); }\n",
+    "clean": "export function sortKeys(keys: number[]) {\n  return keys.sort((a, b) => {\n    const left = String(a);\n    const right = String(b);\n\n    if (left === right) { return 0; }\n\n    return left < right ? -1 : 1;\n  });\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/restrict-plus-operands",
+    "file": "packages/api/typescript-restrict-plus-operands.ts",
+    "fail": "export function label(prefix: string, date: Date) { return prefix + date; }\n",
+    "clean": "export function label(prefix: string, date: Date) { return `${prefix}${date.toString()}`; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/restrict-template-expressions",
+    "file": "packages/api/typescript-restrict-template-expressions.ts",
+    "fail": "export function label(names: string[]) { return `Names: ${names}`; }\n",
+    "clean": "export function label(names: string[]) { return `Names: ${names.join(',')}`; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/switch-exhaustiveness-check",
+    "file": "packages/api/typescript-switch-exhaustiveness-check.ts",
+    "fail": "export function label(state: \"new\" | \"done\") {\n  switch (state) {\n    case \"new\": { return \"New\"; }\n\n    default: { throw new Error(\"Unknown state\"); }\n  }\n}\n",
+    "clean": "export function label(state: \"new\" | \"done\") {\n  switch (state) {\n    case \"new\": { return \"New\"; }\n\n    case \"done\": { return \"Done\"; }\n\n    default: { throw new Error(\"Unknown state\"); }\n  }\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/use-unknown-in-catch-callback-variable",
+    "file": "packages/api/typescript-use-unknown-in-catch-callback-variable.ts",
+    "fail": "export function report(task: Promise<string>) { return task.catch(({ message }: Error) => message); }\n",
+    "clean": "export async function report(task: Promise<string>) {\n  try {\n    return await task;\n  } catch (error) {\n    return error instanceof Error ? error.message : \"Failed\";\n  }\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "unicorn/custom-error-definition",
+    "file": "packages/api/unicorn-custom-error-definition.ts",
+    "fail": "export class LoginError extends Error {\n  name = \"SessionError\";\n}\n",
+    "clean": "export class LoginError extends Error {\n  name = \"LoginError\";\n}\n"
+  },
+  {
+    "rule": "unicorn/error-message",
+    "file": "packages/api/unicorn-error-message.ts",
+    "fail": "export const failure = new Error();\n",
+    "clean": "export const failure = new Error(\"Missing title\");\n"
+  },
+  {
+    "rule": "unicorn/import-style",
+    "file": "packages/api/unicorn-import-style.ts",
+    "fail": "import { basename } from \"node:path\";\n\nexport const filename = basename(import.meta.filename);\n",
+    "clean": "import path from \"node:path\";\n\nexport const filename = path.basename(import.meta.filename);\n"
+  },
+  {
+    "rule": "unicorn/no-array-reduce",
+    "file": "packages/api/unicorn-no-array-reduce.ts",
+    "fail": "export function countLong(words: string[]) {\n  return words.reduce((n, word) => word.length > 5 ? n + 1 : n, 0);\n}\n",
+    "clean": "export function countLong(words: string[]) {\n  return words.filter((word) => word.length > 5).length;\n}\n"
+  },
+  {
+    "rule": "unicorn/no-lonely-if",
+    "file": "packages/api/unicorn-no-lonely-if.ts",
+    "fail": "export function refresh(ready: boolean, stale: boolean) {\n  if (ready) {\n    if (stale) {\n      location.reload();\n    }\n  }\n}\n",
+    "clean": "export function refresh(ready: boolean, stale: boolean) {\n  if (ready && stale) {\n    location.reload();\n  }\n}\n"
+  },
+  {
+    "rule": "unicorn/no-new-array",
+    "file": "packages/api/unicorn-no-new-array.ts",
+    "fail": "export const slots = new Array<string>(3).fill(\"\");\n",
+    "clean": "export const slots = Array.from({ length: 3 }, () => \"\");\n"
+  },
+  {
+    "rule": "unicorn/no-object-as-default-parameter",
+    "file": "packages/api/unicorn-no-object-as-default-parameter.ts",
+    "fail": "export function pageSize(options = { limit: 10 }) {\n  return options.limit;\n}\n",
+    "clean": "export function pageSize(options?: { limit: number }) {\n  return options?.limit ?? 10;\n}\n"
+  },
+  {
+    "rule": "unicorn/no-thenable",
+    "file": "packages/api/unicorn-no-thenable.ts",
+    "fail": "export const steps = { then: \"review\" };\n",
+    "clean": "export const steps = { next: \"review\" };\n"
+  },
+  {
+    "rule": "unicorn/no-unreadable-array-destructuring",
+    "file": "packages/api/unicorn-no-unreadable-array-destructuring.ts",
+    "fail": "export function fourth(values: string[]) {\n  const [,,, item] = values;\n\n  return item;\n}\n",
+    "clean": "export function fourth(values: string[]) {\n  return values[3];\n}\n"
+  },
+  {
+    "rule": "unicorn/no-useless-collection-argument",
+    "file": "packages/api/unicorn-no-useless-collection-argument.ts",
+    "fail": "export const names = new Set<string>([]);\n",
+    "clean": "export const names = new Set<string>();\n"
+  },
+  {
+    "rule": "unicorn/no-useless-spread",
+    "file": "packages/api/unicorn-no-useless-spread.ts",
+    "fail": "export const names = [...[\"Anne\", \"Lee\"]];\n",
+    "clean": "export const names = [\"Anne\", \"Lee\"];\n"
+  },
+  {
+    "rule": "unicorn/prefer-array-find",
+    "file": "packages/api/unicorn-prefer-array-find.ts",
+    "fail": "export function firstPositive(values: number[]) {\n  return values.filter((value) => value > 0)[0];\n}\n",
+    "clean": "export function firstPositive(values: number[]) {\n  return values.find((value) => value > 0);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-array-index-of",
+    "file": "packages/api/unicorn-prefer-array-index-of.ts",
+    "fail": "export function position(names: string[]) {\n  return names.findIndex((name) => name === \"Lee\");\n}\n",
+    "clean": "export function position(names: string[]) {\n  return names.indexOf(\"Lee\");\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-at",
+    "file": "packages/api/unicorn-prefer-at.ts",
+    "fail": "export function last(values: string[]) {\n  return values[values.length - 1];\n}\n",
+    "clean": "export function last(values: string[]) {\n  return values.at(-1);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-code-point",
+    "file": "packages/api/unicorn-prefer-code-point.ts",
+    "fail": "export const letter = String.fromCharCode(65);\n",
+    "clean": "export const letter = String.fromCodePoint(65);\n"
+  },
+  {
+    "rule": "unicorn/prefer-dom-node-append",
+    "file": "packages/api/unicorn-prefer-dom-node-append.ts",
+    "fail": "export function attach(parent: Element, child: Element) {\n  parent.appendChild(child);\n}\n",
+    "clean": "export function attach(parent: Element, child: Element) {\n  parent.append(child);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-module",
+    "file": "packages/api/unicorn-prefer-module.ts",
+    "fail": "export const directory = __dirname;\n",
+    "clean": "export const directory = import.meta.dirname;\n"
+  },
+  {
+    "rule": "unicorn/prefer-native-coercion-functions",
+    "file": "packages/api/unicorn-prefer-native-coercion-functions.ts",
+    "fail": "export function labels(values: number[]) {\n  return values.map((value) => String(value));\n}\n",
+    "clean": "export function labels(values: number[]) {\n  return values.map(String);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-number-properties",
+    "file": "packages/api/unicorn-prefer-number-properties.ts",
+    "fail": "export function radixTen(text: string) {\n  return parseInt(text, 10);\n}\n",
+    "clean": "export function radixTen(text: string) {\n  return Number.parseInt(text, 10);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-set-has",
+    "file": "packages/api/unicorn-prefer-set-has.ts",
+    "fail": "const colors = [\"red\", \"blue\"];\n\nexport function known(color: string) {\n  return colors.includes(color);\n}\n",
+    "clean": "const colors = new Set([\"red\", \"blue\"]);\n\nexport function known(color: string) {\n  return colors.has(color);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-ternary",
+    "file": "packages/api/unicorn-prefer-ternary.ts",
+    "fail": "export function label(ready: boolean) {\n  let text: string;\n\n  if (ready) {\n    text = \"ready\";\n  } else {\n    text = \"waiting\";\n  }\n\n  return text;\n}\n",
+    "clean": "export function label(ready: boolean) {\n  return ready ? \"ready\" : \"waiting\";\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-type-error",
+    "file": "packages/api/unicorn-prefer-type-error.ts",
+    "fail": "export function check(value: string | string[]) {\n  if (!Array.isArray(value)) {\n    throw new Error(\"Expected an array\");\n  }\n}\n",
+    "clean": "export function check(value: string | string[]) {\n  if (!Array.isArray(value)) {\n    throw new TypeError(\"Expected an array\");\n  }\n}\n"
+  },
+  {
+    "rule": "unicorn/require-module-specifiers",
+    "file": "packages/api/unicorn-require-module-specifiers.ts",
+    "fail": "export {} from \"node:path\";\n",
+    "clean": "export { basename } from \"node:path\";\n"
+  },
+  {
+    "rule": "vitest/prefer-hooks-in-order",
+    "file": "packages/api/tests/unit/vitest-prefer-hooks-in-order.test.ts",
+    "fail": "import { beforeAll, beforeEach, expect, test } from \"vitest\";\n\nconst names: string[] = [];\n\nbeforeEach(() => { names.push(\"second\"); });\n\nbeforeAll(() => { names.push(\"first\"); });\n\ntest(\"preserves setup order\", () => {\n  expect(names).toEqual([\"first\", \"second\"]);\n});\n",
+    "clean": "import { beforeAll, beforeEach, expect, test } from \"vitest\";\n\nconst names: string[] = [];\n\nbeforeAll(() => { names.push(\"first\"); });\n\nbeforeEach(() => { names.push(\"second\"); });\n\ntest(\"preserves setup order\", () => {\n  expect(names).toEqual([\"first\", \"second\"]);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-to-be",
+    "file": "packages/api/tests/unit/vitest-prefer-to-be.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"rounds down\", () => {\n  expect(Math.round(3.2)).toEqual(3);\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rounds down\", () => {\n  expect(Math.round(3.2)).toBe(3);\n});\n"
+  }
+]

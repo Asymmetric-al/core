@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import {
   actionResult as wholeActionResult,
+  readActionBody,
   receiptOutcome,
 } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -37,18 +38,9 @@ import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
 type ActionResult = Partial<ReturnType<typeof wholeActionResult>>;
-
-const actionRequest = z.looseObject({
-  idempotencyKey: z.string(),
-  payload: z.looseObject({}),
-});
 
 function amountField(view: ReturnType<typeof render>) {
   const input = view.getByLabelText("Amount (USD)");
@@ -60,7 +52,10 @@ function amountField(view: ReturnType<typeof render>) {
 function submittedAction(call: [string, RequestInit?] | undefined) {
   assert.isDefined(call);
 
-  return actionRequest.parse(JSON.parse(z.string().parse(call[1]?.body)));
+  const body = readActionBody(call[1]);
+  assert.isString(body.idempotencyKey);
+
+  return body;
 }
 
 function makeDetail(
@@ -183,7 +178,11 @@ function makeRefundableDetail(
   };
 }
 
-function makeReceiptDelivery() {
+type ReceiptDelivery = NonNullable<
+  ReturnType<typeof fullContributionDetail>["receiptDelivery"]
+>;
+
+function makeReceiptDelivery(): ReceiptDelivery {
   return {
     options: [
       {
@@ -438,8 +437,21 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "idempotencyKey",
+      "payload",
+    ]);
+    expect(body).not.toHaveProperty("expectedStagedGiftUpdatedAt");
     expect(body.idempotencyKey).toBeTypeOf("string");
-    expect(body.idempotencyKey.length).toBeGreaterThan(10);
+    expect(body.idempotencyKey).toMatch(/^.{11}/s);
+    expect(z.string().parse(body.idempotencyKey).length).toBeGreaterThan(10);
   });
 
   it("is a real form, so Enter in a field submits once and only when the submit is enabled", async () => {
@@ -1737,6 +1749,10 @@ describe("ContributionOperationShell", () => {
         ([url]) => url !== detailUrl && url !== actionUrl,
       ),
     ).toEqual([]);
+
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(
+      new Set([detailUrl, actionUrl]),
+    );
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
       url.includes("/actions"),

@@ -19,6 +19,7 @@ import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   LOCAL_TARGET_ENV,
@@ -227,7 +228,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
 
   it("DC9: --verify rejects a clean proof at recordedAt + 24h + 1ms, even when the file itself is brand new", async () => {
     const minted = await mintCleanProof();
-    const recordedAt = Date.parse(String(minted.proof.recordedAt));
+    const recordedAt = Date.parse(z.string().parse(minted.proof.recordedAt));
     expect(Number.isFinite(recordedAt)).toBe(true);
 
     const result = await verifyAt(minted, recordedAt + 86_400_001);
@@ -236,7 +237,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
 
   it("DC9 control: --verify accepts the same clean proof at recordedAt + 24h - 1ms", async () => {
     const minted = await mintCleanProof();
-    const recordedAt = Date.parse(String(minted.proof.recordedAt));
+    const recordedAt = Date.parse(z.string().parse(minted.proof.recordedAt));
 
     const result = await verifyAt(minted, recordedAt + 86_399_999);
     expect(result.exitCode).toBe(0);

@@ -34,6 +34,16 @@ function checkedInteger(value: number): void {
   }
 }
 
+function isNumericInput(value: string | number): value is number {
+  return typeof value === "number";
+}
+
+function isStringNumericLiteral(
+  value: string,
+): value is Intl.StringNumericLiteral {
+  return /^[+-]?\d+(?:\.\d+)?$/.test(value);
+}
+
 /** Plain decimal major units only: no binary multiplication or silent rounding. */
 export function parseMoneyToMinorUnits(
   input: string | number,
@@ -41,25 +51,25 @@ export function parseMoneyToMinorUnits(
 ): number {
   const exponent = minorUnitExponent(code);
 
-  if (typeof input === "number" && !Number.isFinite(input)) {
+  if (isNumericInput(input) && !Number.isFinite(input)) {
     throw new MoneyError("Money must be finite.");
   }
 
   const decimal = String(input).trim();
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal);
 
-  if (!match) {
+  const [, sign, whole, fraction = ""] =
+    /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal) ?? [];
+
+  if (whole === undefined) {
     throw new MoneyError("Money must be a plain decimal amount.");
   }
-
-  const [, sign, whole, fraction = ""] = match;
 
   if (fraction.slice(exponent).replaceAll("0", "").length > 0) {
     throw new MoneyError(`Amount exceeds ${code} minor-unit precision.`);
   }
 
   const magnitude = BigInt(
-    whole! + fraction.slice(0, exponent).padEnd(exponent, "0"),
+    whole + fraction.slice(0, exponent).padEnd(exponent, "0"),
   );
 
   const units = Number(sign === "-" ? -magnitude : magnitude);
@@ -99,9 +109,11 @@ export function formatMoney(
     maximumFractionDigits: exponent,
   });
 
-  // ECMA-402 accepts exact decimal strings (ToIntlMathematicalValue). TypeScript's
-  // lib still declares number|bigint; this assertion does not coerce the string.
-  return formatter.format(decimal as unknown as number);
+  if (!isStringNumericLiteral(decimal)) {
+    throw new MoneyError("Money decimal representation is invalid.");
+  }
+
+  return formatter.format(decimal);
 }
 
 export function assertTransactable(

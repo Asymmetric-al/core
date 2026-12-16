@@ -13,6 +13,7 @@ import { useDonationMetrics } from "@asym/lib/hooks/use-donation-metrics";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 
 import { parseJsonResponse } from "../../../../packages/database/http/parse-json-response";
+import { jsonValueSchema } from "../../../../packages/database/types/json";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -49,14 +50,16 @@ afterEach(() => {
 
 describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the pages' readers", () => {
   it("the portal's reader keeps the answer's code, so the home page can tell the state from a failure (red: only the status rides on the error)", async () => {
-    const failure = await parseJsonResponse(answer(409, NOT_SET_UP_BODY)).catch(
-      (error: unknown) => error,
-    );
+    const failure = await parseJsonResponse(
+      answer(409, NOT_SET_UP_BODY),
+      jsonValueSchema,
+    ).catch((error: unknown) => error);
 
     expect(isWorkerRecordNotSetUpError(failure)).toBe(true);
 
     const other = await parseJsonResponse(
       answer(409, { error: "Conflict", code: "SOMETHING_ELSE" }),
+      jsonValueSchema,
     ).catch((error: unknown) => error);
 
     expect(isWorkerRecordNotSetUpError(other)).toBe(false);

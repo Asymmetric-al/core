@@ -57,7 +57,7 @@
       "reference": "https://github.com/Asymmetric-al/core/issues/3006"
     },
     {
-      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~3",
+      "key": "src/admin/contribution-shared/effective-values.ts#compareAdjustmentIds:binary-swap:return Number ( leftId > rightId ) - Number ( leftId < rightId ) ;~2",
       "operator": "binary-swap",
       "original": "<",
       "replacement": "<=",
@@ -68,7 +68,7 @@
       "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.read-order-independent limits (distinct record IDs)."
     },
     {
-      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~4",
+      "key": "src/admin/contribution-shared/effective-values.ts#compareAdjustmentIds:binary-swap:return Number ( leftId > rightId ) - Number ( leftId < rightId ) ;",
       "operator": "binary-swap",
       "original": ">",
       "replacement": ">=",

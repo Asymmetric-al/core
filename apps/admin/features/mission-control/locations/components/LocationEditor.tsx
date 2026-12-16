@@ -48,9 +48,9 @@ const locationSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1, "Title is required"),
   summary: z.string().optional(),
-  type: z.enum(["missionary", "project", "custom", "partner"]),
+  type: z.string().pipe(z.enum(["missionary", "project", "custom", "partner"])),
   linked_id: z.string().nullable().optional(),
-  status: z.enum(["draft", "published"]),
+  status: z.string().pipe(z.enum(["draft", "published"])),
   // Empty until typed or placed on the map, so a new location never
   // silently lands at 0, 0.
   lat: z
@@ -67,7 +67,7 @@ const locationSchema = z.object({
     .refine((value) => value !== undefined, "Enter a longitude."),
 });
 
-type LocationFormValues = z.infer<typeof locationSchema>;
+type LocationFormValues = z.input<typeof locationSchema>;
 
 function toLocationFormValues(
   location: Partial<Location> | null,
@@ -329,8 +329,10 @@ function useLocationEditorForm(
       setSubmitError(null);
 
       try {
+        const fields = locationSchema.parse(value);
+
         await upsertLocation({
-          ...value,
+          ...fields,
           lat,
           lng,
           linked_id: ["missionary", "project"].includes(value.type)

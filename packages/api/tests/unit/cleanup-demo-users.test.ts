@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
-import * as route from "../../src/auth/cleanup-demo-users";
+import { offlineFetch } from "./offline-supabase";
+import { strictTableClient } from "../fixtures/strict-table-client";
+import { defined } from "../fixtures/defined";
 
 /**
  * TDD — finding 06 Gap 1: the cleanup-demo-users endpoint deletes users via the
@@ -9,16 +11,18 @@ import * as route from "../../src/auth/cleanup-demo-users";
  * if CRON_SECRET is unset/empty it must refuse, never fall through to deletion.
  */
 
-const { serverEnvMock, getAdminClientMock } = vi.hoisted(() => ({
-  serverEnvMock: { CRON_SECRET: undefined as string | undefined },
-  getAdminClientMock: vi.fn(),
-}));
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+});
 
-vi.mock("@asym/env", () => ({ serverEnv: serverEnvMock }));
+afterEach(() => vi.unstubAllEnvs());
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+async function post(request: Request) {
+  const route = await import("../../src/auth/cleanup-demo-users");
+
+  return await route.POST(request);
+}
 
 const responseBody = z.looseObject({});
 
@@ -29,7 +33,8 @@ const donorlessArgs = z.object({
   p_user_id: z.string(),
 });
 
-test("exposes the destructive cleanup only as POST", () => {
+test("exposes the destructive cleanup only as POST", async () => {
+  const route = await import("../../src/auth/cleanup-demo-users");
   expect(Object.keys(route)).toEqual(["POST"]);
 });
 
@@ -41,73 +46,75 @@ function req(headers?: HeadersInit): Request {
 }
 
 function mockAdminNoUsers() {
-  const deleteUser = vi.fn().mockResolvedValue({ error: null });
-  getAdminClientMock.mockReturnValue({
-    client: {
-      auth: {
-        admin: {
-          listUsers: vi
-            .fn()
-            .mockResolvedValue({ data: { users: [] }, error: null }),
-          deleteUser,
-        },
-      },
-    },
-    error: null,
+  const requests = offlineFetch((url, request) => {
+    expect(url.pathname).toBe("/auth/v1/admin/users");
+    expect(request.method).toBe("GET");
+
+    return Response.json({ users: [] });
   });
 
-  return { deleteUser };
+  return requests;
 }
 
 describe("api/auth/cleanup-demo-users — fail-closed auth (finding 06 Gap 1)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    serverEnvMock.CRON_SECRET = undefined;
+    vi.stubEnv("CRON_SECRET", undefined);
   });
 
   it("REFUSES and never touches the admin client when CRON_SECRET is unset", async () => {
-    serverEnvMock.CRON_SECRET = undefined;
-    const { deleteUser } = mockAdminNoUsers();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "invalid-origin");
+    const requests = mockAdminNoUsers();
 
-    const res = await route.POST(req());
+    const res = await post(req());
 
-    expect([401, 503]).toContain(res.status);
-    expect(getAdminClientMock).not.toHaveBeenCalled();
-    expect(deleteUser).not.toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    expect(requests).toHaveLength(0);
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    expect(getAdminClient).toThrow(/supabaseUrl/i);
+    await expect(res.json()).resolves.toEqual({
+      error: "Endpoint not configured",
+    });
   });
 
   it("REFUSES when CRON_SECRET is an empty string", async () => {
-    serverEnvMock.CRON_SECRET = "";
-    const { deleteUser } = mockAdminNoUsers();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "invalid-origin");
+    vi.stubEnv("CRON_SECRET", "");
+    const requests = mockAdminNoUsers();
 
-    const res = await route.POST(req({ authorization: "Bearer " }));
+    const res = await post(req({ authorization: "Bearer " }));
 
-    expect([401, 503]).toContain(res.status);
-    expect(getAdminClientMock).not.toHaveBeenCalled();
-    expect(deleteUser).not.toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    expect(requests).toHaveLength(0);
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    expect(getAdminClient).toThrow(/supabaseUrl/i);
+    await expect(res.json()).resolves.toEqual({
+      error: "Endpoint not configured",
+    });
   });
 
   it("returns 401 when CRON_SECRET is set but the token is missing or wrong", async () => {
-    serverEnvMock.CRON_SECRET = "s3cret";
-    mockAdminNoUsers();
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const requests = mockAdminNoUsers();
 
-    expect((await route.POST(req())).status).toBe(401);
-    expect(
-      (await route.POST(req({ authorization: "Bearer wrong" }))).status,
-    ).toBe(401);
+    expect((await post(req())).status).toBe(401);
+    expect((await post(req({ authorization: "Bearer wrong" }))).status).toBe(
+      401,
+    );
+    expect(requests).toHaveLength(0);
   });
 
   it("PROCEEDS on the legitimate cron path (correct Bearer token)", async () => {
-    serverEnvMock.CRON_SECRET = "s3cret";
-    const { deleteUser } = mockAdminNoUsers();
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const requests = mockAdminNoUsers();
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     const body = responseBody.parse(await res.json());
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.deletedCount).toBe(0);
-    expect(deleteUser).not.toHaveBeenCalled(); // no demo users to delete
+    expect(requests.map((request) => request.method)).toEqual(["GET"]);
   });
 });
 
@@ -119,131 +126,9 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
   const LOCKED_PARTY = "33333333-3333-4333-8333-333333333330";
   const DEFAULT_TENANT = "11111111-1111-4111-8111-111111111110";
 
-  function mockAdmin({ failPlain = false } = {}) {
-    const deleteUser = vi.fn(async (id: string) => ({
-      error:
-        id === LOCKED || failPlain
-          ? { message: "Database error deleting user" }
-          : null,
-    }));
-
-    const rpc = vi.fn(async (fn: string) => {
-      if (
-        fn === "user_membership_tenants" ||
-        fn === "actor_gifts_without_donor"
-      ) {
-        return { data: [], error: null };
-      }
-
-      return { data: null, error: { message: `unexpected ${fn}` } };
-    });
-
-    const from = vi.fn((table: string) => {
-      const equals = new Map<string, string>();
-      const lists = new Map<string, string[]>();
-
-      const compute = () => {
-        if (table === "account_links") {
-          return {
-            data:
-              equals.get("user_id") === LOCKED
-                ? [{ party_id: LOCKED_PARTY, tenant_id: DEFAULT_TENANT }]
-                : [],
-            error: null,
-          };
-        }
-
-        if (table === "missionaries") {
-          return {
-            data: lists.get("party_id")?.includes(LOCKED_PARTY)
-              ? [{ id: MISSIONARY }]
-              : [],
-            error: null,
-          };
-        }
-
-        if (table === "donors") {
-          return { data: [], error: null };
-        }
-
-        const named =
-          table === "donations" &&
-          lists.get("missionary_id")?.includes(MISSIONARY);
-
-        return { count: named ? 1 : 0, error: null };
-      };
-
-      const builder = Object.assign(
-        new Promise<ReturnType<typeof compute>>((resolve) => {
-          queueMicrotask(() => {
-            resolve(compute());
-          });
-        }),
-        {
-          select: () => builder,
-          eq: (column: string, value: string) => {
-            equals.set(column, value);
-
-            return builder;
-          },
-          in: (column: string, values: string[]) => {
-            lists.set(column, values);
-
-            return builder;
-          },
-        },
-      );
-
-      return builder;
-    });
-
-    getAdminClientMock.mockReturnValue({
-      client: {
-        from,
-        rpc,
-        auth: {
-          admin: {
-            listUsers: vi.fn().mockResolvedValue({
-              data: {
-                users: [
-                  { id: LOCKED, email: "demo-locked@x.test", created_at: old },
-                  { id: PLAIN, email: "demo-plain@x.test", created_at: old },
-                ],
-              },
-              error: null,
-            }),
-            deleteUser,
-          },
-        },
-      },
-      error: null,
-    });
-
-    return { deleteUser };
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    serverEnvMock.CRON_SECRET = "s3cret";
-  });
-
-  it("keeps a demo account whose missionary money named, says why, and deletes the rest", async () => {
-    const { deleteUser } = mockAdmin();
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = responseBody.parse(await res.json());
-    expect(res.status).toBe(200);
-    expect(body).toMatchObject({
-      success: true,
-      deletedCount: 1,
-      deletedIds: [PLAIN],
-      retained: [{ id: LOCKED, reason: "giving history" }],
-    });
-    expect(body.errors).toBeUndefined();
-    expect(deleteUser).not.toHaveBeenCalledWith(LOCKED);
-  });
-
   function mockAccounts(spec: {
     accounts: string[];
+    failPlain?: boolean;
     missionaries?: Record<string, string>;
     donors?: Record<string, string>;
     legacyMissionaries?: Record<string, string>;
@@ -259,7 +144,15 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       id: string;
     }[];
   }) {
-    const deleteUser = vi.fn(async () => ({ error: null }));
+    const deleteUser = vi.fn((id: string) =>
+      id === LOCKED || spec.failPlain
+        ? Response.json(
+            { message: "Database error deleting user" },
+            { status: 400 },
+          )
+        : Response.json({ id }),
+    );
+
     const synthParty = (userId: string) => `party-for-${userId}`;
 
     const rpc = vi.fn(async (fn: string, args: unknown) => {
@@ -282,132 +175,168 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       };
     });
 
-    const from = vi.fn((table: string) => {
-      const equals = new Map<string, string>();
-      const lists = new Map<string, string[]>();
+    const party = (id: string) =>
+      spec.links?.[id]?.[0]?.party_id ?? synthParty(id);
 
-      const compute = () => {
-        const userId = equals.get("user_id");
-        const profileId = equals.get("profile_id") ?? "";
-        const profileRowId = equals.get("id") ?? "";
-        const partyIds = lists.get("party_id");
+    const moneyRows = (table: string) =>
+      spec.named
+        .filter((row) => row.table === table)
+        .map((row) => ({ [row.column]: row.id }));
 
-        if (table === "account_links") {
-          const explicit =
-            (userId === undefined ? undefined : spec.links?.[userId]) ?? [];
+    const db = strictTableClient<Record<string, string>>({
+      account_links: spec.accounts.flatMap((user_id) => {
+        const explicit = spec.links?.[user_id] ?? [];
 
-          const synthesized =
-            userId !== undefined &&
-            explicit.length === 0 &&
-            (Boolean(spec.missionaries?.[userId]) ||
-              Boolean(spec.donors?.[userId]))
-              ? [{ party_id: synthParty(userId), tenant_id: DEFAULT_TENANT }]
-              : null;
-
-          return { data: synthesized ?? explicit, error: null };
+        if (explicit.length > 0) {
+          return explicit.map((link) => ({ ...link, user_id }));
         }
 
-        if (table === "donors" && profileId !== "") {
-          const id = spec.legacyDonors?.[profileId];
-
-          return { data: id ? [{ id }] : [], error: null };
-        }
-
-        if (table === "missionaries" && profileId !== "") {
-          const id = spec.legacyMissionaries?.[profileId];
-
-          return { data: id ? [{ id }] : [], error: null };
-        }
-
-        if (table === "profiles" && profileRowId !== "") {
-          const tenantId = spec.legacyProfileTenants?.[profileRowId] ?? null;
-
-          return {
-            data: tenantId ? [{ tenant_id: tenantId }] : [],
-            error: null,
-          };
-        }
-
-        if (table === "donors" && partyIds) {
-          const data = [
-            ...partyIds
-              .map((party) => spec.partyDonors?.[party])
-              .filter(Boolean)
-              .map((id) => ({ id })),
-            ...Object.entries(spec.donors ?? {})
-              .filter(([donorUser]) => partyIds.includes(synthParty(donorUser)))
-              .map(([, id]) => ({ id })),
-          ];
-
-          return { data, error: null };
-        }
-
-        if (table === "missionaries" && partyIds) {
-          const data = Object.entries(spec.missionaries ?? {}).flatMap(
-            ([missionaryUser, id]) =>
-              partyIds.includes(synthParty(missionaryUser)) ? [{ id }] : [],
-          );
-
-          return { data, error: null };
-        }
-
-        const hit = spec.named.some(
-          (n) =>
-            n.table === table && (lists.get(n.column) ?? []).includes(n.id),
-        );
-
-        return { count: hit ? 1 : 0, error: null };
-      };
-
-      const builder = Object.assign(
-        new Promise<ReturnType<typeof compute>>((resolve) => {
-          queueMicrotask(() => {
-            resolve(compute());
-          });
-        }),
-        {
-          select: () => builder,
-          eq: (column: string, value: string) => {
-            equals.set(column, value);
-
-            return builder;
-          },
-          in: (column: string, values: string[]) => {
-            lists.set(column, values);
-
-            return builder;
-          },
-        },
-      );
-
-      return builder;
+        return spec.missionaries?.[user_id] || spec.donors?.[user_id]
+          ? [
+              {
+                user_id,
+                party_id: synthParty(user_id),
+                tenant_id: DEFAULT_TENANT,
+              },
+            ]
+          : [];
+      }),
+      profiles: Object.entries(spec.legacyProfileTenants ?? {}).map(
+        ([id, tenant_id]) => ({ id, tenant_id }),
+      ),
+      missionaries: [
+        ...Object.entries(spec.legacyMissionaries ?? {}).map(
+          ([profile_id, id]) => ({ profile_id, id }),
+        ),
+        ...Object.entries(spec.missionaries ?? {}).map(([user, id]) => ({
+          party_id: party(user),
+          id,
+        })),
+      ],
+      donors: [
+        ...Object.entries(spec.legacyDonors ?? {}).map(([profile_id, id]) => ({
+          profile_id,
+          id,
+        })),
+        ...Object.entries(spec.donors ?? {}).map(([user, id]) => ({
+          party_id: party(user),
+          id,
+        })),
+        ...Object.entries(spec.partyDonors ?? {}).map(([party_id, id]) => ({
+          party_id,
+          id,
+        })),
+      ],
+      donations: moneyRows("donations"),
+      donor_pledges: moneyRows("donor_pledges"),
+      staged_gifts: moneyRows("staged_gifts"),
+      staged_gift_allocations: moneyRows("staged_gift_allocations"),
+      donation_saga_outbox: moneyRows("donation_saga_outbox"),
     });
 
-    getAdminClientMock.mockReturnValue({
-      client: {
-        from,
-        rpc,
-        auth: {
-          admin: {
-            listUsers: vi.fn().mockResolvedValue({
-              data: {
-                users: spec.accounts.map((id, n) => ({
-                  id,
-                  email: `demo-${n}@x.test`,
-                  created_at: old,
-                })),
-              },
-              error: null,
-            }),
-            deleteUser,
-          },
-        },
-      },
-      error: null,
+    offlineFetch(async (url, request) => {
+      expect(request.headers.get("authorization")).toBe("Bearer offline-admin");
+
+      if (url.pathname === "/auth/v1/admin/users" && request.method === "GET") {
+        return Response.json({
+          users: spec.accounts.map((id, n) => ({
+            id,
+            email: `demo-${n}@x.test`,
+            created_at: old,
+          })),
+        });
+      }
+
+      if (
+        request.method === "DELETE" &&
+        url.pathname.startsWith("/auth/v1/admin/users/")
+      ) {
+        return deleteUser(defined(url.pathname.split("/").at(-1)));
+      }
+
+      if (url.pathname.startsWith("/rest/v1/rpc/")) {
+        const result = await rpc(
+          url.pathname.slice("/rest/v1/rpc/".length),
+          await request.json(),
+        );
+
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+
+        return Response.json(result.data);
+      }
+
+      const head = request.method === "HEAD";
+
+      const query = db
+        .from(url.pathname.replace("/rest/v1/", ""))
+        .select(
+          defined(url.searchParams.get("select")),
+          head ? { count: "exact", head: true } : undefined,
+        );
+
+      for (const [column, filter] of url.searchParams) {
+        if (column === "select") {
+          continue;
+        }
+
+        if (filter.startsWith("eq.")) {
+          query.eq(column, filter.slice(3));
+        } else if (filter.startsWith("in.(") && filter.endsWith(")")) {
+          query.in(column, filter.slice(4, -1).split(","));
+        } else {
+          throw new Error(`Unexpected filter ${filter}`);
+        }
+      }
+
+      const { data, count } = await query;
+
+      if (head) {
+        z.string().includes("count=exact").parse(request.headers.get("prefer"));
+
+        return new Response(null, {
+          headers: { "content-range": `*/${defined(count)}` },
+        });
+      }
+
+      return Response.json(data);
     });
 
     return { deleteUser, rpc };
   }
+
+  function mockAdmin({ failPlain = false } = {}) {
+    return mockAccounts({
+      accounts: [LOCKED, PLAIN],
+      missionaries: { [LOCKED]: MISSIONARY },
+      links: {
+        [LOCKED]: [{ party_id: LOCKED_PARTY, tenant_id: DEFAULT_TENANT }],
+      },
+      named: [{ table: "donations", column: "missionary_id", id: MISSIONARY }],
+      failPlain,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("CRON_SECRET", "s3cret");
+  });
+
+  it("keeps a demo account whose missionary money named, says why, and deletes the rest", async () => {
+    const { deleteUser } = mockAdmin();
+    const res = await post(req({ authorization: "Bearer s3cret" }));
+    const body = responseBody.parse(await res.json());
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({
+      success: true,
+      deletedCount: 1,
+      deletedIds: [PLAIN],
+      retained: [{ id: LOCKED, reason: "giving history" }],
+    });
+    expect(body.errors).toBeUndefined();
+    expect(deleteUser).not.toHaveBeenCalledWith(LOCKED);
+  });
 
   it("keeps an account whose donor row a pledge names, and never deletes it", async () => {
     const DONOR = "44444444-4444-4444-8444-444444444444";
@@ -418,7 +347,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [{ table: "donor_pledges", column: "donor_id", id: DONOR }],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -441,7 +370,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       ],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -460,7 +389,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [{ table: "staged_gifts", column: "donor_id", id: DONOR }],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -479,7 +408,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [{ table: "donation_saga_outbox", column: "donor_id", id: DONOR }],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -502,7 +431,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       ],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     const body = responseBody.parse(await res.json());
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
@@ -528,7 +457,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
         named: [{ table, column: "donor_id", id: LINKED_DONOR }],
       });
 
-      const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+      const res = await post(req({ authorization: "Bearer s3cret" }));
       expect(res.status).toBe(200);
       await expect(res.json()).resolves.toMatchObject({
         success: true,
@@ -553,7 +482,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -578,7 +507,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     const body = responseBody.parse(await res.json());
     expect(res.status).toBe(200);
     expect(body).toMatchObject({ success: true, deletedIds: [PLAIN] });
@@ -604,7 +533,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       ],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -628,7 +557,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       named: [],
     });
 
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
@@ -644,7 +573,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
   it("fails the run with a sanitized error when an account without giving history could not be deleted (AL-2671)", async () => {
     mockAdmin({ failPlain: true });
-    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const res = await post(req({ authorization: "Bearer s3cret" }));
     const body = responseBody.parse(await res.json());
     expect(res.status).toBe(500);
     expect(body.success).toBe(false);

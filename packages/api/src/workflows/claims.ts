@@ -1,30 +1,44 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
 import { TenantGuardError, withTenant } from "../identity";
 
-import type { getAdminClient } from "@asym/database/supabase/admin";
-
-type WorkflowClaimsClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowClaimsClient } from "./ledger-client";
 
 const DEFAULT_CLAIM_TTL_SECONDS = 300;
+
+const acquireWorkClaimPayloadSchema = z.object({
+  acquired: z.literal(true),
+  claim_id: z.string().nullish(),
+  expires_at: z.string().nullish(),
+});
+
+const releaseWorkClaimPayloadSchema = z.object({
+  released: z.literal(true),
+});
 
 /**
  * One guarded claim RPC for `tenantId` (#2250). Guard failures propagate as
  * TenantGuardError; RPC failures keep their `<failure>: <message>` form.
  */
-async function guardedClaimRpc(
+async function guardedClaimRpc<T>(
   client: WorkflowClaimsClient,
   tenantId: string,
   name: string,
-  args: Record<string, unknown>,
+  args: JsonObject,
   failure: string,
-): Promise<Record<string, unknown>> {
+  schema: z.ZodType<T>,
+): Promise<T | null> {
   try {
-    return await withTenant(
+    const raw = await withTenant(
       tenantId,
       (guarded) => guarded.rpc(name, args),
       client,
     );
+
+    const parsed = schema.safeParse(raw);
+
+    return parsed.success ? parsed.data : null;
   } catch (error) {
     if (error instanceof TenantGuardError) {
       throw error;
@@ -32,6 +46,7 @@ async function guardedClaimRpc(
 
     throw new Error(
       `${failure}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }
@@ -59,7 +74,7 @@ export async function acquireWorkClaim(
   client: WorkflowClaimsClient,
   input: AcquireWorkClaimInput,
 ): Promise<AcquireWorkClaimResult> {
-  const payload = (await guardedClaimRpc(
+  const payload = await guardedClaimRpc(
     client,
     input.tenantId,
     "acquire_workflow_work_claim",
@@ -70,13 +85,10 @@ export async function acquireWorkClaim(
       p_ttl_seconds: input.ttlSeconds ?? DEFAULT_CLAIM_TTL_SECONDS,
     },
     "workflow_work_claim_acquire_failed",
-  )) as {
-    acquired?: boolean;
-    claim_id?: string;
-    expires_at?: string;
-  };
+    acquireWorkClaimPayloadSchema,
+  );
 
-  if (!payload.acquired) {
+  if (!payload) {
     return { acquired: false, claimId: null, expiresAt: null };
   }
 
@@ -104,7 +116,8 @@ export async function releaseWorkClaim(
     "release_workflow_work_claim",
     { p_claim_id: input.claimId, p_status: input.status ?? "released" },
     "workflow_work_claim_release_failed",
+    releaseWorkClaimPayloadSchema,
   );
 
-  return payload.released === true;
+  return payload !== null;
 }

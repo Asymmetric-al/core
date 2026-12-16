@@ -1,3 +1,10 @@
+import { rpcArgs } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
+import { isInboundTenantActive } from "../email/inbound-tenant";
+import { isRecord } from "../shared/json-coerce";
+
 import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
@@ -8,15 +15,8 @@ import {
   workflowEventEnvelopeSchema,
 } from "./events";
 import type { WorkflowEventEnvelope } from "./events";
-import { isInboundTenantActive } from "../email/inbound-tenant";
-import { isRecord } from "../shared/json-coerce";
 
-import type { getAdminClient } from "@asym/database/supabase/admin";
-import { rpcArgs } from "@asym/database/types";
-
-type WorkflowLedgerClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowLedgerClient } from "./ledger-client";
 
 const LEDGER_TABLE = "workflow_dispatch_requests";
 
@@ -41,6 +41,42 @@ export type WorkflowDispatchRequestStatus =
   | "failed"
   | "dead_letter";
 
+const workflowDispatchRequestStatusSchema = z.enum([
+  "pending",
+  "processing",
+  "dispatched",
+  "failed",
+  "dead_letter",
+]);
+
+export const workflowDispatchRequestRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.number(),
+  status: workflowDispatchRequestStatusSchema,
+  dispatch_attempts: z.number(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  context: z
+    .record(z.string(), z.json().optional())
+    .nullish()
+    .transform((value): JsonObject => value ?? {}),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 /** Snake_case row shape stored in public.workflow_dispatch_requests. */
 export interface WorkflowDispatchRequestRow {
   id: string;
@@ -57,7 +93,7 @@ export interface WorkflowDispatchRequestRow {
   last_error_code: string | null;
   last_error_message: string | null;
   event_ids: string[];
-  context: Record<string, string | number | boolean | null>;
+  context: JsonObject;
   dispatched_at: string | null;
   dead_letter_at: string | null;
   created_at: string;
@@ -78,7 +114,7 @@ export interface WorkflowDispatchRequest {
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
   eventIds: string[];
-  context: Record<string, string | number | boolean | null>;
+  context: JsonObject;
   dispatchedAt: string | null;
   deadLetterAt: string | null;
   createdAt: string;
@@ -163,7 +199,7 @@ export async function createOrReuseDispatchRequest(
   if (inserted.data) {
     return {
       request: mapWorkflowDispatchRequestRow(
-        inserted.data as WorkflowDispatchRequestRow,
+        workflowDispatchRequestRowSchema.parse(inserted.data),
       ),
       reused: false,
     };
@@ -176,16 +212,22 @@ export async function createOrReuseDispatchRequest(
     .eq("idempotency_key", input.idempotencyKey)
     .single();
 
-  if (existing.error || !existing.data) {
+  if (existing.error) {
     throw new Error(
-      `workflow_dispatch_request_lookup_failed: ${existing.error?.message ?? "missing row"}`,
+      `workflow_dispatch_request_lookup_failed: ${existing.error.message}`,
     );
   }
 
+  const parsedExisting = workflowDispatchRequestRowSchema.safeParse(
+    existing.data,
+  );
+
+  if (!parsedExisting.success) {
+    throw new Error("workflow_dispatch_request_lookup_failed: missing row");
+  }
+
   return {
-    request: mapWorkflowDispatchRequestRow(
-      existing.data as WorkflowDispatchRequestRow,
-    ),
+    request: mapWorkflowDispatchRequestRow(parsedExisting.data),
     reused: true,
   };
 }
@@ -201,7 +243,7 @@ function outcomeFailure(reason: string): Error {
 }
 
 function readOutcomeAnswer(
-  answer: unknown,
+  answer: Json | undefined,
   request: WorkflowDispatchRequest,
 ): WorkflowDispatchRequest {
   if (!isRecord(answer)) {
@@ -225,9 +267,13 @@ function readOutcomeAnswer(
     throw outcomeFailure("tenant mismatch");
   }
 
-  return mapWorkflowDispatchRequestRow(
-    row as unknown as WorkflowDispatchRequestRow,
-  );
+  const parsedRow = workflowDispatchRequestRowSchema.safeParse(row);
+
+  if (!parsedRow.success) {
+    throw outcomeFailure("unexpected answer");
+  }
+
+  return mapWorkflowDispatchRequestRow(parsedRow.data);
 }
 
 async function recordDispatchOutcome(
@@ -295,16 +341,17 @@ export async function dispatchLedgerRequest(
 ): Promise<DispatchLedgerRequestResult> {
   const dispatcher = deps.dispatcher ?? dispatchWorkflowEvent;
 
-  const envelopeCandidate: WorkflowEventEnvelope = {
+  const envelopeCandidate: JsonObject = {
     tenantId: request.tenantId,
     workflowName: request.workflowName,
     schemaVersion: 1,
     subject: request.subject,
     dispatchRequestId: request.id,
-    ...(Object.keys(request.context).length > 0
-      ? { context: request.context }
-      : {}),
   };
+
+  if (Object.keys(request.context).length > 0) {
+    envelopeCandidate.context = request.context;
+  }
 
   const parsedEnvelope =
     workflowEventEnvelopeSchema.safeParse(envelopeCandidate);
@@ -343,7 +390,12 @@ export async function dispatchLedgerRequest(
   };
 }
 
-function isInboundRequest(request: CreateDispatchRequestInput): boolean {
+type DispatchRequestIdentity = Pick<
+  CreateDispatchRequestInput,
+  "productArea" | "workflowName" | "subject" | "idempotencyKey"
+>;
+
+function isInboundRequest(request: DispatchRequestIdentity): boolean {
   return (
     request.productArea === "email" &&
     request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
@@ -357,7 +409,7 @@ export function isInitialInboundKey(rowId: string, key: string): boolean {
   );
 }
 
-function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+function isInitialInbound(request: DispatchRequestIdentity): boolean {
   return (
     isInboundRequest(request) &&
     isInitialInboundKey(request.subject.id, request.idempotencyKey)
@@ -368,7 +420,7 @@ export function isInboundResumeKey(rowId: string, key: string): boolean {
   return key.startsWith(`inbound-email-resume/${rowId}/`);
 }
 
-function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
+function rereadsBeforeDispatch(request: DispatchRequestIdentity): boolean {
   return (
     isInitialInbound(request) ||
     request.workflowName === MEMBER_INVITATION_EVENT ||
@@ -457,7 +509,7 @@ async function retireSupersededInbound(
     outcome: "already_dispatched",
     request: retired.data
       ? mapWorkflowDispatchRequestRow(
-          retired.data as WorkflowDispatchRequestRow,
+          workflowDispatchRequestRowSchema.parse(retired.data),
         )
       : request,
     error: null,
@@ -476,17 +528,19 @@ async function dispatchClaimedRequest(
       .eq("id", request.id)
       .single();
 
-    if (error || !data) {
+    if (error) {
       throw new Error(
-        `workflow_dispatch_request_lookup_failed: ${
-          error?.message ?? "missing row"
-        }`,
+        `workflow_dispatch_request_lookup_failed: ${error.message}`,
       );
     }
 
-    const current = mapWorkflowDispatchRequestRow(
-      data as WorkflowDispatchRequestRow,
-    );
+    const parsedCurrent = workflowDispatchRequestRowSchema.safeParse(data);
+
+    if (!parsedCurrent.success) {
+      throw new Error("workflow_dispatch_request_lookup_failed: missing row");
+    }
+
+    const current = mapWorkflowDispatchRequestRow(parsedCurrent.data);
 
     if (current.status === "dispatched") {
       return { outcome: "already_dispatched", request: current, error: null };
@@ -554,12 +608,19 @@ async function dispatchClaimedRequest(
 }
 
 export class HandoffAndReleaseError extends Error {
+  readonly requestId: string;
+
+  readonly release: ClaimReleaseFailure;
+
   constructor(
-    readonly requestId: string,
+    requestId: string,
     cause: unknown,
-    readonly release: ClaimReleaseFailure = "refused",
+    release: ClaimReleaseFailure = "refused",
   ) {
     super("workflow_handoff_and_claim_release_failed", { cause });
+    this.name = "HandoffAndReleaseError";
+    this.requestId = requestId;
+    this.release = release;
   }
 }
 
@@ -655,8 +716,11 @@ export async function requestWorkflowDispatch(
     workflowName: input.workflowName,
     schemaVersion: 1,
     subject: input.subject,
-    ...(input.context ? { context: input.context } : {}),
   };
+
+  if (input.context) {
+    candidate.context = input.context;
+  }
 
   const parsedCandidate = workflowEventEnvelopeSchema.safeParse(candidate);
 

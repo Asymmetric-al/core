@@ -14,6 +14,13 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
       "Mission Control reads revisions on the caller's session; service_role has no privilege on ministry_profile_revisions.",
   },
   {
+    file: "packages/api/src/admin/publication-policies.ts",
+    table: "publication_policies",
+    match: "ministry_assignment_id, path, mode, reason, set_at",
+    reason:
+      "Mission Control reads publication policies on the reviewer's session. Only authenticated callers can select them through the staff read policy.",
+  },
+  {
     file: "packages/api/src/admin/publication-reach-default.ts",
     table: "publication_reach_defaults",
     match: "default_reach, reason, set_at",

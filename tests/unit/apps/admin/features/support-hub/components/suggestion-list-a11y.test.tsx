@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildMentionExtension } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/mention-suggestion";
 import { SuggestionList } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/SuggestionList";
+import type { SuggestionListHandle } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/SuggestionList";
 
 const agents = [
   {
@@ -110,6 +111,39 @@ describe("SuggestionList active option exposure", () => {
     expect(
       screen.getByRole("option", { name: "Thank you Gift received thanks" }),
     ).toBeTruthy();
+  });
+
+  it("scrolls the active option back into view on navigation and new results at the same index", () => {
+    const items = agents.map(({ id, name }) => ({ id, label: name }));
+    const ref = React.createRef<SuggestionListHandle>();
+    const command = () => expect.unreachable("Navigation must not insert");
+
+    const { rerender } = render(
+      <SuggestionList ref={ref} items={items} command={command} />,
+    );
+
+    const viewport = screen
+      .getByRole("option", { name: "Alice" })
+      .closest("ul");
+
+    if (!viewport) {
+      throw new Error("Missing suggestion viewport");
+    }
+
+    viewport.scrollTop = 32;
+    rerender(<SuggestionList ref={ref} items={[...items]} command={command} />);
+    expect(viewport.scrollTop).toBe(0);
+
+    viewport.scrollTop = 32;
+    act(() => {
+      ref.current?.onKeyDown({
+        event: new KeyboardEvent("keydown", { key: "ArrowDown" }),
+      });
+    });
+    expect(screen.getByRole("option", { selected: true })).toBe(
+      screen.getByRole("option", { name: "Bob" }),
+    );
+    expect(viewport.scrollTop).toBe(0);
   });
 
   it("connects the focused editor to the highlighted option and updates keyboard selection", async () => {

@@ -308,6 +308,18 @@ const ALL_REFUSAL_CASES: {
     expectedStatus: 403,
     isStale: false,
   },
+  {
+    pgCode: "42501",
+    rawMessage: "constructor",
+    expectedStatus: 403,
+    isStale: false,
+  },
+  {
+    pgCode: "42501",
+    rawMessage: "__proto__",
+    expectedStatus: 403,
+    isStale: false,
+  },
 ];
 
 function useSession(

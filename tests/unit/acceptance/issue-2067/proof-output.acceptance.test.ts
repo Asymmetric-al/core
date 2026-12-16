@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { isObject } from "../../helpers/workflow-values";
 
@@ -132,12 +133,14 @@ describe("issue #2067 — DC2 provenance replaces attestation", () => {
     const keys = collectKeys(minted.proof);
 
     expect(minted.proof.recordedBy).toBeTypeOf("string");
-    expect(String(minted.proof.recordedBy).trim()).not.toBe("");
+    expect(z.string().parse(minted.proof.recordedBy).trim()).not.toBe("");
     expect(minted.proof.digest).toBeTypeOf("string");
-    expect(String(minted.proof.digest)).toMatch(/^[0-9a-f]{64}$/);
+    expect(minted.proof.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(minted.proof.proofPath).toBeTypeOf("string");
-    expect(String(minted.proof.proofPath)).toContain(PROOFS_DIR_REL);
-    expect(String(minted.proof.proofPath).endsWith(minted.name)).toBe(true);
+    expect(minted.proof.proofPath).toContain(PROOFS_DIR_REL);
+    expect(z.string().parse(minted.proof.proofPath).endsWith(minted.name)).toBe(
+      true,
+    );
     expect(keys.has("attestedBy")).toBe(false);
     expect(keys.has("attestationContext")).toBe(false);
   });

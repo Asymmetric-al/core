@@ -82,6 +82,7 @@ function Inbox({
                   cards.current.set(id, node);
                 }
               }}
+              onClick={() => setSelected(id)}
               onKeyDown={(event) => {
                 if (event.key !== "j" || !selected) {
                   return;
@@ -93,7 +94,6 @@ function Inbox({
                 stepFocus.current = next ?? null;
                 setSelected(next ?? null);
               }}
-              onClick={() => setSelected(id)}
             >
               Card {id}
             </button>
@@ -110,7 +110,7 @@ function Inbox({
           }
         />
       ) : (
-        selected && (
+        selected !== null && (
           <ConversationDetail
             conversationId={selected}
             onClose={() => setSelected(null)}

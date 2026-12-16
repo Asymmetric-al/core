@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -129,4 +129,147 @@ test("hydrates the server's loading state without a mismatch, then loads in the 
   expect(item.textContent).toBe("Nairobi team house");
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/admin/locations");
+});
+
+test("preserves the location, linked directory fields and both invalidations on save and delete", async () => {
+  vi.resetModules();
+
+  const { fetchAdminLocationsResponse } =
+    await import("../../../../packages/database/collections/admin-locations");
+
+  const { useUpsertLocation, useDeleteLocation } =
+    await import("../../../../packages/database/hooks/admin-locations");
+
+  const { QueryProvider } =
+    await import("../../../../packages/database/providers/query-provider");
+
+  const { getQueryClient } =
+    await import("../../../../packages/database/providers/query-client");
+
+  const location = { ...LOCATION, extra: true };
+
+  const list = {
+    locations: [location],
+    linkedEntities: {
+      missionaries: [{ id: "worker", full_name: null, active: true }],
+      projects: [{ id: "p" }],
+    },
+    revision: 4,
+  };
+
+  const send = vi.fn(async (_path: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      return Response.json({ location });
+    }
+
+    if (init.method === "DELETE") {
+      return Response.json({ success: true });
+    }
+
+    return Response.json(list);
+  });
+
+  vi.stubGlobal("fetch", send);
+  await expect(fetchAdminLocationsResponse()).resolves.toStrictEqual(list);
+  const client = getQueryClient();
+
+  const { result, unmount } = renderHook(
+    () => ({ save: useUpsertLocation(), remove: useDeleteLocation() }),
+    { wrapper: QueryProvider },
+  );
+
+  const keys = [
+    ["admin", "locations"],
+    ["admin", "locations", "linked-entities"],
+  ];
+
+  for (const key of keys) {
+    client.setQueryData(key, []);
+  }
+
+  await act(async () => {
+    await expect(
+      result.current.save.mutateAsync({
+        title: location.title,
+        lat: location.lat,
+        lng: location.lng,
+        status: "published",
+        type: "missionary",
+      }),
+    ).resolves.toStrictEqual({ location });
+  });
+
+  for (const key of keys) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    client.setQueryData(key, []);
+  }
+
+  await act(async () => {
+    await result.current.remove.mutateAsync(location.id);
+  });
+
+  for (const key of keys) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  }
+
+  unmount();
+  client.clear();
+});
+
+test.each([
+  {
+    variant: "seeded",
+    location: { ...LOCATION, id: "95000000-0000-0000-0000-000000000001" },
+  },
+  {
+    variant: "newer",
+    location: { ...LOCATION, type: "future-kind", status: "archived" },
+  },
+  {
+    variant: "legacy",
+    location: {
+      ...LOCATION,
+      type: null,
+      status: null,
+      sort_key: null,
+      created_at: null,
+      updated_at: null,
+    },
+  },
+])(
+  "loads a $variant location and its linked directory without rewriting it",
+  async ({ location }) => {
+    vi.resetModules();
+
+    const { fetchAdminLocationsResponse } =
+      await import("../../../../packages/database/collections/admin-locations");
+
+    const answer = {
+      locations: [location],
+      linkedEntities: {
+        missionaries: [{ id: "worker", full_name: "Wren" }],
+        projects: [],
+      },
+    };
+
+    vi.stubGlobal("fetch", async () => Response.json(answer));
+    await expect(fetchAdminLocationsResponse()).resolves.toStrictEqual(answer);
+  },
+);
+
+test("reports invalid coordinates instead of returning them in the location list", async () => {
+  vi.resetModules();
+
+  const { fetchAdminLocationsResponse } =
+    await import("../../../../packages/database/collections/admin-locations");
+
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      locations: [{ ...LOCATION, lat: "1" }],
+      linkedEntities: { missionaries: [], projects: [] },
+    }),
+  );
+  await expect(fetchAdminLocationsResponse()).rejects.toThrow(
+    "Request returned an unexpected response.",
+  );
 });

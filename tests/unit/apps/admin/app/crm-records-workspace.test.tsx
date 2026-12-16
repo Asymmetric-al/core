@@ -42,8 +42,15 @@ type Grid = ReturnType<
   typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
 >;
 
+type GridState = ReturnType<typeof gridState>;
+
+type IncompleteGridState = Omit<GridState, "rows"> & {
+  hasIncompleteRows: true;
+  rows: Pick<CrmGridRow, "id" | "displayName">[];
+};
+
 const grid = vi.hoisted(() => ({
-  hook: vi.fn<() => ReturnType<typeof gridState>>(),
+  hook: vi.fn<() => GridState | IncompleteGridState>(),
 }));
 
 const detail = vi.hoisted(() => ({ hook: vi.fn() }));
@@ -364,6 +371,18 @@ describe("CRM records workspace", () => {
         clientHeight,
       );
     }
+  });
+
+  it("reports an incomplete CRM record and leaves missing contact and money fields blank", async () => {
+    grid.hook.mockReturnValue({
+      ...gridState(),
+      rows: [{ id: "r1", displayName: "Ada" }],
+      hasIncompleteRows: true,
+    });
+    renderWorkspace();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load CRM records");
+    expect(screen.queryByText("$0.00")).toBeNull();
   });
 
   it("renders every loaded record instead of a ten-row page", async () => {

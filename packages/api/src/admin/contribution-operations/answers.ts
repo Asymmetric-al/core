@@ -32,6 +32,8 @@ import type { ContributionAdjustmentRecord } from "../contribution-shared/effect
 const nullableString = z.string().nullable();
 const jsonRecord = z.record(z.string(), z.unknown());
 
+export type ContributionProviderData = z.infer<typeof jsonRecord>;
+
 export const contributionActionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
 const receiptDeliveryChoiceSchema = z.enum(["email", "pdf", "defer"]);

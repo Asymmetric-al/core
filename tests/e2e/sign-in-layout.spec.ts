@@ -34,14 +34,24 @@ for (const [width, height] of [
   }) => {
     await hideNextDevOverlay(page.context());
     await page.setViewportSize({ width, height });
-    const demo = Promise.withResolvers<undefined>();
-    const signIn = Promise.withResolvers<undefined>();
+    let releaseDemo: () => void = () => undefined;
+
+    const demo = new Promise<void>((resolve) => {
+      releaseDemo = resolve;
+    });
+
+    let releaseSignIn: () => void = () => undefined;
+
+    const signIn = new Promise<void>((resolve) => {
+      releaseSignIn = resolve;
+    });
+
     await page.route("**/api/auth/demo-account", async (route) => {
-      await demo.promise;
+      await demo;
       await route.fulfill({ json: { roles: { donor: true } } });
     });
     await page.route("**/api/auth/sign-in", async (route) => {
-      await signIn.promise;
+      await signIn;
       await route.fulfill({
         status: 401,
         json: {
@@ -74,7 +84,7 @@ for (const [width, height] of [
       await expect(password).toHaveAttribute("type", "text");
       await page.getByRole("button", { name: "Hide password" }).tap();
       await expect(password).toHaveAttribute("type", "password");
-      demo.resolve(undefined);
+      releaseDemo();
       const demoButton = page.getByRole("button", { name: "Demo access" });
       await expect(demoButton).toBeVisible();
       await expect.soft(register).toBeInViewport({ ratio: 1 });
@@ -85,7 +95,7 @@ for (const [width, height] of [
       await submit.tap();
       await expect(submit).toBeDisabled();
       expect.soft(await buttonPosition(submit)).toEqual(before);
-      signIn.resolve(undefined);
+      releaseSignIn();
       await expect(page.getByRole("main").getByRole("alert")).toContainText(
         "Please try again.",
       );
@@ -100,8 +110,8 @@ for (const [width, height] of [
         await page.evaluate(() => document.documentElement.scrollHeight),
       ).toBeLessThanOrEqual(height);
     } finally {
-      demo.resolve(undefined);
-      signIn.resolve(undefined);
+      releaseDemo();
+      releaseSignIn();
     }
   });
 }

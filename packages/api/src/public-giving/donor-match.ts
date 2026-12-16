@@ -54,9 +54,11 @@ export interface DonorMatchDecision {
 const GUEST_SOURCE_ENTITY_ID = "guest-checkout";
 
 function guestDisplayName(input: GuestDonorInput): string | null {
-  const parts = [input.firstName, input.lastName]
-    .map((p) => p?.trim())
-    .filter((p): p is string => Boolean(p));
+  const parts = [input.firstName, input.lastName].flatMap((part) => {
+    const trimmed = part?.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
 
   return parts.length > 0 ? parts.join(" ") : null;
 }

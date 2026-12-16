@@ -9,19 +9,22 @@
  * server-side consumers.
  */
 export class ApiHttpError extends Error {
+  readonly status: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly code?: string;
+
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
     /** Response headers the answer carries, such as a refused scope's (JB1). */
-    readonly headers?: Readonly<Record<string, string>>,
-    readonly code?: string,
+    headers?: Readonly<Record<string, string>>,
+    code?: string,
     options?: ErrorOptions,
   ) {
     super(message, options);
+    this.status = status;
+    this.headers = headers;
+    this.code = code;
     this.name = "ApiHttpError";
   }
 }
-
-export class ApiResponseContractError extends ApiHttpError {}
-
-export class ApiOperatorRefusal extends ApiHttpError {}

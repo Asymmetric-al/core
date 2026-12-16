@@ -1,9 +1,10 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import { z } from "zod";
 
 import { commonMoneyCurrency, knownCurrency } from "./currency";
 import {
   isAnonymousToRecipient,
-  isWithheldFromWorker,
+  isNamedToWorker,
   redactDonorRelationshipForMissionary,
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
@@ -11,6 +12,7 @@ import {
 import type { GivingPreferences } from "./redaction";
 
 import type { RawProfileForPublic } from "../public-giving/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const SETTLED_DONATION_STATUSES = new Set([
   "completed",
@@ -43,7 +45,7 @@ export type MissionaryPortalMissionaryRow = {
   timezone: string | null;
   region: string | null;
   cover_url?: string | null;
-  social_links: Record<string, unknown> | null;
+  social_links: JsonObject | null;
 };
 
 export type MissionaryPortalDonationRow = {
@@ -78,32 +80,33 @@ export type MissionaryPortalDonorRow = {
   frequency: string | null;
   tags: string[] | null;
   has_active_pledge: boolean | null;
-  giving_preferences?: GivingPreferences | null;
+  giving_preferences?: GivingPreferences | Json | null;
   donor_is_restricted_party?: boolean | null;
   named_to_worker?: boolean | null;
 };
 
-export type MissionaryPortalTaskRow = {
-  id: string;
-  donor_id: string | null;
-  title: string;
-  description: string | null;
-  task_type: string | null;
-  status: string | null;
-  priority: string | null;
-  sort_key: number | null;
-  due_date: string | null;
-  completed_at: string | null;
-  created_at: string;
-  updated_at: string;
-  donor?: {
+export type MissionaryPortalTaskRow<Timestamp extends string | null = string> =
+  {
     id: string;
-    name: string | null;
-    email: string | null;
-    avatar_url: string | null;
-    named_to_worker?: boolean | null;
-  } | null;
-};
+    donor_id: string | null;
+    title: string;
+    description: string | null;
+    task_type: string | null;
+    status: string | null;
+    priority: string | null;
+    sort_key: number | null;
+    due_date: string | null;
+    completed_at: string | null;
+    created_at: Timestamp;
+    updated_at: Timestamp;
+    donor?: {
+      id: string;
+      name: string | null;
+      email: string | null;
+      avatar_url: string | null;
+      named_to_worker?: boolean | null;
+    } | null;
+  };
 
 export type MissionaryPortalPostRow = {
   id: string;
@@ -117,16 +120,25 @@ export type MissionaryPortalPostRow = {
   prayer_count: number | null;
   comment_count: number | null;
   image_url?: string | null;
-  media?: unknown;
+  media?: Json;
 };
 
+const postMediaItemSchema = z.object({
+  type: z.string().optional(),
+  url: z.string().nullable().optional(),
+});
+
+const postMediaListSchema = z.array(postMediaItemSchema.catch({}));
+
 function postImageUrl(post: MissionaryPortalPostRow): string | null {
-  if (!Array.isArray(post.media)) {
+  const parsed = postMediaListSchema.safeParse(post.media);
+
+  if (!parsed.success) {
     return null;
   }
 
-  for (const item of post.media) {
-    const path = item?.type === "image" ? custodyImagePath(item.url) : null;
+  for (const item of parsed.data) {
+    const path = item.type === "image" ? custodyImagePath(item.url) : null;
 
     if (path) {
       return path;
@@ -151,7 +163,7 @@ export type MissionaryPortalSnapshot = {
     missionField: string | null;
     location: string | null;
     coverUrl: string | null;
-    socialLinks: Record<string, unknown>;
+    socialLinks: JsonObject;
   };
   support: {
     goalCents: number | null;
@@ -205,7 +217,7 @@ export type MissionaryPortalGift = {
   date: string;
 };
 
-export type MissionaryPortalTask = {
+export type MissionaryPortalTask<Timestamp extends string | null = string> = {
   id: string;
   donor_id: string | null;
   title: string;
@@ -217,8 +229,8 @@ export type MissionaryPortalTask = {
   due_date: string | null;
   completed_at: string | null;
   is_auto_generated: boolean;
-  created_at: string;
-  updated_at: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   donor: {
     id: string;
     name: string;
@@ -251,9 +263,11 @@ function displayNameFromParts(row: {
     return direct.trim();
   }
 
-  const parts = [row.first_name, row.last_name]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
+  const parts = [row.first_name, row.last_name].flatMap((part) => {
+    const trimmed = part?.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
 
   return parts.join(" ");
 }
@@ -301,11 +315,11 @@ const TASK_STATUSES = new Set([
   "deferred",
 ]);
 
-const LEGACY_TASK_STATUSES: Record<string, string> = {
-  pending: "not_started",
-  cancelled: "deferred",
-  canceled: "deferred",
-};
+const LEGACY_TASK_STATUSES = new Map<string, string>([
+  ["pending", "not_started"],
+  ["cancelled", "deferred"],
+  ["canceled", "deferred"],
+]);
 
 const TASK_TYPES = new Set([
   "call",
@@ -325,7 +339,7 @@ function normalizeTaskStatus(status: string | null): string {
     return value;
   }
 
-  return LEGACY_TASK_STATUSES[value] ?? "not_started";
+  return LEGACY_TASK_STATUSES.get(value) ?? "not_started";
 }
 
 function normalizeTaskType(taskType: string | null): string {
@@ -344,9 +358,9 @@ function normalizeTaskPriority(priority: string | null): string {
   return value === "urgent" ? "high" : "none";
 }
 
-export function mapMissionaryTask(
-  row: MissionaryPortalTaskRow,
-): MissionaryPortalTask {
+export function mapMissionaryTask<Timestamp extends string | null>(
+  row: MissionaryPortalTaskRow<Timestamp>,
+): MissionaryPortalTask<Timestamp> {
   return {
     id: row.id,
     donor_id: row.donor_id,
@@ -376,7 +390,7 @@ export function mapMissionaryTask(
                 ? row.donor.avatar_url
                 : null,
           },
-          isWithheldFromWorker(row.donor.named_to_worker),
+          !isNamedToWorker(row.donor.named_to_worker),
         )
       : null,
   };
@@ -384,22 +398,22 @@ export function mapMissionaryTask(
 
 /** The pledge fields monthly support is computed from. */
 export type MissionaryPortalPledgeRow = {
-  donor_id: string;
+  donor_id: string | null;
   amount: number | null;
   currency: string | null;
   frequency: string | null;
   status: string | null;
 };
 
-const PERIODS_PER_YEAR: Record<string, number> = {
-  weekly: 52,
-  biweekly: 26,
-  monthly: 12,
-  quarterly: 4,
-  annually: 1,
-  annual: 1,
-  yearly: 1,
-};
+const PERIODS_PER_YEAR = new Map<string, number>([
+  ["weekly", 52],
+  ["biweekly", 26],
+  ["monthly", 12],
+  ["quarterly", 4],
+  ["annually", 1],
+  ["annual", 1],
+  ["yearly", 1],
+]);
 
 /**
  * Committed monthly support from this missionary's pledges: each partner's
@@ -407,7 +421,7 @@ const PERIODS_PER_YEAR: Record<string, number> = {
  * count too — the total names no one.
  */
 function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
-  const byDonor = new Map<string, MissionaryPortalPledgeRow>();
+  const byDonor = new Map<string | null, MissionaryPortalPledgeRow>();
 
   for (const pledge of pledges) {
     if (pledge.status?.toLowerCase() !== "active") {
@@ -418,9 +432,9 @@ function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
       continue;
     }
 
-    const periods = PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""];
+    const periods = PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "");
 
-    if (!periods) {
+    if (periods === undefined) {
       continue;
     }
 
@@ -441,12 +455,14 @@ export function monthlyCommittedCents(
 
   // Keep one common denominator until the final rounding. Floating-point
   // division per pledge can put an exact half-unit just below its boundary.
-  const annualTotal = committed.reduce((sum, pledge) => {
-    const periods =
-      PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""] ?? 12;
+  let annualTotal = 0n;
 
-    return sum + BigInt(pledge.amount ?? 0) * BigInt(periods);
-  }, 0n);
+  for (const pledge of committed) {
+    const periods =
+      PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "") ?? 12;
+
+    annualTotal += BigInt(pledge.amount ?? 0) * BigInt(periods);
+  }
 
   const total = (annualTotal + 6n) / 12n;
 

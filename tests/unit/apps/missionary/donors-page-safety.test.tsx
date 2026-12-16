@@ -360,6 +360,48 @@ describe("Partner detail header", () => {
     expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
   });
 
+  it("does not date an undated activity or pledge at the Unix epoch", async () => {
+    mocks.rows = [
+      {
+        ...donor(1),
+        activities: [
+          {
+            id: "a",
+            type: "note",
+            title: "Legacy note",
+            date: null,
+            currency: null,
+          },
+        ],
+        recurring_donations: [
+          {
+            id: "p",
+            amount: 2000,
+            currency: "USD",
+            frequency: "Monthly",
+            status: "active",
+            start_date: null,
+            total_paid: 0,
+            total_expected: 12_000,
+            payments_completed: 0,
+            payments_remaining: 6,
+          },
+        ],
+      },
+    ];
+
+    renderDetail();
+    await expect(screen.findByText("Legacy note")).resolves.toBeTruthy();
+    expect(screen.getByText("Date unavailable")).toBeTruthy();
+    expect(screen.queryByText(/1969|1970/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+    await expect(
+      screen.findByText("Start date unavailable"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(/1969|1970/)).toBeNull();
+  });
+
   it("preserves non-standard recurring pledge statuses and activity types verbatim", () => {
     mocks.rows = [
       {

@@ -1,6 +1,8 @@
 import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 
-import { PDF_TEMPLATE_CATEGORIES } from "./answers";
+import { PDF_TEMPLATE_CATEGORIES, pdfTemplateRowSchema } from "./answers";
 import type {
   PDF_TEMPLATE_ENGINES,
   PDF_TEMPLATE_MIGRATION_STATUSES,
@@ -49,11 +51,9 @@ type PdfTemplateClient = RequestSessionClient;
 
 export type PdfTemplateCategory = (typeof PDF_TEMPLATE_CATEGORIES)[number];
 
-function normalizeTemplateCategory(row: PdfTemplateRow): PdfTemplateRow {
-  return PDF_TEMPLATE_CATEGORIES.includes(row.category)
-    ? row
-    : { ...row, category: "custom" };
-}
+const storedPdfTemplateRowSchema = pdfTemplateRowSchema.extend({
+  category: z.enum(PDF_TEMPLATE_CATEGORIES).catch("custom"),
+});
 
 export type PdfTemplateStatus = (typeof PDF_TEMPLATE_STATUSES)[number];
 
@@ -75,7 +75,7 @@ export interface PdfTemplateMutationInput {
   name: string;
   description?: string | null;
   thumbnail?: string | null;
-  design: Record<string, unknown>;
+  design: JsonObject;
   html?: string | null;
   category?: PdfTemplateCategory;
   page_size?: PdfTemplatePageSize;
@@ -90,12 +90,12 @@ export interface PdfTemplateMutationInput {
   native_template_current_published_version_id?: string | null;
   legacy_unlayer_project_id?: string | null;
   migration_status?: PdfTemplateMigrationStatus;
-  migration_report?: Record<string, unknown>;
+  migration_report?: JsonObject;
 }
 
 export interface PdfTemplatePatchInput extends Partial<PdfTemplateMutationInput> {
   name?: string;
-  design?: Record<string, unknown>;
+  design?: JsonObject;
 }
 
 export interface PdfTemplateListFilters {
@@ -153,9 +153,33 @@ function throwCommandError(error: CommandRpcError): never {
   });
 }
 
-function toTemplatePayload(input: PdfTemplateMutationInput) {
-  return {
-    ...(input.id ? { id: input.id } : {}),
+type PdfTemplatePayload = {
+  id?: string;
+  name: string;
+  description: string | null;
+  thumbnail: string | null;
+  design: JsonObject;
+  html: string | null;
+  category: PdfTemplateCategory;
+  page_size: PdfTemplatePageSize;
+  orientation: PdfTemplateOrientation;
+  margins: PdfTemplateMargins;
+  tags: string[];
+  status: PdfTemplateStatus;
+  is_default: boolean;
+  engine: PdfTemplateEngine;
+  native_schema_version: number | null;
+  native_template_current_draft_version_id: string | null;
+  native_template_current_published_version_id: string | null;
+  legacy_unlayer_project_id: string | null;
+  migration_status: PdfTemplateMigrationStatus;
+  migration_report: JsonObject;
+};
+
+function toTemplatePayload(
+  input: PdfTemplateMutationInput,
+): PdfTemplatePayload {
+  const payload: PdfTemplatePayload = {
     name: input.name,
     description: input.description ?? null,
     thumbnail: input.thumbnail ?? null,
@@ -179,10 +203,16 @@ function toTemplatePayload(input: PdfTemplateMutationInput) {
     migration_status: input.migration_status ?? "not_started",
     migration_report: input.migration_report ?? {},
   };
+
+  if (input.id) {
+    payload.id = input.id;
+  }
+
+  return payload;
 }
 
-function toPatchPayload(input: PdfTemplatePatchInput) {
-  const payload: Record<string, unknown> = {};
+function toPatchPayload(input: PdfTemplatePatchInput): PdfTemplatePatchInput {
+  const payload: PdfTemplatePatchInput = {};
 
   if (input.name !== undefined) {
     payload.name = input.name;
@@ -293,9 +323,7 @@ export async function listPdfTemplates(
     throwSupabaseError(error);
   }
 
-  return ((data as unknown as PdfTemplateRow[]) ?? []).map(
-    normalizeTemplateCategory,
-  );
+  return z.array(storedPdfTemplateRowSchema).parse(data ?? []);
 }
 
 export async function readPdfTemplate(
@@ -314,9 +342,7 @@ export async function readPdfTemplate(
     throwSupabaseError(error);
   }
 
-  return data
-    ? normalizeTemplateCategory(data as unknown as PdfTemplateRow)
-    : null;
+  return data ? storedPdfTemplateRowSchema.parse(data) : null;
 }
 
 export async function requirePdfTemplate(
@@ -347,7 +373,7 @@ export async function createPdfTemplate(input: {
     throwCommandError(error);
   }
 
-  return normalizeTemplateCategory(data as PdfTemplateRow);
+  return storedPdfTemplateRowSchema.parse(data);
 }
 
 export async function updatePdfTemplate(input: {
@@ -366,7 +392,7 @@ export async function updatePdfTemplate(input: {
     throwCommandError(error);
   }
 
-  return normalizeTemplateCategory(data as PdfTemplateRow);
+  return storedPdfTemplateRowSchema.parse(data);
 }
 
 export async function archivePdfTemplate(

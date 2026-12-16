@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { z } from "zod";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
@@ -11,6 +19,7 @@ import {
   OPERATION_DEFINITIONS,
   RETURNED_GIFT_MESSAGE,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const toastMocks = vi.hoisted(() => ({
@@ -175,18 +184,28 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   });
 
   it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
+    const firstDetail = makeDetailPayload({ donorName: "Alice Donor" });
+    firstDetail.actionAvailability.push({
+      actionType: "resend_receipt",
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+      riskLevel: "low",
+    });
+    let finish: (() => void) | undefined;
     let detailReads = 0;
-    const actionBodies: z.infer<typeof postedAction>[] = [];
+    const actionBodies: ReturnType<typeof readActionBody>[] = [];
 
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(
-            postedAction.parse(
-              JSON.parse(z.string().parse(init?.body ?? "{}")),
-            ),
-          );
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
 
           return {
             ok: false,
@@ -207,7 +226,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             requestId: "req-recovery",
             contribution:
               detailReads === 1
-                ? makeDetailPayload({ donorName: "Alice Donor" })
+                ? firstDetail
                 : makeDetailPayload({
                     revision: "rev-page-2",
                     updatedAt: "2026-12-01T08:05:00.000000+00:00",
@@ -238,7 +257,14 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       { timeout: 10_000 },
     );
 
+    const sendReceipt = view.getByRole("button", { name: /send receipt/i });
     fireEvent.click(approveButton);
+    await waitFor(() => {
+      expect(approveButton.getAttribute("tabindex")).toBeNull();
+      expect(sendReceipt.getAttribute("tabindex")).toBe("-1");
+    });
+    assert.isDefined(finish);
+    finish();
 
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith(
@@ -255,17 +281,15 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
     const detail = makeDetailPayload();
-    const actionBodies: z.infer<typeof postedAction>[] = [];
+    const actionBodies: ReturnType<typeof readActionBody>[] = [];
 
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(
-            postedAction.parse(
-              JSON.parse(z.string().parse(init?.body ?? "{}")),
-            ),
-          );
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
 
           return {
             ok: true,
@@ -320,6 +344,20 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       expect(actionBodies).toHaveLength(1);
     });
     expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
+    const [body] = actionBodies;
+    assert.isDefined(body);
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "expectedStagedGiftUpdatedAt",
+      "idempotencyKey",
+      "payload",
+    ]);
   });
 
   it("invalidates the contributions list and needs-attention queries on a stale 409 from ContributionDetailOverlay", async () => {
