@@ -304,13 +304,28 @@ describe.skipIf(!ADMIN_URL)(
       return { ...fx, gift, state, recordStop, renewal, feeTarget };
     }
 
-    async function closedSubscription(plan: GiftPlan = "single") {
+    async function closedSubscription(
+      plan: GiftPlan = "single",
+      visibility: "listed" | "hidden" = "listed",
+    ) {
       const fx = await subscription(5000, plan);
       const start = Math.floor(Date.now() / 1000) - 120;
       await fx.state("active", start - 60);
       expect(await fx.state("canceled", start + 60)).toMatchObject({
         status: "cancelled",
       });
+
+      if (visibility === "hidden") {
+        const hidden = await asCaller(
+          db,
+          fx.admin,
+          "SELECT public.set_organization_fund_visibility($1,$2,'hidden','Appeal ended') AS r",
+          [fx.A.tenant, fx.fund],
+        );
+
+        expect(hidden.ok).toBe(true);
+      }
+
       expect(outcomeOf(await fx.close(db)).is_active).toBe(false);
 
       return { ...fx, start };
@@ -615,73 +630,79 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("keeps the proven fee separate when a payment made before closure is reported late", () =>
-      inTx(db, async () => {
-        const { A, fund, start, renewal, feeTarget } =
-          await closedSubscription("covered");
+    it.each(["listed", "hidden"] as const)(
+      "keeps the proven fee separate on a late payment for a %s fund closed after collection",
+      (visibility) =>
+        inTx(db, async () => {
+          const { A, fund, start, renewal, feeTarget } =
+            await closedSubscription("covered", visibility);
 
-        const { payment, adopt } = await renewal(start, [4900, 180], {
-          paidAt: start,
-          reportedAt: start + 180,
-        });
+          const { payment, adopt } = await renewal(start, [4900, 180], {
+            paidAt: start,
+            reportedAt: start + 180,
+          });
 
-        expect(payment.outcome).toBe("reconciliation");
-        expect(await adopt([5080])).toMatchObject({ ok: false, code: "22023" });
-        expect(await adopt([5000, 80])).toMatchObject({
-          ok: false,
-          code: "22023",
-        });
+          expect(payment.outcome).toBe("reconciliation");
+          expect(await adopt([5080])).toMatchObject({
+            ok: false,
+            code: "22023",
+          });
+          expect(await adopt([5000, 80])).toMatchObject({
+            ok: false,
+            code: "22023",
+          });
 
-        const first = outcomeOf(await adopt());
-        expect(first.outcome).toBe("adopted");
-        expect(outcomeOf(await adopt())).toMatchObject({
-          outcome: "already_adopted",
-          donation_id: first.donation_id,
-          staged_gift_id: first.staged_gift_id,
-        });
+          const first = outcomeOf(await adopt());
+          expect(first.outcome).toBe("adopted");
+          expect(outcomeOf(await adopt())).toMatchObject({
+            outcome: "already_adopted",
+            donation_id: first.donation_id,
+            staged_gift_id: first.staged_gift_id,
+          });
 
-        const lines = await db.query<{
-          source: string;
-          fund_id: string;
-          is_fee_cover: boolean;
-          amount: number;
-        }>(
-          `SELECT 'intake' AS source, fund_id, is_fee_cover, amount::int
+          const lines = await db.query<{
+            source: string;
+            fund_id: string;
+            is_fee_cover: boolean;
+            amount: number;
+          }>(
+            `SELECT 'intake' AS source, fund_id, is_fee_cover, amount::int
              FROM public.donation_intake_lines WHERE tenant_id=$1 AND donation_id=$2
            UNION ALL
            SELECT 'staged', fund_id, is_fee_cover, amount::int
              FROM public.staged_gift_allocations WHERE tenant_id=$1 AND staged_gift_id=$3
            ORDER BY source, is_fee_cover`,
-          [A.tenant, first.donation_id, first.staged_gift_id],
-        );
+            [A.tenant, first.donation_id, first.staged_gift_id],
+          );
 
-        expect(lines.rows).toEqual([
-          {
-            source: "intake",
-            fund_id: fund,
-            is_fee_cover: false,
-            amount: 4900,
-          },
-          {
-            source: "intake",
-            fund_id: feeTarget,
-            is_fee_cover: true,
-            amount: 180,
-          },
-          {
-            source: "staged",
-            fund_id: fund,
-            is_fee_cover: false,
-            amount: 4900,
-          },
-          {
-            source: "staged",
-            fund_id: feeTarget,
-            is_fee_cover: true,
-            amount: 180,
-          },
-        ]);
-      }));
+          expect(lines.rows).toEqual([
+            {
+              source: "intake",
+              fund_id: fund,
+              is_fee_cover: false,
+              amount: 4900,
+            },
+            {
+              source: "intake",
+              fund_id: feeTarget,
+              is_fee_cover: true,
+              amount: 180,
+            },
+            {
+              source: "staged",
+              fund_id: fund,
+              is_fee_cover: false,
+              amount: 4900,
+            },
+            {
+              source: "staged",
+              fund_id: feeTarget,
+              is_fee_cover: true,
+              amount: 180,
+            },
+          ]);
+        }),
+    );
 
     it("accepts only the bound invoice split when a late payment includes a closed fund", () =>
       inTx(db, async () => {
@@ -724,6 +745,60 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ resolved_at: null, adopted_id: null }]);
         }),
     );
+
+    it("keeps a fund open when closure races a paid invoice entering staff review", async () => {
+      const other = new pg.Client({ connectionString: ADMIN_URL });
+      await other.connect();
+
+      try {
+        const waiter = await pidOf(other);
+        const start = Math.floor(Date.now() / 1000) - 120;
+        await db.query("BEGIN");
+        const { A, fund, state, renewal, close } = await subscription(5000);
+        await state("active", start - 60);
+        await state("canceled", start + 60);
+        await db.query("COMMIT");
+
+        await db.query("BEGIN");
+
+        const { payment, adopt } = await renewal(start, [4500], {
+          paidAt: start + 60,
+          reportedAt: start + 90,
+        });
+
+        expect(payment.outcome).toBe("reconciliation");
+        await other.query("BEGIN");
+        const closing = close(other);
+        const waited = await blockedBy(db, waiter);
+        await db.query("COMMIT");
+        const answer = await closing;
+        await other.query("ROLLBACK");
+
+        await db.query("BEGIN");
+        expect(outcomeOf(await adopt()).outcome).toBe("adopted");
+        expect(outcomeOf(await close(db)).is_active).toBe(false);
+        await db.query("COMMIT");
+
+        expect(answer).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: expect.stringMatching(/collected/i),
+        });
+        expect(waited).toBe(true);
+
+        const totals = await db.query<{ amount: string }>(
+          `SELECT d.amount::text FROM public.donation_intake_lines d
+           JOIN public.recurring_invoices i ON i.tenant_id=d.tenant_id AND i.donation_id=d.donation_id
+           WHERE d.tenant_id=$1 AND d.fund_id=$2`,
+          [A.tenant, fund],
+        );
+
+        expect(totals.rows).toEqual([{ amount: "4500" }]);
+      } finally {
+        await db.query("ROLLBACK");
+        await other.end();
+      }
+    }, 20_000);
 
     it("serializes checkout and closure in both orders and rechecks eligibility after waiting", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
