@@ -296,6 +296,28 @@ it("refuses a card change at once unless the stored setup succeeded for the gift
   expect(stripe.subscriptions.update).not.toHaveBeenCalled();
 });
 
+it("reports an unsent card change when the setup lookup uses the remaining budget", async () => {
+  let budget = 5000;
+  stripe.setupIntents.retrieve.mockImplementationOnce(async () => {
+    budget = 0.5;
+
+    return verifiedSetup;
+  });
+
+  const result = await adapter.setPaymentMethod({
+    ...request,
+    params: cardChange,
+    remainingMs: () => budget,
+  });
+
+  expect(stripe.setupIntents.retrieve).toHaveBeenCalledOnce();
+  expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+  expect(result).toEqual({
+    result: "not_performed",
+    errorCode: "lease_budget_spent",
+  });
+});
+
 it("keeps a card change uncertain if the subscription write loses its reply", async () => {
   stripe.setupIntents.retrieve.mockResolvedValueOnce(verifiedSetup);
   stripe.subscriptions.update.mockRejectedValueOnce(new Error("network"));

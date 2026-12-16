@@ -563,6 +563,69 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       ]);
     }));
 
+  it("retries a lost card update only with the same terms and key inside the original deadline", () =>
+    inTx(db, async () => {
+      const { op, success, queue } = await fixture();
+      await claim(op);
+      await report(op, 1, success);
+
+      const id = await queue(2, "set_payment_method", {
+        pm_id: "pm_A",
+        setup_intent_id: "seti_A",
+      });
+
+      const first = await claim(id);
+      expect(first).toMatchObject({
+        outcome: "claimed",
+        attempt: 1,
+        request: {
+          sub_id: "sub_A",
+          customer_id: "cus_A",
+          pm_id: "pm_A",
+          setup_intent_id: "seti_A",
+        },
+      });
+      expect(
+        await report(id, 1, {
+          result: "unknown",
+          errorCode: "stripe_unconfirmed",
+        }),
+      ).toMatchObject({
+        status: "retry_wait",
+      });
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+        [id],
+      );
+      const second = await claim(id);
+      expect(second).toMatchObject({
+        outcome: "claimed",
+        attempt: 2,
+        provider_account_id: first.provider_account_id,
+        idem_key: first.idem_key,
+        send_deadline: first.send_deadline,
+      });
+      expect(second.request).toEqual(first.request);
+      await report(id, 2, {
+        result: "not_performed",
+        errorCode: "lease_budget_spent",
+      });
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET next_at=now(), send_deadline=now() WHERE id=$1",
+        [id],
+      );
+      expect(await claim(id)).toMatchObject({ outcome: "parked" });
+
+      const row = await db.query(
+        "SELECT attempts, unknown_out, park_reason FROM public.recurring_provider_ops WHERE id=$1",
+        [id],
+      );
+
+      expect(row.rows).toEqual([
+        { attempts: 2, unknown_out: true, park_reason: "outcome_unknown" },
+      ]);
+    }));
+
   it("sends a card change with the gift's own customer and the stored setup, and a refused one never blocks the next operation", () =>
     inTx(db, async () => {
       const { op, success, queue } = await fixture();
