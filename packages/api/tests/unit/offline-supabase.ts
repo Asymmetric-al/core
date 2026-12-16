@@ -1,6 +1,6 @@
 import { expect, onTestFinished, vi } from "vitest";
 
-export const tenantId = "00000000-0000-0000-0000-000000000001";
+export const tenantId = "5e694d2e-e4b0-4438-9fa9-5f6e2564561e";
 export const userId = "11111111-1111-1111-1111-111111111111";
 export const assignmentId = "00000000-0000-4000-8000-000000000152";
 
