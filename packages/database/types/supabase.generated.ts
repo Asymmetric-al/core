@@ -19890,6 +19890,7 @@ export type Database = {
             Returns: {
               attempt_id: string;
               attempted_at: string;
+              can_retry_suppressed: boolean;
               contribution_id: string;
               facts_version: number;
               next_attempt_at: string;
