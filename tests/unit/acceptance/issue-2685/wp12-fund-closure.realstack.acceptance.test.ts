@@ -13,6 +13,7 @@ import {
   invoiceApplyArgs,
   subscriptionApplyArgs,
 } from "../../../../packages/api/src/stripe/payment-event-types";
+import { donorAssignment } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -24,6 +25,7 @@ import {
   inTx,
   outcomeOf,
   paymentIntent,
+  person,
   pidOf,
   role,
   seedTwoTenants,
@@ -77,7 +79,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function setup() {
+    async function setup(amountCents = 4317) {
       const { A, B } = await seedTwoTenants(db);
       const { site } = await admitHosts(db, A);
       const admin = await staff(db, A, "admin");
@@ -98,7 +100,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       function checkout(client: pg.Client, split = false) {
-        const lines = [{ fundId: fund, amountCents: 4317 }];
+        const lines = [{ fundId: fund, amountCents }];
 
         if (split) {
           lines.unshift({ fundId: A.fund, amountCents: 1273 });
@@ -132,12 +134,11 @@ describe.skipIf(!ADMIN_URL)(
       return { A, B, admin, fund, close, checkout };
     }
 
-    async function subscription() {
-      const fx = await setup();
-      const gift = outcomeOf(await fx.checkout(db));
+    async function subscription(amountCents = 4317, split = false) {
+      const fx = await setup(amountCents);
+      const gift = outcomeOf(await fx.checkout(db, split));
       const op = gift.op_id as string;
       const sub = providerId("sub");
-      const item = providerId("si");
       const customer = providerId("cus");
 
       const claim = outcomeOf(
@@ -145,6 +146,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const request = claim.request as { items: { line_id: string }[] };
+
+      const items = request.items.map(({ line_id }) => ({
+        lineId: line_id,
+        itemId: providerId("si"),
+        priceId: providerId("price"),
+      }));
 
       const report = reportArgs(op, claim.attempt as number, {
         result: "succeeded",
@@ -154,13 +161,7 @@ describe.skipIf(!ADMIN_URL)(
         productId: providerId("prod"),
         latestInvoiceId: providerId("in"),
         status: "incomplete",
-        items: [
-          {
-            lineId: request.items[0]!.line_id,
-            itemId: item,
-            priceId: providerId("price"),
-          },
-        ],
+        items,
       });
 
       expect(
@@ -191,7 +192,124 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return { ...fx, gift, state, sub, item, customer };
+      async function renewal(
+        start: number,
+        amounts: number[],
+        options: {
+          paidAt?: number;
+          reportedAt?: number;
+          unbound?: boolean;
+          more?: boolean;
+        } = {},
+      ) {
+        const invoice = providerId("in");
+        const pi = paymentIntent();
+        const paid = amounts.reduce((sum, amount) => sum + amount, 0);
+
+        const object = {
+          id: invoice,
+          object: "invoice",
+          customer,
+          livemode: false,
+          billing_reason: "subscription_cycle",
+          amount_due: paid,
+          amount_paid: paid,
+          currency: "usd",
+          created: start,
+          status_transitions: { paid_at: options.paidAt },
+          parent: { subscription_details: { subscription: sub } },
+          lines: {
+            has_more: options.more ?? false,
+            data: amounts.map((amount, index) => ({
+              amount,
+              currency: "usd",
+              period: { start, end: start + 30 * 86_400 },
+              parent: {
+                subscription_item_details: {
+                  subscription_item: options.unbound
+                    ? providerId("si")
+                    : items[index]!.itemId,
+                },
+              },
+            })),
+          },
+        };
+
+        const event = await storeEvent(db, fx.A, {
+          type: "invoice.paid",
+          created: options.reportedAt ?? start,
+          payload: (e) => ({ ...e, data: { object } }),
+        });
+
+        const claimed = await claimEvent(db, event.id);
+
+        const args = invoiceApplyArgs(event.id, claimed.attempt as number, {
+          id: invoice,
+          object: "invoice",
+          payments: {
+            object: "list",
+            has_more: false,
+            data: [
+              {
+                id: providerId("inpay"),
+                object: "invoice_payment",
+                status: "paid",
+                payment: { type: "payment_intent", payment_intent: pi },
+              },
+            ],
+          },
+        });
+
+        const payment = outcomeOf(await service(db, "apply_invoice", args));
+
+        const adopt = (allocation = amounts) =>
+          asCaller(
+            db,
+            fx.admin,
+            "SELECT public.adopt_recurring_invoice_case($1,$2,$3,'Verified invoice items') AS r",
+            [
+              fx.A.tenant,
+              payment.case_id,
+              JSON.stringify(
+                allocation.map((amount, index) => ({
+                  line_id: items[index]!.lineId,
+                  amount_cents: amount,
+                })),
+              ),
+            ],
+          );
+
+        return { invoice, pi, args, payment, adopt };
+      }
+
+      async function recordStop(op: string) {
+        const claim = outcomeOf(
+          await service(db, "claim_recurring_op", claimArgs(op)),
+        );
+
+        const report = reportArgs(op, claim.attempt as number, {
+          result: "succeeded",
+          providerObjectId: sub,
+        });
+
+        expect(
+          outcomeOf(await service(db, "record_recurring_op_result", report)),
+        ).toMatchObject({ status: "linked" });
+      }
+
+      return { ...fx, gift, state, recordStop, renewal };
+    }
+
+    async function closedSubscription(split = false) {
+      const fx = await subscription(5000, split);
+      const start = Math.floor(Date.now() / 1000) - 120;
+      await fx.state("active", start - 60);
+      expect(await fx.state("canceled", start + 60)).toMatchObject({
+        status: "cancelled",
+      });
+      expect(outcomeOf(await fx.close(db)).is_active).toBe(false);
+
+      return { ...fx, start };
     }
 
     it("keeps the pinned fund open and guides staff without changing a pending split gift or queuing a stop", () =>
@@ -253,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("blocks active, past-due and stop-pending commitments until the subscription stop is confirmed", () =>
       inTx(db, async () => {
-        const { A, admin, close, checkout, gift, state, sub } =
+        const { A, admin, close, checkout, gift, state, recordStop } =
           await subscription();
 
         expect(await state("active")).toMatchObject({ status: "active" });
@@ -273,20 +391,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stop.status).toBe("stop_pending");
         expect(await close(db)).toMatchObject({ code: "23514" });
 
-        const op = stop.op_id as string;
-
-        const claim = outcomeOf(
-          await service(db, "claim_recurring_op", claimArgs(op)),
-        );
-
-        const report = reportArgs(op, claim.attempt as number, {
-          result: "succeeded",
-          providerObjectId: sub,
-        });
-
-        expect(
-          outcomeOf(await service(db, "record_recurring_op_result", report)),
-        ).toMatchObject({ status: "linked" });
+        await recordStop(stop.op_id as string);
         expect(await close(db)).toMatchObject({ code: "23514" });
         expect(await state("canceled")).toMatchObject({ status: "cancelled" });
         expect(outcomeOf(await close(db))).toMatchObject({
@@ -364,71 +469,17 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps a collected renewal on its original fund when evidence arrives after cancellation and closure", () =>
       inTx(db, async () => {
-        const { A, fund, state, close, sub, customer, item, gift } =
-          await subscription();
+        const { A, fund, state, close, renewal, gift } = await subscription();
 
         const anchor = Date.parse(`${gift.anchor_date}T00:00:00Z`) / 1000;
         await state("active", anchor + 60);
 
-        const invoice = providerId("in");
-        const pi = paymentIntent();
         const start = anchor + 31 * 86_400;
-
-        const object = {
-          id: invoice,
-          object: "invoice",
-          customer,
-          livemode: false,
-          billing_reason: "subscription_cycle",
-          amount_due: 4317,
-          amount_paid: 4317,
-          currency: "usd",
-          created: start,
-          parent: { subscription_details: { subscription: sub } },
-          lines: {
-            has_more: false,
-            data: [
-              {
-                amount: 4317,
-                currency: "usd",
-                period: { start, end: start + 30 * 86_400 },
-                parent: {
-                  subscription_item_details: { subscription_item: item },
-                },
-              },
-            ],
-          },
-        };
 
         await state("canceled", start + 60);
         expect(outcomeOf(await close(db)).is_active).toBe(false);
 
-        const event = await storeEvent(db, A, {
-          type: "invoice.paid",
-          created: start,
-          payload: (e) => ({ ...e, data: { object } }),
-        });
-
-        const claimed = await claimEvent(db, event.id);
-
-        const args = invoiceApplyArgs(event.id, claimed.attempt as number, {
-          id: invoice,
-          object: "invoice",
-          payments: {
-            object: "list",
-            has_more: false,
-            data: [
-              {
-                id: providerId("inpay"),
-                object: "invoice_payment",
-                status: "paid",
-                payment: { type: "payment_intent", payment_intent: pi },
-              },
-            ],
-          },
-        });
-
-        const payment = outcomeOf(await service(db, "apply_invoice", args));
+        const { invoice, pi, args, payment } = await renewal(start, [4317]);
         expect(payment.outcome).toBe("applied");
         expect(
           outcomeOf(await service(db, "apply_invoice", args)).donation_id,
@@ -447,6 +498,160 @@ describe.skipIf(!ADMIN_URL)(
           { fund_id: fund, amount: 4317, status: "cancelled", pi_id: pi },
         ]);
       }));
+
+    it("keeps the fund open after cancellation until staff adopt the collected $45 of a $50 renewal", () =>
+      inTx(db, async () => {
+        const { A, gift, state, close, recordStop, renewal } =
+          await subscription(5000);
+
+        const start = Math.floor(Date.now() / 1000) - 120;
+        await state("active", start - 60);
+        const { payment, adopt } = await renewal(start, [4500]);
+        expect(payment.outcome).toBe("reconciliation");
+        const { user } = await person(db, A, {});
+        const assignment = await donorAssignment(db, A.tenant, user);
+        await db.query(
+          `INSERT INTO public.account_links (tenant_id,user_id,party_id,linked_via)
+           SELECT tenant_id,$3,party_id,'account_claim' FROM public.recurring_groups
+           WHERE tenant_id=$1 AND id=$2`,
+          [A.tenant, gift.group_id, user],
+        );
+
+        const stop = outcomeOf(
+          await asCaller(
+            db,
+            { user, assignment, tenant: A.tenant },
+            "SELECT public.cancel_recurring($1,$2,2,$3) AS r",
+            [A.tenant, gift.group_id, randomUUID()],
+          ),
+        );
+
+        expect(stop.status).toBe("stop_pending");
+        await recordStop(stop.op_id as string);
+        expect(await state("canceled", start + 60)).toMatchObject({
+          status: "cancelled",
+        });
+        expect(
+          (
+            await db.query(
+              `SELECT c.expected_cents::int,c.paid_cents::int,c.resolved_at,i.donation_id
+           FROM public.recurring_invoice_cases c JOIN public.recurring_invoices i
+             ON i.tenant_id=c.tenant_id AND i.id=c.inv_row_id
+           WHERE c.tenant_id=$1 AND c.id=$2`,
+              [A.tenant, payment.case_id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            expected_cents: 5000,
+            paid_cents: 4500,
+            resolved_at: null,
+            donation_id: null,
+          },
+        ]);
+        expect(await close(db)).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: expect.stringMatching(/collected/i),
+        });
+        const first = outcomeOf(await adopt());
+        expect(first.outcome).toBe("adopted");
+        expect(outcomeOf(await close(db))).toMatchObject({
+          is_active: false,
+          pin_removed: true,
+        });
+        expect(outcomeOf(await adopt())).toMatchObject({
+          outcome: "already_adopted",
+          donation_id: first.donation_id,
+          staged_gift_id: first.staged_gift_id,
+        });
+      }));
+
+    it("adopts a proven pre-closure short payment once on its original designation when reported late", () =>
+      inTx(db, async () => {
+        const { A, fund, start, renewal, checkout } =
+          await closedSubscription();
+
+        const { payment, adopt, pi } = await renewal(start, [4500], {
+          paidAt: start,
+          reportedAt: start + 180,
+        });
+
+        expect(payment.outcome).toBe("reconciliation");
+        const first = outcomeOf(await adopt());
+        expect(first.outcome).toBe("adopted");
+        expect(outcomeOf(await adopt())).toMatchObject({
+          outcome: "already_adopted",
+          donation_id: first.donation_id,
+          staged_gift_id: first.staged_gift_id,
+        });
+        expect(
+          (
+            await db.query(
+              `SELECT d.fund_id,d.amount::int,a.fund_id AS staged_fund,a.amount::int AS staged_amount,s.stripe_payment_intent_id
+           FROM public.donation_intake_lines d JOIN public.staged_gifts s
+             ON s.tenant_id=d.tenant_id AND s.donation_id=d.donation_id
+           JOIN public.staged_gift_allocations a ON a.tenant_id=s.tenant_id AND a.staged_gift_id=s.id
+           WHERE d.tenant_id=$1 AND d.donation_id=$2`,
+              [A.tenant, first.donation_id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            fund_id: fund,
+            amount: 4500,
+            staged_fund: fund,
+            staged_amount: 4500,
+            stripe_payment_intent_id: pi,
+          },
+        ]);
+        expect(await checkout(db)).toMatchObject({
+          code: "22023",
+          message: "target_not_found",
+        });
+      }));
+
+    it("accepts only the bound invoice split when a late payment includes a closed fund", () =>
+      inTx(db, async () => {
+        const { start, renewal } = await closedSubscription(true);
+        const { payment, adopt } = await renewal(start, [1273, 4500]);
+        expect(payment.outcome).toBe("reconciliation");
+        expect(await adopt([773, 5000])).toMatchObject({
+          ok: false,
+          code: "22023",
+        });
+        expect(outcomeOf(await adopt()).outcome).toBe("adopted");
+      }));
+
+    it.each([
+      "post-closure payment",
+      "unknown item",
+      "incomplete items",
+    ] as const)(
+      "keeps a %s in review instead of adopting to a closed fund",
+      (problem) =>
+        inTx(db, async () => {
+          const { A, start, renewal } = await closedSubscription();
+
+          const { payment, adopt } = await renewal(start, [4500], {
+            reportedAt:
+              problem === "post-closure payment" ? start + 180 : start,
+            unbound: problem === "unknown item",
+            more: problem === "incomplete items",
+          });
+
+          expect(payment.outcome).toBe("reconciliation");
+          expect(await adopt()).toMatchObject({ ok: false, code: "22023" });
+          expect(
+            (
+              await db.query(
+                "SELECT resolved_at,adopted_id FROM public.recurring_invoice_cases WHERE tenant_id=$1 AND id=$2",
+                [A.tenant, payment.case_id],
+              )
+            ).rows,
+          ).toEqual([{ resolved_at: null, adopted_id: null }]);
+        }),
+    );
 
     it("serializes checkout and closure in both orders and rechecks eligibility after waiting", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
