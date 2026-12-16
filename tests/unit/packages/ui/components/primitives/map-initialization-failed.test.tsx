@@ -52,15 +52,15 @@ vi.mock("next-themes", () => ({
   }),
 }));
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
-
 beforeEach(() => {
   mapMocks.Map.mockClear();
   mapMocks.setWorkerUrl.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
 });
 
 function renderFailedMap() {

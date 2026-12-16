@@ -32,13 +32,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function fillCredentials() {
@@ -61,7 +55,8 @@ function renderRegistration() {
 
 function answerRegistration(answer: () => Promise<Response>) {
   vi.mocked(fetch).mockImplementation(async (input) =>
-    String(input).endsWith("/api/auth/registration")
+    !(input instanceof Request) &&
+    input.toString().endsWith("/api/auth/registration")
       ? await answer()
       : Response.json({ roles: {} }),
   );
@@ -268,8 +263,10 @@ describe("auth form pending submissions", () => {
     const registrations = () =>
       vi
         .mocked(fetch)
-        .mock.calls.filter(([input]) =>
-          String(input).endsWith("/api/auth/registration"),
+        .mock.calls.filter(
+          ([input]) =>
+            !(input instanceof Request) &&
+            input.toString().endsWith("/api/auth/registration"),
         ).length;
 
     expect(registrations()).toBe(1);

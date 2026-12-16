@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   Map as MapView,
@@ -28,7 +28,7 @@ const mapMocks = vi.hoisted(() => {
     const marker = {
       setLngLat: () => marker,
       addTo: () => {
-        document.body.appendChild(options.element);
+        document.body.append(options.element);
 
         return marker;
       },
@@ -65,13 +65,13 @@ vi.mock("next-themes", () => ({
 afterEach(cleanup);
 
 async function markerElement() {
-  let element: HTMLElement | null = null;
-  await waitFor(() => {
-    element = document.querySelector<HTMLElement>(".map-marker-container");
+  return await waitFor(() => {
+    const element = document.querySelector(".map-marker-container");
     expect(element).not.toBeNull();
-  });
+    assert.instanceOf(element, HTMLElement);
 
-  return element as unknown as HTMLElement;
+    return element;
+  });
 }
 
 describe("MapMarker keyboard support", () => {

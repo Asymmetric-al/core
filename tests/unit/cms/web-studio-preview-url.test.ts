@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { resolveConfiguredDonorOrigin } from "../../../apps/admin/src/cms-ui/web-studio/adapters/resolve-donor-origin";
 import { getWebStudioCollectionConfig } from "../../../apps/admin/src/cms-ui/web-studio/collections/config";
 
@@ -9,34 +9,6 @@ import {
   pagesGeneratePreviewURL,
   resolveDonorOrigin,
 } from "../../../apps/admin/src/cms-ui/web-studio/adapters/preview-url";
-
-const DONOR_ENV_KEYS = ["NEXT_PUBLIC_DONOR_URL", "DONOR_APP_URL"] as const;
-
-function snapshotDonorEnv() {
-  const snap: Partial<Record<(typeof DONOR_ENV_KEYS)[number], string>> = {};
-
-  for (const key of DONOR_ENV_KEYS) {
-    const v = process.env[key];
-
-    if (v !== undefined) {
-      snap[key] = v;
-    }
-  }
-
-  return snap;
-}
-
-function restoreDonorEnv(
-  snap: Partial<Record<(typeof DONOR_ENV_KEYS)[number], string>>,
-) {
-  for (const key of DONOR_ENV_KEYS) {
-    if (snap[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = snap[key];
-    }
-  }
-}
 
 describe("buildDonorPreviewPathForPageSlug", () => {
   it("maps home slug to root", () => {
@@ -89,26 +61,20 @@ describe("pagesGeneratePreviewURL", () => {
 });
 
 describe("resolveDonorOrigin", () => {
-  let prev: ReturnType<typeof snapshotDonorEnv>;
-
-  beforeEach(() => {
-    prev = snapshotDonorEnv();
-  });
-
   afterEach(() => {
-    restoreDonorEnv(prev);
+    vi.unstubAllEnvs();
   });
 
   it("prefers NEXT_PUBLIC_DONOR_URL over DONOR_APP_URL", () => {
-    process.env.NEXT_PUBLIC_DONOR_URL = "https://public.example/";
-    process.env.DONOR_APP_URL = "https://server-only.example/";
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://public.example/");
+    vi.stubEnv("DONOR_APP_URL", "https://server-only.example/");
     expect(resolveDonorOrigin()).toBe("https://public.example");
     expect(resolveConfiguredDonorOrigin()).toBe("https://public.example");
   });
 
   it("falls back to DONOR_APP_URL when NEXT_PUBLIC_DONOR_URL is unset", () => {
-    delete process.env.NEXT_PUBLIC_DONOR_URL;
-    process.env.DONOR_APP_URL = "https://donor-only.example/app/";
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", "https://donor-only.example/app/");
     expect(resolveDonorOrigin()).toBe("https://donor-only.example/app");
     expect(resolveConfiguredDonorOrigin()).toBe(
       "https://donor-only.example/app",
@@ -116,8 +82,8 @@ describe("resolveDonorOrigin", () => {
   });
 
   it("uses dev default when neither env is set", () => {
-    delete process.env.NEXT_PUBLIC_DONOR_URL;
-    delete process.env.DONOR_APP_URL;
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", undefined);
     expect(resolveDonorOrigin()).toBe("http://127.0.0.1:3000");
     expect(resolveConfiguredDonorOrigin()).toBeNull();
   });

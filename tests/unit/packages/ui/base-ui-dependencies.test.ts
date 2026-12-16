@@ -2,15 +2,31 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { glob } from "glob";
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
-const root = path.resolve(__dirname, "../../../..");
+const root = path.resolve(import.meta.dirname, "../../../..");
 
-const uiManifest = JSON.parse(
-  readFileSync(path.join(root, "packages/ui/package.json"), "utf-8"),
-);
+const dependencyList = z.record(z.string(), z.string());
 
-const version: string = uiManifest.dependencies["@base-ui/react"];
+const manifestSchema = z.object({
+  dependencies: dependencyList.optional(),
+  devDependencies: dependencyList.optional(),
+  peerDependencies: dependencyList.optional(),
+  optionalDependencies: dependencyList.optional(),
+});
+
+function readManifest(file: string) {
+  return manifestSchema.parse(
+    JSON.parse(readFileSync(path.join(root, file), "utf-8")),
+  );
+}
+
+const version = z
+  .string()
+  .parse(
+    readManifest("packages/ui/package.json").dependencies?.["@base-ui/react"],
+  );
 
 describe("Base UI dependency contract", () => {
   it("pins the shared primitive version and keeps every direct consumer aligned", async () => {
@@ -24,17 +40,17 @@ describe("Base UI dependency contract", () => {
     const mismatches: string[] = [];
 
     for (const file of manifests) {
-      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
+      const manifest = readManifest(file);
 
       for (const section of [
         "dependencies",
         "devDependencies",
         "peerDependencies",
         "optionalDependencies",
-      ]) {
+      ] satisfies (keyof typeof manifest)[]) {
         const declared = manifest[section]?.["@base-ui/react"];
 
-        if (declared && declared !== version) {
+        if (declared !== undefined && declared !== "" && declared !== version) {
           mismatches.push(`${file}: ${declared}`);
         }
       }
@@ -54,14 +70,14 @@ describe("Base UI dependency contract", () => {
     const offenders: string[] = [];
 
     for (const file of manifests) {
-      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
+      const manifest = readManifest(file);
 
       for (const section of [
         "dependencies",
         "devDependencies",
         "peerDependencies",
         "optionalDependencies",
-      ]) {
+      ] satisfies (keyof typeof manifest)[]) {
         for (const dependency of Object.keys(manifest[section] ?? {})) {
           if (
             dependency === "radix-ui" ||

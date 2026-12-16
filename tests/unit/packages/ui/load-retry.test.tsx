@@ -30,7 +30,7 @@ function Page({
   withRetryRef = false,
   loaded = partnersLoaded,
 }: {
-  onRetry?: () => unknown;
+  onRetry?: Parameters<typeof useLoadRetry>[0]["onRetry"];
   landing?: Landing;
   withRetryRef?: boolean;
   loaded?: ReactNode;
@@ -45,17 +45,15 @@ function Page({
     retryRef: withRetryRef ? retryButton : undefined,
   });
 
+  const content = load.loading ? <p role="status">Loading partners</p> : loaded;
+
   return (
     <main>
       <h1>Partners</h1>
       <button type="button">Elsewhere</button>
       <div role="tabpanel" aria-label="Partner list" tabIndex={-1}>
-        {retry.error == null ? (
-          load.loading ? (
-            <p role="status">Loading partners</p>
-          ) : (
-            loaded
-          )
+        {retry.error === null ? (
+          content
         ) : (
           <div ref={retry.failureView}>
             <p key={retry.failedRetries} role="alert">
@@ -72,15 +70,7 @@ function Page({
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle;
-    reject = fail;
-  });
-
-  return { promise, resolve, reject };
+  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
@@ -109,7 +99,7 @@ function failToLoad(page: ReactNode, { focus = true } = {}) {
 // 1. While a retry runs.
 
 test("keeps the failure view and its busy Try again up while a retry runs, and ignores a second press", () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
   const onRetry = vi.fn(() => pending.promise);
   const { view, button } = failToLoad(<Page onRetry={onRetry} />);
   fireEvent.click(button);
@@ -130,7 +120,7 @@ test("keeps the failure view and its busy Try again up while a retry runs, and i
 // 2. A retry that fails again.
 
 test("counts a retry that fails again, so its alert is new, and leaves focus on Try again", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -147,7 +137,7 @@ test("counts a retry that fails again, so its alert is new, and leaves focus on 
 });
 
 test("puts lost focus back on Try again after a retry that fails again, given its ref", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
 
   // A tap on Safari does not focus the button.
   const { button } = failToLoad(
@@ -164,7 +154,7 @@ test("puts lost focus back on Try again after a retry that fails again, given it
 });
 
 test("leaves lost focus alone after a retry that fails again without a ref to Try again", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -182,7 +172,7 @@ test("leaves lost focus alone after a retry that fails again without a ref to Tr
 // 3. A retry that works.
 
 test("moves focus from Try again to the landing once a retry works", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
 
@@ -193,7 +183,7 @@ test("moves focus from Try again to the landing once a retry works", async () =>
 });
 
 test("moves lost focus to the landing, found from the pressed Try again, once a retry works", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
   const landing = vi.fn<Landing>(pageHeading);
 
   const { button } = failToLoad(
@@ -210,7 +200,7 @@ test("moves lost focus to the landing, found from the pressed Try again, once a 
 });
 
 test("leaves focus that moved elsewhere during a retry where it is", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   act(() => elsewhere().focus());
@@ -238,7 +228,7 @@ test("moves focus held by the failure view to the landing when the load recovers
 });
 
 test("lands focus held by the failure view however the load recovers, after a retry that failed", async () => {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
   const { view, button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   await act(async () => pending.resolve({ isError: true }));
@@ -318,7 +308,7 @@ test("stops waiting to land once focus is put somewhere", () => {
 // A tapped retry works while its failure view is still up, and the page then
 // renders without anywhere to land; returns a render that adds the landing.
 async function tapRetryThatWorksBeforeALanding() {
-  const pending = deferred<unknown>();
+  const pending = deferred<{ isError: boolean }>();
 
   const landing: Landing = () =>
     document.querySelector<HTMLElement>("[data-landing]");
@@ -463,7 +453,7 @@ function FailedFlagPage({
   onRetry,
 }: {
   failed: boolean;
-  onRetry: () => unknown;
+  onRetry: NonNullable<Parameters<typeof useLoadRetry>[0]["onRetry"]>;
 }) {
   const { failureView, ...retry } = useLoadRetry({
     error: failed,
@@ -547,7 +537,7 @@ function ReplacedPage() {
     <main>
       <h1>Partners</h1>
       {/* The recovered list replaces the failure view's container too. */}
-      {retry.error == null ? (
+      {retry.error === null ? (
         <section key="loaded" aria-label="Loaded">
           <p>Partners loaded</p>
         </section>

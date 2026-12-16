@@ -141,7 +141,10 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.assign(Element.prototype, { scrollIntoView: () => {} });
+  }
 });
 
 afterEach(() => {
@@ -410,9 +413,8 @@ describe("remaining single-Select callback contracts", () => {
     emitChange("set_status", null);
     expect(onChange).not.toHaveBeenCalled();
     emitChange("set_status", "set_priority");
-    expect(onChange).toHaveBeenCalledWith([
-      { id: "row-1", value: expect.objectContaining({ kind: "set_priority" }) },
-    ]);
+    const priority: unknown = expect.objectContaining({ kind: "set_priority" });
+    expect(onChange).toHaveBeenCalledWith([{ id: "row-1", value: priority }]);
   });
 
   it("preserves macro status", () => {

@@ -28,9 +28,7 @@ import {
   DialogTitle,
 } from "../../../../../../packages/ui/components/shadcn/dialog";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let hydrated: Root | undefined;
 
@@ -41,11 +39,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const FRUIT: Record<string, string> = {
-  apple: "Apple",
-  pear: "Pear",
-  plum: "Plum",
-};
+const FRUIT = new Map([
+  ["apple", "Apple"],
+  ["pear", "Pear"],
+  ["plum", "Plum"],
+]);
 
 type FruitProps = Pick<
   SortableListProps,
@@ -69,11 +67,11 @@ function Fruit({
           <SortableListItem
             key={id}
             value={id}
-            label={labelled ? FRUIT[id] : undefined}
+            label={labelled ? FRUIT.get(id) : undefined}
           >
-            <SortableListHandle aria-label={`Reorder ${FRUIT[id]}`} />
-            <span>{FRUIT[id]}</span>
-            <input aria-label={`${FRUIT[id]} note`} />
+            <SortableListHandle aria-label={`Reorder ${FRUIT.get(id)}`} />
+            <span>{FRUIT.get(id)}</span>
+            <input aria-label={`${FRUIT.get(id)} note`} />
             <button
               type="button"
               onClick={() => {
@@ -84,7 +82,7 @@ function Fruit({
                 }
               }}
             >
-              {`Send ${FRUIT[id]} first`}
+              {`Send ${FRUIT.get(id)} first`}
             </button>
           </SortableListItem>
         ))
@@ -151,9 +149,13 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
 
       const descriptionId = button.getAttribute("aria-describedby");
       assert.isNotNull(descriptionId);
-      const instructions = document.getElementById(descriptionId);
 
-      expect(instructions?.hidden).toBe(true);
+      const instructions = document.querySelector(
+        `[id="${CSS.escape(descriptionId)}"]`,
+      );
+
+      assert.instanceOf(instructions, HTMLElement);
+      expect(instructions.hidden).toBe(true);
       expect(instructions?.textContent).toMatch(
         /Space or Enter.*arrow keys.*Escape/,
       );
@@ -499,9 +501,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         >
           {({ order: ids }) =>
             ids.map((id) => (
-              <SortableListItem key={id} value={id} label={FRUIT[id]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[id]}`} />
-                <span>{FRUIT[id]}</span>
+              <SortableListItem key={id} value={id} label={FRUIT.get(id)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(id)}`} />
+                <span>{FRUIT.get(id)}</span>
               </SortableListItem>
             ))
           }

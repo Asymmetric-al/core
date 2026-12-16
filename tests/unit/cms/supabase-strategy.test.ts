@@ -7,13 +7,42 @@ import {
 } from "@asym/auth/web-studio";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+type PrincipalLink = {
+  id: string;
+  email: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type Strategy = {
-  authenticate: (args: Record<string, unknown>) => Promise<{
-    user: Record<string, unknown> | null;
+  authenticate: (args: {
+    headers: Headers;
+    payload: ReturnType<typeof payloadFake>;
+    req: ReturnType<typeof request>;
+  }) => Promise<{
+    user: {
+      id: string;
+      collection: string;
+      tenantId: string;
+      assignmentId: string;
+      staffRole: string;
+      isTenantAdmin: boolean;
+    } | null;
   }>;
 };
 
-type StrategyFactory = (dependencies?: Record<string, unknown>) => Strategy;
+type StrategyFactory = (dependencies: {
+  createSupabaseClient: (
+    url: string,
+    key: string,
+  ) => {
+    auth: {
+      getUser: () => Promise<{
+        data: { user: { id: string; email: string } | null };
+      }>;
+    };
+  };
+}) => Strategy;
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-4000-8000-000000000101";
@@ -21,7 +50,12 @@ const ASSIGNMENT = "00000000-0000-4000-8000-000000000201";
 const STRATEGY = "apps/admin/src/cms/auth/supabase-strategy.ts";
 
 let createSupabaseAuthStrategy: StrategyFactory;
-let getTenantContext: (req: unknown) => Record<string, unknown>;
+
+let getTenantContext: (req: {
+  user: Awaited<ReturnType<Strategy["authenticate"]>>["user"];
+}) => ReturnType<
+  typeof import("../../../apps/admin/src/cms/access/tenant-context").getTenantContext
+>;
 
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
@@ -76,16 +110,16 @@ function supabaseFakes(email = "staff@example.org", userId = USER) {
     }),
   };
 
-  const createSupabaseClient = vi.fn(() => client);
+  const createSupabaseClient = vi.fn((_url: string, _key: string) => client);
 
   return { calls, createSupabaseClient };
 }
 
 function payloadFake(
-  rows: (Record<string, unknown> | null)[],
+  rows: (PrincipalLink | null)[],
   createImpl?: (
-    data: Record<string, unknown>,
-  ) => Promise<Record<string, unknown>>,
+    data: Pick<PrincipalLink, "id" | "email">,
+  ) => Promise<PrincipalLink>,
 ) {
   const finds = [...rows];
 
@@ -100,7 +134,10 @@ function payloadFake(
   });
 
   const create = vi.fn(
-    async (options: { collection: string; data: Record<string, unknown> }) =>
+    async (options: {
+      collection: string;
+      data: Pick<PrincipalLink, "id" | "email">;
+    }) =>
       createImpl
         ? await createImpl(options.data)
         : {
@@ -111,7 +148,7 @@ function payloadFake(
   );
 
   const update = vi.fn(
-    async (options: { id: string; data: Record<string, unknown> }) => ({
+    async (options: { id: string; data: Pick<PrincipalLink, "email"> }) => ({
       id: options.id,
       ...options.data,
       createdAt: "2026-11-25T00:00:00.000Z",

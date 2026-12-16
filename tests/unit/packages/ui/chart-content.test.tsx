@@ -14,7 +14,10 @@ import type { ReactNode } from "react";
 vi.mock(
   "../../../../packages/ui/node_modules/recharts",
   async (importOriginal) => {
-    const upstream = await importOriginal<typeof import("recharts")>();
+    const upstream =
+      await importOriginal<
+        typeof import("../../../../packages/ui/node_modules/recharts")
+      >();
 
     return {
       ...upstream,

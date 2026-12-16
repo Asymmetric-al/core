@@ -125,7 +125,8 @@ describe("a change of person or organization runs the session-change cleanups wh
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).endsWith("/api/auth/sign-in")
+        !(input instanceof Request) &&
+        input.toString().endsWith("/api/auth/sign-in")
           ? Response.json(
               { ok: false, code: "SIGN_IN_REFUSED", error: "Refused." },
               { status: 401 },

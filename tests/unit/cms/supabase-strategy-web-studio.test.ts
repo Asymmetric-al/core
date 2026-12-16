@@ -25,9 +25,15 @@ type Strategy = {
   authenticate: (args: {
     headers: Headers;
     payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
+    req?: ReturnType<typeof req>;
     isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
+  }) => Promise<{
+    user: {
+      tenantId: string;
+      assignmentId: string;
+      isTenantAdmin: boolean;
+    } | null;
+  }>;
 };
 
 const SECRET = "unit-test-payload-secret";
@@ -55,14 +61,23 @@ function row(
   };
 }
 
-let createSupabaseAuthStrategy: (deps?: Record<string, unknown>) => Strategy;
-let readWebStudioRefusal: (req: unknown) => string | null;
+let createSupabaseAuthStrategy: (deps: {
+  createSupabaseClient: () => {
+    auth: {
+      getUser: () => Promise<{
+        data: { user: { id: string; email: string } | null };
+      }>;
+    };
+  };
+}) => Strategy;
+
+let readWebStudioRefusal: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").readWebStudioRefusal;
 
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
     (await import("../../../apps/admin/src/cms/auth/supabase-strategy")) as never);
   ({ readWebStudioRefusal } =
-    (await import("../../../apps/admin/src/cms/auth/web-studio-refusal")) as never);
+    await import("../../../apps/admin/src/cms/auth/web-studio-refusal"));
 });
 
 function fakes({
@@ -120,7 +135,7 @@ async function webStudioCookie(tenantId: string, assignmentId: string) {
 }
 
 function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+  return { method, context: {} };
 }
 
 beforeEach(() => {

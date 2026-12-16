@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from "vitest";
+import { assert, afterEach, expect, test } from "vitest";
 
 import {
   focusHeadingIfLost,
@@ -12,11 +12,12 @@ function page() {
   container.innerHTML = `<h1>Recurring gifts</h1><button type="button">Try again</button>`;
   document.body.append(container);
 
-  return {
-    container,
-    heading: container.querySelector("h1")!,
-    button: container.querySelector("button")!,
-  };
+  const heading = container.querySelector("h1");
+  const button = container.querySelector("button");
+  assert.isNotNull(heading);
+  assert.isNotNull(button);
+
+  return { container, heading, button };
 }
 
 afterEach(() => {
@@ -58,11 +59,14 @@ test("says focus is still lost without a container or a heading", () => {
 
 test("finds the heading of the page an element is in, or of the document once it has left", () => {
   document.body.innerHTML = `<header><h1>Asymmetric</h1></header><main><h1>Partners</h1><section><p>Row</p></section></main>`;
-  const row = document.querySelector("p")!;
+  const row = document.querySelector("p");
+  assert.isNotNull(row);
   expect(pageHeading(row)?.textContent).toBe("Partners");
 
   // A view whose container was replaced has no page left to search.
-  row.closest("section")!.remove();
+  const section = row.closest("section");
+  assert.isNotNull(section);
+  section.remove();
   expect(pageHeading(row)?.textContent).toBe("Asymmetric");
   expect(pageHeading(null)?.textContent).toBe("Asymmetric");
 });

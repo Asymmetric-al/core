@@ -5,10 +5,12 @@ import { createWebStudioCallerResolver } from "../../../apps/admin/src/cms/auth/
 const names: string[] = [];
 
 const createSupabaseClient = vi.fn(
-  (_url: string, _key: string, options: unknown) => {
-    names.push(
-      (options as { cookieOptions: { name: string } }).cookieOptions.name,
-    );
+  (
+    _url: string,
+    _key: string,
+    options: { cookieOptions: { name: string } },
+  ) => {
+    names.push(options.cookieOptions.name);
 
     return {
       auth: {
@@ -50,7 +52,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A8(b): Web Studio's two server-client site
       await resolve({
         headers: new Headers({ cookie: `${name}=base64-e30` }),
         request: { method: "GET", url },
-      } as never);
+      });
       expect(names).toEqual([name]);
     },
   );

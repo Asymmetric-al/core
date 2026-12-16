@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -468,7 +468,9 @@ describe.each([
 ] as const)("%s", (_name, Bar) => {
   it("is a named toolbar with one tab stop, arrow keys, Home and End", async () => {
     render(<TableBar Bar={Bar} actionLabels={["Archive", "Export"]} />);
-    await expectToolbarPattern(screen.getByRole("toolbar", { name: BAR_NAME }));
+    const bar = screen.getByRole("toolbar", { name: BAR_NAME });
+    expect(bar.getAttribute("role")).toBe("toolbar");
+    await expectToolbarPattern(bar);
   });
 
   it("returns focus to where it came from when Clear selection removes the bar", () => {

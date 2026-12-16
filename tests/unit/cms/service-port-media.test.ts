@@ -11,21 +11,18 @@ const B = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 const FIXTURE = "a1b2c3d4-0000-1111-2222-333344445555";
 
-type Row = Record<string, unknown> & { id: string; tenant: string };
+type Row = { id: string; tenant: string; alt?: string };
+
+type Where = { id: { equals: string } };
 
 function fakePayload(initial: Row[] = []) {
   const rows = new Map<string, Row>(
     initial.map((row) => [row.id.toLowerCase(), { ...row }]),
   );
 
-  const idOf = (where: unknown) =>
-    String(
-      (where as { id?: { equals?: unknown } } | undefined)?.id?.equals ?? "",
-    ).toLowerCase();
-
   const payload = {
-    find: vi.fn(async ({ where }: { where: unknown }) => {
-      const row = rows.get(idOf(where));
+    find: vi.fn(async ({ where }: { where: Where }) => {
+      const row = rows.get(where.id.equals.toLowerCase());
 
       return { docs: row ? [{ ...row }] : [] };
     }),

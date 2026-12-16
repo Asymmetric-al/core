@@ -2,7 +2,7 @@
 
 import "./ui-sdk-strict";
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { cleanup, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -26,9 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   setPlatform("other");
@@ -344,7 +342,12 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       false,
     );
     // A modal that has not received focus yet still owns the keyboard.
-    (document.activeElement as HTMLElement | null)?.blur();
+    const active = document.activeElement;
+
+    if (active instanceof HTMLElement || active instanceof SVGElement) {
+      active.blur();
+    }
+
     press(null, { key: "b", ctrlKey: true });
     expect(onRun).not.toHaveBeenCalled();
 

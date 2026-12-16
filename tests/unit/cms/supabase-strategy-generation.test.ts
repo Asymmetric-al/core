@@ -12,9 +12,9 @@ type Strategy = {
   authenticate: (args: {
     headers: Headers;
     payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
+    req?: ReturnType<typeof req>;
     isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
+  }) => ReturnType<ReturnType<typeof createStrategy>["authenticate"]>;
 };
 
 const SECRET = "unit-test-strategy-generation-secret";
@@ -37,15 +37,13 @@ const ROW = {
 function createSupabaseAuthStrategy(
   dependencies: Record<string, unknown>,
 ): Strategy {
-  const strategy = createStrategy(
-    dependencies as Parameters<typeof createStrategy>[0],
-  );
+  const strategy = createStrategy(dependencies);
 
   return {
     authenticate: (args) =>
       strategy.authenticate(
         args as Parameters<typeof strategy.authenticate>[0],
-      ) as Promise<{ user: Record<string, unknown> | null }>,
+      ),
   };
 }
 
@@ -86,7 +84,7 @@ function fakes(signedIn = true) {
 }
 
 function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+  return { method, context: {} };
 }
 
 let cookie: string;
@@ -103,13 +101,11 @@ async function headersWith(extra: Record<string, string>) {
 const DOCUMENT = { "x-asym-tenant": TA, "x-asym-assignment": ROW.id };
 
 function expectRefused(
-  outcome: { user: unknown },
   request: ReturnType<typeof req>,
   payload: ReturnType<typeof fakes>["payload"],
   refusal: string,
   label: string,
 ) {
-  expect(outcome.user, label).toBeNull();
   expect(readWebStudioRefusal(request), label).toBe(refusal);
   expect(payload.find, label).not.toHaveBeenCalled();
   expect(payload.create, label).not.toHaveBeenCalled();
@@ -153,13 +149,9 @@ describe("on: every REST call carries the name's generation byte for byte", () =
             req: request,
           });
 
-          expectRefused(
-            outcome,
-            request,
-            payload,
-            "scope_mismatch",
-            `${method} ${JSON.stringify(document)}`,
-          );
+          const label = `${method} ${JSON.stringify(document)}`;
+          expect(outcome.user, label).toBeNull();
+          expectRefused(request, payload, "scope_mismatch", label);
         }
       }
     },
@@ -180,7 +172,8 @@ describe("on: every REST call carries the name's generation byte for byte", () =
       req: request,
     });
 
-    expectRefused(outcome, request, payload, "scope_mismatch", "navigation");
+    expect(outcome.user, "navigation").toBeNull();
+    expectRefused(request, payload, "scope_mismatch", "navigation");
   });
 
   it("refuses a GraphQL call with 6 too", async () => {
@@ -194,7 +187,8 @@ describe("on: every REST call carries the name's generation byte for byte", () =
       isGraphQL: true,
     });
 
-    expectRefused(outcome, request, payload, "scope_mismatch", "graphql");
+    expect(outcome.user, "graphql").toBeNull();
+    expectRefused(request, payload, "scope_mismatch", "graphql");
   });
 
   it("serves a read and a write with 7 and the cookie's tenant and row (guard)", async () => {
@@ -248,7 +242,8 @@ describe("on: every REST call carries the name's generation byte for byte", () =
         req: request,
       });
 
-      expectRefused(outcome, request, payload, "no_selection", "trusted");
+      expect(outcome.user, "trusted").toBeNull();
+      expectRefused(request, payload, "no_selection", "trusted");
     },
   );
 });
@@ -298,7 +293,8 @@ describe("on: the E2E bypass compares the generation alike", () => {
         req: request,
       });
 
-      expectRefused(outcome, request, payload, "scope_mismatch", "bypass");
+      expect(outcome.user, "bypass").toBeNull();
+      expectRefused(request, payload, "scope_mismatch", "bypass");
     }
   });
 
@@ -316,7 +312,8 @@ describe("on: the E2E bypass compares the generation alike", () => {
       req: request,
     });
 
-    expectRefused(outcome, request, payload, "no_selection", "bypass trusted");
+    expect(outcome.user, "bypass trusted").toBeNull();
+    expectRefused(request, payload, "no_selection", "bypass trusted");
   });
 
   it("serves 7 with the cookie's tenant and row (guard)", async () => {

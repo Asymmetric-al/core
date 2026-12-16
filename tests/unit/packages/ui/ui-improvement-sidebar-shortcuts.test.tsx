@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   cleanup,
   fireEvent,
@@ -122,16 +122,13 @@ describe("sidebar shortcut ownership", () => {
       setPlatform(platform);
       renderSidebar();
       const other = modifier === "ctrlKey" ? "metaKey" : "ctrlKey";
-      fireEvent(
-        document.body,
-        shortcut({ ctrlKey: false, [other]: true } as KeyboardEventInit),
-      );
+      fireEvent(document.body, shortcut({ ctrlKey: false, [other]: true }));
       expect(sidebarState()).toBe("open");
 
       const event = shortcut({
         ctrlKey: false,
         [modifier]: true,
-      } as KeyboardEventInit);
+      });
 
       fireEvent(document.body, event);
       expect(sidebarState()).toBe("closed");

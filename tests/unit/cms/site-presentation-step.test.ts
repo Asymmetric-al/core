@@ -34,9 +34,10 @@ function store(
       });
     }
 
-    table.set(data.id, { id: data.id, tenant: data.tenant });
+    const row = { id: data.id, tenant: data.tenant };
+    table.set(data.id, row);
 
-    return { ...table.get(data.id)! };
+    return { ...row };
   });
 
   const payload = {
@@ -109,9 +110,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     expect(create).not.toHaveBeenCalled();
     expect(table.size).toBe(0);
 
-    if (siteId === "not-a-uuid") {
-      expect(readSite).not.toHaveBeenCalled();
-    }
+    expect(readSite).toHaveBeenCalledTimes(siteId === "not-a-uuid" ? 0 : 1);
   });
 
   it("refuses a Site of another organization than the one it acts for, and takes the acting tenant as a UUID", async () => {

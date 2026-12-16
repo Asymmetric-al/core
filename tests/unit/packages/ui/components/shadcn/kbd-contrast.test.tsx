@@ -25,23 +25,6 @@ const css = readFileSync(
   "utf-8",
 );
 
-function themeTokens(theme: Theme) {
-  const start = css.indexOf(`\n${theme} {`);
-  const block = css.slice(start, css.indexOf("}", start));
-  const tokens = new Map<string, Rgb>();
-
-  for (const match of block.matchAll(
-    /--([\w-]+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,
-  )) {
-    tokens.set(
-      match[1]!,
-      oklchToSrgb(Number(match[2]), Number(match[3]), Number(match[4])),
-    );
-  }
-
-  return tokens;
-}
-
 function oklchToSrgb(l: number, c: number, h: number): Rgb {
   const a = c * Math.cos((h * Math.PI) / 180);
   const b = c * Math.sin((h * Math.PI) / 180);
@@ -63,6 +46,24 @@ function oklchToSrgb(l: number, c: number, h: number): Rgb {
   }
 
   return [encode(linear[0]), encode(linear[1]), encode(linear[2])];
+}
+
+function themeTokens(theme: Theme) {
+  const start = css.indexOf(`\n${theme} {`);
+  const block = css.slice(start, css.indexOf("}", start));
+  const tokens = new Map<string, Rgb>();
+
+  for (const match of block.matchAll(
+    /--([\w-]+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,
+  )) {
+    assert.isDefined(match[1]);
+    tokens.set(
+      match[1],
+      oklchToSrgb(Number(match[2]), Number(match[3]), Number(match[4])),
+    );
+  }
+
+  return tokens;
 }
 
 function over(fg: Rgb, alpha: number, bg: Rgb): Rgb {
@@ -115,9 +116,15 @@ function utility(
         cls.slice(variant.length),
       );
 
-      if (match && tokens.has(match[1]!)) {
+      if (!match || match[1] === undefined) {
+        continue;
+      }
+
+      const rgb = tokens.get(match[1]);
+
+      if (rgb) {
         return {
-          rgb: tokens.get(match[1]!)!,
+          rgb,
           alpha: match[2] ? Number(match[2]) / 100 : 1,
         };
       }

@@ -21,7 +21,7 @@ import type {
   SupportNotificationPreferences,
   SupportSignature,
   SupportSlaPolicy,
-} from "@asym/database/collections/support-hub";
+} from "../../../../apps/admin/features/support-hub/types";
 import type * as SearchableModule from "@asym/ui/components/shadcn/searchable-select";
 import type { ComponentProps } from "react";
 
@@ -222,7 +222,10 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.assign(Element.prototype, { scrollIntoView: () => {} });
+  }
 });
 
 afterEach(() => {

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { Pages } from "../../../apps/admin/src/cms/collections/pages";
 import {
@@ -17,12 +18,19 @@ const ASSIGNMENT = "00000000-0000-4000-8000-000000000201";
 const PAGE = "5c4b3a29-1807-4f6e-9d5c-4b3a29180716";
 const VERSION = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
 
-type Lock = { user: { value: unknown }; updatedAt: string };
+type Lock =
+  | { user: { value: string | { id: string } }; updatedAt: string }
+  | { user: string; updatedAt: boolean }
+  | { unexpected: boolean };
 
 function makeReq({
-  locks = [] as Lock[],
-  lockDocuments = undefined as unknown,
+  locks = [],
+  lockDocuments,
   versionMissing = false,
+}: {
+  locks?: Lock[];
+  lockDocuments?: { duration: number };
+  versionMissing?: boolean;
 } = {}) {
   const find = vi.fn(async () => ({ docs: locks }));
 
@@ -165,9 +173,9 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   };
 
   function runWriteMode(
-    req: Record<string, unknown>,
+    req: { user: typeof actorUser; context: object },
     operation: string,
-    args: Record<string, unknown>,
+    args: { id: string; draft: boolean; unpublishAllLocales?: boolean },
   ) {
     return recordPageWriteMode({
       args,
@@ -179,24 +187,30 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   }
 
   function runBeforeValidate(
-    req: Record<string, unknown>,
+    req: { user: typeof actorUser; context: object },
     operation: "create" | "update",
-    data: Record<string, unknown>,
+    data: { _status: unknown; title?: string },
   ) {
-    return coerceRestoreAsDraft({
+    const result: unknown = coerceRestoreAsDraft({
       collection: { slug: "pages" },
       context: req.context,
       data,
       operation,
       originalDoc: undefined,
       req,
-    } as never) as Record<string, unknown>;
+    } as never);
+
+    assert(isObjectValue(result));
+    assert("_status" in result);
+    assert.isString(result._status);
+
+    return result;
   }
 
   function ruleCheck(
-    req: Record<string, unknown>,
+    req: { user: typeof actorUser; context: object },
     operation: "create" | "update",
-    data: Record<string, unknown>,
+    data: { _status: unknown; title?: string },
   ) {
     const args = {
       req,
@@ -208,15 +222,18 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
       asActor: true,
     } as never;
 
-    return [
-      ...(refusePublishedStatus(args) as { path: string }[]),
-      ...(refuseLiveWrite(args) as { path: string }[]),
-    ];
+    const status = refusePublishedStatus(args);
+    const live = refuseLiveWrite(args);
+
+    assert(Array.isArray(status));
+    assert(Array.isArray(live));
+
+    return [...status, ...live];
   }
 
-  it("coerces _status to draft on restoreVersion with draft: true and passes publish/live rules", () => {
+  it("coerces _status to draft on restoreVersion with draft: true and passes publish/live rules", async () => {
     const req = { user: actorUser, context: {} };
-    runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
+    await runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
 
     const coerced = runBeforeValidate(req, "update", {
       _status: "published",
@@ -227,23 +244,23 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     expect(ruleCheck(req, "update", coerced)).toEqual([]);
   });
 
-  it("refuses restoreVersion with draft: false or unpublishAllLocales: true", () => {
+  it("refuses restoreVersion with draft: false or unpublishAllLocales: true", async () => {
     for (const args of [
       { id: VERSION, draft: false },
       { id: VERSION, draft: true, unpublishAllLocales: true },
     ]) {
       const req = { user: actorUser, context: {} };
-      runWriteMode(req, "restoreVersion", args);
+      await runWriteMode(req, "restoreVersion", args);
       const result = runBeforeValidate(req, "update", { _status: "published" });
       expect(result._status).toBe("published");
       expect(ruleCheck(req, "update", result).length).toBeGreaterThan(0);
     }
   });
 
-  it("still refuses actor create or update with _status: published, and clears restore mode on later update", () => {
+  it("still refuses actor create or update with _status: published, and clears restore mode on later update", async () => {
     const req = { user: actorUser, context: {} };
-    runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
-    runWriteMode(req, "update", { id: PAGE, draft: true });
+    await runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
+    await runWriteMode(req, "update", { id: PAGE, draft: true });
     const updated = runBeforeValidate(req, "update", { _status: "published" });
     expect(updated._status).toBe("published");
     expect(ruleCheck(req, "update", updated)).toEqual([
@@ -262,9 +279,9 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     ]);
   });
 
-  it("keeps draft write and restore-as-draft flags when Payload shallow-copies req.context on a nested find", () => {
+  it("keeps draft write and restore-as-draft flags when Payload shallow-copies req.context on a nested find", async () => {
     const draftReq = { user: actorUser, context: {} };
-    runWriteMode(draftReq, "update", { id: PAGE, draft: true });
+    await runWriteMode(draftReq, "update", { id: PAGE, draft: true });
     draftReq.context = {
       ...draftReq.context,
       _submittedAuthorshipFields: true,
@@ -273,7 +290,10 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     expect(ruleCheck(draftReq, "update", { _status: "draft" })).toEqual([]);
 
     const restoreReq = { user: actorUser, context: {} };
-    runWriteMode(restoreReq, "restoreVersion", { id: VERSION, draft: true });
+    await runWriteMode(restoreReq, "restoreVersion", {
+      id: VERSION,
+      draft: true,
+    });
     restoreReq.context = {
       ...restoreReq.context,
       _submittedAuthorshipFields: true,
@@ -306,6 +326,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
   async function validateSlug(slug: string) {
     const beforeChange = Pages.hooks?.beforeChange?.[0];
     expect(beforeChange).toBeTypeOf("function");
+    assert.isDefined(beforeChange);
 
     const req = {
       user: actorUser,
@@ -326,7 +347,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
       _status: "draft",
     };
 
-    return beforeChange!({
+    const result: unknown = await beforeChange({
       collection: Pages,
       context: req.context,
       data,
@@ -334,6 +355,8 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
       originalDoc: undefined,
       req,
     } as never);
+
+    return result;
   }
 
   it("accepts bare 'home'", async () => {

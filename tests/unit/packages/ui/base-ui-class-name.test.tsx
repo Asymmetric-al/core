@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../../../packages/ui/components/shadcn/collapsible";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 import { mergeBaseUIClassName } from "../../../../packages/ui/lib/base-ui";
 
 afterEach(cleanup);
@@ -30,7 +31,7 @@ describe("Base UI className merging", () => {
     expect(callback).not.toHaveBeenCalled();
     expect(className).toBeTypeOf("function");
 
-    if (typeof className !== "function") {
+    if (!isCallable(className)) {
       throw new Error("State callback was lost");
     }
 

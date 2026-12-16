@@ -238,7 +238,7 @@ function Grid({
 beforeAll(() => {
   // jsdom has neither; the panel reads the md breakpoint and the ReUI scroll
   // area observes its viewport size.
-  window.matchMedia ??= ((query: string) => ({
+  const matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -247,12 +247,14 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  });
+
+  window.matchMedia ??= matchMedia;
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
 });
 
 afterEach(() => {

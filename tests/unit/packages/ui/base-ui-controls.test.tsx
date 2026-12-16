@@ -39,6 +39,42 @@ import type {
 
 afterEach(cleanup);
 
+type PlanRow = { plan: string | null };
+
+const planColumns: ColumnDef<PlanRow>[] = [
+  { accessorKey: "plan", meta: { label: "Plan" } },
+];
+
+const planData: PlanRow[] = [{ plan: "p" }];
+
+function SelectCellFixture({
+  onValueChange,
+}: {
+  onValueChange: (value: string | null) => void;
+}) {
+  const table = useTable({
+    features: dataTableFeatures,
+    data: planData,
+    columns: planColumns,
+  });
+
+  const row = table.getRowModel().rows[0];
+  assert.isDefined(row);
+  const cell = row.getAllCells()[0] as Cell<PlanRow, string | null>;
+
+  return (
+    <SelectCell
+      value="p"
+      row={row}
+      cell={cell}
+      isEditing
+      clearable
+      options={[{ value: "p", label: "Premium" }]}
+      onValueChange={onValueChange}
+    />
+  );
+}
+
 describe("shared Base UI controls", () => {
   it("preserves state classes, render refs and button handlers", () => {
     const ref = createRef<HTMLButtonElement>();
@@ -270,42 +306,6 @@ describe("shared Base UI controls", () => {
   });
 });
 
-type PlanRow = { plan: string | null };
-
-const planColumns: ColumnDef<PlanRow>[] = [
-  { accessorKey: "plan", meta: { label: "Plan" } },
-];
-
-const planData: PlanRow[] = [{ plan: "p" }];
-
-function SelectCellFixture({
-  onValueChange,
-}: {
-  onValueChange: (value: string | null) => void;
-}) {
-  const table = useTable({
-    features: dataTableFeatures,
-    data: planData,
-    columns: planColumns,
-  });
-
-  const row = table.getRowModel().rows[0];
-  assert.isDefined(row);
-  const cell = row.getAllCells()[0] as Cell<PlanRow, string | null>;
-
-  return (
-    <SelectCell
-      value="p"
-      row={row}
-      cell={cell}
-      isEditing
-      clearable
-      options={[{ value: "p", label: "Premium" }]}
-      onValueChange={onValueChange}
-    />
-  );
-}
-
 function Fields() {
   const form = useAsymForm({
     defaultValues: {
@@ -354,7 +354,7 @@ function Fields() {
 
 function NumberForm({ allowEmpty = false }: { allowEmpty?: boolean }) {
   const form = useAsymForm({
-    defaultValues: { amount: 5 as number | undefined },
+    defaultValues: { amount: 5 },
   });
 
   return (
@@ -450,7 +450,10 @@ describe("TanStack Base UI field integration", () => {
       title
         .getAttribute("aria-describedby")
         ?.split(" ")
-        .map((id) => document.getElementById(id)?.textContent)
+        .map(
+          (id) =>
+            document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent,
+        )
         .join(" "),
     ).toContain("Shown publicly");
     fireEvent.blur(title);
@@ -460,9 +463,9 @@ describe("TanStack Base UI field integration", () => {
     const errorId = title.getAttribute("aria-errormessage");
     expect(errorId).toBeTruthy();
     assert.isNotNull(errorId);
-    expect(document.getElementById(errorId)?.textContent).toBe(
-      "Title is required",
-    );
+    expect(
+      document.querySelector(`[id="${CSS.escape(errorId)}"]`)?.textContent,
+    ).toBe("Title is required");
     expect(title.getAttribute("aria-describedby")?.split(" ")).toContain(
       errorId,
     );

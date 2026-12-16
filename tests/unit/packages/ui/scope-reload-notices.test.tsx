@@ -14,7 +14,10 @@ const reloadDocument = vi.hoisted(() => vi.fn());
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/database/document-reload")
+      >();
 
     return {
       ...actual,

@@ -8,7 +8,10 @@ import { expect, test } from "vitest";
 // must therefore switch off while the (focusable) viewport has keyboard focus.
 test("keeps the ScrollArea viewport focus ring visible under the edge fade", () => {
   const css = readFileSync(
-    path.resolve(__dirname, "../../../../packages/ui/styles/globals.css"),
+    path.resolve(
+      import.meta.dirname,
+      "../../../../packages/ui/styles/globals.css",
+    ),
     "utf-8",
   );
 

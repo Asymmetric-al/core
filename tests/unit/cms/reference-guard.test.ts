@@ -7,7 +7,13 @@ type Collected = {
 
 type Collect = (
   fields: unknown[],
-  document: Record<string, unknown>,
+  document: {
+    site?: unknown;
+    createdBy?: unknown;
+    layout?: unknown;
+    content?: unknown;
+    pasted?: unknown;
+  },
   blocks?: unknown[],
 ) => Collected;
 
@@ -306,14 +312,19 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
   const tenant = "00000000-0000-4000-8000-0000000000a1";
 
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
-    const calls: Record<string, unknown>[] = [];
+    type ActorRead = {
+      overrideAccess: boolean;
+      user: { id: string; collection: string };
+    };
+
+    const calls: ActorRead[] = [];
     const user = { id: "u", collection: "principal-links" };
 
     const req = {
       user,
       context: {},
       payload: {
-        find: async (args: Record<string, unknown>) => {
+        find: async (args: ActorRead) => {
           calls.push(args);
 
           return { docs: [{ id: MEDIA, tenant }] };
@@ -349,7 +360,9 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
 
     await expect(
       checkReferences(req, references, { tenant, site: null, asActor: false }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      "The reference guard reads as the service only for a request the service port made.",
+    );
     expect(finds).toBe(0);
   });
 });

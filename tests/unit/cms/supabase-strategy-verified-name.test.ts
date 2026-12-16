@@ -17,9 +17,15 @@ type Strategy = {
   authenticate: (args: {
     headers: Headers;
     payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
+    req?: ReturnType<typeof req>;
     isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
+  }) => Promise<{
+    user: {
+      tenantId: string;
+      assignmentId: string;
+      isTenantAdmin: boolean;
+    } | null;
+  }>;
 };
 
 const SECRET = "unit-test-strategy-name-secret";
@@ -44,14 +50,23 @@ function row(tenant: string, role: "staff" | "missionary" = "staff") {
   };
 }
 
-let createSupabaseAuthStrategy: (deps?: Record<string, unknown>) => Strategy;
-let readWebStudioRefusal: (req: unknown) => string | null;
+let createSupabaseAuthStrategy: (deps: {
+  createSupabaseClient: () => {
+    auth: {
+      getUser: () => Promise<{
+        data: { user: { id: string; email: string } | null };
+      }>;
+    };
+  };
+}) => Strategy;
+
+let readWebStudioRefusal: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").readWebStudioRefusal;
 
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
     (await import("../../../apps/admin/src/cms/auth/supabase-strategy")) as never);
   ({ readWebStudioRefusal } =
-    (await import("../../../apps/admin/src/cms/auth/web-studio-refusal")) as never);
+    await import("../../../apps/admin/src/cms/auth/web-studio-refusal"));
 });
 
 function fakes(rows: ReturnType<typeof row>[], signedIn = true) {
@@ -95,7 +110,7 @@ async function studioCookie(tenantId: string, assignmentId: string) {
 }
 
 function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+  return { method, context: {} };
 }
 
 const P_DEV_A = row(TA);
@@ -114,6 +129,27 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+async function bypassCookie() {
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("E2E_AUTH_SECRET", "cms-strategy-name-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+
+  const memberships = [P_DEV_A, P_DEV_B].map((assignment) => ({
+    id: assignment.id,
+    tenantId: assignment.tenant_id,
+    role: "staff" as const,
+    staffRole: "development" as const,
+    isTenantAdmin: false,
+  }));
+
+  return `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
+    userId: USER,
+    role: "staff",
+    tenantId: TA,
+    memberships,
+  })}`;
+}
 
 describe("on: Payload's strategy reads the name from its own headers", () => {
   it("refuses a REST read and a write with a cookie for B on name A (no_selection)", async () => {
@@ -243,27 +279,6 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
     },
   );
 });
-
-async function bypassCookie() {
-  vi.stubEnv("E2E_AUTH_BYPASS", "true");
-  vi.stubEnv("E2E_AUTH_SECRET", "cms-strategy-name-secret");
-  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
-
-  const memberships = [P_DEV_A, P_DEV_B].map((assignment) => ({
-    id: assignment.id,
-    tenantId: assignment.tenant_id,
-    role: "staff" as const,
-    staffRole: "development" as const,
-    isTenantAdmin: false,
-  }));
-
-  return `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: TA,
-    memberships,
-  })}`;
-}
 
 describe.each([
   ["unset", undefined],

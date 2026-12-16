@@ -82,9 +82,9 @@ describe("floating selection action reachability", () => {
 
       render(<SelectionHarness actions={actions} />);
 
-      if (width < 768) {
-        expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-      }
+      expect(screen.queryAllByRole("button", { name: "Archive" })).toHaveLength(
+        width < 768 ? 0 : 1,
+      );
 
       fireEvent.click(screen.getByRole("button", { name: "Open actions" }));
       await screen.findByRole("menu");

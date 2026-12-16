@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { EmailStudioMergeTagMenu } from "../../../../../packages/ui/components/studio/EmailStudioMergeTagMenu";
 
@@ -106,9 +106,11 @@ describe("EmailStudioMergeTagMenu", () => {
     });
     fireEvent.click(trigger);
 
-    const reopened = (await screen.findByRole("searchbox", {
+    const reopened = await screen.findByRole("searchbox", {
       name: "Search merge tags",
-    })) as HTMLInputElement;
+    });
+
+    assert.instanceOf(reopened, HTMLInputElement);
 
     expect(reopened.value).toBe("");
     expect(screen.getAllByRole("menuitem").length).toBeGreaterThan(1);
@@ -123,7 +125,9 @@ describe("EmailStudioMergeTagMenu", () => {
 
     const trigger = screen.getByRole("button", {
       name: "Merge tag",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(trigger, HTMLButtonElement);
 
     expect(trigger.disabled).toBe(true);
     fireEvent.click(trigger);

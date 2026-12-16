@@ -33,7 +33,7 @@ const route = "(public)/(solid)/[[...cmsSlug]]";
 
 function firstSegments(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory() || /^[_\[]/.test(entry.name)) {
+    if (!entry.isDirectory() || /^[_[]/.test(entry.name)) {
       return [];
     }
 

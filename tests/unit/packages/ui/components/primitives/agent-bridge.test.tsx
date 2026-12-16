@@ -12,7 +12,7 @@ import {
   within,
 } from "@testing-library/react";
 import { act, StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AgentBridge,
@@ -39,13 +39,14 @@ vi.mock(
   async (importOriginal) => {
     sdk.loads += 1;
 
-    const actual = await importOriginal<{
-      createAgent: (...args: unknown[]) => unknown;
-    }>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js")
+      >();
 
     return {
       ...actual,
-      createAgent: (...args: unknown[]) => {
+      createAgent: (...args: Parameters<typeof actual.createAgent>) => {
         sdk.bridges += 1;
 
         return actual.createAgent(...args);
@@ -54,13 +55,15 @@ vi.mock(
   },
 );
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 type Step = { ref: string; action: string; args?: unknown[] };
 
 type Tool = { name: string; execute: (input: unknown) => Promise<unknown> };
+
+const componentRef: unknown = expect.stringMatching(/^c\d+$/);
+const abortSignal: unknown = expect.any(AbortSignal);
+const count: unknown = expect.any(Number);
 
 const RATE: AgentPermission[] = [
   { component: "rating", actions: ["setValue"] },
@@ -70,7 +73,7 @@ const TOOL_NAMES = ["act", "query", "snapshot"];
 
 afterEach(() => {
   cleanup();
-  delete (document as { modelContext?: unknown }).modelContext;
+  Reflect.deleteProperty(document, "modelContext");
 });
 
 const settle = () =>
@@ -122,7 +125,9 @@ function mockWebMcp() {
   const call = async (name: string, input: unknown) => {
     let result: unknown;
     await act(async () => {
-      result = await tools.get(name)!.execute(input);
+      const tool = tools.get(name);
+      assert.isDefined(tool);
+      result = await tool.execute(input);
     });
 
     return result;
@@ -239,7 +244,7 @@ describe("AgentBridge reads the page", () => {
 
     expect(labelled(bridge, "Visit quality")).toEqual([
       {
-        ref: expect.stringMatching(/^c\d+$/),
+        ref: componentRef,
         component: "rating",
         label: "Visit quality",
         value: "3",
@@ -327,7 +332,7 @@ describe("AgentBridge reads the page", () => {
     expect(snapshot.at(-1)).toEqual({
       ref: "more",
       component: "more",
-      more: expect.any(Number),
+      more: count,
       use: "query",
       actions: [],
     });
@@ -365,7 +370,7 @@ describe("AgentBridge reads the page", () => {
 
     // UI SDK 0.1.0-beta.17 keeps the control's last state, with no actions.
     const remembered = {
-      ref: expect.stringMatching(/^c\d+$/),
+      ref: componentRef,
       component: "rating",
       label: "Departing mark",
       value: "3",
@@ -464,14 +469,12 @@ describe("AgentBridge acts under Core's allowlist", () => {
 
     const bridge = await getAgentBridge();
 
+    const stepWithValue = { ref: "Bounded mark", action: "setValue", value: 4 };
+
     const malformed = await bridge.act({
       steps: [
         { ref: "Bounded mark", action: "setValue", args: [5] },
-        {
-          ref: "Bounded mark",
-          action: "setValue",
-          value: 4,
-        } as unknown as { ref: string; action: string; args?: unknown[] },
+        stepWithValue,
       ],
     });
 
@@ -600,14 +603,14 @@ describe("AgentBridge asks a person about data-agent-confirm steps", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(confirm).toHaveBeenLastCalledWith("Publishes the review to donors", {
       request: {
-        ref: expect.stringMatching(/^c\d+$/),
+        ref: componentRef,
         component: "rating",
         label: "Published review",
         action: "setValue",
         args: [5],
         confirm: "Publishes the review to donors",
       },
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
   });
 
@@ -629,11 +632,11 @@ describe("AgentBridge asks a person about data-agent-confirm steps", () => {
 });
 
 describe("AgentBridge and the sortable list", () => {
-  const FRUIT: Record<string, string> = {
-    apple: "Apple",
-    pear: "Pear",
-    plum: "Plum",
-  };
+  const FRUIT = new Map([
+    ["apple", "Apple"],
+    ["pear", "Pear"],
+    ["plum", "Plum"],
+  ]);
 
   const rows = () =>
     screen
@@ -654,9 +657,9 @@ describe("AgentBridge and the sortable list", () => {
         >
           {({ order }) =>
             order.map((key) => (
-              <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                <span>{FRUIT[key]}</span>
+              <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(key)}`} />
+                <span>{FRUIT.get(key)}</span>
               </SortableListItem>
             ))
           }
@@ -707,9 +710,9 @@ describe("AgentBridge and the sortable list", () => {
         >
           {({ order }) =>
             order.map((key) => (
-              <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                <span>{FRUIT[key]}</span>
+              <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(key)}`} />
+                <span>{FRUIT.get(key)}</span>
               </SortableListItem>
             ))
           }
@@ -751,9 +754,11 @@ describe("AgentBridge and the sortable list", () => {
           >
             {({ order }) =>
               order.map((key) => (
-                <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                  <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                  <span>{FRUIT[key]}</span>
+                <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                  <SortableListHandle
+                    aria-label={`Reorder ${FRUIT.get(key)}`}
+                  />
+                  <span>{FRUIT.get(key)}</span>
                 </SortableListItem>
               ))
             }
@@ -772,21 +777,21 @@ describe("AgentBridge and the sortable list", () => {
       "Changes the order donors see",
       {
         request: {
-          ref: expect.stringMatching(/^c\d+$/),
+          ref: componentRef,
           component: "sortable-list",
           label: "Donor steps",
           action: "move",
           args: ["pear", 2],
           confirm: "Changes the order donors see",
         },
-        signal: expect.any(AbortSignal),
+        signal: abortSignal,
       },
     );
   });
 
   // Mission Control's macro editor: each row shows its type and value as
   // separate text, so two rows can read the same and their text runs together.
-  const ACTIONS: Record<string, { type: string; value: string }> = {
+  const ACTIONS = {
     first: { type: "Add label", value: "Urgent" },
     second: { type: "Add label", value: "Billing" },
     third: { type: "Snooze", value: "" },
@@ -795,12 +800,19 @@ describe("AgentBridge and the sortable list", () => {
 
   const KEYS = Object.keys(ACTIONS);
 
+  function actionFor(key: string) {
+    const entry = Object.entries(ACTIONS).find(([name]) => key === name);
+    assert.isDefined(entry);
+
+    return entry[1];
+  }
+
   const actionLabel = (key: string) =>
-    `Action ${KEYS.indexOf(key) + 1}: ${ACTIONS[key].type} ${ACTIONS[key].value}`.trim();
+    `Action ${KEYS.indexOf(key) + 1}: ${actionFor(key).type} ${actionFor(key).value}`.trim();
 
   function MacroRows({
     onValueChange,
-    labelled = true,
+    labelled: hasLabels = true,
   }: {
     onValueChange?: (value: string[], details: { source: string }) => void;
     labelled?: boolean;
@@ -820,13 +832,13 @@ describe("AgentBridge and the sortable list", () => {
               <SortableListItem
                 key={key}
                 value={key}
-                label={labelled ? actionLabel(key) : undefined}
+                label={hasLabels ? actionLabel(key) : undefined}
               >
                 <SortableListHandle
                   aria-label={`Reorder ${actionLabel(key)}`}
                 />
-                <span>{ACTIONS[key].type}</span>
-                <span>{ACTIONS[key].value}</span>
+                <span>{actionFor(key).type}</span>
+                <span>{actionFor(key).value}</span>
               </SortableListItem>
             ))
           }
@@ -853,16 +865,17 @@ describe("AgentBridge and the sortable list", () => {
     const bridge = await getAgentBridge();
     const labels = KEYS.map((key) => ({ value: key, label: actionLabel(key) }));
 
+    const secondItem = screen.getAllByRole("listitem")[1];
+    assert.isDefined(secondItem);
+
     // People still see each row's own text; only agents read the labels.
     expect(
       Array.from(
-        screen.getAllByRole("listitem")[1].querySelectorAll(":scope > span"),
+        secondItem.querySelectorAll(":scope > span"),
         (text) => text.textContent,
       ),
     ).toEqual(["Add label", "Billing"]);
-    expect(screen.getAllByRole("listitem")[1].getAttribute("aria-label")).toBe(
-      null,
-    );
+    expect(secondItem.getAttribute("aria-label")).toBeNull();
     await expect(macroItems()).resolves.toEqual(labels);
 
     let byText: unknown;
@@ -880,7 +893,8 @@ describe("AgentBridge and the sortable list", () => {
     expect(byList).toMatchObject([{ label: "Macro actions", items: labels }]);
 
     // A name read from the snapshot is one `move` takes.
-    const [, billing] = (await macroItems())!;
+    const billing = (await macroItems())?.[1];
+    assert.isDefined(billing);
 
     const result = await run([
       { ref: "Macro actions", action: "move", args: [billing.label, 0] },

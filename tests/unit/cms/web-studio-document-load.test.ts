@@ -34,19 +34,19 @@ beforeAll(() => {
       added.push({
         listener,
         capture:
-          typeof options === "object" ? Boolean(options.capture) : !!options,
+          options === true || (options !== false && Boolean(options?.capture)),
       });
     }
 
-    return originalAdd(type, listener, options);
+    originalAdd(type, listener, options);
   }) as typeof window.addEventListener;
 });
+
+afterEach(cleanup);
 
 afterAll(() => {
   window.addEventListener = originalAdd;
 });
-
-afterEach(cleanup);
 
 function unload(): Event {
   const event = new Event("beforeunload", { cancelable: true });

@@ -30,7 +30,9 @@ test("retains focus and changing names while an auth action is loading, without 
   const id = button.getAttribute("aria-labelledby");
   expect(id).not.toBeNull();
   assert.isNotNull(id);
-  expect(document.getElementById(id)?.textContent).toBe("Signing in");
+  expect(document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent).toBe(
+    "Signing in",
+  );
   fireEvent.click(button);
   expect(click).toHaveBeenCalledOnce();
 });

@@ -126,6 +126,23 @@ beforeEach(() => {
   infrastructure = installDomInfrastructure();
 });
 
+function expectReleasedInfrastructure() {
+  const audit = infrastructure.audit();
+  expect(audit.resizeTargets).toBe(0);
+  expect(audit.mutationTargets).toBe(0);
+  expect(audit.pendingFrames).toBe(0);
+  expect(
+    infrastructure.resizeObservers.every(
+      (observer) => observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
+  expect(
+    infrastructure.mutationObservers.every(
+      (observer) => observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
+}
+
 afterEach(async () => {
   try {
     for (const witness of testWitnesses.splice(0)) {
@@ -136,20 +153,7 @@ afterEach(async () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const audit = infrastructure.audit();
-    expect(audit.resizeTargets).toBe(0);
-    expect(audit.mutationTargets).toBe(0);
-    expect(audit.pendingFrames).toBe(0);
-    expect(
-      infrastructure.resizeObservers.every(
-        (observer) => observer.disconnectCount > 0,
-      ),
-    ).toBe(true);
-    expect(
-      infrastructure.mutationObservers.every(
-        (observer) => observer.disconnectCount > 0,
-      ),
-    ).toBe(true);
+    expectReleasedInfrastructure();
   } finally {
     infrastructure.restore();
   }
@@ -162,7 +166,10 @@ function ownerFor(header: HTMLElement) {
 
   expect(owners).toHaveLength(1);
 
-  return owners[0]!;
+  const owner = owners[0];
+  assert.isDefined(owner);
+
+  return owner;
 }
 
 function mutationWitness(container: HTMLElement) {
@@ -194,6 +201,49 @@ function assertEnabled(nodes: ReturnType<typeof readNodes>, height: number) {
   expect(owner.targets.has(nodes.viewport)).toBe(true);
 
   return owner;
+}
+
+function expectTableReplacement(
+  owner: ReturnType<typeof ownerFor>,
+  initial: ReturnType<typeof readNodes>,
+  next: ReturnType<typeof readNodes>,
+) {
+  expect
+    .soft(
+      owner.targets.has(next.table),
+      "The current table must become a resize target.",
+    )
+    .toBe(true);
+  expect
+    .soft(
+      owner.targets.has(initial.table),
+      "A detached table must stop being retained as a resize target.",
+    )
+    .toBe(false);
+}
+
+function expectViewportReplacement(
+  owner: ReturnType<typeof ownerFor>,
+  initial: ReturnType<typeof readNodes>,
+  next: ReturnType<typeof readNodes>,
+) {
+  expect.soft(owner.targets.has(next.tableViewport)).toBe(true);
+  expect.soft(owner.targets.has(initial.tableViewport)).toBe(false);
+  expect.soft(owner.unobserved).toContain(initial.tableViewport);
+}
+
+function expectStrictModeDisconnect(
+  owner: ReturnType<typeof ownerFor>,
+  header: HTMLElement,
+) {
+  expect(
+    infrastructure.resizeObservers.some(
+      (observer) =>
+        observer !== owner &&
+        observer.observed.includes(header) &&
+        observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
 }
 
 async function checkReplacement(
@@ -259,24 +309,11 @@ async function checkReplacement(
     .toBe(false);
 
   if (next.table !== initial.table) {
-    expect
-      .soft(
-        owner.targets.has(next.table),
-        "The current table must become a resize target.",
-      )
-      .toBe(true);
-    expect
-      .soft(
-        owner.targets.has(initial.table),
-        "A detached table must stop being retained as a resize target.",
-      )
-      .toBe(false);
+    expectTableReplacement(owner, initial, next);
   }
 
   if (next.tableViewport !== initial.tableViewport) {
-    expect.soft(owner.targets.has(next.tableViewport)).toBe(true);
-    expect.soft(owner.targets.has(initial.tableViewport)).toBe(false);
-    expect.soft(owner.unobserved).toContain(initial.tableViewport);
+    expectViewportReplacement(owner, initial, next);
   }
 
   await act(async () => {
@@ -299,40 +336,49 @@ async function checkReplacement(
     expect(infrastructure.deliverResize(next.header)).toBe(1);
   });
   await infrastructure.settle();
-  assertEnabled(next, 80);
+
+  return { next, owner };
 }
 
 describe("DataGridScrollArea live child rebinding", () => {
   it.each(["both", "vertical"] as const)(
     "keyed table replacement (%s + sticky)",
     async (orientation) => {
-      await checkReplacement(
+      const { next, owner } = await checkReplacement(
         { orientation },
         { orientation, tableKey: "replacement-table", headerHeight: 60 },
       );
+
+      expect(assertEnabled(next, 80)).toBe(owner);
     },
   );
 
   it("keyed header replacement keeps its table and viewport", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { headerKey: "replacement-header", headerHeight: 60 },
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("keyed table viewport replacement releases every detached resize target", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { tableViewportKey: "replacement-table-viewport", headerHeight: 60 },
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("first late-node discovery must not strand a later keyed table", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { tableKey: "replacement-after-late-table", headerHeight: 60 },
       true,
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("table to empty to table rebinds without remounting the scroll area", async () => {
@@ -430,9 +476,11 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
           observer.targets.has(header),
         ),
       ).toBe(false);
+      const parent = root.parentElement;
+      assert.isNotNull(parent);
       expect(
         infrastructure.mutationObservers.some((observer) =>
-          observer.targets.has(root.parentElement!),
+          observer.targets.has(parent),
         ),
       ).toBe(false);
     },
@@ -457,7 +505,8 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       infrastructure.deliverResize(initial.header);
     });
     expect(infrastructure.frames.size).toBe(1);
-    const pendingFrame = [...infrastructure.frames.keys()][0]!;
+    const [pendingFrame] = infrastructure.frames.keys();
+    assert.isDefined(pendingFrame);
     view.rerender(<GridFixture sticky={false} />);
     expect(infrastructure.frames.has(pendingFrame)).toBe(false);
     expect(owner.disconnectCount).toBe(1);
@@ -558,14 +607,7 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       const owner = assertEnabled(nodes, 24);
 
       if (strict) {
-        expect(
-          infrastructure.resizeObservers.some(
-            (observer) =>
-              observer !== owner &&
-              observer.observed.includes(nodes.header) &&
-              observer.disconnectCount > 0,
-          ),
-        ).toBe(true);
+        expectStrictModeDisconnect(owner, nodes.header);
       }
 
       const passiveRegistrations =
@@ -575,8 +617,9 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
           return type === "scroll" &&
             infrastructure.addedListeners.mock.contexts[index] ===
               nodes.viewport &&
-            typeof options === "object" &&
-            options?.passive
+            options !== true &&
+            options !== false &&
+            options?.passive === true
             ? [handler]
             : [];
         });
@@ -591,15 +634,16 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       expect(owner.targets.size).toBe(0);
       expect(infrastructure.frames.size).toBe(0);
 
+      const removedListeners = infrastructure.removedListeners;
+
       for (const handler of passiveRegistrations) {
         expect(
-          infrastructure.removedListeners.mock.calls.some(
+          removedListeners.mock.calls.some(
             ([type, removed, capture], index) =>
               type === "scroll" &&
               removed === handler &&
-              infrastructure.removedListeners.mock.contexts[index] ===
-                nodes.viewport &&
-              !capture,
+              removedListeners.mock.contexts[index] === nodes.viewport &&
+              (capture === undefined || capture === false),
           ),
         ).toBe(true);
       }

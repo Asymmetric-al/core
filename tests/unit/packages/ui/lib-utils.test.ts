@@ -10,13 +10,9 @@ describe("packages/ui cn helper", () => {
       hidden: false,
     };
 
-    expect(
-      cn(
-        "px-2 py-1 text-sm",
-        ["px-4", conditionalClasses],
-        false && "opacity-50",
-      ),
-    ).toBe("py-1 text-sm px-4 text-red-500");
+    expect(cn("px-2 py-1 text-sm", ["px-4", conditionalClasses], false)).toBe(
+      "py-1 text-sm px-4 text-red-500",
+    );
   });
 
   it("exports ClassValue for the shapes accepted by the shared helper", () => {

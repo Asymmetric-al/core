@@ -74,12 +74,8 @@ const PENDING_AUTO_OPTIONS = {
 };
 
 function createPendingWork() {
-  let resolve: () => void = () => {};
+  const { promise, resolve } = Promise.withResolvers<undefined>();
   let ready = false;
-
-  const promise = new Promise<void>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
 
   return {
     read() {
@@ -89,7 +85,7 @@ function createPendingWork() {
     },
     resolve() {
       ready = true;
-      resolve();
+      resolve(undefined);
     },
   };
 }
