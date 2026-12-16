@@ -22,9 +22,13 @@ export type DemoAccountRole =
   | "ticketing"
   | "machinery";
 
-async function installHermeticDonorClientIdentity(page: Page, origin: string) {
-  const userId = "e2e-donor-user";
-  const user = { id: userId, email: "hermetic-donor@example.test" };
+async function installHermeticClientIdentity(
+  page: Page,
+  origin: string,
+  role: "admin" | "donor",
+) {
+  const userId = `e2e-${role}-user`;
+  const user = { id: userId, email: `hermetic-${role}@example.test` };
 
   const profile = {
     id: DEMO_PROFILE_ID,
@@ -91,7 +95,7 @@ export async function installDemoSessionInBrowser(
 
   if (
     res.ok() &&
-    role === "donor" &&
+    (role === "donor" || role === "admin") &&
     process.env.ASYM_E2E_REQUIRE_HERMETIC_SUPABASE === "1" &&
     process.env.E2E_AUTH_BYPASS === "true" &&
     process.env.NEXT_PUBLIC_SUPABASE_URL === "https://example.supabase.co"
@@ -107,7 +111,7 @@ export async function installDemoSessionInBrowser(
       payload.role === role &&
       payload.bypass === true
     ) {
-      await installHermeticDonorClientIdentity(page, appURL.origin);
+      await installHermeticClientIdentity(page, appURL.origin, role);
     }
   }
 

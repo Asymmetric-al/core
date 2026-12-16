@@ -44,11 +44,7 @@ import {
   PartnerCard,
   RosterOpenPartnerContext,
 } from "./donors-page-columns";
-import {
-  scaleIn,
-  smoothTransition,
-  springTransition,
-} from "./donors-page-motion";
+import { scaleIn, springTransition } from "./donors-page-motion";
 import { DonorListSkeleton, ErrorState } from "./donors-page-states";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
@@ -870,15 +866,12 @@ export function DonorsPageRoster() {
   });
 
   return (
-    <motion.div
+    <div
       ref={rosterRef}
-      initial={{ opacity: 0, x: -20 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ ...smoothTransition, delay: 0.2 }}
       // Phones swap list and detail (the detail has a "Back to partner list"
       // control), so the roster steps aside while a partner is open.
       className={cn(
-        "lg:col-span-5 xl:col-span-4",
+        "min-w-0 lg:col-span-5 xl:col-span-4",
         selectedDonor && "max-lg:hidden",
       )}
     >
@@ -959,6 +952,6 @@ export function DonorsPageRoster() {
           buttonRef={loadMoreRef}
         />
       </Card>
-    </motion.div>
+    </div>
   );
 }

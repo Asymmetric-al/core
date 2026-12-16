@@ -33,6 +33,7 @@ import {
   Item,
   ItemActions,
   ItemContent,
+  ItemFooter,
   ItemMedia,
 } from "@asym/ui/components/shadcn/item";
 import {
@@ -459,7 +460,9 @@ function CrmRecordMobileRow({
               className="after:absolute after:inset-0"
               onClick={() => onOpen(record)}
             >
-              <span className="line-clamp-2 text-sm font-medium">{name}</span>
+              <span className="line-clamp-2 text-sm font-medium wrap-anywhere">
+                {name}
+              </span>
             </DataGridRowPrimary>
           </div>
           {/* The table's order: type, owner, then the title on its own
@@ -474,23 +477,23 @@ function CrmRecordMobileRow({
           {date ? (
             <p className="text-xs text-muted-foreground tabular-nums">{date}</p>
           ) : null}
-          <div className="flex min-w-0 items-center justify-between gap-2 pt-1">
-            <CrmStatusBadge status={record.lifecycleStatus} />
-            <span className="flex shrink-0 items-baseline gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                Lifetime giving
-              </span>
-              <span className="text-sm font-medium tabular-nums">
-                {formatCrmMoneyCents(record.lifetimeGiving)}
-              </span>
-            </span>
-          </div>
         </ItemContent>
         <ItemActions>
           <div className="relative">
             <CrmRecordActions record={record} onViewRecord={onOpen} />
           </div>
         </ItemActions>
+        <ItemFooter>
+          <CrmStatusBadge status={record.lifecycleStatus} />
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="text-xs text-muted-foreground">
+              Lifetime giving
+            </span>
+            <span className="text-sm font-medium wrap-anywhere tabular-nums">
+              {formatCrmMoneyCents(record.lifetimeGiving)}
+            </span>
+          </span>
+        </ItemFooter>
       </Item>
     </div>
   );
@@ -614,7 +617,7 @@ export function CrmRecordsGrid({
   const searchBox = (
     <DataGridSearch
       label="Search CRM records"
-      placeholder="Search records…"
+      placeholder={isMobile ? "Search…" : "Search records…"}
       value={search}
       onValueChange={(value) =>
         onFiltersChange((current) => withCrmSearch(current, value))

@@ -161,10 +161,9 @@ function DonorContactChannels({
             key={item.label}
             variants={fadeInUp}
             transition={{ delay: i * 0.05 }}
-            whileHover={{ y: -2 }}
-            className="flex items-center justify-between p-4 bg-muted rounded-2xl border border-border group hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+            className="flex min-w-0 items-center justify-between gap-2 p-4 bg-muted rounded-2xl border border-border"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <div
                 className={cn(
                   "size-10 rounded-xl flex items-center justify-center shrink-0",
@@ -174,7 +173,7 @@ function DonorContactChannels({
                 <item.icon className="size-4" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                     {item.label}
                   </p>
@@ -189,16 +188,13 @@ function DonorContactChannels({
                     </Badge>
                   ) : null}
                 </div>
-                <p className="text-sm font-medium text-foreground truncate">
+                <p className="text-sm font-medium wrap-anywhere text-foreground">
                   {contactValue || "Not provided"}
                 </p>
               </div>
             </div>
             {contactValue ? (
-              <motion.div
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.97 }}
-              >
+              <div className="shrink-0">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -211,7 +207,7 @@ function DonorContactChannels({
                 >
                   <Copy data-icon="inline-start" />
                 </Button>
-              </motion.div>
+              </div>
             ) : null}
           </motion.div>
         );
@@ -219,10 +215,9 @@ function DonorContactChannels({
       {selectedDonor.website ? (
         <motion.div
           variants={fadeInUp}
-          whileHover={{ y: -2 }}
-          className="flex items-center justify-between p-4 bg-muted rounded-2xl border border-border group hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+          className="flex min-w-0 items-center justify-between gap-2 p-4 bg-muted rounded-2xl border border-border"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <Globe className="size-4" />
             </div>
@@ -230,7 +225,7 @@ function DonorContactChannels({
               <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Website
               </p>
-              <p className="text-sm font-medium text-foreground truncate">
+              <p className="text-sm font-medium wrap-anywhere text-foreground">
                 {selectedDonor.website}
               </p>
             </div>
@@ -280,7 +275,7 @@ function DonorMailingAddress({
       className="p-4 bg-muted rounded-2xl border border-border"
     >
       <div className="flex items-start justify-between">
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 items-start gap-3 wrap-anywhere">
           <div className="size-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center shrink-0">
             <Home className="size-4" />
           </div>
@@ -373,7 +368,7 @@ function DonorPersonalDetails({
         </motion.div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 @md/partner:grid-cols-2">
         {selectedDonor.spouse ? (
           <motion.div
             variants={fadeInUp}
@@ -475,7 +470,7 @@ export function DonorsPageDetailContact() {
         selectedDonor={selectedDonor}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid min-w-0 grid-cols-1 gap-6 wrap-anywhere @3xl/partner:grid-cols-2">
         <DonorContactChannels
           selectedDonor={selectedDonor}
           copyToClipboard={copyToClipboard}

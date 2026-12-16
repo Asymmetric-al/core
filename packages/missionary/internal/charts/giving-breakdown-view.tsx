@@ -444,7 +444,7 @@ export default function GivingBreakdownView({
             margin={{
               top: 5,
               right: 5,
-              left: 0,
+              left: 1,
               bottom: 0,
             }}
             barGap={2}
@@ -473,7 +473,7 @@ export default function GivingBreakdownView({
               tickFormatter={(value) =>
                 formatAxisMoney(Number(value), currency)
               }
-              width={48}
+              width="auto"
               tickMargin={4}
               stroke="var(--muted-foreground)"
             />

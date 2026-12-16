@@ -3,6 +3,7 @@ import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
 import type { ConsoleMessage, Page, TestInfo } from "@playwright/test";
 
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import {
   DEMO_TENANT_PREFIX,
   demoTenantPath,
@@ -162,13 +163,13 @@ function watchHydrationErrors(page: Page) {
   page.on("console", (message) => {
     if (
       messageType(message) === "error" &&
-      /hydration|did not match/i.test(message.text())
+      /hydrat|did not match/i.test(message.text())
     ) {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => {
-    if (/hydration|did not match/i.test(error.message)) {
+    if (/hydrat|did not match/i.test(error.message)) {
       errors.push(error.message);
     }
   });
@@ -241,6 +242,113 @@ for (const viewport of [
     await capture(page, testInfo, `login-${viewport.name}`);
   });
 }
+
+async function verifyFirstPaint(
+  page: Page,
+  path: string,
+  check: () => Promise<void>,
+) {
+  const errors = watchHydrationErrors(page);
+  let releaseScripts: () => void = () => undefined;
+
+  const scripts = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+
+  await page.route(
+    (url) => url.pathname.endsWith(".js"),
+    async (route) => {
+      await scripts;
+      await route.continue();
+    },
+  );
+
+  try {
+    await page.goto(path, { waitUntil: "commit" });
+    await check();
+  } finally {
+    releaseScripts();
+  }
+
+  await page.waitForLoadState("load");
+  expect(errors).toEqual([]);
+}
+
+test.describe("workspace before scripts arrive", () => {
+  test.use({
+    reducedMotion: "reduce",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("/boneyard/tasks paints its server content and hydrates without hiding it", async ({
+    page,
+  }) => {
+    await verifyFirstPaint(page, "/boneyard/tasks", async () => {
+      const task = page.getByRole("checkbox", {
+        name: /Mark Follow up with Jordan Lee/,
+      });
+
+      await expect(task).toBeVisible({ timeout: WORKSPACE_READY_MS });
+      expect
+        .soft(
+          await task.evaluate((el) =>
+            el.checkVisibility({ checkOpacity: true }),
+          ),
+        )
+        .toBe(true);
+    });
+
+    const actions = page.getByRole("button", {
+      name: /Actions for Follow up with Jordan Lee/,
+    });
+
+    await actions.tap();
+    await expect(
+      page.getByRole("menuitem", { name: "Edit task" }),
+    ).toBeVisible();
+  });
+
+  test("/donors paints its server content and hydrates without hiding it", async ({
+    page,
+    baseURL,
+  }) => {
+    const session = await installDemoSessionInBrowser(
+      page,
+      "missionary",
+      baseURL,
+    );
+
+    expect(session.ok).toBe(true);
+    await verifyFirstPaint(page, demoTenantPath("/donors"), async () => {
+      const heading = page.getByRole("heading", {
+        name: "Partners",
+        exact: true,
+      });
+
+      await expect(heading).toBeVisible({ timeout: WORKSPACE_READY_MS });
+      expect
+        .soft(
+          await heading.evaluate((el) =>
+            el.checkVisibility({ checkOpacity: true }),
+          ),
+        )
+        .toBe(true);
+      const list = page.getByRole("status", { name: "Loading partners" });
+      await expect(list).toBeVisible();
+      expect
+        .soft(
+          await list
+            .locator('[data-slot="skeleton"]')
+            .first()
+            .evaluate((el) => el.checkVisibility({ checkOpacity: true })),
+        )
+        .toBe(true);
+    });
+    await expectWorkspaceReady(page);
+  });
+});
 
 test.describe("initial server account frame", () => {
   test.use({ javaScriptEnabled: false });

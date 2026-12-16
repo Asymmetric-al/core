@@ -29,6 +29,7 @@ export function OrganizationChoiceSubmit({
       type="submit"
       variant="outline"
       className="w-full"
+      size="multiline"
       aria-disabled={pending || undefined}
       aria-busy={pending || undefined}
       onClick={(event) => {

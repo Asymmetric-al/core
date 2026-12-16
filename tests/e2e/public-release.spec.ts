@@ -194,6 +194,35 @@ async function setMenu(status: "live" | "withdrawn") {
   );
 }
 
+async function withTemporaryMenu(
+  items: { label: string; href: string }[],
+  inspect: () => Promise<void>,
+) {
+  await setMenu("withdrawn");
+
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      body: { label: "Main", items },
+    },
+  );
+
+  try {
+    await inspect();
+  } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    );
+    await setMenu("live");
+  }
+}
+
 async function setSite(status: "active" | "inactive") {
   await db.query("UPDATE public.sites SET status = $2 WHERE id = $1", [
     world.site,
@@ -799,6 +828,186 @@ test("/home leads to the Site's home page only after admission, and still leads 
   await expectHome(page);
 });
 
+test.describe("published pages on touch screens", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("a long quotation stays on the page and the menu stays reachable", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(at("/about-us"));
+    await expect(page.getByText(WORDS.quote)).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect
+      .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+      .toBe(320);
+    const trigger = page.getByRole("button", { name: "Open menu" });
+    const box = requireValue(await trigger.boundingBox(), "menu button");
+    expect.soft(box.x + box.width).toBeLessThanOrEqual(320);
+    expect.soft(box.width).toBeGreaterThanOrEqual(44);
+    await trigger.tap();
+    const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    const close = dialog.getByRole("button", { name: "Close" });
+    await expect(close).toBeVisible();
+    expect(
+      requireValue(await close.boundingBox(), "close button").width,
+    ).toBeGreaterThanOrEqual(44);
+    await close.tap();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("navigation fits the available space and keeps the title clear of the header", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(at("/"));
+    await expectHome(page);
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    const heading = page.getByRole("heading", { level: 1 });
+    const bar = requireValue(await nav.boundingBox(), "navigation bar");
+    const title = requireValue(await heading.boundingBox(), "page title");
+    expect.soft(title.y - bar.y - bar.height).toBeGreaterThanOrEqual(16);
+    await page.evaluate(() => document.fonts.ready);
+    const menuLink = nav.getByRole("link", { name: MENU_LABEL });
+    await expect(menuLink).toBeVisible();
+    expect(
+      await menuLink.evaluate((link) => {
+        const text = document.createRange();
+        text.selectNodeContents(link);
+
+        return text.getBoundingClientRect().width <= link.clientWidth + 1;
+      }),
+    ).toBe(true);
+  });
+
+  test("a crowded menu opens as a sheet and returns to inline links when all five fit", async ({
+    page,
+  }) => {
+    const items = [
+      { href: "/", label: "Home" },
+      { href: "/about-us", label: MENU_LABEL },
+      { href: "/worker-01", label: "Our workers" },
+      { href: "/worker-02", label: "Worker stories" },
+      { href: "/worker-03", label: "Contact our team" },
+    ];
+
+    await withTemporaryMenu(items, async () => {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await page.goto(at("/"));
+      const trigger = page.getByRole("button", { name: "Open menu" });
+      await trigger.tap();
+      const sheet = page.getByRole("dialog", { name: "Main navigation" });
+      await expect(sheet.getByRole("link")).toHaveCount(items.length);
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(sheet).toBeHidden();
+      const nav = page.getByRole("navigation", { name: "Main navigation" });
+      await expect(nav.getByRole("link")).toHaveCount(items.length + 1);
+      await expect(trigger).toBeHidden();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect(trigger).toBeVisible();
+    });
+  });
+
+  test("the footer shows the full organization name on a landscape tablet", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(at("/"));
+
+    const name = page
+      .getByRole("contentinfo")
+      .getByText(SITE_NAME, { exact: true });
+
+    await expect(name).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await name.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+
+  test("missing media keeps the original descriptions and reserved space", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(at("/about-us"));
+    const article = page.getByRole("article");
+
+    for (const name of ["A team at work", "Workers in the field"]) {
+      const photo = article.getByRole("img", { name });
+      await photo.scrollIntoViewIfNeeded();
+      await expect(photo).toHaveCSS("opacity", "0");
+      const box = requireValue(await photo.boundingBox(), "missing photo");
+      expect(Math.abs(box.height - (box.width * 9) / 16)).toBeLessThan(1);
+    }
+
+    await expect(article.getByText("Image unavailable")).toHaveCount(2);
+  });
+
+  test("long public calls to action wrap inside their cards", async ({
+    page,
+  }) => {
+    const path = "/community";
+    const label = "Read the full story of our community partners";
+
+    const body = {
+      ...aboutBody(randomUUID()),
+      path,
+      slug: path.slice(1),
+      blocks: [
+        {
+          blockType: "hero",
+          headline: "Our community",
+          primaryCtaLabel: label,
+          primaryCtaHref: "/about-us",
+        },
+        {
+          blockType: "call-to-action",
+          headline: "Our partners",
+          buttonLabel: label,
+          buttonHref: "/about-us",
+        },
+      ],
+    };
+
+    await insertRelease(db, world, {
+      tenant: world.tenant,
+      site: world.site,
+      path,
+      kind: "page",
+      body,
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(at(path));
+    const actions = page.getByRole("link", { name: label });
+    await expect(actions).toHaveCount(2);
+
+    for (const action of await actions.all()) {
+      expect
+        .soft(
+          await action.evaluate((link) => {
+            const card = link.closest("section")?.getBoundingClientRect();
+            const rect = link.getBoundingClientRect();
+
+            return (
+              card !== undefined &&
+              rect.left >= card.left &&
+              rect.right <= card.right &&
+              link.scrollWidth <= link.clientWidth &&
+              link.scrollHeight <= link.clientHeight
+            );
+          }),
+        )
+        .toBe(true);
+    }
+
+    await actions.last().tap();
+    await expect(
+      page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+    ).toBeVisible();
+  });
+});
+
 test("at phone width the menu opens from the keyboard as a dialog of plain links, with no menu roles, and passes axe with no serious or critical finding", async ({
   page,
 }) => {
@@ -845,21 +1054,7 @@ test("at short phone height a 12-link mobile menu scrolls so the last link is re
       index === 0 ? "/about-us" : `/worker-${String(index).padStart(2, "0")}`,
   }));
 
-  await setMenu("withdrawn");
-
-  const tempMenu = await insertRelease(
-    db,
-    { user: world.user, assignment: world.assignment },
-    {
-      tenant: world.tenant,
-      site: world.site,
-      path: null,
-      kind: "navigation",
-      body: { label: "Main", items: twelveItems },
-    },
-  );
-
-  try {
+  await withTemporaryMenu(twelveItems, async () => {
     await page.setViewportSize({ width: 390, height: 600 });
     await page.goto(at("/about-us"));
     await page.getByRole("button", { name: "Open menu" }).click();
@@ -872,13 +1067,7 @@ test("at short phone height a 12-link mobile menu scrolls so the last link is re
     expect(box).not.toBeNull();
     const resolvedBox = requireValue(box, "last menu link bounding box");
     expect(resolvedBox.y + resolvedBox.height).toBeLessThanOrEqual(600);
-  } finally {
-    await db.query(
-      "DELETE FROM public.site_release_heads WHERE release_id = $1",
-      [tempMenu],
-    );
-    await setMenu("live");
-  }
+  });
 });
 
 test("clicking a link in an already-open browser drops a restricted worker's menu and a withdrawn home page's Site chrome on that navigation", async ({

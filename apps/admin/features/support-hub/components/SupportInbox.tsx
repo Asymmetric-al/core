@@ -790,11 +790,7 @@ function SupportInboxBody({
                 "lg:sticky lg:top-12 lg:z-20 lg:-mt-4 lg:-mb-3 lg:bg-background lg:pt-4 lg:pb-3",
             )}
           >
-            {/* Saved views share the tabs' row to keep the first
-                conversation high on the page; on phones they share the
-                view select's row, which never wraps (the saved view chips
-                scroll sideways inside it). */}
-            <div className="flex items-center gap-2 sm:flex-col sm:items-stretch sm:gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-stretch sm:gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div ref={viewSwitcherRef} className="contents">
                 <ViewTabs
                   value={state.view}

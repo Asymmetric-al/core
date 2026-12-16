@@ -236,7 +236,7 @@ const SUPPORT_ROUTES = [
   { path: "/support/tickets", heading: "Support Tickets" },
   { path: "/support/tickets/new", heading: "New Support Ticket" },
   { path: "/support/contacts", heading: "Support Contacts" },
-  { path: "/support/macros", heading: "Support Macros" },
+  { path: "/support/macros", heading: "Macros" },
   { path: "/support/knowledge", heading: "Support Knowledge" },
 ] as const;
 
@@ -329,6 +329,32 @@ test.describe("Admin table pages smoke", () => {
       await expect(page.getByLabel("Support track")).toBeVisible();
       await expect(page.getByLabel("Priority")).toBeVisible();
       await expect(page.getByLabel("Summary")).toBeVisible();
+
+      for (const width of [320, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect
+          .configure({ soft: true })
+          .poll(
+            () => page.evaluate(() => document.documentElement.scrollWidth),
+            { timeout: 2000 },
+          )
+          .toBe(width);
+        const hints = page.getByText("Track hints", { exact: true });
+        expect
+          .soft(await hints.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(width - 16);
+      }
+
+      await page.goto(adminPath("/support/tickets"));
+      const search = page.getByRole("searchbox", { name: "Search tickets" });
+      await expect(search).toBeVisible();
+
+      for (const width of [768, 820, 1024, 320]) {
+        await page.setViewportSize({ width, height: 820 });
+        expect
+          .soft(await search.evaluate((el) => el.clientWidth))
+          .toBeGreaterThanOrEqual(175);
+      }
     });
 
     test("created ticket appears in the live list and opens in detail", async ({
@@ -341,10 +367,20 @@ test.describe("Admin table pages smoke", () => {
       await page.goto(adminPath("/support/tickets/new"));
       await page.waitForLoadState("domcontentloaded");
 
-      await page.getByLabel("Contact").selectOption({ index: 1 });
+      await page
+        .getByRole("combobox", { name: "Contact", exact: true })
+        .click();
+      await page.getByRole("option").first().click();
       await page.getByLabel("Subject").fill(subject);
-      await page.getByLabel("Support track").selectOption("donor_care");
-      await page.getByLabel("Priority").selectOption("normal");
+      await page
+        .getByRole("combobox", { name: "Support track", exact: true })
+        .click();
+      await page
+        .getByRole("option", { name: "Donor Care", exact: true })
+        .click();
+      await expect(
+        page.getByRole("combobox", { name: "Priority", exact: true }),
+      ).toContainText("Normal");
       await page
         .getByLabel("Summary")
         .fill("Verify that created support tickets are served by live reads.");
@@ -364,10 +400,10 @@ test.describe("Admin table pages smoke", () => {
       await expect(page.getByText(`Created ticket ${ticket.id}`)).toBeVisible();
 
       await page.goto(adminPath("/support/tickets"));
-      const ticketRow = page.locator("article").filter({ hasText: subject });
-      await expect(ticketRow).toBeVisible();
+      const ticketLink = page.getByRole("link", { name: subject, exact: true });
+      await expect(ticketLink).toBeVisible();
 
-      await ticketRow.getByRole("link", { name: "Open thread" }).click();
+      await ticketLink.click();
       await expect(page).toHaveURL(new RegExp(`/support/tickets/${ticket.id}`));
       await expect(
         page.getByRole("heading", { name: subject }).first(),
@@ -386,6 +422,14 @@ test.describe("Admin table pages smoke", () => {
       await ensureSupportHubDatabase(page);
       await page.goto(adminPath("/support"));
       await page.waitForLoadState("domcontentloaded");
+      await expect(page.getByText(timingRiskPattern)).toHaveCount(0);
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: "Tickets", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Support tickets", exact: true }),
+      ).toBeVisible();
 
       await expect(page.getByText("Donor Care").first()).toBeVisible();
       await expect(

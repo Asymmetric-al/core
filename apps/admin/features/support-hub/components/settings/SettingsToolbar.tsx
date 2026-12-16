@@ -38,7 +38,7 @@ export function SettingsToolbar({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 @lg/settings-panel:flex-row @lg/settings-panel:items-center @lg/settings-panel:justify-between",
         className,
       )}
     >
@@ -58,7 +58,7 @@ export function SettingsToolbar({
       </p>
       {/* Both stay focusable when disabled: Save and Discard disable
           themselves once the form is clean, and focus would drop to the page. */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           focusableWhenDisabled
           type="button"

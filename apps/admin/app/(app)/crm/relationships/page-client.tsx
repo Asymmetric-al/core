@@ -316,7 +316,7 @@ export function CrmRelationshipsFilters({
   const searchBox = (
     <DataGridSearch
       label="Search CRM relationships"
-      placeholder="Search relationships…"
+      placeholder={growSearch ? "Search…" : "Search relationships…"}
       value={search}
       onValueChange={onSearchChange}
       className={growSearch ? "min-w-0 flex-1" : undefined}
@@ -583,12 +583,12 @@ function CrmRelationshipsMobileCard({
           ) : null}
         </ItemContent>
         <ItemFooter>
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <Badge variant="outline">
               {crmRelationshipDomainLabel(relationship.domain)}
             </Badge>
             {detail ? (
-              <span className="truncate text-xs text-muted-foreground tabular-nums">
+              <span className="text-xs text-muted-foreground wrap-anywhere tabular-nums">
                 {detail}
               </span>
             ) : null}
