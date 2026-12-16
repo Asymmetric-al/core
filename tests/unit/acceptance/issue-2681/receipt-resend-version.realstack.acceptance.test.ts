@@ -510,6 +510,92 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("preserves the original worker's first send after a missing sender is repaired", async () => {
+      const g = await setup();
+      const version = await head(g);
+      const key = randomUUID();
+      const deliveryKey = `donation-receipt/${g.tenantId}/${g.donationId}/${g.stagedGiftId}`;
+
+      for (let failure = 1; failure <= 4; failure += 1) {
+        if (failure > 1) {
+          await db.query(
+            "update private.receipt_reissues set next_attempt_at=clock_timestamp()-interval '1 second' where tenant_id=$1 and successor_facts_id=$2",
+            [g.tenantId, version.id],
+          );
+        }
+
+        const deferred = await client.rpc(
+          "mail_delivery_defer_target_anchored",
+          {
+            p_expected_tenant_id: g.tenantId,
+            p_source_id: g.stagedGiftId,
+            p_facts_id: version.id,
+            p_reason: "sender_missing",
+          },
+        );
+
+        expect(deferred.error).toBeNull();
+        expect(deferred.data).toMatchObject({
+          deferred: true,
+          failure_count: failure,
+          disposition: failure === 4 ? "review" : null,
+        });
+      }
+
+      const request = () =>
+        commit(() =>
+          asCaller(
+            db,
+            g.finance,
+            "select public.request_receipt_resend($1,$2,$3,null,$4,'contribution_hub',null) r",
+            [g.tenantId, g.donationId, g.stagedGiftId, key],
+          ),
+        );
+
+      const queued = outcomeOf(await request());
+      const id = String(queued.dispatch_request_id);
+      expect(queued.outcome).toBe("queued");
+
+      const saved = await db.query(
+        `select w.context, q.mail_disposition, q.active_dispatch_id
+          from public.workflow_dispatch_requests w
+          join private.receipt_reissues q on q.tenant_id=w.tenant_id
+          where w.tenant_id=$1 and w.id=$2 and q.successor_facts_id=$3`,
+        [g.tenantId, id, version.id],
+      );
+
+      expect(saved.rows).toEqual([
+        {
+          context: {
+            donationId: g.donationId,
+            requestedBy: g.finance.assignment,
+            resendOf: null,
+          },
+          mail_disposition: "review",
+          active_dispatch_id: null,
+        },
+      ]);
+
+      await run(g, id);
+      expect(outcomeOf(await request())).toMatchObject({
+        outcome: "replay",
+        dispatch_request_id: id,
+      });
+
+      await run(g, id);
+      expect(await logs(g)).toMatchObject([
+        {
+          idempotency_key: deliveryKey,
+          status: "sent",
+          resend_of: null,
+        },
+      ]);
+      expect(
+        transport.calls.filter((c) => c.options.idempotencyKey === deliveryKey),
+      ).toHaveLength(1);
+      expect(await logs(g.control)).toEqual([]);
+    });
+
     it("keeps the original unversioned dispatch and refuses its unpinned pending submission after a partial return", async () => {
       const g = await setup();
       const key = `donation-receipt/${g.tenantId}/${g.donationId}/${g.stagedGiftId}`;
