@@ -883,7 +883,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("preserves the original worker's first send after a missing sender is repaired", async () => {
+    async function repairedFirstReceipt() {
       const g = await setup();
       const version = await head(g);
       const key = randomUUID();
@@ -950,6 +950,12 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       await run(g, id);
+
+      return { g, id, request, deliveryKey };
+    }
+
+    it("preserves the original worker's first send after a missing sender is repaired", async () => {
+      const { g, id, request, deliveryKey } = await repairedFirstReceipt();
       expect(outcomeOf(await request())).toMatchObject({
         outcome: "replay",
         dispatch_request_id: id,
@@ -966,6 +972,79 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         transport.calls.filter((c) => c.options.idempotencyKey === deliveryKey),
       ).toHaveLength(1);
+      expect(await logs(g.control)).toEqual([]);
+    });
+
+    it("does not open another delivery when a failed first send is confirmed during its original dispatch replay", async () => {
+      const { g, id, deliveryKey } = await repairedFirstReceipt();
+      const [parent] = await logs(g);
+      expect(parent.status).toBe("sent");
+      await providerEvent(parent, "email.failed", 2);
+      expect(await logs(g)).toMatchObject([
+        { id: parent.id, status: "failed" },
+      ]);
+
+      const before = transport.calls.length;
+      let restored = false;
+
+      const rpc = async (name: string, args: Record<string, unknown>) => {
+        const answer = await client.rpc(name, args);
+
+        if (name === "mail_delivery_open_anchored" && !restored) {
+          expect(args.p_request).toMatchObject({
+            submission_key: deliveryKey,
+            follow_up: true,
+            resend_of: null,
+          });
+          expect(answer.error).toBeNull();
+          await providerEvent(parent, "email.delivered", 3);
+          restored = true;
+        }
+
+        return answer;
+      };
+
+      await run(g, id, { ...client, rpc });
+      expect(restored).toBe(true);
+      expect(transport.calls).toHaveLength(before);
+      expect(await logs(g)).toMatchObject([
+        {
+          id: parent.id,
+          idempotency_key: deliveryKey,
+          status: "sent",
+          resend_of: null,
+        },
+      ]);
+      expect(await dispatches(g)).toMatchObject([{ id }]);
+      expect(await logs(g.control)).toEqual([]);
+    });
+
+    it("requires a fresh review of the failed first delivery before retrying it", async () => {
+      const { g, id } = await repairedFirstReceipt();
+      const [parent] = await logs(g);
+      await providerEvent(parent, "email.failed", 2);
+      const before = transport.calls.length;
+
+      await run(g, id);
+      expect(transport.calls).toHaveLength(before);
+      expect(await logs(g)).toMatchObject([
+        { id: parent.id, status: "failed" },
+      ]);
+
+      const next = outcomeOf(
+        await single(g, randomUUID(), 1, parent.id, false),
+      );
+
+      expect(next.outcome).toBe("queued");
+      const retry = String(next.dispatch_request_id);
+      expect(retry).not.toBe(id);
+      await run(g, retry);
+      await run(g, retry);
+      expect(transport.calls).toHaveLength(before + 1);
+      expect(await logs(g)).toMatchObject([
+        { id: parent.id, status: "failed" },
+        { resend_of: parent.id, status: "sent" },
+      ]);
       expect(await logs(g.control)).toEqual([]);
     });
 
