@@ -14,6 +14,7 @@ import { donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { expectTouchTarget } from "./helpers/touch";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
@@ -1624,6 +1625,36 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
   });
 });
 
+async function checkPhonePartnerTabs(
+  page: Page,
+  recurring: Locator,
+  width: number,
+) {
+  if (width !== 320) {
+    return;
+  }
+
+  await expectTouchTarget(
+    page.getByRole("button", { name: "Back to partner list" }),
+  );
+  await expect
+    .configure({ soft: true })
+    .poll(() =>
+      recurring.evaluate((tab) => {
+        const viewport = tab.closest('[data-slot="scroll-area-viewport"]');
+        const rect = tab.getBoundingClientRect();
+        const frame = viewport?.getBoundingClientRect();
+
+        return (
+          frame &&
+          rect.left >= frame.left + 23 &&
+          rect.right <= frame.right - 23
+        );
+      }),
+    )
+    .toBe(true);
+}
+
 test.describe("Missionary workspace keyboard and focus in the running app", () => {
   test.describe.configure({ timeout: 300_000 });
 
@@ -1687,6 +1718,393 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
     return patches;
   }
+
+  test.describe("touch layouts", () => {
+    test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/api/follower-requests**", (route) =>
+        json(route, { requests: [] }),
+      );
+      await page.route("**/api/missionary/portal", (route) =>
+        json(route, { portal: { tasks: [], support: null } }),
+      );
+    });
+
+    test("Updates distinguishes a pending account from a refused read", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      const identity = deferred();
+      await page.route(
+        (url) => url.pathname === "/api/auth/session",
+        async (route) => {
+          await identity.released;
+          await route.fallback();
+        },
+      );
+      await page.route("**/api/posts**", (route) =>
+        json(route, { error: "Unavailable" }, 403),
+      );
+
+      const refused = page.getByText(
+        "Your updates are unavailable in this account.",
+      );
+
+      const editor = page.getByRole("heading", { name: "Share an update" });
+
+      try {
+        await open(page, MISSIONARY_APP, "/feed");
+        await expect(
+          page.getByRole("button", { name: "Search missionary pages" }),
+        ).toBeVisible();
+        await expect.soft(refused).toHaveCount(0, { timeout: 2500 });
+        await expect
+          .soft(page.getByRole("status", { name: "Loading updates" }))
+          .toBeVisible({ timeout: 2500 });
+        await expect(editor).toHaveCount(0);
+      } finally {
+        identity.release();
+      }
+
+      await expect(refused).toBeVisible();
+      await expect(editor).toHaveCount(0);
+    });
+
+    test("the entire task filter stays in reach when switching to List on a tablet", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await stubTasks(page);
+      await open(page, MISSIONARY_APP, "/tasks");
+      const list = page.getByRole("button", { name: "List view" });
+      await hydrated(page, list);
+      await expectTouchTarget(list);
+      await list.tap();
+      const rail = page.getByRole("tablist", { name: "Show tasks" });
+      const all = rail.getByRole("tab", { name: "All", exact: true });
+      await expect(all).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expectTouchTarget(
+        page.getByRole("button", { name: "Refresh tasks" }),
+      );
+      await expectTouchTarget(page.getByPlaceholder("Search tasks…"));
+
+      for (const width of [768, 320, 820, 1024]) {
+        await page.setViewportSize({ width, height: 840 });
+        expect
+          .soft(await rail.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(width);
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBe(width);
+      }
+
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await all.tap();
+      await expect(all).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("button", { name: "Refine" }).tap();
+
+      const email = page.getByRole("menuitemradio", {
+        name: "Email",
+        exact: true,
+      });
+
+      await expectTouchTarget(email);
+      await email.tap();
+      await page.keyboard.press("Escape");
+      await expect(email).toBeHidden();
+
+      const clear = page.getByRole("button", {
+        name: "Remove Type: Email filter",
+      });
+
+      await expectTouchTarget(clear);
+      await clear.tap();
+      await expect(clear).toHaveCount(0);
+    });
+
+    test("the giving chart, recent gifts and monthly amounts stay readable", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      const church = "Grace Community Church";
+      const date = new Date().toISOString();
+      await page.route("**/api/missionary/portal", (route) =>
+        json(route, {
+          portal: {
+            profile: { id: DEMO_PROFILE_ID, displayName: "Sam Carter" },
+            support: {
+              goalCents: 500_000,
+              goalCurrency: "USD",
+              recurringMonthlyCents: 200_000,
+              recurringCurrency: "USD",
+              monthlyPartnerCount: 1,
+            },
+            donorRelationships: [
+              {
+                id: "partner-grace",
+                displayName: church,
+                status: "active",
+                giftCount: 1,
+              },
+            ],
+            recentGifts: [
+              {
+                id: "gift-1",
+                donorId: "partner-grace",
+                date,
+                amountCents: 5000,
+                currency: "USD",
+                type: "One-Time",
+              },
+            ],
+            ministryUpdates: [],
+            tasks: [],
+          },
+        }),
+      );
+      await page.route("**/api/missionaries/*/metrics**", (route) =>
+        json(route, {
+          currency: "USD",
+          donations: [
+            {
+              id: "gift-1",
+              donor_id: "partner-grace",
+              created_at: date,
+              amount: 5000,
+              currency: "USD",
+              status: "completed",
+              donation_type: "one_time",
+            },
+          ],
+        }),
+      );
+      await open(page, MISSIONARY_APP, "/");
+      const chart = page.getByRole("region", { name: "Giving by month" });
+
+      const ticks = chart.locator(
+        ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+      );
+
+      await expect(ticks.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect
+        .configure({ soft: true })
+        .poll(() =>
+          ticks.evaluateAll((labels) =>
+            labels
+              .filter((label) => {
+                const svg = label.closest("svg");
+
+                return (
+                  !svg ||
+                  label.getBoundingClientRect().left <
+                    svg.getBoundingClientRect().left - 1
+                );
+              })
+              .map((label) => label.textContent),
+          ),
+        )
+        .toEqual([]);
+
+      const recipient = page
+        .getByRole("region", { name: "Recent gifts" })
+        .getByText(church, { exact: true });
+
+      await expect(recipient).toBeVisible();
+      expect
+        .soft(
+          await recipient.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        )
+        .toBe(true);
+      await page.setViewportSize({ width: 768, height: 1024 });
+
+      const stats = page
+        .getByRole("region", { name: "Monthly support" })
+        .getByRole("definition");
+
+      await expect(stats).toHaveCount(4);
+
+      const positions = await stats.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().top),
+      );
+
+      expect.soft(positions[0]).toBe(positions[1]);
+      expect.soft(positions[2]).toBe(positions[3]);
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.route("**/api/missionaries/*/metrics**", (route) =>
+        json(route, {
+          currency: "USD",
+          donations: [
+            {
+              id: "gift-2",
+              donor_id: "partner-grace",
+              created_at: date,
+              amount: 271_607_226,
+              currency: "USD",
+              status: "completed",
+              donation_type: "one_time",
+            },
+          ],
+        }),
+      );
+      await open(page, MISSIONARY_APP, "/analytics");
+
+      const total = page
+        .getByRole("region", { name: "Given in the last 12 months" })
+        .getByText("$2,716,072.26", { exact: true });
+
+      await expect(total).toBeVisible();
+      expect(
+        await total.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth + 1,
+        ),
+      ).toBe(true);
+    });
+
+    for (const width of [320, 768, 1024]) {
+      test(`partner names, locations and statuses fit at ${width}px`, async ({
+        page,
+      }) => {
+        await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+        await page.setViewportSize({ width, height: 844 });
+        await page.route(
+          (url) => url.pathname === "/api/missionary/donors",
+          (route) =>
+            json(route, {
+              donors: PARTNERS,
+              hasMore: false,
+              nextOffset: null,
+            }),
+        );
+        await open(page, MISSIONARY_APP, "/donors");
+        const partner = page.getByRole("button", { name: /^Avery Brooks/ });
+        await hydrated(page, partner);
+        await page.evaluate(() => document.fonts.ready);
+
+        for (const label of ["Sort partners", "Filter partners"]) {
+          await expectTouchTarget(page.getByRole("button", { name: label }));
+        }
+
+        await expectTouchTarget(
+          page.getByRole("textbox", { name: "Search partners" }),
+        );
+
+        const roster = page
+          .locator('[data-slot="card"]')
+          .filter({ has: partner });
+
+        const bounds = await roster.evaluate(
+          (node) => node.getBoundingClientRect().right,
+        );
+
+        const locations = roster.getByText("Nashville, TN", { exact: true });
+        await expect(locations).toHaveCount(PARTNERS.length);
+
+        for (const location of await locations.all()) {
+          await expect.soft(location).toBeVisible();
+          expect
+            .soft(
+              await location.evaluate(
+                (node) =>
+                  node.scrollHeight <= node.clientHeight + 1 &&
+                  node.scrollWidth <= node.clientWidth + 1,
+              ),
+            )
+            .toBe(true);
+        }
+
+        const status = roster.getByText("Active", { exact: true }).first();
+        await expect(status).toBeVisible();
+        expect
+          .soft(await status.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(bounds);
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBe(width);
+        await partner.tap();
+
+        const tabs = page.getByRole("tablist", {
+          name: "Avery Brooks details",
+        });
+
+        await expect(tabs).toBeVisible();
+
+        const name = page.getByRole("heading", {
+          name: "Avery Brooks",
+          exact: true,
+        });
+
+        await expect(name).toBeAttached();
+        await expect.soft(name).toBeVisible();
+        expect
+          .soft(
+            await name.evaluate(
+              (node) => node.scrollWidth <= node.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+
+        const unavailable = page
+          .getByText("Lifetime", { exact: true })
+          .locator("..")
+          .getByText("Unavailable", { exact: true });
+
+        await expect(unavailable).toBeVisible();
+        expect
+          .soft(
+            await unavailable.evaluate(
+              (node) => node.scrollWidth <= node.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+        await expectTouchTarget(
+          page.getByRole("button", { name: "Partner actions" }),
+        );
+
+        const recurring = tabs.getByRole("tab", {
+          name: "Recurring",
+          exact: true,
+        });
+
+        await recurring.tap();
+        await expect(recurring).toHaveAttribute("aria-selected", "true");
+        const panel = page.getByRole("tabpanel", { name: "Recurring" });
+        await expect(
+          panel.getByText("Total Paid", { exact: true }),
+        ).toBeVisible();
+
+        const overflow = (view: Locator) =>
+          view.evaluate((el) => {
+            const region = el.closest('[data-slot="scroll-area-viewport"]');
+
+            return region
+              ? region.scrollWidth - region.clientWidth
+              : el.scrollWidth - el.clientWidth;
+          });
+
+        expect.soft(await overflow(panel)).toBeLessThanOrEqual(1);
+
+        await checkPhonePartnerTabs(page, recurring, width);
+
+        await tabs.getByRole("tab", { name: "Contact", exact: true }).tap();
+        const contact = page.getByRole("tabpanel", { name: "Contact" });
+        await expect(
+          contact.getByText("partner-avery@example.test"),
+        ).toBeVisible();
+        expect.soft(await overflow(contact)).toBeLessThanOrEqual(1);
+        await tabs.getByRole("tab", { name: "Giving", exact: true }).tap();
+        const giving = page.getByRole("tabpanel", { name: "Giving" });
+        await expect(
+          giving.getByText("No giving history available"),
+        ).toBeVisible();
+        expect.soft(await overflow(giving)).toBeLessThanOrEqual(1);
+      });
+    }
+  });
 
   for (const viewport of VIEWPORTS) {
     test(`Tasks: the view toggle group, the Refine menu and completing a task keep focus in place at ${viewport.label}`, async ({

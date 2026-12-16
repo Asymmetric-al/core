@@ -3,6 +3,14 @@
 @source "../../**/*.{js,ts,jsx,tsx,mdx}";
 @source "../../../packages/**/**/*.{js,ts,jsx,tsx,mdx}";
 
+html:has([data-slot="donor-portal"]) {
+  scroll-padding-block-start: --spacing(18);
+
+  @variant max-md {
+    scroll-padding-block-end: calc(--spacing(16) + env(safe-area-inset-bottom));
+  }
+}
+
 /* The repo-wide `prefers-reduced-motion` baseline lives in
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */

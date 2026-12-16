@@ -7,11 +7,15 @@ import {
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
+import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
-import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
+import type {
+  Row,
+  SortingState,
+} from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -532,14 +536,14 @@ function renderHistoryTransactionCard(row: Row<Transaction>) {
 
   return (
     <Card role="article" aria-label={`Gift to ${row.original.recipient}`}>
-      <CardContent className="flex flex-col gap-4">
-        {renderCell("recipient")}
-        <dl className="grid grid-cols-2 gap-4">
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-5 md:items-center">
+        <div className="min-w-0 md:col-span-4">{renderCell("recipient")}</div>
+        <dl className="grid grid-cols-2 gap-4 wrap-anywhere md:col-span-full md:row-start-2 md:grid-cols-5">
           <div className="flex flex-col gap-1">
             <dt className="text-sm text-muted-foreground">Date</dt>
             <dd>{renderCell("date")}</dd>
           </div>
-          <div className="flex flex-col gap-1 text-right">
+          <div className="flex flex-col gap-1 text-right md:order-last">
             <dt className="text-sm text-muted-foreground">Amount</dt>
             <dd>{renderCell("amount")}</dd>
           </div>
@@ -547,13 +551,19 @@ function renderHistoryTransactionCard(row: Row<Transaction>) {
             <dt className="text-sm text-muted-foreground">Fund</dt>
             <dd>{renderCell("fund")}</dd>
           </div>
-          <div className="flex flex-col gap-1 text-right">
+          <div className="flex flex-col gap-1 text-right md:text-left">
             <dt className="text-sm text-muted-foreground">Status</dt>
             <dd>{renderCell("status")}</dd>
           </div>
+          <div className="col-span-2 flex flex-col gap-1 md:col-span-1">
+            <dt className="text-sm text-muted-foreground">Payment</dt>
+            <dd className="wrap-anywhere text-sm text-muted-foreground">
+              {row.original.method}
+            </dd>
+          </div>
         </dl>
         {row.original.status === "Paid" ? (
-          <div className="border-t border-border pt-3">
+          <div className="border-t border-border pt-3 md:col-start-5 md:row-start-1 md:justify-self-end md:border-0 md:pt-0">
             <ReceiptLink tx={row.original} />
           </div>
         ) : null}
@@ -562,8 +572,25 @@ function renderHistoryTransactionCard(row: Row<Transaction>) {
   );
 }
 
+const GIFT_SORT_OPTIONS = {
+  "date:desc": "Newest first",
+  "date:asc": "Oldest first",
+  "amount:desc": "Highest amount",
+  "amount:asc": "Lowest amount",
+  "recipient:asc": "Recipient A–Z",
+  "recipient:desc": "Recipient Z–A",
+  "fund:asc": "Fund A–Z",
+  "fund:desc": "Fund Z–A",
+  "method:asc": "Payment A–Z",
+  "method:desc": "Payment Z–A",
+  "status:asc": "Status A–Z",
+  "status:desc": "Status Z–A",
+};
+
 export function HistoryTransactionsCard({
   filteredTransactions,
+  sorting,
+  onSortingChange,
   isLoading,
   filtersActive = true,
   year,
@@ -571,6 +598,8 @@ export function HistoryTransactionsCard({
   complete = true,
 }: {
   filteredTransactions: Transaction[];
+  sorting?: SortingState;
+  onSortingChange?: (sorting: SortingState) => void;
   isLoading?: boolean;
   /** Search, type or status narrows the list (the year alone doesn't). */
   filtersActive?: boolean;
@@ -623,12 +652,15 @@ export function HistoryTransactionsCard({
         label="Giving history"
         columns={columns}
         data={filteredTransactions}
+        state={sorting ? { sorting } : undefined}
+        onSortingChange={onSortingChange}
         isLoading={isLoading}
         mobileCardConfig={{ renderCard: renderHistoryTransactionCard }}
         // "Monthly gift" / "One-time gift" already sits under each name, so
         // the Type column starts hidden; the Type filter still works.
         initialState={{ columnVisibility: { type: false } }}
         config={{
+          mobileBreakpoint: 1280,
           enableRowSelection: false,
           enableColumnVisibility: true,
           enablePagination: true,
@@ -672,6 +704,7 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const thisMonth = useMemo(() => calendarStart(monthKey), [monthKey]);
   const currentYear = String(thisMonth.getFullYear());
+  const [sorting, setSorting] = useState<SortingState>([]);
 
   const [filters, dispatchFilters] = useReducer(
     historyFiltersReducer,
@@ -841,6 +874,15 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
           />
 
           <HistoryFilterBar
+            sort={
+              <DataGridSortSelect
+                label="Sort gifts"
+                options={GIFT_SORT_OPTIONS}
+                fallback="date:desc"
+                sorting={sorting}
+                onSortingChange={setSorting}
+              />
+            }
             search={
               <InputGroup>
                 <InputGroupAddon>
@@ -848,7 +890,7 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
                 </InputGroupAddon>
                 <InputGroupInput
                   ref={searchRef}
-                  placeholder="Search by name, fund or gift ID"
+                  placeholder="Name, fund or gift ID"
                   aria-label="Search giving history"
                   value={searchTerm}
                   onChange={(event) =>
@@ -907,6 +949,8 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
           <HistoryTransactionsCard
             complete={complete}
             filteredTransactions={filteredTransactions}
+            sorting={sorting}
+            onSortingChange={setSorting}
             isLoading={transactionsQuery.isLoading}
             filtersActive={filtersActive}
             year={yearFilter}

@@ -69,126 +69,125 @@ export function FullLoginCard({
   const describedBy = error ? errorId : undefined;
 
   return (
-    <AuthCard>
-      <AuthCardHeader>
-        <AuthMark />
-        <AuthCardTitle>{title}</AuthCardTitle>
-        <AuthCardDescription>{subtitle}</AuthCardDescription>
-      </AuthCardHeader>
+    <>
+      <AuthCard className="max-sm:gap-3 max-sm:py-2">
+        <AuthCardHeader>
+          <AuthMark />
+          <AuthCardTitle>{title}</AuthCardTitle>
+          <AuthCardDescription>{subtitle}</AuthCardDescription>
+        </AuthCardHeader>
 
-      <AuthCardContent>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            runDetached(Promise.resolve(onSubmit(event)));
-          }}
-        >
-          <div className="flex flex-col gap-2">
-            <AuthLabel htmlFor="email">Email</AuthLabel>
-            <AuthInput
-              id="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => onEmailChange(event.target.value)}
-              placeholder="you@example.com"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={describedBy}
-              required
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <AuthLabel htmlFor="password">Password</AuthLabel>
-              {forgotPasswordHref ? (
-                <Link
-                  href={forgotPasswordHref}
-                  // Touch screens give links a 44px minimum height; centre
-                  // the text so it lines up with the Password label.
-                  className="inline-flex items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              ) : null}
-            </div>
-            <InputGroup>
-              <InputGroupInput
-                id="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => onPasswordChange(event.target.value)}
+        <AuthCardContent className="max-sm:gap-2 max-sm:pb-2">
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              runDetached(Promise.resolve(onSubmit(event)));
+            }}
+          >
+            <div className="flex flex-col gap-2">
+              <AuthLabel htmlFor="email">Email</AuthLabel>
+              <AuthInput
+                id="email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => onEmailChange(event.target.value)}
+                placeholder="you@example.com"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={describedBy}
                 required
               />
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword((current) => !current)}
-                >
-                  {showPassword ? (
-                    <EyeOff aria-hidden="true" />
-                  ) : (
-                    <Eye aria-hidden="true" />
-                  )}
-                </InputGroupButton>
-              </InputGroupAddon>
-            </InputGroup>
-          </div>
-
-          <AuthButton type="submit" loading={isLoading}>
-            Sign in
-          </AuthButton>
-          <div className="min-h-27 sm:min-h-22">
-            {error ? (
-              <AuthMessage id={errorId} tone="error">
-                {error}
-              </AuthMessage>
-            ) : null}
-          </div>
-        </form>
-
-        {demoEnabled && onDemoLogin ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span aria-hidden="true" className="h-px flex-1 bg-border" />
-              or
-              <span aria-hidden="true" className="h-px flex-1 bg-border" />
             </div>
-            <AuthButton
-              type="button"
-              variant="secondary"
-              loading={demoLoading}
-              onClick={() => {
-                runDetached(Promise.resolve(onDemoLogin()));
-              }}
-            >
-              Demo access
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <AuthLabel htmlFor="password">Password</AuthLabel>
+                {forgotPasswordHref ? (
+                  <Link
+                    href={forgotPasswordHref}
+                    // Touch screens give links a 44px minimum height; centre
+                    // the text so it lines up with the Password label.
+                    className="inline-flex items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                ) : null}
+              </div>
+              <InputGroup>
+                <InputGroupInput
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => onPasswordChange(event.target.value)}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={describedBy}
+                  required
+                />
+                <InputGroupAddon
+                  align="inline-end"
+                  className="pointer-coarse:py-0"
+                >
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    onClick={() => setShowPassword((current) => !current)}
+                  >
+                    {showPassword ? (
+                      <EyeOff aria-hidden="true" />
+                    ) : (
+                      <Eye aria-hidden="true" />
+                    )}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </div>
+
+            <AuthButton type="submit" loading={isLoading}>
+              Sign in
             </AuthButton>
-          </div>
-        ) : null}
+          </form>
 
-        {showRegisterLink ? (
-          <p className="text-center text-sm text-muted-foreground">
-            Need an account?{" "}
-            <Link
-              href={registerHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Register
-            </Link>
-          </p>
-        ) : null}
+          {showRegisterLink ? (
+            <p className="text-center text-sm text-muted-foreground">
+              Need an account?{" "}
+              <Link
+                href={registerHref}
+                className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Register
+              </Link>
+            </p>
+          ) : null}
 
-        {!showRegisterLink && !isEmptyNode(accountNote) ? (
-          <p className="text-center text-sm text-muted-foreground">
-            {accountNote}
-          </p>
+          {!showRegisterLink && !isEmptyNode(accountNote) ? (
+            <p className="text-center text-sm text-muted-foreground">
+              {accountNote}
+            </p>
+          ) : null}
+        </AuthCardContent>
+      </AuthCard>
+      <div className="flex min-h-40 flex-col gap-3 pt-4">
+        {error ? (
+          <AuthMessage id={errorId} tone="error">
+            {error}
+          </AuthMessage>
         ) : null}
-      </AuthCardContent>
-    </AuthCard>
+        {demoEnabled && onDemoLogin ? (
+          <AuthButton
+            type="button"
+            variant="secondary"
+            loading={demoLoading}
+            onClick={() => {
+              runDetached(Promise.resolve(onDemoLogin()));
+            }}
+          >
+            Demo access
+          </AuthButton>
+        ) : null}
+      </div>
+    </>
   );
 }

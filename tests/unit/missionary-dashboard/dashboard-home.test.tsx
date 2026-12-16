@@ -239,11 +239,11 @@ describe("missionary home", () => {
     expect(within(card).getByText("$125.00")).toBeTruthy();
     expect(within(card).getByText("$300.00")).toBeTruthy();
     expect(within(card).getByText("$2,500.00")).toBeTruthy();
-    // Beside the sidebar (lg to xl) the card is too narrow for four figures
-    // with cents, so they sit two by two there.
-    expect(
-      within(card).getByText("$2,500.00").closest("dl")?.className,
-    ).toMatch(/sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4/);
+    const totals = within(card).getByText("$2,500.00").closest("dl");
+    expect(totals?.closest('[class~="@container/support"]')).toBeTruthy();
+    expect(totals?.classList.contains("grid-cols-2")).toBe(true);
+    expect(totals?.classList.contains("@2xl/support:grid-cols-4")).toBe(true);
+    expect(totals?.className).not.toMatch(/\b(?:sm|md|lg|xl):grid-cols-4\b/);
     expect(mocks.metrics).toHaveBeenCalledWith("explicit-fixture");
   });
 

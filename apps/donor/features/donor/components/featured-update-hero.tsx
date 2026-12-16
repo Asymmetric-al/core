@@ -136,29 +136,31 @@ export function FeaturedUpdateHero({
     // dark media frame.
     return (
       <Card>
-        <CardContent className="flex flex-col gap-4 p-6 md:p-10">
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge variant="secondary">{category}</Badge>
-            <span className="text-sm font-medium text-muted-foreground">
-              {meta}
-            </span>
-          </div>
-          <h2 className="text-balance text-2xl font-semibold leading-tight tracking-normal text-foreground sm:text-3xl">
-            {title}
-          </h2>
-          {excerpt ? (
-            <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              {excerpt}
-            </p>
-          ) : null}
-          <div className="pt-2">
-            <Link
-              href={`/donor-dashboard/feed#update-${post.id}`}
-              className={buttonVariants({ variant: "default" })}
-            >
-              Read the full update
-              <ArrowRight aria-hidden data-icon="inline-end" />
-            </Link>
+        <CardContent className="p-6 md:p-10">
+          <div className="flex flex-col gap-4 wrap-anywhere">
+            <div className="flex flex-wrap items-center gap-3">
+              <Badge variant="secondary">{category}</Badge>
+              <span className="text-sm font-medium text-muted-foreground">
+                {meta}
+              </span>
+            </div>
+            <h2 className="text-balance text-2xl font-semibold leading-tight tracking-normal text-foreground sm:text-3xl">
+              {title}
+            </h2>
+            {excerpt ? (
+              <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                {excerpt}
+              </p>
+            ) : null}
+            <div className="pt-2">
+              <Link
+                href={`/donor-dashboard/feed#update-${post.id}`}
+                className={buttonVariants({ variant: "default" })}
+              >
+                Read the full update
+                <ArrowRight aria-hidden data-icon="inline-end" />
+              </Link>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -183,7 +185,7 @@ export function FeaturedUpdateHero({
 
       {/* At least a 75% scrim behind every line keeps text legible on
           bright photos. */}
-      <div className="relative z-10 flex flex-col gap-4 bg-linear-to-t from-media-scrim/95 to-media-scrim/75 p-6 text-left md:p-10">
+      <div className="relative z-10 flex flex-col gap-4 bg-linear-to-t from-media-scrim/95 to-media-scrim/75 p-6 text-left wrap-anywhere md:p-10">
         <div
           aria-hidden="true"
           data-slot="hero-scrim-fade"

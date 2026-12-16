@@ -93,7 +93,7 @@ export function DonorsPageDetailOverview() {
             aria-label="Activity type"
             disabled={anonymous}
             aria-describedby={composerReason}
-            className="flex-wrap"
+            className="flex-wrap @max-sm/partner:[&_svg]:hidden"
             value={[noteComposer.activityType]}
             onValueChange={(value) => {
               const next = value[0];

@@ -252,7 +252,7 @@ function LocationMobileRow({
               className="after:absolute after:inset-0"
               onClick={() => onEdit(location)}
             >
-              <span className="truncate text-sm font-medium">
+              <span className="text-sm font-medium wrap-anywhere whitespace-normal">
                 {location.title}
               </span>
             </DataGridRowPrimary>
@@ -383,7 +383,7 @@ export function LocationTable({
         <>
           <DataGridSearch
             label="Search locations"
-            placeholder="Search by title, type or status…"
+            placeholder="Search locations…"
             value={search}
             onValueChange={(value) => {
               setSearch(value);

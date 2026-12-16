@@ -92,7 +92,7 @@ test.describe("Admin Email Studio", () => {
 
   test("saves, exports, reopens, and test-sends a React Email template", async ({
     page,
-  }) => {
+  }, testInfo) => {
     const saveRequests: SaveTemplatePayload[] = [];
     const testSendRequests: TestSendPayload[] = [];
     let savedTemplate: EmailTemplateRowAnswer | null = null;
@@ -236,6 +236,10 @@ test.describe("Admin Email Studio", () => {
 
     await expect(page.getByText("Template saved")).toBeVisible({
       timeout: 60_000,
+    });
+    await testInfo.attach("Saved email template", {
+      body: await page.screenshot(),
+      contentType: "image/png",
     });
     expect(saveRequests).toHaveLength(1);
     expect(saveRequests[0]?.builder).toBe("react_email");

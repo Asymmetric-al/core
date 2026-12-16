@@ -6,7 +6,7 @@ candidate checkout. Generated fixture data and captures were not copied.
 Both capture runners require `../fixture-preflight.mjs` before launching a
 browser. It verifies that the API/database workspace links resolve into this
 checkout, runs the fixture TypeScript project, rebuilds the bundle to stdout,
-then feeds that exact bundle to the existing 1,645 contract/route checks via
+then feeds that exact bundle to the contract and route checks via
 stdin. The runners pass the verified bundle directly to `installApiFixtures`;
 they do not load a saved `fixtures.json`. A failed step stops the run.
 
@@ -22,7 +22,9 @@ node --test docs/qa/admin-workspaces-hillclimb/harness.test.mjs
 node --input-type=module -e "import { prepareFixtureBundle } from './docs/qa/admin-workspaces-hillclimb/fixture-preflight.mjs'; const { proof } = prepareFixtureBundle(); console.log(JSON.stringify(proof, null, 2));"
 ```
 
-The TypeScript proof covers CRM/Contributions builders and response contracts.
+The TypeScript proof covers CRM and Contributions builders and response contracts.
+Relationships use typed examples of the rows and report returned by the database.
+The checks verify filtered counts, care exclusions and the retirement of direct refunds.
 The module fixture remains handwritten; the harness test additionally checks
 Reports completeness and deliberate API failure behavior. These checks do not
 establish tenant integration, visual quality, or complete grouping/trend data.

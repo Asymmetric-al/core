@@ -148,16 +148,18 @@ function StatCard({
     <Card role="region" aria-labelledby={titleId} className="h-full gap-3">
       <CardHeader>
         <CardTitle>
-          <h2
-            id={titleId}
-            className={cn(
-              "text-sm font-normal text-muted-foreground",
-              loading && "sr-only",
-            )}
-          >
-            {title}
-          </h2>
-          {loading ? <Skeleton className="h-5 w-20" /> : null}
+          <div className="md:max-lg:min-h-10">
+            <h2
+              id={titleId}
+              className={cn(
+                "text-sm font-normal text-muted-foreground md:max-lg:leading-5",
+                loading && "sr-only",
+              )}
+            >
+              {title}
+            </h2>
+            {loading ? <Skeleton className="h-5 w-20" /> : null}
+          </div>
         </CardTitle>
         {/* Half-width on phones leaves no room beside the title, and the
             phone tab bar already offers Giving and Recurring one tap away. */}
@@ -174,12 +176,14 @@ function StatCard({
           )}
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground sm:min-h-8 sm:text-2xl">
-          {loading ? <Skeleton className="h-lh w-16" /> : value}
-        </div>
-        <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
-          {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+      <CardContent>
+        <div className="@container flex flex-col gap-1">
+          <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
+            {loading ? <Skeleton className="h-lh w-16" /> : value}
+          </div>
+          <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
+            {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -225,20 +229,26 @@ function SupportedCard({
     supportedContent = (
       <ul className="flex flex-col gap-3">
         {people.slice(0, 3).map((person) => (
-          <li key={person.id} className="flex items-center gap-3">
-            <Avatar size="sm">
+          <li
+            key={person.id}
+            className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
+          >
+            <Avatar size="sm" className="md:max-lg:hidden">
               {person.avatarUrl ? (
                 <AvatarImage src={person.avatarUrl} alt="" />
               ) : null}
               <AvatarFallback>{initials(person.name)}</AvatarFallback>
             </Avatar>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
               {person.name}
             </span>
             <Link
               href={giveHref(person.id)}
               aria-label={`Give to ${person.name}`}
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "md:max-lg:-ml-2",
+              )}
             >
               Give
             </Link>
@@ -513,11 +523,14 @@ export function DonorDashboardMainBody() {
     primaryAction = <Skeleton className="h-9 w-full pointer-coarse:h-11" />;
   } else if (giveAgain) {
     primaryAction = (
-      <Link href={giveHref(giveAgain.id)} className={buttonVariants()}>
-        <span
-          className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
-          title={giveAgain.name}
-        >
+      <Link
+        href={giveHref(giveAgain.id)}
+        className={cn(
+          buttonVariants(),
+          "h-auto min-h-9 py-1.5 pointer-coarse:min-h-11",
+        )}
+      >
+        <span className="text-center text-xs leading-tight wrap-anywhere whitespace-normal sm:text-sm">
           {`Give to ${giveAgain.name} again`}
         </span>
       </Link>
@@ -581,10 +594,15 @@ export function DonorDashboardMainBody() {
         className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
         <div className="flex max-w-full items-start gap-2">
-          <div className="grid w-44 min-w-0 grid-cols-1 sm:w-52">
+          <div className="grid min-h-9 w-72 min-w-0 grid-cols-1 pointer-coarse:min-h-11">
             {primaryAction}
           </div>
-          <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">
+          <div
+            className={cn(
+              "grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11",
+              statementAction === null && "max-sm:hidden",
+            )}
+          >
             {statementAction}
           </div>
         </div>

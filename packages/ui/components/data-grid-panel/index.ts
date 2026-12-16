@@ -4,6 +4,8 @@
 // from their files; this module adds the Core composition around them.
 export { DataGridPanel } from "./data-grid-panel";
 
+export { useDataGridPanelShowsCards } from "./data-grid-panel-layout";
+
 export type {
   DataGridPanelError,
   DataGridPanelProps,

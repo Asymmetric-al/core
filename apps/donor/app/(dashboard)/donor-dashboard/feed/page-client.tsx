@@ -170,7 +170,7 @@ function PostCard({ post }: { post: Post }) {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-50px" }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="scroll-mt-24 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="scroll-mt-24 rounded-xl wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Card className="overflow-hidden">
         <CardContent>
@@ -368,30 +368,36 @@ function FeedFilters({
         <span />
       )}
       {authors.length >= 2 ? (
-        <Select
-          items={[
-            { value: EVERYONE, label: "Everyone" },
-            ...authors.map((entry) => ({ value: entry.id, label: entry.name })),
-          ]}
-          value={author}
-          onValueChange={(next) => {
-            if (next !== null) {
-              onAuthorChange(next);
-            }
-          }}
-        >
-          <SelectTrigger aria-label="Missionary">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={EVERYONE}>Everyone</SelectItem>
-            {authors.map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 max-w-full sm:max-w-1/2">
+          <Select
+            wrapLabels
+            items={[
+              { value: EVERYONE, label: "Everyone" },
+              ...authors.map((entry) => ({
+                value: entry.id,
+                label: entry.name,
+              })),
+            ]}
+            value={author}
+            onValueChange={(next) => {
+              if (next !== null) {
+                onAuthorChange(next);
+              }
+            }}
+          >
+            <SelectTrigger aria-label="Missionary" className="max-w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EVERYONE}>Everyone</SelectItem>
+              {authors.map((entry) => (
+                <SelectItem key={entry.id} value={entry.id}>
+                  {entry.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ) : null}
     </div>
   );

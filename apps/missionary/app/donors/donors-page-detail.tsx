@@ -107,9 +107,9 @@ function revealTabInRail(rail: HTMLElement, tab: HTMLElement) {
   const railBounds = rail.getBoundingClientRect();
   const tabBounds = tab.getBoundingClientRect();
 
-  if (tabBounds.right > railBounds.right) {
+  if (tabBounds.right > railBounds.right - TAB_REVEAL_INSET) {
     rail.scrollLeft += tabBounds.right - railBounds.right + TAB_REVEAL_INSET;
-  } else if (tabBounds.left < railBounds.left) {
+  } else if (tabBounds.left < railBounds.left + TAB_REVEAL_INSET) {
     rail.scrollLeft = Math.max(
       0,
       rail.scrollLeft - (railBounds.left - tabBounds.left) - TAB_REVEAL_INSET,
@@ -211,7 +211,11 @@ function DonorDetailTabRail({
             the list) so the rail has no 1px vertical overflow and no
             vertical scrollbar. */}
         <div className="min-w-full w-max overflow-y-clip">
-          <TabsList aria-label={label} className="w-full">
+          <TabsList
+            aria-label={label}
+            className="w-full"
+            touchSize="comfortable"
+          >
             {DETAIL_TABS.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value}>
                 {tab.label}
@@ -270,7 +274,7 @@ function DonorDetailIdentity({
   >;
 }) {
   return (
-    <div className="flex w-full min-w-0 items-start gap-4 sm:flex-1">
+    <div className="flex w-full min-w-0 items-start gap-3 @sm/partner:gap-4 @2xl/partner:flex-1">
       <Button
         ref={backButtonRef}
         variant="ghost"
@@ -281,20 +285,20 @@ function DonorDetailIdentity({
       >
         <ArrowLeft data-icon="inline-start" />
       </Button>
-      <Avatar className="size-12 sm:size-16">
+      <Avatar className="size-12 @sm/partner:size-16">
         <AvatarImage src={selectedDonor.avatar_url} />
         <AvatarFallback>{selectedDonor.initials}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl tracking-tight text-foreground truncate">
+          <h2 className="text-xl tracking-tight wrap-anywhere text-foreground">
             {selectedDonor.name}
           </h2>
           {getStatusBadge(selectedDonor.status)}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <MapPin className="size-3" />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm wrap-anywhere text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1">
+            <MapPin className="size-3 shrink-0" />
             {selectedDonor.location || "Unknown"}
           </span>
           <span className="flex items-center gap-1">
@@ -333,12 +337,12 @@ function DonorDetailActions({
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto"
+      className="flex w-full shrink-0 flex-wrap items-center gap-2 @max-sm/partner:[&_svg[data-icon]]:hidden @2xl/partner:w-auto"
     >
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         <Button
           variant="outline"
@@ -360,7 +364,7 @@ function DonorDetailActions({
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {callHref ? (
           <a
@@ -393,7 +397,7 @@ function DonorDetailActions({
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {emailHref ? (
           <a
@@ -483,7 +487,7 @@ function DonorDetailStats({
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 sm:mt-6"
+      className="grid grid-cols-2 gap-3 mt-4 @2xl/partner:grid-cols-4 @sm/partner:mt-6"
     >
       {[
         {
@@ -521,10 +525,10 @@ function DonorDetailStats({
             ...smoothTransition,
             delay: 0.2 + i * 0.05,
           }}
-          className="flex flex-col gap-1 rounded-2xl border border-border bg-muted p-3 sm:p-4"
+          className="@container/stat flex flex-col gap-1 rounded-2xl border border-border bg-muted p-3 @sm/partner:p-4"
         >
           <p className="text-sm text-muted-foreground">{stat.label}</p>
-          <p className="text-lg font-semibold tabular-nums text-foreground">
+          <p className="text-lg font-semibold tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-base">
             {stat.value}
           </p>
           {stat.extra ? (
@@ -699,19 +703,16 @@ export function DonorsPageDetail() {
     : null;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ ...smoothTransition, delay: 0.3 }}
+    <div
       ref={detailRef}
       // On phones the "select a partner" placeholder would trail the whole
       // list, so it only shows beside the roster.
       className={cn(
-        "lg:col-span-7 xl:col-span-8 min-h-0 scroll-mt-16",
+        "lg:col-span-7 xl:col-span-8 min-w-0 min-h-0 scroll-mt-16",
         !selectedDonor && "max-lg:hidden",
       )}
     >
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {selectedDonor ? (
           <motion.div
             key={selectedDonor.id}
@@ -719,11 +720,11 @@ export function DonorsPageDetail() {
             animate={slideInRight.animate}
             exit={slideInRight.exit}
             transition={smoothTransition}
-            className="h-full"
+            className="@container/partner h-full"
           >
             <Card className="overflow-hidden h-full flex flex-col">
-              <div className="p-4 sm:p-6 border-b border-border bg-card shrink-0">
-                <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+              <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
+                <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
                   <DonorDetailIdentity
                     backButtonRef={backButtonRef}
                     clearSelection={clearSelection}
@@ -754,7 +755,7 @@ export function DonorsPageDetail() {
                 />
 
                 <ScrollArea className="flex-1 min-h-0">
-                  <div className="p-4 sm:p-6">
+                  <div className="p-4 @sm/partner:p-6">
                     <TabsContent
                       value="overview"
                       className="mt-0 flex flex-col gap-6"
@@ -802,6 +803,7 @@ export function DonorsPageDetail() {
                           renderCard: (row) => <GivingHistoryCard row={row} />,
                         }}
                         config={{
+                          mobileBreakpoint: 1280,
                           enableRowSelection: false,
                           enableColumnVisibility: false,
                           enablePagination: true,
@@ -836,6 +838,6 @@ export function DonorsPageDetail() {
           />
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

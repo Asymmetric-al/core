@@ -23,6 +23,7 @@ const pw = vi.hoisted(() => {
     {
       describe: (_title: string, body: () => void) => body(),
       skip,
+      use: vi.fn(),
     },
   );
 
@@ -227,6 +228,10 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
   };
 
   it.each([
+    {
+      session: "the touch checkout case",
+      title: /^the amount and fee choice have full tap targets/,
+    },
     {
       session: "the synthetic session's case",
       title: /^with giving off, checkout on Core's name offers no payment/,

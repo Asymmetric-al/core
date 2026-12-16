@@ -57,14 +57,12 @@ function RegionCard({
   description,
   action,
   className,
-  contentClassName,
   children,
 }: {
   title: string;
   description?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
-  contentClassName?: string;
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
@@ -84,7 +82,7 @@ function RegionCard({
           <CardAction className="-mt-1.5">{action}</CardAction>
         ) : null}
       </CardHeader>
-      <CardContent className={contentClassName}>{children}</CardContent>
+      <CardContent>{children}</CardContent>
     </Card>
   );
 }
@@ -99,9 +97,9 @@ function Stat({
   loading?: boolean;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="@container/stat row-span-2 grid min-w-0 grid-rows-subgrid gap-1">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+      <dd className="text-lg font-semibold tabular-nums wrap-anywhere text-foreground @max-[9rem]/stat:text-base">
         {loading ? <Skeleton className="h-7 w-16" /> : value}
       </dd>
     </div>
@@ -187,7 +185,7 @@ export function SupportCard({
       description="What partners have committed to give each month."
       className="h-full"
     >
-      <div className="flex flex-col gap-6">
+      <div className="@container/support flex flex-col gap-6">
         <div className="flex flex-col gap-3">
           {noCommitments ? (
             <p className="text-muted-foreground">
@@ -195,7 +193,7 @@ export function SupportCard({
             </p>
           ) : (
             <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-4xl font-semibold tracking-tight tabular-nums text-foreground">
+              <span className="text-4xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground">
                 {formatCents(committedCents, committedCurrency)}
               </span>
               <span className="text-muted-foreground">
@@ -234,7 +232,7 @@ export function SupportCard({
             </Button>
           </div>
         ) : (
-          <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 @2xl/support:grid-cols-4">
             <Stat
               label="This month so far"
               value={formatCents(thisMonthCents, metricsCurrency)}
@@ -294,45 +292,53 @@ export function NeedsYouCard({ items }: { items: NeedsYouItem[] }) {
           You’re all caught up.
         </p>
       ) : (
-        <ul id={listId} className="flex flex-col divide-y divide-border">
+        <ul
+          id={listId}
+          className="@container/needs flex flex-col divide-y divide-border"
+        >
           {shown.map((item) => {
             const Icon = NEEDS_YOU_ICONS[item.kind];
 
             return (
               <li
                 key={item.id}
-                className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+                className="flex items-start gap-3 py-3 first:pt-0 last:pb-0 @sm/needs:items-center"
               >
                 <Icon
                   aria-hidden
                   className={cn(
-                    "size-4 shrink-0",
+                    "mt-0.5 size-4 shrink-0 @sm/needs:mt-0",
                     item.tone === "urgent"
                       ? "text-destructive"
                       : "text-muted-foreground",
                   )}
                 />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground">
-                    {item.title}
-                  </p>
-                  {item.detail ? (
-                    <p className="text-sm text-muted-foreground">
-                      {item.detail}
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-x-3 gap-y-2 @sm/needs:flex-row @sm/needs:items-center">
+                  <div className="min-w-0 flex-1 wrap-anywhere">
+                    <p className="text-sm font-medium text-foreground">
+                      {item.title}
                     </p>
-                  ) : null}
+                    {item.detail ? (
+                      <p className="text-sm text-muted-foreground">
+                        {item.detail}
+                      </p>
+                    ) : null}
+                  </div>
+                  <Link
+                    href={item.href}
+                    aria-label={
+                      item.partnerName
+                        ? `${item.action}: ${item.partnerName}`
+                        : undefined
+                    }
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                  >
+                    {item.action}
+                  </Link>
                 </div>
-                <Link
-                  href={item.href}
-                  aria-label={
-                    item.partnerName
-                      ? `${item.action}: ${item.partnerName}`
-                      : undefined
-                  }
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  {item.action}
-                </Link>
               </li>
             );
           })}
@@ -389,7 +395,7 @@ export function RecentGiftsCard({
                 <AvatarFallback>{initials(gift.name)}</AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
+                <p className="text-sm font-medium wrap-anywhere text-foreground">
                   {gift.name}
                 </p>
                 <p className="text-sm text-muted-foreground">

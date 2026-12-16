@@ -106,6 +106,16 @@ const model = {
 } as const;
 
 describe("support hub derived model", () => {
+  it.each([
+    ["2026-04-30T13:00:00.000Z", "2026-05-01T13:00:00.000Z", "1 day ago"],
+    ["2026-04-30T13:00:00.000Z", "2026-05-22T13:00:00.000Z", "22 days ago"],
+    ["2026-05-02T13:00:00.000Z", "2026-04-30T13:00:00.000Z", "in 2 days"],
+    ["2026-05-01T13:00:00.000Z", "2026-04-30T13:00:00.000Z", "in 1 day"],
+    ["2026-04-29T13:15:00.000Z", "2026-04-30T13:00:00.000Z", "24h ago"],
+  ])("shows a follow-up for %s relative to %s as %s", (date, now, expected) => {
+    expect(formatSupportRelativeTime(date, now)).toBe(expected);
+  });
+
   it("formats relative time from an injected clock", () => {
     expect(
       formatSupportRelativeTime(
