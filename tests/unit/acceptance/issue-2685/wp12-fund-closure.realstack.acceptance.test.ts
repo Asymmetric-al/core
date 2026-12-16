@@ -294,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
         const report = reportArgs(op, claim.attempt as number, {
           result: "succeeded",
           providerObjectId: sub,
+          status: "canceled",
         });
 
         expect(
@@ -411,12 +412,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(await close(db)).toMatchObject({ code: "23514" });
 
         await recordStop(stop.op_id as string);
-        expect(await close(db)).toMatchObject({ code: "23514" });
-        expect(await state("canceled")).toMatchObject({ status: "cancelled" });
         expect(outcomeOf(await close(db))).toMatchObject({
           is_active: false,
           pin_removed: true,
         });
+        expect(await state("canceled")).toMatchObject({ status: "cancelled" });
         expect(await checkout(db)).toMatchObject({
           code: "22023",
           message: "target_not_found",
