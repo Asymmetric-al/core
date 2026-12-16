@@ -12359,6 +12359,8 @@ export type Database = {
           cancel_kind: string | null;
           cancel_reason: string | null;
           cancel_user_id: string | null;
+          commitment_revision: number;
+          commitment_status: string;
           cover_fees: boolean;
           created_at: string;
           currency: string;
@@ -12376,10 +12378,8 @@ export type Database = {
           pred_group_id: string | null;
           provider_account_id: string;
           req_digest: string;
-          revision: number;
           site_id: string | null;
           source_code_id: string | null;
-          status: string;
           surface: string;
           tenant_id: string;
           unlisted_code: string | null;
@@ -12393,6 +12393,8 @@ export type Database = {
           cancel_kind?: string | null;
           cancel_reason?: string | null;
           cancel_user_id?: string | null;
+          commitment_revision: number;
+          commitment_status: string;
           cover_fees: boolean;
           created_at?: string;
           currency: string;
@@ -12410,10 +12412,8 @@ export type Database = {
           pred_group_id?: string | null;
           provider_account_id: string;
           req_digest: string;
-          revision: number;
           site_id?: string | null;
           source_code_id?: string | null;
-          status: string;
           surface: string;
           tenant_id: string;
           unlisted_code?: string | null;
@@ -12426,6 +12426,8 @@ export type Database = {
           cancel_kind?: string | null;
           cancel_reason?: string | null;
           cancel_user_id?: string | null;
+          commitment_revision?: number;
+          commitment_status?: string;
           cover_fees?: boolean;
           created_at?: string;
           currency?: string;
@@ -12443,10 +12445,8 @@ export type Database = {
           pred_group_id?: string | null;
           provider_account_id?: string;
           req_digest?: string;
-          revision?: number;
           site_id?: string | null;
           source_code_id?: string | null;
-          status?: string;
           surface?: string;
           tenant_id?: string;
           unlisted_code?: string | null;
@@ -12753,6 +12753,7 @@ export type Database = {
           group_id: string;
           id: string;
           invoice_id: string;
+          invoice_status: string;
           leg_id: string;
           livemode: boolean;
           occurrence_id: string | null;
@@ -12762,7 +12763,6 @@ export type Database = {
           pi_id: string | null;
           provider_account_id: string;
           reason: string | null;
-          status: string;
           tenant_id: string;
           term_rev: number | null;
           updated_at: string;
@@ -12776,6 +12776,7 @@ export type Database = {
           group_id: string;
           id?: string;
           invoice_id: string;
+          invoice_status: string;
           leg_id: string;
           livemode: boolean;
           occurrence_id?: string | null;
@@ -12785,7 +12786,6 @@ export type Database = {
           pi_id?: string | null;
           provider_account_id: string;
           reason?: string | null;
-          status: string;
           tenant_id: string;
           term_rev?: number | null;
           updated_at?: string;
@@ -12798,6 +12798,7 @@ export type Database = {
           group_id?: string;
           id?: string;
           invoice_id?: string;
+          invoice_status?: string;
           leg_id?: string;
           livemode?: boolean;
           occurrence_id?: string | null;
@@ -12807,7 +12808,6 @@ export type Database = {
           pi_id?: string | null;
           provider_account_id?: string;
           reason?: string | null;
-          status?: string;
           tenant_id?: string;
           term_rev?: number | null;
           updated_at?: string;
