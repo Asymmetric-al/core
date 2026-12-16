@@ -46,7 +46,7 @@ import { ViewTabs } from "./tabs/ViewTabs";
 import { InboxToolbar } from "./toolbar/InboxToolbar";
 import { SavedViewsBar } from "./views/SavedViewsBar";
 
-import type { SupportConversation } from "../types";
+import type { SupportConversation, SupportInboxLayout } from "../types";
 
 function conversationControl(
   root: HTMLElement,
@@ -137,11 +137,15 @@ function sheetReturnTarget(
 }
 
 // A conversation's card or row, the list it sits in, and its place there.
-function itemPlace(root: HTMLElement | null, id: string) {
+function itemPlace(
+  root: HTMLElement | null,
+  id: string,
+  layout?: SupportInboxLayout,
+) {
   const control = root ? conversationControl(root, id) : null;
 
   const item =
-    control?.closest<HTMLElement>(GRID_ROW) ??
+    (layout === "board" ? null : control?.closest<HTMLElement>(GRID_ROW)) ??
     control?.closest<HTMLElement>("[data-conversation-id]");
 
   const list = item?.parentElement;
@@ -603,7 +607,11 @@ function SupportInboxBody({
       return;
     }
 
-    const place = itemPlace(inboxRef.current, selectedId);
+    const place = filteredConversations.data.some(
+      (row) => row.id === selectedId,
+    )
+      ? itemPlace(inboxRef.current, selectedId, state.layout)
+      : null;
 
     if (place) {
       sheetPlaceRef.current = {
@@ -658,7 +666,7 @@ function SupportInboxBody({
   }, [conversations.data, selectedId, laneScrollOffset]);
 
   React.useLayoutEffect(() => {
-    if (!viewFocusRef.current) {
+    if (!viewFocusRef.current || state.view !== "mine") {
       return;
     }
 

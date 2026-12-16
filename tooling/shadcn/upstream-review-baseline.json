@@ -1223,7 +1223,7 @@
       "path": "components/shadcn/scroll-area.tsx",
       "diffComponent": "scroll-area",
       "owners": ["scroll-area"],
-      "localSha256": "90af9a26dee2d2c8f34731bb6039e9f3d6b5983f70f848b7841ee2e313a448bc",
+      "localSha256": "d11290c8e08e783ca546ed9eccadc919871d0e5e404d6c678200ca2c67ef7452",
       "diffSha256": "8012d18a1eeb72f60210d2b213292dd18cff20a1688bb8e44925d95ccf054514",
       "reason": "Preserve state callbacks and current orientation scrollbar ownership; upstream changes orientation attributes, imports and visuals. Core preserves functional className state callbacks through mergeBaseUIClassName and adds an opt-in edgeFade=\"x\" viewport mask (scroll-fade-x utility in globals.css, removed on focus-visible) for horizontally scrolling rows.",
       "proofs": [
@@ -2460,7 +2460,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/scroll-area.tsx",
-      "sha256": "90af9a26dee2d2c8f34731bb6039e9f3d6b5983f70f848b7841ee2e313a448bc"
+      "sha256": "d11290c8e08e783ca546ed9eccadc919871d0e5e404d6c678200ca2c67ef7452"
     },
     {
       "path": "packages/ui/components/shadcn/searchable-select.tsx",
@@ -2620,7 +2620,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-overlay-contracts.test.tsx",
-      "sha256": "881fda7f9429eadbf19090dcd3838b92d7e16bfe004b21d22ad5707d11dac196"
+      "sha256": "9aaa0d0bdde1936b785862d9a141fe155cb7cbe537ddf95bd94a262720498475"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-select-nullability.test.tsx",

@@ -11,6 +11,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@asym/ui/components/shadcn/collapsible";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -149,14 +150,19 @@ function DetailBody({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <ConversationHeader conversation={conversation} onClose={onClose} />
       {/* A keyboard user can scroll the thread once it is focused. */}
-      <section
-        ref={threadRef}
-        aria-label="Messages"
-        tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportProps={{
+          ref: threadRef,
+          role: "region",
+          "aria-label": "Messages",
+          tabIndex: 0,
+          className: "p-4 focus-visible:ring-2 focus-visible:ring-inset",
+        }}
+        contentClassName="flex min-w-0! flex-col gap-4"
       >
         <ConversationTimeline conversationId={conversation.id} />
-      </section>
+      </ScrollArea>
       <div className="border-t border-border bg-muted/40 p-3">
         {composerMode === null ? (
           <div className="grid grid-cols-2 gap-2">
@@ -248,7 +254,7 @@ export function ConversationDetail({
     key: conversationId,
     container: paneRef,
   });
-  const threadRef = useRef<HTMLElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
 
   if (layout === "inline") {
     return (
@@ -329,7 +335,7 @@ interface DetailBodyProps {
   onRetry: () => Promise<SupportReadOutcome>;
   onClose: () => void;
   /** The scrolling thread, for the sheet's initial focus. */
-  threadRef?: RefObject<HTMLElement | null>;
+  threadRef?: RefObject<HTMLDivElement | null>;
 }
 
 interface ConversationNotFoundProps {
