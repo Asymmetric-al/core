@@ -29,10 +29,12 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: stop routing invoice and subscription events and drain the workers.
+-- Down: halt new subscriptions, further charges and provider retries. Drain
+-- event deliveries and workers and reconcile collections with the provider
+-- before stopping routing. A missing invoice row does not rule out payment.
 -- Run rollback_20270232010000_wp12_reducers.sql as the migrating role only
--- before the first collection. For any payment, including an invoice held
--- for staff adoption before a gift exists, keep the commands and repair forward.
+-- before the first collection. For any collection or unresolved payment
+-- evidence, including invoices awaiting adoption, keep the reducers and repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

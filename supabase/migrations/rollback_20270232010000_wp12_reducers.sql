@@ -1,17 +1,21 @@
--- Down for 20270232010000_wp12_reducers.sql. Stop routing invoice and
--- subscription events and drain the workers before running this. After any
--- collection, even one awaiting adoption, repair forward instead.
+-- Down for 20270232010000_wp12_reducers.sql. First halt new subscriptions,
+-- further charges and provider retries. Drain deliveries and workers, reconcile
+-- all collections with the provider, then stop routing. These checks cannot see
+-- payments whose events have not arrived. After any collection, repair forward.
 -- Restores the contract's raising bodies and the payment-outcome body
 -- of 20270160010000, then removes the helpers and the column grant.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.recurring_invoices IN SHARE MODE;
+LOCK TABLE public.stripe_connect_events, public.recurring_invoices,
+  public.recurring_provider_ops IN SHARE MODE;
 DO $guard$
 BEGIN
-  IF pg_catalog.row_security_active('public.recurring_invoices'::regclass) THEN
-    RAISE EXCEPTION 'Rollback requires visibility of every tenant''s monthly invoices.'
+  IF pg_catalog.row_security_active('public.stripe_connect_events'::regclass)
+     OR pg_catalog.row_security_active('public.recurring_invoices'::regclass)
+     OR pg_catalog.row_security_active('public.recurring_provider_ops'::regclass) THEN
+    RAISE EXCEPTION 'Rollback requires visibility of every tenant''s monthly invoices, operations and payment events.'
       USING ERRCODE = '42501';
   END IF;
   IF EXISTS (
@@ -19,6 +23,34 @@ BEGIN
      WHERE paid_cents > 0 OR donation_id IS NOT NULL
   ) THEN
     RAISE EXCEPTION 'Monthly payments have been collected. Keep the reducers and repair forward.'
+      USING ERRCODE = '55000';
+  END IF;
+
+  -- Delivery can precede subscription linking, and fetching the payments can
+  -- fail before apply_invoice runs. A terminal worker status is not clearance.
+  IF EXISTS (
+    SELECT FROM public.stripe_connect_events e
+     WHERE (e.event_type = 'invoice.paid'
+            AND e.raw_payload #>> '{data,object,parent,subscription_details,subscription}' IS NOT NULL
+            AND e.raw_payload #> '{data,object,amount_paid}' IS DISTINCT FROM '0'::jsonb)
+        OR (e.event_type = 'payment_intent.succeeded'
+            AND e.raw_payload #> '{data,object,amount_received}' IS DISTINCT FROM '0'::jsonb
+            AND e.raw_payload #>> '{data,object,payment_details,order_reference}' ~ '^in_[A-Za-z0-9]+$')
+  ) OR EXISTS (
+    -- A success or deferred reversal can name the checkout PaymentIntent
+    -- without an invoice reference, even before the invoice event arrives.
+    SELECT FROM public.recurring_provider_ops op
+    JOIN public.stripe_connect_events e
+      ON e.tenant_id = op.tenant_id AND e.provider_account_id = op.provider_account_id
+     AND e.livemode = op.livemode
+     AND op.res_payload ->> 'pi_id' = CASE
+       WHEN e.event_type = 'payment_intent.succeeded' THEN e.raw_payload #>> '{data,object,id}'
+       WHEN e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'refund.%'
+         OR e.event_type LIKE 'charge.dispute.%' THEN e.raw_payload #>> '{data,object,payment_intent}'
+     END
+    WHERE op.request_kind = 'create_subscription'
+  ) THEN
+    RAISE EXCEPTION 'Stored payment events require monthly reconciliation. Keep the reducers and repair forward.'
       USING ERRCODE = '55000';
   END IF;
 END;
