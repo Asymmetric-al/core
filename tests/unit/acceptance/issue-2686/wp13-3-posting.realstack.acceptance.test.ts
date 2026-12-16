@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import type { ImportGiftFileRow, Summary } from "@asym/database/types";
+import type { ImportGiftFileRow, Summary, Tick } from "@asym/database/types";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   applyImportChunkRpc,
   callAsActor,
+  connectImportSuite,
   deactivateTestBatches,
   readImportBatchRpc,
   resetRole,
@@ -28,10 +29,10 @@ import {
   donorViewer,
   fileTotals,
   giftRow,
-  installPostingRelease,
   ok,
   sealGiftFile,
   seedDonor,
+  seedForeignDonorBatch,
   seedGiftTargets,
 } from "./wp13-3-harness";
 import type { GiftTargets, SealedBatch } from "./wp13-3-harness";
@@ -65,21 +66,14 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const createdTenants: string[] = [];
 
-    beforeAll(async () => {
-      await db.connect();
-      await installPostingRelease(db);
-    });
+    beforeAll(() => connectImportSuite(db));
 
     afterEach(async () => {
-      await resetRole(db).catch(() => undefined);
-      await deactivateTestBatches(db, createdTenants).catch(() => undefined);
+      await deactivateTestBatches(db, createdTenants);
+      createdTenants.length = 0;
     });
 
-    afterAll(async () => {
-      await resetRole(db).catch(() => undefined);
-      await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await db.end();
-    });
+    afterAll(() => db.end());
 
     async function fresh(): Promise<{
       w: ImportWorld;
@@ -499,6 +493,30 @@ describe.skipIf(!ADMIN_URL)(
       expect(settled.actual).toEqual(summary(rows, w.A.entity, 1));
     });
 
+    it("posts a known batch without leasing an older eligible batch from another organization", async () => {
+      const { w, targets, targetsB } = await fresh();
+
+      const queued = await sealGiftFile(db, w.B.admin, SOURCE, [
+        giftRow(SOURCE, "queued", targetsB),
+      ]);
+
+      ok(await commitSealed(db, w.B.admin, queued));
+
+      const lease = async () =>
+        (
+          await db.query(
+            "SELECT attempt, lease_until, next_at FROM private.import_batches WHERE tenant_id = $1 AND id = $2",
+            [w.B.tenant, queued.batchId],
+          )
+        ).rows[0];
+
+      const before = await lease();
+      expect(before).toMatchObject({ lease_until: null });
+      await importFile(w.A.admin, SOURCE, [giftRow(SOURCE, "mine", targets)]);
+      expect(await lease()).toEqual(before);
+      expect((await giftTotals(w.B.tenant)).gifts).toBe(0);
+    });
+
     it("resumes after a worker dies holding a lease and after one is killed mid-transaction, and the totals still match", async () => {
       const { w, targets } = await fresh();
 
@@ -536,25 +554,58 @@ describe.skipIf(!ADMIN_URL)(
 
       const killed = new pg.Client({ connectionString: ADMIN_URL });
       killed.on("error", () => undefined);
-      await killed.connect();
 
-      const pid = (await killed.query("SELECT pg_backend_pid() AS pid"))
-        .rows[0]!.pid as number;
+      try {
+        await killed.connect();
 
-      await killed.query("BEGIN");
-      await killed.query("SET LOCAL ROLE service_role");
-      await killed.query("SELECT public.apply_import_chunk($1, $2)", [
-        sealed.batchId,
-        retaken.attempt,
-      ]);
+        const pid = await killed.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+
+        await killed.query("BEGIN");
+        await killed.query("SET LOCAL ROLE service_role");
+
+        const applied = await killed.query<{ tick: Tick }>(
+          "SELECT public.apply_import_chunk($1, $2) AS tick",
+          [sealed.batchId, retaken.attempt],
+        );
+
+        expect(applied.rows[0]!.tick).toEqual({
+          state: "committing",
+          cursor: 10,
+          problem: null,
+        });
+        await resetRole(killed);
+
+        const inside = await killed.query<{ gifts: number }>(
+          "SELECT count(*)::int AS gifts FROM public.posted_gifts WHERE tenant_id = $1 AND import_batch_id = $2",
+          [w.A.tenant, sealed.batchId],
+        );
+
+        expect(inside.rows).toEqual([{ gifts: 10 }]);
+        expect((await giftTotals(w.A.tenant)).gifts).toBe(5);
+
+        const termination = await db.query<{ terminated: boolean }>(
+          "SELECT pg_terminate_backend($1, 5000) AS terminated",
+          [pid.rows[0]!.pid],
+        );
+
+        expect(termination.rows).toEqual([{ terminated: true }]);
+      } finally {
+        await killed.end();
+      }
+
+      expect((await batchRow(db, sealed.batchId)).cursor).toBe("5");
       expect((await giftTotals(w.A.tenant)).gifts).toBe(5);
-      await resetRole(db);
-      await db.query("SELECT pg_terminate_backend($1)", [pid]);
-      await killed.end().catch(() => undefined);
       await expireLease(sealed.batchId);
 
       const run = await applyUntilSettled(db, sealed.batchId);
-      expect(run.ticks.every((t) => t.ok)).toBe(true);
+
+      expect(run.ticks.map(ok)).toEqual([
+        { state: "committing", cursor: 10, problem: null },
+        { state: "committed", cursor: 12, problem: null },
+      ]);
+
       const settled = await batchRow(db, sealed.batchId);
       expect(settled.state).toBe("committed");
       expect(settled.actual).toEqual(summary(rows, w.A.entity, 12));
@@ -598,13 +649,30 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([`${SOURCE}:g-1`]);
     }
 
-    it("pauses without posting a gift whose donor belongs to another organization", async () => {
+    it("rejects another organization's donor during the posting fixture's dry run", async () => {
       const { w, targets, targetsB } = await fresh();
 
       const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
-        giftRow(SOURCE, "g-1", targets),
-        giftRow(SOURCE, "g-2", targets, { donor: targetsB.donor }),
+        giftRow(SOURCE, "foreign", targets, { donor: targetsB.donor }),
       ]);
+
+      expect(sealed.status).toMatchObject({
+        state: "rejected",
+        rejected: 1,
+        errors: [{ row_no: 1, code: "target_unavailable" }],
+      });
+    });
+
+    it("pauses without posting a gift whose donor belongs to another organization", async () => {
+      const { w, targets, targetsB } = await fresh();
+
+      const sealed = await seedForeignDonorBatch(
+        db,
+        w.A,
+        SOURCE,
+        targets,
+        targetsB.donor,
+      );
 
       ok(await commitSealed(db, w.A.admin, sealed));
 
@@ -919,10 +987,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       const committer = new pg.Client({ connectionString: ADMIN_URL });
-      await holder.connect();
-      await committer.connect();
+      let pending: ReturnType<typeof commitSealed> | undefined;
 
       try {
+        await holder.connect();
+        await committer.connect();
+
         const pid = (await committer.query("SELECT pg_backend_pid() AS pid"))
           .rows[0]!.pid as number;
 
@@ -933,7 +1003,7 @@ describe.skipIf(!ADMIN_URL)(
           claim.attempt,
         ]);
 
-        const pending = commitSealed(committer, w.A.admin, twin);
+        pending = commitSealed(committer, w.A.admin, twin);
         let waiting = false;
 
         for (let i = 0; i < 100 && !waiting; i += 1) {
@@ -952,8 +1022,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staleOf(await pending)).toEqual(["55000", "dry_run_stale"]);
       } finally {
-        await holder.end().catch(() => undefined);
-        await committer.end().catch(() => undefined);
+        try {
+          await holder.end();
+          await pending?.catch(() => undefined);
+        } finally {
+          await committer.end();
+        }
       }
 
       expect((await batchRow(db, first.batchId)).state).toBe("committed");
@@ -1013,9 +1087,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const closer = new pg.Client({ connectionString: ADMIN_URL });
-      await closer.connect();
 
       try {
+        await closer.connect();
         await closer.query("BEGIN");
         const fund = [w.A.tenant, funds[1]];
         await closer.query(
@@ -1113,9 +1187,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const poster = new pg.Client({ connectionString: ADMIN_URL });
-      await poster.connect();
 
       try {
+        await poster.connect();
         await poster.query("BEGIN");
         await poster.query("SET LOCAL ROLE service_role");
 

@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,6 +18,7 @@ import {
   applyImportChunkRpc,
   callAsActor,
   commitImportRpc,
+  connectImportSuite,
   deactivateTestBatches,
   issueImportUploadRpc,
   readImportBatchRpc,
@@ -35,11 +34,6 @@ import {
 import type { ImportTenantFixture, ImportWorld } from "./wp13-0-harness";
 import { claimFor, ok, seedGiftTargets } from "./wp13-3-harness";
 
-const MIGRATION = join(
-  process.cwd(),
-  "supabase/migrations/20270242010000_al2686_wp13_people.sql",
-);
-
 type StagedRow<Row extends FileRow = FileRow> = { row: Row; id: string };
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
@@ -52,25 +46,14 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const createdTenants: string[] = [];
 
-    beforeAll(async () => {
-      await db.connect();
-
-      const owner = await db.query<{ src: string }>(
-        "SELECT prosrc AS src FROM pg_proc WHERE oid = 'tenant_guard.apply_import_person_or_fund(uuid,uuid,bigint)'::regprocedure",
-      );
-
-      if (
-        owner.rows[0]?.src.includes("not_implemented") &&
-        existsSync(MIGRATION)
-      ) {
-        await db.query(readFileSync(MIGRATION, "utf-8"));
-      }
-    });
+    beforeAll(() => connectImportSuite(db));
 
     afterAll(async () => {
-      await resetRole(db).catch(() => undefined);
-      await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await db.end();
+      try {
+        await deactivateTestBatches(db, createdTenants);
+      } finally {
+        await db.end();
+      }
     });
 
     async function world(): Promise<ImportWorld> {

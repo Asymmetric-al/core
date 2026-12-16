@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Parsed, Summary } from "@asym/database/types";
 
@@ -16,22 +16,22 @@ import {
   chainImportDigest,
   claimImportChunkRpc,
   commitImportRpc,
+  connectImportSuite,
   deactivateTestBatches,
   demoteAssignment,
   issueImportUploadRpc,
   readImportBatchRpc,
-  resetRole,
   resumeImportRpc,
   reverseImportChunkRpc,
   reverseImportRpc,
   revokeAssignment,
   seedImportWorld,
-  setImportsEnabled,
   sha256Hex,
   stageImportChunkRpc,
   startImportDryRunRpc,
 } from "./wp13-0-harness";
 import type { ImportWorld } from "./wp13-0-harness";
+import { seedGiftTargets } from "./wp13-3-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
@@ -41,219 +41,13 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2686 WP13 lane 0: import contract and authority",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
-    const createdTenants: string[] = [];
 
-    let owners: string[] = [];
-    let installedGate: boolean;
+    beforeAll(() => connectImportSuite(db));
 
-    beforeAll(async () => {
-      await db.connect();
-      installedGate = (
-        await db.query<{ enabled: boolean }>(
-          "select tenant_guard.import_enabled() as enabled",
-        )
-      ).rows[0]!.enabled;
-      owners = (
-        await db.query<{ def: string }>(
-          "SELECT pg_catalog.pg_get_functiondef(f::regprocedure) AS def FROM unnest($1::text[]) AS f",
-          [
-            [
-              "tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)",
-              "tenant_guard.apply_import_person_or_fund(uuid,uuid,bigint)",
-              "tenant_guard.archive_import_person(uuid,uuid,bigint)",
-              "tenant_guard.post_import_gift(uuid,uuid,bigint)",
-            ],
-          ],
-        )
-      ).rows.map((row) => row.def);
-    });
+    afterAll(() => db.end());
 
-    afterEach(async () => {
-      await resetRole(db).catch(() => undefined);
-      await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await setImportsEnabled(db, installedGate).catch(() => undefined);
-    });
-
-    afterAll(async () => {
-      await resetRole(db).catch(() => undefined);
-      await deactivateTestBatches(db, createdTenants).catch(() => undefined);
-      await db.end();
-    });
-
-    async function world(): Promise<ImportWorld> {
-      const w = await seedImportWorld(db);
-      createdTenants.push(w.A.tenant, w.B.tenant);
-
-      return w;
-    }
-
-    async function installTestOwnerStubs(
-      behavior: {
-        applyResult?: "created" | "unchanged" | "conflict";
-        reverseResult?: "archived" | "skipped";
-      } = {},
-    ) {
-      const applyResult = behavior.applyResult ?? "created";
-      const reverseResult = behavior.reverseResult ?? "archived";
-
-      await resetRole(db);
-      await db.query(`
-      CREATE OR REPLACE FUNCTION tenant_guard.validate_import_row(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT,
-        p_input JSONB
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      DECLARE
-        v_kind TEXT;
-        v_external_id TEXT;
-        v_row_hash TEXT;
-        v_payload JSONB;
-      BEGIN
-        v_kind := p_input->>'kind';
-        v_external_id := p_input->>'external_id';
-        v_row_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_input::text, 'UTF8')), 'hex');
-
-        IF p_input ? 'force_reject' THEN
-          RETURN pg_catalog.jsonb_build_object(
-            'kind', NULL,
-            'external_id', NULL,
-            'payload', NULL,
-            'row_hash', v_row_hash,
-            'code', p_input->>'force_reject'
-          );
-        END IF;
-
-        v_payload := p_input || pg_catalog.jsonb_build_object('id', COALESCE(p_input->>'id', pg_catalog.gen_random_uuid()::text));
-
-        IF v_kind = 'gift' AND NOT (v_payload ? 'legal_entity_id') THEN
-          v_payload := v_payload || pg_catalog.jsonb_build_object(
-            'legal_entity_id',
-            (SELECT le.id::text FROM public.legal_entities AS le WHERE le.tenant_id = p_tenant_id LIMIT 1)
-          );
-        END IF;
-
-        RETURN pg_catalog.jsonb_build_object(
-          'kind', v_kind,
-          'external_id', v_external_id,
-          'payload', v_payload,
-          'row_hash', v_row_hash,
-          'code', NULL
-        );
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.validate_import_row(UUID, UUID, BIGINT, JSONB) TO tenant_guard;
-
-      CREATE OR REPLACE FUNCTION tenant_guard.apply_import_person_or_fund(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      DECLARE
-        v_row private.import_rows%ROWTYPE;
-      BEGIN
-        SELECT * INTO STRICT v_row
-          FROM private.import_rows AS r
-         WHERE r.tenant_id = p_tenant_id
-           AND r.batch_id = p_batch_id
-           AND r.row_no = p_row_no;
-        IF '${applyResult}' = 'conflict' THEN
-          RETURN pg_catalog.jsonb_build_object('result', 'paused', 'problem', 'binding_conflict');
-        END IF;
-        RETURN pg_catalog.jsonb_build_object(
-          'result', '${applyResult}',
-          'target_id', (v_row.payload->>'id')::uuid
-        );
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.apply_import_person_or_fund(UUID, UUID, BIGINT) TO tenant_guard;
-
-      CREATE OR REPLACE FUNCTION tenant_guard.post_import_gift(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      DECLARE
-        v_row private.import_rows%ROWTYPE;
-      BEGIN
-        SELECT * INTO STRICT v_row
-          FROM private.import_rows AS r
-         WHERE r.tenant_id = p_tenant_id
-           AND r.batch_id = p_batch_id
-           AND r.row_no = p_row_no;
-        RETURN pg_catalog.jsonb_build_object(
-          'result', '${applyResult}',
-          'target_id', (v_row.payload->>'id')::uuid
-        );
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.post_import_gift(UUID, UUID, BIGINT) TO tenant_guard;
-
-      CREATE OR REPLACE FUNCTION tenant_guard.archive_import_person(
-        p_tenant_id UUID,
-        p_batch_id UUID,
-        p_row_no BIGINT
-      )
-      RETURNS JSONB
-      LANGUAGE plpgsql
-      VOLATILE
-      PARALLEL UNSAFE
-      SECURITY INVOKER
-      SET search_path = ''
-      AS $fn$
-      DECLARE
-        v_binding private.import_bindings%ROWTYPE;
-      BEGIN
-        SELECT * INTO STRICT v_binding
-          FROM private.import_bindings AS b
-         WHERE b.tenant_id = p_tenant_id
-           AND b.batch_id = p_batch_id
-           AND b.row_no = p_row_no;
-        RETURN pg_catalog.jsonb_build_object(
-          'result', '${reverseResult}',
-          'target_id', v_binding.target_id
-        );
-      END;
-      $fn$;
-      ALTER FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) OWNER TO postgres;
-      REVOKE ALL ON FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-      GRANT EXECUTE ON FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) TO tenant_guard;
-    `);
-    }
-
-    async function restoreOwners() {
-      await resetRole(db);
-
-      for (const def of owners) {
-        await db.query(def);
-      }
+    async function deactivate(w: ImportWorld) {
+      await deactivateTestBatches(db, [w.A.tenant, w.B.tenant]);
     }
 
     it("provisions private tables with forced RLS, core-imports bucket with no client policies, parties.import_archived_at, and minimal grants", async () => {
@@ -320,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(bucketPolicies.rows).toEqual([]);
 
-      const w = await world();
+      const w = await seedImportWorld(db);
 
       const anonRead = await callAsAnon(
         db,
@@ -408,30 +202,52 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("gates starts on tenant_guard.import_enabled()", async () => {
-      expect(installedGate).toBe(true);
-      const w = await world();
-      await setImportsEnabled(db, false);
+      const installedGate = await db.query(
+        "SELECT tenant_guard.import_enabled() AS enabled",
+      );
 
-      const disabledIssue = await issueImportUploadRpc(db, w.A.admin, {
-        p_source: "sitestacker-1",
-        p_request_id: randomUUID(),
-      });
+      expect(installedGate.rows).toEqual([{ enabled: true }]);
+      const w = await seedImportWorld(db);
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const request = { p_source: "sitestacker-1", p_request_id: randomUUID() };
 
-      expect(disabledIssue.ok ? "issued" : disabledIssue.code).toBe("0A000");
+      try {
+        await observer.connect();
 
-      await setImportsEnabled(db, true);
+        const disabledIssue = await issueImportUploadRpc(
+          db,
+          w.A.admin,
+          request,
+          undefined,
+          async () => {
+            await db.query(`
+              CREATE OR REPLACE FUNCTION tenant_guard.import_enabled()
+              RETURNS BOOLEAN LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER
+              SET search_path = '' AS $$ SELECT FALSE; $$`);
 
-      const issued = await issueImportUploadRpc(db, w.A.admin, {
-        p_source: "sitestacker-1",
-        p_request_id: randomUUID(),
-      });
+            const gate = await observer.query(
+              "SELECT tenant_guard.import_enabled() AS enabled",
+            );
 
+            expect(gate.rows).toEqual([{ enabled: true }]);
+          },
+        );
+
+        expect(disabledIssue).toMatchObject({
+          ok: false,
+          code: "0A000",
+          message: "imports_disabled",
+        });
+      } finally {
+        await observer.end();
+      }
+
+      const issued = await issueImportUploadRpc(db, w.A.admin, request);
       expect(issued.ok).toBe(true);
     });
 
     it("proves 'The other tenant' and 'A dry-run command': foreign batches are refused identically to unknown batches and non-admins are refused", async () => {
-      const w = await world();
-      await setImportsEnabled(db, true);
+      const w = await seedImportWorld(db);
 
       const reqId = randomUUID();
 
@@ -604,35 +420,37 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      const dryRunStarted = await startImportDryRunRpc(db, w.A.admin, {
-        p_batch_id: upload.batch_id,
-      });
+      try {
+        const dryRunStarted = await startImportDryRunRpc(db, w.A.admin, {
+          p_batch_id: upload.batch_id,
+        });
 
-      expect(dryRunStarted.ok).toBe(true);
+        expect(dryRunStarted.ok).toBe(true);
 
-      if (!dryRunStarted.ok) {
-        throw new Error(dryRunStarted.message);
-      }
+        if (!dryRunStarted.ok) {
+          throw new Error(dryRunStarted.message);
+        }
 
-      expect(dryRunStarted.value.state).toBe("validating");
-      expect(dryRunStarted.value.phase).toBe("validate");
+        expect(dryRunStarted.value.state).toBe("validating");
+        expect(dryRunStarted.value.phase).toBe("validate");
 
-      const replayAfterStart = await issueImportUploadRpc(db, w.A.admin, {
-        p_source: "legacy-src",
-        p_request_id: reqId,
-      });
+        const replayAfterStart = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "legacy-src",
+          p_request_id: reqId,
+        });
 
-      expect(replayAfterStart.ok).toBe(false);
+        expect(replayAfterStart.ok).toBe(false);
 
-      if (!replayAfterStart.ok) {
-        expect(replayAfterStart.code).toBe("23505");
+        if (!replayAfterStart.ok) {
+          expect(replayAfterStart.code).toBe("23505");
+        }
+      } finally {
+        await deactivate(w);
       }
     });
 
     it("proves 'Revoking the administrator' during dry run pauses with nothing further staged and allows a second admin to resume", async () => {
-      const w = await world();
-      await setImportsEnabled(db, true);
-      await installTestOwnerStubs();
+      const w = await seedImportWorld(db);
 
       try {
         const issued = await issueImportUploadRpc(db, w.A.admin, {
@@ -848,14 +666,12 @@ describe.skipIf(!ADMIN_URL)(
           unchanged: 0,
         });
       } finally {
-        await restoreOwners();
+        await deactivate(w);
       }
     });
 
     it("proves 'Revoking the committing administrator' pauses between chunks, ignores another assignment of the same person, and lets a second admin resume to committed", async () => {
-      const w = await world();
-      await setImportsEnabled(db, true);
-      await installTestOwnerStubs();
+      const w = await seedImportWorld(db);
 
       try {
         const issued = await issueImportUploadRpc(db, w.A.admin, {
@@ -883,6 +699,8 @@ describe.skipIf(!ADMIN_URL)(
           name: "Grace",
         };
 
+        const { fund } = await seedGiftTargets(db, w.A);
+
         const giftRow = {
           kind: "gift" as const,
           source: "rev-commit",
@@ -892,7 +710,13 @@ describe.skipIf(!ADMIN_URL)(
           currency: "usd",
           amount: "5000",
           is_anonymous: false,
-          lines: [],
+          lines: [
+            {
+              kind: "fund" as const,
+              target_ref: `core:${fund}`,
+              amount: "5000",
+            },
+          ],
         };
 
         const staged = await stageImportChunkRpc(db, {
@@ -1066,15 +890,25 @@ describe.skipIf(!ADMIN_URL)(
         expect(finalStatus.value.state).toBe("committed");
         expect(finalStatus.value.reverse_until).toBeTruthy();
         expect(finalStatus.value.actual).toEqual(expected);
+
+        const posted = await db.query(
+          "SELECT amount::text, posted_by_assignment_id FROM public.posted_gifts WHERE tenant_id = $1 AND import_batch_id = $2",
+          [w.A.tenant, batchId],
+        );
+
+        expect(posted.rows).toEqual([
+          {
+            amount: "5000",
+            posted_by_assignment_id: w.A.secondAdmin.assignment,
+          },
+        ]);
       } finally {
-        await restoreOwners();
+        await deactivate(w);
       }
     });
 
     it("enforces import_rows immutability, import_bindings integrity, lease loss pause, per-tenant commit serialization, and reversal window", async () => {
-      const w = await world();
-      await setImportsEnabled(db, true);
-      await installTestOwnerStubs();
+      const w = await seedImportWorld(db);
 
       try {
         const issued = await issueImportUploadRpc(db, w.A.admin, {
@@ -1315,22 +1149,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(badBindingTarget.code).toBe("23503");
         }
 
-        await db.query(
-          "INSERT INTO public.donors (id, tenant_id, party_id, name) VALUES ($1, $2, $3, 'Valid Donor')",
-          [donorId, w.A.tenant, partyId],
-        );
-        await db.query(
-          `INSERT INTO private.import_bindings (tenant_id, source, external_id, kind, row_hash, batch_id, row_no, target_id, party_id)
-         VALUES ($1, 'laws-src', 'd-ok', 'donor', $2, $3, 1, $4, $5)`,
-          [
-            w.A.tenant,
-            sha256Hex(JSON.stringify(donorRow)),
-            batchId,
-            donorId,
-            partyId,
-          ],
-        );
-
         const deleteBinding = await db
           .query(
             "DELETE FROM private.import_bindings WHERE tenant_id = $1 AND source = 'laws-src' AND external_id = 'd-ok'",
@@ -1413,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(reverseTwice.code).toBe("55000");
         }
       } finally {
-        await restoreOwners();
+        await deactivate(w);
       }
     });
 
@@ -1503,9 +1321,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("rejects empty files, pages rejects 50 at a time with no payload, and pauses on reconciliation mismatch", async () => {
-      const w = await world();
-      await setImportsEnabled(db, true);
-      await installTestOwnerStubs({ applyResult: "unchanged" });
+      const w = await seedImportWorld(db);
 
       try {
         const emptyUpload = await issueImportUploadRpc(db, w.A.admin, {
@@ -1680,6 +1496,14 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Commit for reconciliation check",
         });
 
+        const preapplied = await db.query(
+          `SELECT tenant_guard.apply_import_person_or_fund($1, $2, 1)->>'result' AS result
+             FROM tenant_guard.enter($1)`,
+          [w.A.tenant, mismatchId],
+        );
+
+        expect(preapplied.rows).toEqual([{ result: "created" }]);
+
         const mApplyClaim = await claimImportChunkRpc(db, { p_phase: "apply" });
 
         if (!mApplyClaim.ok || !mApplyClaim.value) {
@@ -1700,7 +1524,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
       } finally {
-        await restoreOwners();
+        await deactivate(w);
       }
     });
   },

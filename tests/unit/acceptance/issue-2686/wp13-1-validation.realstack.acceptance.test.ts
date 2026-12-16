@@ -18,12 +18,12 @@ import {
   IN_MIGRATE_JOB,
   callAsActor,
   claimImportChunkRpc,
+  connectImportSuite,
   deactivateTestBatches,
   issueImportUploadRpc,
   readImportBatchRpc,
   revokeAssignment,
   seedImportWorld,
-  setImportsEnabled,
   sha256Hex,
   stageImportChunkRpc,
   startImportDryRunRpc,
@@ -88,20 +88,13 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   let world: ImportWorld;
   let batch: string;
-  let enabled: boolean;
+  let tenants: string[] = [];
 
-  beforeAll(async () => {
-    await db.connect();
-    enabled = (
-      await db.query("select tenant_guard.import_enabled() as enabled")
-    ).rows[0].enabled;
-  });
+  beforeAll(() => connectImportSuite(db));
+
   beforeEach(async () => {
     world = await seedImportWorld(db);
-
-    if (!enabled) {
-      await setImportsEnabled(db, true);
-    }
+    tenants = [world.A.tenant, world.B.tenant];
 
     batch = value(
       await issueImportUploadRpc(db, world.A.admin, {
@@ -111,12 +104,10 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ).batch_id;
     value(await startImportDryRunRpc(db, world.A.admin, { p_batch_id: batch }));
   });
-  afterEach(async () => {
-    if (!enabled) {
-      await setImportsEnabled(db, false);
-    }
 
-    await deactivateTestBatches(db, [world.A.tenant, world.B.tenant]);
+  afterEach(async () => {
+    await deactivateTestBatches(db, tenants);
+    tenants = [];
   });
 
   afterAll(async () => {
