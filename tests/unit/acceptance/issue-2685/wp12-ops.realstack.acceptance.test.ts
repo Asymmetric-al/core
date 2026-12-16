@@ -2,20 +2,28 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
   claimArgs,
   reportArgs,
 } from "../../../../packages/api/src/donate/recurring-operations/run";
 import {
+  donorAssignment,
+  website,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   attempt,
   enterAs,
   inTx,
+  person,
   role,
   seedTwoTenants,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
+import { createProviderSession } from "../shared/provider-session";
 
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 
@@ -158,6 +166,517 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
     return res.rows[0].answer;
   }
+
+  async function makeDue(id: string) {
+    await db.query(
+      "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+      [id],
+    );
+  }
+
+  it.each(["first send", "not sent", "unknown", "lost lease", "disconnected"])(
+    "only closes a refused subscription with no unresolved earlier send (%s)",
+    (prior) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const site = await website(db, A, true);
+
+        const checkoutKey = {
+          key: randomUUID(),
+          anchorDate: new Date().toISOString().slice(0, 10),
+        };
+
+        const disconnect = () =>
+          db.query(
+            "UPDATE public.payment_account_bindings SET status='disconnected',disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, A.binding],
+          );
+
+        const checkout = async (amountCents = 2500) => {
+          const command = recurringCommand(
+            site.host,
+            {
+              ...checkoutKey,
+              mode: "guest",
+              surface: "website",
+              cadence: "monthly",
+              paymentMethod: "card",
+              isAnonymous: false,
+              coverFees: false,
+              lines: [{ fundId: A.fund, amountCents }],
+              contact: { email: "monthly@example.test" },
+              challengeToken: "test",
+            },
+            null,
+          );
+
+          const args = Object.entries(command.args);
+          await enterAs(db, "service_role", A.tenant);
+
+          const result = await attempt(
+            db,
+            `SELECT public.${command.fn}(${args.map(([name], i) => `${name} => $${i + 1}`).join(",")}) AS gift`,
+            args.map(([, value]) =>
+              value !== null && typeof value === "object"
+                ? JSON.stringify(value)
+                : value,
+            ),
+          );
+
+          await role(db, null);
+
+          return result;
+        };
+
+        const started = await checkout();
+        expect(started, started.message).toMatchObject({ ok: true });
+
+        const gift = started.rows[0]!.gift as {
+          group_id: string;
+          op_id: string;
+        };
+
+        const op = gift.op_id;
+        const first = await claim(op);
+        let current = first;
+
+        const refused = {
+          result: "refused",
+          errorCode: "stripe_card_error",
+        } as const;
+
+        if (prior === "disconnected") {
+          await disconnect();
+        } else if (prior !== "first send") {
+          if (prior === "lost lease") {
+            await db.query(
+              "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
+              [op],
+            );
+          } else {
+            await report(op, first.attempt, {
+              result: prior === "unknown" ? "unknown" : "not_performed",
+              errorCode: "stripe_unconfirmed",
+            });
+            await makeDue(op);
+          }
+
+          current = await claim(op);
+          expect(current).toMatchObject({
+            outcome: "claimed",
+            idem_key: first.idem_key,
+            send_deadline: first.send_deadline,
+          });
+          expect(await report(op, first.attempt, refused)).toMatchObject({
+            outcome: "lease_lost",
+          });
+        }
+
+        const uncertain = prior === "unknown" || prior === "lost lease";
+        const status = uncertain ? "pending" : "not_started";
+        expect(await report(op, current.attempt, refused)).toMatchObject({
+          status: uncertain ? "retry_wait" : "refused",
+        });
+        expect(await checkout()).toMatchObject({
+          ok: true,
+          rows: [
+            {
+              gift: {
+                outcome: "replayed",
+                group_id: gift.group_id,
+                op_id: op,
+                status,
+                first_invoice_paid: false,
+                sub_id: null,
+                latest_invoice_id: null,
+              },
+            },
+          ],
+        });
+        expect(await checkout(2600)).toMatchObject({ code: "23505" });
+        expect(
+          (
+            await db.query(
+              `SELECT g.commitment_status AS status,g.ended_at IS NOT NULL AS ended,o.status AS occurrence,p.unknown_out
+           FROM public.recurring_groups g
+           JOIN public.recurring_provider_ops p ON p.tenant_id=g.tenant_id AND p.group_id=g.id
+           JOIN public.recurring_occurrences o ON o.tenant_id=p.tenant_id AND o.cohort_id=p.cohort_id
+           WHERE g.tenant_id=$1 AND g.id=$2`,
+              [A.tenant, gift.group_id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status,
+            ended: !uncertain,
+            occurrence: uncertain ? "scheduled" : "not_started",
+            unknown_out: uncertain,
+          },
+        ]);
+        await makeDue(op);
+        expect(await claim(op)).toMatchObject({
+          outcome: uncertain ? "claimed" : "not_due",
+        });
+
+        if (prior !== "disconnected") {
+          await disconnect();
+          expect(await checkout()).toMatchObject(
+            uncertain
+              ? { code: "55000", message: "binding_unavailable" }
+              : {
+                  ok: true,
+                  rows: [{ gift: { status: "not_started", op_id: op } }],
+                },
+          );
+        }
+      }),
+  );
+
+  async function activeGift(renewalDay = false) {
+    const calendar = await db.query(
+      `SELECT make_date(extract(year FROM today)::int - 1,1,
+         CASE WHEN $1 THEN extract(day FROM today)::int
+              WHEN extract(day FROM today)=1 THEN 2 ELSE 1 END)::text AS anchor
+       FROM (SELECT (now() AT TIME ZONE 'UTC')::date AS today) d`,
+      [renewalDay],
+    );
+
+    const gift = await fixture(calendar.rows[0].anchor);
+    const { A, group, op, success } = gift;
+    const owner = await person(db, A, { link: true, donor: true });
+    const assignment = await donorAssignment(db, A.tenant, owner.user);
+    await claim(op);
+    await report(op, 1, success);
+    await db.query(
+      `UPDATE public.recurring_groups SET commitment_status='active',party_id=$3,donor_id=$4
+         WHERE tenant_id=$1 AND id=$2`,
+      [A.tenant, group, owner.party, owner.donor],
+    );
+    const donor = { user: owner.user, tenant: A.tenant, assignment };
+
+    return { ...gift, donor };
+  }
+
+  it("rejects stale cancellation reports after an authorized resend and keeps a fresh bounded allowance", () =>
+    inTx(db, async () => {
+      const { A, group, donor } = await activeGift();
+      const key = randomUUID();
+
+      const cancel = async () => {
+        const response = await asCaller(
+          db,
+          donor,
+          "SELECT public.cancel_recurring($1,$2,1,$3) AS result",
+          [A.tenant, group, key],
+        );
+
+        expect(response, response.message).toMatchObject({ ok: true });
+
+        return (response.rows[0]!.result as { op_id: string }).op_id;
+      };
+
+      const stop = await cancel();
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET max_attempts=2 WHERE id=$1",
+        [stop],
+      );
+      const first = await claim(stop);
+      const refused = { result: "refused", errorCode: "rejected" } as const;
+
+      const success = {
+        result: "succeeded",
+        providerObjectId: "sub_A",
+      } as const;
+
+      expect(await report(stop, first.attempt, refused)).toMatchObject({
+        status: "refused",
+      });
+      expect(await cancel()).toBe(stop);
+      const second = await claim(stop);
+      expect(await report(stop, first.attempt, success)).toMatchObject({
+        outcome: "lease_lost",
+      });
+      expect(second).toMatchObject({
+        outcome: "claimed",
+        idem_key: first.idem_key,
+        request: first.request,
+        send_deadline: first.send_deadline,
+      });
+      expect(second.attempt).toBeGreaterThan(first.attempt);
+      expect(await cancel()).toBe(stop);
+      expect(await claim(stop)).toMatchObject({ outcome: "not_due" });
+      expect(
+        await report(stop, second.attempt, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        }),
+      ).toMatchObject({ status: "retry_wait" });
+      await makeDue(stop);
+      const third = await claim(stop);
+      expect(third.send_deadline).toBe(first.send_deadline);
+      expect(await report(stop, third.attempt, refused)).toMatchObject({
+        status: "parked",
+      });
+
+      expect(await cancel()).toBe(stop);
+      const fourth = await claim(stop);
+      expect(fourth.attempt).toBeGreaterThan(third.attempt);
+      expect(await report(stop, second.attempt, refused)).toMatchObject({
+        outcome: "lease_lost",
+      });
+      expect(await report(stop, fourth.attempt, refused)).toMatchObject({
+        status: "retry_wait",
+      });
+      await makeDue(stop);
+      const last = await claim(stop);
+      expect(await report(stop, last.attempt, success)).toMatchObject({
+        status: "linked",
+      });
+      expect(await report(stop, first.attempt, success)).toMatchObject({
+        outcome: "lease_lost",
+      });
+
+      const linked = {
+        outcome: "already_linked",
+        status: "linked",
+        op_id: stop,
+      };
+
+      expect(await report(stop, last.attempt, success)).toEqual(linked);
+      expect(await claim(stop)).toEqual(linked);
+    }));
+
+  it.each([true, false])(
+    "sends the changed price before its effective renewal but only after the preceding invoice is fixed (renewal day %s)",
+    (renewalDay) =>
+      inTx(db, async () => {
+        const { A, group, cohort, lines, donor } = await activeGift(renewalDay);
+        const key = randomUUID();
+
+        const change = async () => {
+          const response = await asCaller(
+            db,
+            donor,
+            "SELECT public.change_recurring_amount($1,$2,$3,4000,0,1,$4) AS proposal",
+            [A.tenant, group, lines[0], key],
+          );
+
+          expect(response, response.message).toMatchObject({ ok: true });
+
+          return response.rows[0]!.proposal as {
+            op_id: string;
+            effective_date: string;
+          };
+        };
+
+        const proposal = await change();
+        const update = proposal.op_id;
+
+        const invoice = (id: string, daysAgo: number) =>
+          db.query(
+            `INSERT INTO public.recurring_invoices
+               (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,reason,period_start,period_end,due_cents,paid_cents,currency,invoice_status)
+             SELECT tenant_id,$2,id,provider_account_id,false,$4,'subscription_cycle',
+                    now()-make_interval(days=>$5),now()+interval '1 month'-make_interval(days=>$5),5000,0,'usd','draft'
+               FROM public.recurring_execution_legs WHERE tenant_id=$1 AND cohort_id=$3`,
+            [A.tenant, group, cohort, id, daysAgo],
+          );
+
+        await invoice("in_previous", 31);
+
+        if (renewalDay) {
+          expect(await claim(update)).toMatchObject({ outcome: "blocked" });
+          expect(await claim(update)).toMatchObject({ outcome: "not_due" });
+          expect(
+            (
+              await db.query(
+                "SELECT attempts, sent_at, send_deadline, lease_at FROM public.recurring_provider_ops WHERE id=$1",
+                [update],
+              )
+            ).rows[0],
+          ).toEqual({
+            attempts: 0,
+            sent_at: null,
+            send_deadline: null,
+            lease_at: null,
+          });
+          expect(await change()).toEqual(proposal);
+          await invoice("in_renewal", 0);
+          await makeDue(update);
+        }
+
+        const first = await claim(update);
+        expect(first).toMatchObject({
+          outcome: "claimed",
+          attempt: 1,
+          request: {
+            effective_date: proposal.effective_date,
+            items: [{ item_id: "si_0", amount_cents: 4000 }],
+          },
+        });
+        await report(update, first.attempt, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        });
+        await makeDue(update);
+        expect(await claim(update)).toMatchObject({
+          attempt: 2,
+          idem_key: first.idem_key,
+          request: first.request,
+          send_deadline: first.send_deadline,
+        });
+      }),
+  );
+
+  it("holds a clamped 31st renewal across midnight using the term date and the exact leg's invoice", () =>
+    inTx(db, async () => {
+      const { A, group, cohort, op, success, lines, queue } =
+        await fixture("2024-01-31");
+
+      await claim(op);
+      await report(op, 1, success);
+      await db.query(
+        `INSERT INTO public.recurring_line_terms
+          (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
+         VALUES ($1,$2,$3,2,2,$4,false,4000,'2024-03-31','donor')`,
+        [A.tenant, group, lines[0], A.fund],
+      );
+
+      const change = await queue(2, "update_item_amount", { term_rev: 2 });
+
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET created_at='2024-02-29 00:01Z' WHERE id=$1",
+        [change],
+      );
+      expect(await claim(change)).toMatchObject({ outcome: "blocked" });
+      await db.query(
+        `INSERT INTO public.recurring_invoices
+          (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,reason,period_start,period_end,due_cents,paid_cents,currency,invoice_status)
+         SELECT tenant_id,$2,id,provider_account_id,false,'in_leap','subscription_cycle',
+                '2024-02-29 12:00Z','2024-03-31 12:00Z',5000,0,'usd','draft'
+           FROM public.recurring_execution_legs WHERE tenant_id=$1 AND cohort_id=$3`,
+        [A.tenant, group, cohort],
+      );
+      await makeDue(change);
+      expect(await claim(change)).toMatchObject({
+        outcome: "claimed",
+        attempt: 1,
+      });
+    }));
+
+  it.each(["void", "paid", "zero_due"])(
+    "retires only settled, known retry suppression at tenant closure (%s)",
+    (terminal) =>
+      inTx(db, async () => {
+        const { A, group, cohort, op, success, queue } = await fixture();
+        await claim(op);
+        await report(op, 1, success);
+        await db.query(
+          "UPDATE public.recurring_groups SET commitment_status='cancelled' WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, group],
+        );
+        await db.query(
+          `INSERT INTO public.recurring_invoices
+             (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
+           SELECT l.tenant_id,$2,l.id,l.provider_account_id,false,i.invoice_id,5000,0,'usd',i.status
+           FROM public.recurring_execution_legs l
+           CROSS JOIN (VALUES ('in_unpaid','payment_failed'),('in_other','void')) i(invoice_id,status)
+           WHERE l.tenant_id=$1 AND l.cohort_id=$3`,
+          [A.tenant, group, cohort],
+        );
+
+        const disable = await queue(2, "disable_invoice_auto_advance", {
+          invoice_id: "in_unpaid",
+        });
+
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET max_attempts=1 WHERE id=$1",
+          [disable],
+        );
+        const send = await claim(disable);
+        expect(
+          await report(disable, send.attempt, {
+            result: "not_performed",
+            errorCode: "not_sent",
+          }),
+        ).toMatchObject({ status: "dead_letter" });
+
+        const operator = randomUUID();
+        await db.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
+        await db.query("DELETE FROM authz.memberships WHERE user_id=$1", [
+          operator,
+        ]);
+        await db.query(
+          "INSERT INTO authz.platform_operators(user_id,added_by,reason) VALUES ($1,'closure','Monthly gift closure test')",
+          [operator],
+        );
+        const session = await createProviderSession(db, operator);
+        await db.query(
+          "SELECT set_config('request.jwt.claims',$1,true),set_config('app.current_tenant_id','',true)",
+          [
+            JSON.stringify({
+              sub: operator,
+              role: "authenticated",
+              aal: "aal2",
+              session_id: session,
+            }),
+          ],
+        );
+
+        const setStatus = async (status: string) => {
+          await role(db, "authenticated");
+
+          const result = await attempt(
+            db,
+            "SELECT public.set_tenant_status($1,$2,'monthly gift closure')",
+            [A.tenant, status],
+          );
+
+          await role(db, null);
+
+          return result;
+        };
+
+        const blocked = {
+          code: "40001",
+          message: "tenant_has_active_obligations",
+        };
+
+        expect(await setStatus("suspended")).toMatchObject({ ok: true });
+        expect(await setStatus("closed")).toMatchObject(blocked);
+        await db.query(
+          `UPDATE public.recurring_invoices SET invoice_status=$2,
+             paid_cents=CASE WHEN $2='paid' THEN due_cents ELSE 0 END,
+             due_cents=CASE WHEN $2='zero_due' THEN 0 ELSE due_cents END
+           WHERE tenant_id=$1 AND invoice_id='in_unpaid'`,
+          [A.tenant, terminal],
+        );
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET unknown_out=true WHERE id=$1",
+          [disable],
+        );
+        expect(await setStatus("closed")).toMatchObject(blocked);
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status='sending',lease_at=now()+interval '2 minutes',unknown_out=false WHERE id=$1",
+          [disable],
+        );
+        expect(await setStatus("closed")).toMatchObject(blocked);
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status='dead_letter',lease_at=NULL WHERE id=$1",
+          [disable],
+        );
+        const closed = await setStatus("closed");
+        expect(closed, closed.message).toMatchObject({ ok: true });
+        expect(
+          (
+            await db.query(
+              "SELECT status, unknown_out FROM public.recurring_provider_ops WHERE id=$1",
+              [disable],
+            )
+          ).rows,
+        ).toEqual([{ status: "abandoned", unknown_out: false }]);
+      }),
+  );
 
   it("serializes two changes, retains the exact two bindings and cannot re-create a linked gift", () =>
     inTx(db, async () => {
