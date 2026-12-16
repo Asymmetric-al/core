@@ -30,6 +30,7 @@ import {
   fileTotals,
   giftRow,
   ok,
+  postPriorGiving,
   sealGiftFile,
   seedDonor,
   seedForeignDonorBatch,
@@ -413,6 +414,182 @@ describe.skipIf(!ADMIN_URL)(
         WRITE_BUDGET_MS,
       );
     });
+
+    async function peerDonor(
+      side: ImportWorld["A"],
+      donor: string,
+      shard: "same" | "different",
+    ) {
+      const firstByte =
+        Number.parseInt(donor.slice(0, 2), 16) ^ (shard === "same" ? 16 : 1);
+
+      const id =
+        firstByte.toString(16).padStart(2, "0") + randomUUID().slice(2);
+
+      return await seedDonor(db, side, "WP13 peer", null, id);
+    }
+
+    it.each(["ready", "missing"])(
+      "rejects donor overflow across months and chunks with a %s projection, including existing fee cover",
+      async (projection) => {
+        const { w, targets } = await fresh();
+        await postPriorGiving(db, w.A, targets, 4999n);
+
+        if (projection === "missing") {
+          await db.query(
+            "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2 AND currency = 'usd'",
+            [w.A.tenant, targets.donor],
+          );
+        }
+
+        const rows = [
+          giftRow(SOURCE, "a", targets, { date: "2024-01-31" }),
+          giftRow(SOURCE, "b", targets, {
+            date: "2024-02-01",
+            anonymous: true,
+          }),
+        ];
+
+        const sealed = await sealGiftFile(db, w.A.admin, SOURCE, rows, 1);
+        expect(sealed.status).toMatchObject({
+          state: "rejected",
+          problem: "gift_total_overflow",
+          expected: summary(rows, w.A.entity, 2),
+          rejected: 0,
+        });
+        expect((await commitSealed(db, w.A.admin, sealed)).ok).toBe(false);
+        expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+      },
+    );
+
+    it.each(["ready", "stale"])(
+      "rejects monthly shard overflow across donors with a %s projection",
+      async (projection) => {
+        const { w, targets } = await fresh();
+        const peer = await peerDonor(w.A, targets.donor, "same");
+        await postPriorGiving(db, w.A, targets, 4999n);
+
+        if (projection === "stale") {
+          await db.query(
+            "UPDATE private.giving_month SET ready = false, designated_cents = 0 WHERE tenant_id = $1",
+            [w.A.tenant],
+          );
+        }
+
+        const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
+          giftRow(SOURCE, "a", targets, { date: "2024-03-01" }),
+          giftRow(SOURCE, "b", targets, { donor: peer, date: "2024-03-31" }),
+        ]);
+
+        expect(sealed.status).toMatchObject({
+          state: "rejected",
+          problem: "gift_total_overflow",
+        });
+        expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+      },
+    );
+
+    it.each(["ready", "stale"])(
+      "accepts the exact giving limit with %s projections, excluding replays and other shards",
+      async (projection) => {
+        const { w, targets } = await fresh();
+        const peer = await peerDonor(w.A, targets.donor, "different");
+        const replay = giftRow(SOURCE, "replay", targets);
+        await importFile(w.A.admin, SOURCE, [replay]);
+        await postPriorGiving(db, w.A, targets, 5000n);
+
+        if (projection === "stale") {
+          await db.query(
+            "UPDATE private.donor_giving SET ready = false, designated_cents = designated_cents + 1 WHERE tenant_id = $1",
+            [w.A.tenant],
+          );
+          await db.query(
+            "UPDATE private.giving_month SET ready = false, designated_cents = designated_cents + 1 WHERE tenant_id = $1",
+            [w.A.tenant],
+          );
+        }
+
+        const rows = [
+          replay,
+          giftRow(SOURCE, "last", targets),
+          giftRow(SOURCE, "other", targets, {
+            donor: peer,
+            lines: [{ kind: "fund", amount: "999999999999999" }],
+          }),
+        ];
+
+        const sealed = await importFile(w.A.admin, SOURCE, rows);
+        expect((await batchRow(db, sealed.batchId)).actual).toEqual(
+          summary(rows, w.A.entity, 2),
+        );
+        expect(await postedFor(w.A.tenant, sealed.batchId)).toHaveLength(2);
+        expect((await giftTotals(w.A.tenant)).amount).toBe(
+          "9224372036854775806",
+        );
+      },
+    );
+
+    it("refuses a stale commit when giving used the remaining capacity after the dry run", async () => {
+      const { w, targets } = await fresh();
+
+      const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
+        giftRow(SOURCE, "new", targets),
+      ]);
+
+      expect(sealed.status.state).toBe("ready");
+      await postPriorGiving(db, w.A, targets, 2499n);
+      expect(staleOf(await commitSealed(db, w.A.admin, sealed))).toEqual([
+        "55000",
+        "dry_run_stale",
+      ]);
+      expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+      expect((await batchRow(db, sealed.batchId)).phase).toBeNull();
+    });
+
+    it.each(["donor", "month"])(
+      "pauses at the last committed cursor when intervening giving causes %s overflow inside the next chunk",
+      async (key) => {
+        const { w, targets } = await fresh();
+
+        const rows = Array.from({ length: 7 }, (_, i) =>
+          giftRow(SOURCE, `gift-${i}`, targets),
+        );
+
+        const sealed = await sealGiftFile(db, w.A.admin, SOURCE, rows);
+        ok(await commitSealed(db, w.A.admin, sealed));
+        await applyUntilSettled(db, sealed.batchId, 1);
+        const before = await batchRow(db, sealed.batchId);
+        expect(before.cursor).toBe("5");
+
+        const donor =
+          key === "month"
+            ? await peerDonor(w.A, targets.donor, "same")
+            : targets.donor;
+
+        await postPriorGiving(db, w.A, { ...targets, donor }, 17_499n);
+
+        const run = await applyUntilSettled(db, sealed.batchId);
+        expect(run.ticks).toEqual([
+          {
+            ok: true,
+            value: {
+              state: "paused",
+              cursor: 5,
+              problem: "gift_total_overflow",
+            },
+          },
+        ]);
+        expect(await batchRow(db, sealed.batchId)).toMatchObject({
+          state: "paused",
+          phase: "apply",
+          cursor: before.cursor,
+          actual: before.actual,
+          problem: "gift_total_overflow",
+        });
+        expect(await postedFor(w.A.tenant, sealed.batchId)).toHaveLength(5);
+        expect(await outcomes(w.A.tenant, sealed.batchId)).toHaveLength(5);
+      },
+    );
 
     it("re-running a committed file creates nothing and leaves every gift bound to its first import", async () => {
       const { w, targets } = await fresh();
