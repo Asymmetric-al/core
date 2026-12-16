@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { StaffCommitment } from "../../donate/recurring-contract";
+import {
+  StaffAdoption,
+  StaffAllocation,
+  StaffCommitment,
+} from "../../donate/recurring-contract";
 import type {
   RecurringDispatchPort,
   StaffCommitmentRow,
@@ -63,15 +67,21 @@ export function recurringRefusal(
   return toApiHttpError(error, fallback);
 }
 
-export function staffCommitmentsArgs(
-  tenantId: string,
-  filter: { donorId?: string | null; status?: string | null },
-) {
+type StaffFilter = {
+  donorId?: string | null;
+  status?: string | null;
+  after?: string | null;
+  limit?: number;
+};
+
+export function staffCommitmentsArgs(tenantId: string, filter: StaffFilter) {
   return {
     p_tenant: tenantId,
     p_donor: filter.donorId ?? null,
-    p_status: filter.status ?? null,
-    p_limit: STAFF_COMMITMENT_LIMIT,
+    p_status: filter.after
+      ? `${filter.status ?? ""}@${filter.after}`
+      : (filter.status ?? null),
+    p_limit: filter.limit ?? STAFF_COMMITMENT_LIMIT,
   };
 }
 
@@ -92,7 +102,7 @@ export function staffCancelArgs(
 export async function listStaffCommitments(
   session: RecurringSession,
   tenantId: string,
-  filter: { donorId?: string | null; status?: string | null },
+  filter: StaffFilter,
 ): Promise<StaffCommitmentRow[]> {
   const { data, error } = await session.rpc(
     "staff_recurring_commitments",
@@ -155,19 +165,9 @@ export async function cancelCommitmentAsStaff(
   return parsed.data;
 }
 
-export const adoptLine = z.object({
-  line_id: z.uuid(),
-  amount_cents: z.int().positive(),
-});
+export const adoptLine = StaffAllocation;
 
-const adoptAnswer = z.object({
-  outcome: z.string(),
-  case_id: z.uuid(),
-  donation_id: z.uuid().nullable(),
-  staged_gift_id: z.uuid().nullable(),
-});
-
-export type AdoptCaseAnswer = z.infer<typeof adoptAnswer>;
+export type AdoptCaseAnswer = z.infer<typeof StaffAdoption>;
 
 export async function adoptInvoiceCase(
   session: RecurringSession,
@@ -182,13 +182,20 @@ export async function adoptInvoiceCase(
     p_reason: input.reason,
   });
 
+  if (error?.code === "55000") {
+    throw new ApiHttpError(
+      409,
+      "This payment is no longer available for adoption.",
+    );
+  }
+
   if (error) {
     throw recurringRefusal(error, "Failed to adopt the invoice.");
   }
 
-  const parsed = adoptAnswer.safeParse(data);
+  const parsed = StaffAdoption.safeParse(data);
 
-  if (!parsed.success) {
+  if (!parsed.success || parsed.data.case_id !== caseId.toLowerCase()) {
     throw new ApiHttpError(500, "Failed to adopt the invoice.");
   }
 

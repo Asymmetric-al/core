@@ -68,8 +68,8 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
-import { RecurringSection } from "./recurring-section";
 import { hasNonZeroNumber, runDetached } from "../_lib/route-guards";
+import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
 import type { CrmRecord } from "./types";
@@ -853,7 +853,7 @@ function DetailDrawerActivityTab({
         onRefresh={onRefreshGifts}
       />
 
-      <RecurringSection donorId={donorId} />
+      <RecurringCommitmentsPanel donorId={donorId} />
 
       <GivingByYearChart
         detail={detail}

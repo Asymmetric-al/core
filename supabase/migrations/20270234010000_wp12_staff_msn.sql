@@ -4,7 +4,10 @@
 -- 1. tenant_guard.staff_recurring_commitments reads the organization's
 --    commitments for staff holding contributions.view_detail: email-matched
 --    (needs_proof) ones included, each with its current line amounts, its
---    latest invoice status and its open invoice cases.
+--    latest billing-period status, earlier failures and open invoice cases.
+--    A plain status or NULL reads the newest page. Append @<last group UUID>
+--    to a status (or use @<last group UUID> alone) for the next older page.
+--    Only verified, unmasked donor names and ids can appear or be filtered.
 -- 2. tenant_guard.cancel_recurring_staff lets staff holding
 --    contributions.apply_corrections stop a commitment with a reason of 3 to
 --    500 characters, email-matched ones included. It records the stop at
@@ -28,10 +31,10 @@
 --
 -- Signatures, return types, defaults, owners, marks and grants of the three
 -- commands stay as 20270230010000 set them; only their bodies change.
--- Expand only: one new function, three replaced bodies, no table change.
+-- Expand only: one new function, three replaced bodies, two indexes.
 --
--- Locks: CREATE OR REPLACE FUNCTION and the grants take no lock on any
--- table. Wait at most five seconds.
+-- Locks: the indexes take SHARE on the two new monthly tables before
+-- intake ships. Wait at most five seconds.
 --
 -- Read-only check:
 -- Check begins
@@ -45,11 +48,15 @@
 -- missionary screen calls the three commands, then run
 -- rollback_20270234010000_wp12_staff_msn.sql as the migrating postgres
 -- role. It restores the three refusing bodies of 20270230010000 and drops
--- the helper. A stop already recorded stays recorded.
+-- the helper and page indexes. A stop already recorded stays recorded.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+CREATE INDEX recurring_groups_staff_page ON public.recurring_groups (tenant_id, created_at DESC, id);
+CREATE INDEX recurring_invoices_staff_period ON public.recurring_invoices
+  (tenant_id, group_id, period_start DESC NULLS LAST, period_end DESC NULLS LAST, created_at DESC, id DESC);
 
 CREATE FUNCTION private.recurring_next_date(p_tz text, p_anchor_day integer, p_final date)
 RETURNS date LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path = ''
@@ -86,8 +93,21 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_limit integer;
   v_rows jsonb;
+  v_after uuid;
+  v_after_at timestamptz;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant, 'contributions.view_detail');
+
+  IF p_status COLLATE "C" ~ '^[a-z_]*@[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+    v_after := pg_catalog.split_part(p_status, '@', 2)::uuid;
+    p_status := NULLIF(pg_catalog.split_part(p_status, '@', 1), '');
+    SELECT g.created_at INTO v_after_at
+      FROM public.recurring_groups AS g
+     WHERE g.tenant_id = v_ctx.tenant_id AND g.id = v_after;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'recurring_group_not_found' USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
 
   IF p_status IS NOT NULL
      AND p_status NOT IN ('pending', 'active', 'past_due', 'stop_pending', 'cancelled', 'not_started') THEN
@@ -96,13 +116,22 @@ BEGIN
 
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
-  WITH "picked" AS (
-    SELECT g.id, g.status, g.revision, g.currency, g.donor_id, g.needs_proof, g.created_at
+  WITH "visible" AS (
+    SELECT g.id, g.status, g.revision, g.currency, g.needs_proof, g.created_at,
+           CASE WHEN g.donor_id IS NOT NULL AND NOT g.is_anonymous AND NOT g.needs_proof
+                 AND private.donor_is_restricted_by_id(g.tenant_id, g.donor_id) IS FALSE
+                 AND private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS FALSE
+                THEN g.donor_id END AS donor_id
       FROM public.recurring_groups AS g
      WHERE g.tenant_id = v_ctx.tenant_id
-       AND (p_donor IS NULL OR g.donor_id = p_donor)
        AND (p_status IS NULL OR g.status = p_status)
-     ORDER BY g.created_at DESC, g.id
+       AND (p_donor IS NULL OR g.donor_id = p_donor)
+       AND (v_after IS NULL OR g.created_at < v_after_at OR (g.created_at = v_after_at AND g.id > v_after))
+  ), "picked" AS (
+    SELECT v.*
+      FROM "visible" AS v
+     WHERE p_donor IS NULL OR v.donor_id = p_donor
+     ORDER BY v.created_at DESC, v.id
      LIMIT v_limit
   ), "cohort" AS (
     SELECT DISTINCT ON (c.group_id) c.group_id, c.id,
@@ -130,7 +159,9 @@ BEGIN
     SELECT l.group_id,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'line_id', l.id,
-             'label', COALESCE(f.name, wp.display_name, 'Monthly gift'),
+             'label', COALESCE(f.name,
+               CASE WHEN wp.security_level IN ('standard', 'sensitive') THEN wp.display_name
+                    ELSE wp.public_alias END, 'Monthly gift'),
              'amount_cents', t.amount_cents,
              'is_fee_cover', l.is_fee_cover
            ) ORDER BY l.line_num) AS items,
@@ -145,11 +176,13 @@ BEGIN
        AND l.status = 'active'
      GROUP BY l.group_id
   ), "invoice" AS (
-    SELECT DISTINCT ON (i.group_id) i.group_id, i.status
+    SELECT DISTINCT ON (i.group_id) i.group_id, i.status,
+           pg_catalog.bool_or(i.status = 'payment_failed') OVER (PARTITION BY i.group_id) AS has_failed_invoice
       FROM public.recurring_invoices AS i
       JOIN "picked" AS p ON p.id = i.group_id
      WHERE i.tenant_id = v_ctx.tenant_id
-     ORDER BY i.group_id, i.created_at DESC, i.id DESC
+     ORDER BY i.group_id, i.period_start DESC NULLS LAST, i.period_end DESC NULLS LAST,
+              i.created_at DESC, i.id DESC
   ), "open_cases" AS (
     SELECT i.group_id,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
@@ -190,7 +223,9 @@ BEGIN
            'next_date', CASE WHEN p.status IN ('active', 'past_due')
                           THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END,
            'invoice_status', inv.status,
+           'has_failed_invoice', COALESCE(inv.has_failed_invoice, false),
            'donor_id', p.donor_id,
+           'donor_label', NULLIF(pg_catalog.btrim(dp.display_name), ''),
            'needs_proof', p.needs_proof,
            'cases', COALESCE(oc.items, '[]'::jsonb)
          ) ORDER BY p.created_at DESC, p.id), '[]'::jsonb)
@@ -199,6 +234,8 @@ BEGIN
     JOIN "cohort" AS c ON c.group_id = p.id
     JOIN "epoch" AS e ON e.cohort_id = c.id
     JOIN "lines" AS ln ON ln.group_id = p.id
+    LEFT JOIN public.donors AS d ON d.tenant_id = v_ctx.tenant_id AND d.id = p.donor_id
+    LEFT JOIN public.parties AS dp ON dp.tenant_id = d.tenant_id AND dp.id = d.party_id
     LEFT JOIN "invoice" AS inv ON inv.group_id = p.id
     LEFT JOIN "open_cases" AS oc ON oc.group_id = p.id;
 
@@ -427,7 +464,8 @@ BEGIN
                FROM public.recurring_invoices AS i
               WHERE i.tenant_id = v_ctx.tenant_id
                 AND i.group_id = s.group_id
-              ORDER BY i.created_at DESC, i.id DESC
+              ORDER BY i.period_start DESC NULLS LAST, i.period_end DESC NULLS LAST,
+                       i.created_at DESC, i.id DESC
               LIMIT 1)
          ) ORDER BY s.created_at DESC, s.line_id), '[]'::jsonb)
     INTO v_rows

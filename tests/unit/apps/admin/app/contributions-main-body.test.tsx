@@ -439,7 +439,7 @@ describe("staff monthly gifts", () => {
     });
 
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
 
     const { RecurringCommitmentsPanel } =
@@ -456,8 +456,18 @@ describe("staff monthly gifts", () => {
   }
 
   it("keeps live monthly controls out of the sample contributions body", () => {
-    renderMainBody([makeContribution()]);
+    const view = renderMainBody([makeContribution()]);
     expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
+    view.rerender(
+      <ContributionsMainBody
+        data={[makeContribution()]}
+        isLoading={false}
+        onSelectContribution={vi.fn()}
+        showMonthlyGifts
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
+    expect(ownApiFetchSpy).not.toHaveBeenCalled();
   });
 
   it("keeps refusal distinct from a successful empty read and retries", async () => {
@@ -492,9 +502,14 @@ describe("staff monthly gifts", () => {
       name: new RegExp(`Maria Chen.*${group}`),
     });
 
+    const cancel = within(current).getByRole("button", {
+      name: "Cancel monthly gift",
+    });
+
     expect(
-      within(current).getByRole("button", { name: "Cancel monthly gift" }),
-    ).toBeTruthy();
+      document.getElementById(cancel.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain(group);
     fireEvent.click(screen.getByRole("button", { name: /older gifts/i }));
 
     const earlier = await screen.findByRole("group", {
@@ -559,7 +574,9 @@ describe("staff monthly gifts", () => {
     enter("Reason to adopt", "Donor confirmed");
     fireEvent.click(submit);
     const field = screen.getByLabelText("Amount for General");
-    expect(field.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() =>
+      expect(field.getAttribute("aria-invalid")).toBe("true"),
+    );
 
     const error = document.getElementById(
       field.getAttribute("aria-describedby") ?? "",
@@ -583,6 +600,38 @@ describe("staff monthly gifts", () => {
         screen.queryByRole("button", { name: "Adopt as gift" }),
       ).toBeNull(),
     );
+  });
+
+  it("refreshes an unknown result once and distinguishes a matching retry from a new gift", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(page([held]))
+      .mockRejectedValueOnce(new Error("Reply lost"))
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(
+        Response.json({ result: { ...adopted, outcome: "already_adopted" } }),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetch);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Confirmed by phone");
+    enter("Amount for General", "");
+    enter("Amount for Education", "30");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const retry = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /may have been made/i,
+    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+    expect(fetch.mock.calls[3]![1].body).toBe(fetch.mock.calls[1]![1].body);
+    expect(toastSuccessMock).toHaveBeenCalledWith(
+      expect.stringMatching(/already adopted/i),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the original split visible after refreshing a conflicting adoption", async () => {

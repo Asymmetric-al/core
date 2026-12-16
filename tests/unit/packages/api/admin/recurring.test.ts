@@ -279,6 +279,17 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(dispatch.sendOperation).toHaveBeenCalledOnce();
+    expect(dispatch.sendOperation).toHaveBeenCalledWith(OP);
+    expect(await response.json()).toMatchObject({
+      result: {
+        outcome: "stop_requested",
+        group_id: GROUP,
+        status: "stop_pending",
+        revision: 4,
+        op_id: OP,
+      },
+    });
   });
 
   it("needs a reason of 3 to 500 characters and a request key", async () => {

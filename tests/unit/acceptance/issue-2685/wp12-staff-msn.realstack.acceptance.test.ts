@@ -22,7 +22,7 @@ import {
 } from "../../../../packages/api/src/admin/recurring/service";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 
-import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+import type { Attempt, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 
 type Commitment = {
   donor?: string | null;
@@ -206,15 +206,26 @@ const cancelAsStaff = (
   );
 };
 
-function rowsOf(a: {
-  ok: boolean;
-  rows: Record<string, unknown>[];
-  code?: string;
-  message?: string;
-}) {
+function answerOf(a: Attempt) {
   expect(a, `${a.code} ${a.message}`).toMatchObject({ ok: true });
 
-  return a.rows[0]!.r as Record<string, unknown>[];
+  return a.rows[0]?.r;
+}
+
+function rowsOf(a: Attempt) {
+  return z.array(z.record(z.string(), z.unknown())).parse(answerOf(a));
+}
+
+function stopOf(a: Attempt) {
+  return z
+    .object({
+      outcome: z.enum(["stop_requested", "already_stopping"]),
+      group_id: z.uuid(),
+      status: z.literal("stop_pending"),
+      revision: z.int().nonnegative(),
+      op_id: z.uuid(),
+    })
+    .parse(answerOf(a));
 }
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
@@ -684,8 +695,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           key,
         );
 
-        expect(first).toMatchObject({ ok: true });
-        const answer = first.rows[0]!.r as Record<string, unknown>;
+        const answer = stopOf(first);
 
         expect(answer).toMatchObject({
           outcome: "stop_requested",
@@ -703,7 +713,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           key,
         );
 
-        expect(again.rows[0]!.r).toMatchObject({
+        expect(stopOf(again)).toMatchObject({
           group_id: c.group,
           status: "stop_pending",
           revision: 4,
@@ -776,7 +786,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const ended = await commitment(db, A, { donor, status: "cancelled" });
 
         expect(
-          (
+          answerOf(
             await cancelAsStaff(
               db,
               finance,
@@ -784,8 +794,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               "Donor asked",
               3,
               randomUUID(),
-            )
-          ).rows[0]!.r,
+            ),
+          ),
         ).toMatchObject({
           outcome: "already_ended",
           status: "cancelled",
@@ -850,7 +860,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const donor = await existingDonor(db, A, { name: "Stopping partner" });
         const c = await commitment(db, A, { donor });
 
-        const first = rowsOf(
+        const first = stopOf(
           await cancelAsStaff(
             db,
             finance,
@@ -859,7 +869,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             3,
             randomUUID(),
           ),
-        ) as unknown as Record<string, unknown>;
+        );
 
         const stopAgain = () =>
           cancelAsStaff(
@@ -892,7 +902,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             `UPDATE public.recurring_provider_ops SET ${dead},parked_at=now(),sent_at=now()-interval '1 day',send_deadline=now()-interval '1 hour',next_at=now()+interval '1 day' WHERE id=$1`,
             [first.op_id],
           );
-          expect(rowsOf(await stopAgain())).toMatchObject({
+          expect(stopOf(await stopAgain())).toMatchObject({
             outcome: "already_stopping",
             status: "stop_pending",
             op_id: first.op_id,

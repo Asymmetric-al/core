@@ -122,6 +122,8 @@ export type DonorCommitmentRow = z.infer<typeof DonorCommitment>;
 
 export const StaffCommitment = commitment.extend({
   donor_id: z.uuid().nullable(),
+  donor_label: z.string().trim().min(1).nullish(),
+  has_failed_invoice: z.boolean().optional(),
   needs_proof: z.boolean(),
   cases: z.array(
     z.object({
@@ -131,7 +133,7 @@ export const StaffCommitment = commitment.extend({
         "retry_fired_anyway",
         "unexpected_period",
       ]),
-      expected_cents: cents.nullable(),
+      expected_cents: z.int().nonnegative().nullable(),
       paid_cents: z.int().nonnegative(),
       currency,
     }),
@@ -139,6 +141,25 @@ export const StaffCommitment = commitment.extend({
 });
 
 export type StaffCommitmentRow = z.infer<typeof StaffCommitment>;
+
+export const StaffAllocation = z.object({
+  line_id: z.uuid(),
+  amount_cents: cents,
+});
+
+const adoptionIds = z.object({
+  case_id: z.uuid(),
+  donation_id: z.uuid(),
+  staged_gift_id: z.uuid(),
+});
+
+export const StaffAdoption = z.discriminatedUnion("outcome", [
+  adoptionIds.extend({ outcome: z.enum(["adopted", "already_adopted"]) }),
+  adoptionIds.extend({
+    outcome: z.literal("allocation_conflict"),
+    recorded_lines: z.array(StaffAllocation).min(1),
+  }),
+]);
 
 export const MissionarySupportLine = z.object({
   donor_id: z.uuid().nullable(),

@@ -1,10 +1,17 @@
 "use client";
 
-import { parseMoneyToMinorUnits } from "@asym/api/money";
-import { StaffCommitment } from "@asym/api/donate/recurring-contract";
+import { minorUnitExponent, parseMoneyToMinorUnits } from "@asym/api/money";
+import {
+  StaffAdoption,
+  StaffCommitment,
+} from "@asym/api/donate/recurring-contract";
 import type { StaffCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
-import { formatCents } from "@asym/missionary/components/money-units";
+import {
+  formatCents,
+  moneyCurrency,
+} from "@asym/missionary/components/money-units";
+import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -29,9 +36,11 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+
 import {
   isUnknownOutcome,
-  readRouteAnswer,
+  readRoute,
   RefusedWrite,
   writeRoute,
 } from "@/features/mission-control/route-answer";
@@ -42,6 +51,7 @@ const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";
 
 const listAnswer = z.object({
   commitments: z.array(StaffCommitment),
+  nextCursor: z.uuid().optional(),
   canCancel: z.boolean(),
   canAdopt: z.boolean(),
 });
@@ -51,7 +61,7 @@ const cancelAnswer = z.object({
 });
 
 const adoptAnswer = z.object({
-  result: z.object({ outcome: z.string(), case_id: z.uuid() }),
+  result: StaffAdoption,
 });
 
 const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
@@ -79,6 +89,13 @@ const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
 
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
 
+function shouldRefresh(error: unknown) {
+  return (
+    isUnknownOutcome(error) ||
+    (error instanceof RefusedWrite && error.status === 409)
+  );
+}
+
 function formatGiftDate(value: string) {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
     day: "numeric",
@@ -96,36 +113,35 @@ function statusVariant(status: StaffCommitmentRow["status"]) {
   return status === "active" ? ("success" as const) : ("outline" as const);
 }
 
-async function loadCommitments(donorId: string | undefined) {
-  const query = donorId ? `?donorId=${encodeURIComponent(donorId)}` : "";
+function loadCommitments(
+  donorId: string | undefined,
+  after: string | undefined,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams();
 
-  const words = {
-    refused: "Could not load monthly gifts.",
-    unread: "Could not read the monthly gifts.",
-  };
-
-  let response: Response;
-
-  try {
-    response = await ownApiFetch(`/api/admin/recurring${query}`);
-  } catch {
-    throw new Error(words.unread);
+  if (donorId) {
+    query.set("donorId", donorId);
   }
 
-  if (response.status === 403) {
-    return { commitments: [], canCancel: false, canAdopt: false };
+  if (after) {
+    query.set("after", after);
   }
 
-  return await readRouteAnswer(response, listAnswer, words);
+  return readRoute(
+    () =>
+      ownApiFetch(`/api/admin/recurring${query.size ? `?${query}` : ""}`, {
+        signal,
+      }),
+    listAnswer,
+    {
+      refused: "Could not load monthly gifts.",
+      unread: "Could not read the monthly gifts.",
+    },
+  );
 }
 
-export function RecurringCommitmentsPanel({
-  donorId,
-  title = "Monthly gifts",
-}: {
-  donorId?: string;
-  title?: string;
-}) {
+export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -138,7 +154,7 @@ export function RecurringCommitmentsPanel({
       <CollapsibleTrigger
         render={
           <Button variant="outline" className="self-start">
-            {title}
+            Monthly gifts
             <ChevronRight
               aria-hidden="true"
               className="transition-transform in-data-panel-open:rotate-90"
@@ -147,39 +163,82 @@ export function RecurringCommitmentsPanel({
         }
       />
       <CollapsibleContent>
-        {open ? <RecurringCommitmentsList donorId={donorId} /> : null}
+        {open ? (
+          <RecurringCommitmentsList key={donorId} donorId={donorId} />
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
 function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const after = cursors.at(-1);
+
   const list = useQuery({
-    queryKey: [...RECURRING_KEY, donorId ?? "all"],
-    queryFn: () => loadCommitments(donorId),
+    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
+    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
+    retry: false,
+    refetchOnMount: "always",
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data?.commitments.some(
+        (gift) =>
+          gift.status === "stop_pending" &&
+          !gift.stop_failed &&
+          gift.ctrl_state === "managed",
+      )
+        ? 5000
+        : false,
   });
 
   if (list.isPending) {
     return <Skeleton className="h-24 w-full" />;
   }
 
+  const newer = after ? (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => setCursors((current) => current.slice(0, -1))}
+    >
+      Newer gifts
+    </Button>
+  ) : null;
+
   if (list.isError) {
     return (
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>{list.error.message}</AlertDescription>
+        <AlertDescription>
+          {list.error.message}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={list.isFetching}
+              onClick={() => {
+                void list.refetch();
+              }}
+            >
+              Retry
+            </Button>
+            {newer}
+          </div>
+        </AlertDescription>
       </Alert>
     );
   }
 
-  const { commitments, canCancel, canAdopt } = list.data;
-
-  if (commitments.length === 0) {
-    return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
-  }
+  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
 
   return (
     <div className="flex flex-col gap-3">
+      {commitments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {after ? "No older monthly gifts." : "No monthly gifts."}
+        </p>
+      ) : null}
       {commitments.map((commitment) => (
         <CommitmentCard
           key={commitment.group_id}
@@ -188,6 +247,20 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           canAdopt={canAdopt}
         />
       ))}
+      {newer || nextCursor ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {newer}
+          {nextCursor ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCursors((current) => [...current, nextCursor])}
+            >
+              Older gifts
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -202,6 +275,7 @@ function CommitmentCard({
   canAdopt: boolean;
 }) {
   const titleId = useId();
+  const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
   const label = commitment.lines.map((line) => line.label).join(", ");
 
   const stopFailed =
@@ -212,10 +286,20 @@ function CommitmentCard({
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p id={titleId} className="text-sm font-medium text-foreground">
-              {formatCents(commitment.amount_cents, commitment.currency)} a
-              month · {label}
-            </p>
+            <div id={titleId} className="min-w-0 text-sm">
+              <p className="font-medium text-foreground">
+                {commitment.donor_label ??
+                  (commitment.needs_proof
+                    ? "Unverified donor"
+                    : "Donor not shown")}
+                {" · "}
+                {formatCents(commitment.amount_cents, commitment.currency)} a
+                month · {label}
+              </p>
+              <p className="break-all text-muted-foreground">
+                Commitment {commitment.group_id}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Badge
                 variant={
@@ -226,6 +310,8 @@ function CommitmentCard({
               </Badge>
               {commitment.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
+              ) : commitment.has_failed_invoice ? (
+                <Badge variant="warning">Earlier payment failed</Badge>
               ) : null}
               {commitment.needs_proof ? (
                 <Badge variant="warning">Needs proof</Badge>
@@ -250,6 +336,12 @@ function CommitmentCard({
               : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
           </p>
         </div>
+        {adoptionIssue ? (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{adoptionIssue}</AlertDescription>
+          </Alert>
+        ) : null}
         {commitment.cases.map((invoiceCase) => (
           <div key={invoiceCase.case_id} className="flex flex-col gap-3">
             <p className="text-sm text-foreground">
@@ -259,11 +351,17 @@ function CommitmentCard({
                 ? ""
                 : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
             </p>
-            {canAdopt ? (
+            {canAdopt &&
+            commitment.ctrl_state === "managed" &&
+            invoiceCase.kind !== "retry_fired_anyway" &&
+            invoiceCase.paid_cents > 0 &&
+            moneyCurrency(invoiceCase.currency) ? (
               <AdoptCaseForm
                 caseId={invoiceCase.case_id}
                 commitment={commitment}
+                currency={invoiceCase.currency}
                 paidCents={invoiceCase.paid_cents}
+                onIssue={setAdoptionIssue}
               />
             ) : null}
           </div>
@@ -271,7 +369,7 @@ function CommitmentCard({
         {canCancel &&
         (CANCELLABLE.has(commitment.status) || stopFailed) &&
         commitment.ctrl_state === "managed" ? (
-          <CancelCommitmentForm commitment={commitment} />
+          <CancelCommitmentForm commitment={commitment} titleId={titleId} />
         ) : null}
       </CardContent>
     </Card>
@@ -333,10 +431,12 @@ function SubmitButton({
   pending,
   idle,
   busy,
+  describedBy,
 }: {
   pending: boolean;
   idle: string;
   busy: string;
+  describedBy?: string;
 }) {
   return (
     <div className="flex justify-end">
@@ -345,6 +445,7 @@ function SubmitButton({
       </span>
       <Button
         type="submit"
+        aria-describedby={describedBy}
         disabled={pending}
         focusableWhenDisabled={pending}
         aria-busy={pending || undefined}
@@ -364,8 +465,10 @@ function SubmitButton({
 
 function CancelCommitmentForm({
   commitment,
+  titleId,
 }: {
   commitment: StaffCommitmentRow;
+  titleId: string;
 }) {
   const queryClient = useQueryClient();
   const field = useReasonField();
@@ -390,10 +493,7 @@ function CancelCommitmentForm({
         { refused: "Could not cancel the monthly gift." },
       ),
     onError(error) {
-      if (
-        isUnknownOutcome(error) ||
-        (error instanceof RefusedWrite && error.status === 409)
-      ) {
+      if (shouldRefresh(error)) {
         void queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
       }
     },
@@ -430,6 +530,7 @@ function CancelCommitmentForm({
         </Alert>
       ) : null}
       <SubmitButton
+        describedBy={titleId}
         pending={cancel.isPending}
         idle={
           commitment.status === "stop_pending"
@@ -442,28 +543,66 @@ function CancelCommitmentForm({
   );
 }
 
+function allocationInput(cents: number, currency: string) {
+  const exponent = minorUnitExponent(currency);
+  const digits = String(cents).padStart(exponent + 1, "0");
+
+  return exponent === 0
+    ? digits
+    : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+}
+
+function allocationLabel(line: StaffCommitmentRow["lines"][number]) {
+  return line.is_fee_cover ? `${line.label} (fee cover)` : line.label;
+}
+
+const adoptionReason = z
+  .string()
+  .trim()
+  .min(3, REASON_REQUIRED)
+  .max(500, REASON_REQUIRED);
+
 function AdoptCaseForm({
   caseId,
   commitment,
+  currency,
   paidCents,
+  onIssue,
 }: {
   caseId: string;
   commitment: StaffCommitmentRow;
+  currency: string;
   paidCents: number;
+  onIssue: (message: string | null) => void;
 }) {
   const queryClient = useQueryClient();
-  const field = useReasonField();
+  const errorId = useId();
   const [amountError, setAmountError] = useState<string | null>(null);
   const single = commitment.lines.length === 1;
 
-  const [amounts, setAmounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      commitment.lines.map((line) => [
-        line.line_id,
-        ((single ? paidCents : line.amount_cents) / 100).toFixed(2),
-      ]),
-    ),
-  );
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: RECURRING_KEY }),
+      invalidateContributionOperationQueries(queryClient),
+    ]);
+
+  const showConflict = (result: z.infer<typeof StaffAdoption>) => {
+    if (result.outcome !== "allocation_conflict" || result.case_id !== caseId) {
+      return;
+    }
+
+    const amounts = result.recorded_lines.map((item) => {
+      const line = commitment.lines.find(
+        (candidate) => candidate.line_id === item.line_id,
+      );
+
+      return `${line ? allocationLabel(line) : "Original destination"} ${formatCents(item.amount_cents, currency)}`;
+    });
+
+    onIssue(
+      `This payment was already adopted. Your split was not applied. Recorded allocation — ${amounts.join(", ")}.`,
+    );
+  };
 
   const adopt = useMutation({
     mutationFn: (input: {
@@ -483,36 +622,99 @@ function AdoptCaseForm({
         adoptAnswer,
         { refused: "Could not adopt the payment." },
       ),
-    async onSuccess() {
-      field.setReason("");
-      toast.success("Payment adopted as a gift.");
-      await queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
+    async onError(error) {
+      if (!shouldRefresh(error)) {
+        return;
+      }
+
+      const parsed =
+        error instanceof RefusedWrite
+          ? adoptAnswer.safeParse(error.payload)
+          : null;
+
+      if (
+        parsed?.success &&
+        parsed.data.result.outcome === "allocation_conflict"
+      ) {
+        showConflict(parsed.data.result);
+      } else {
+        onIssue(error.message);
+      }
+
+      await refresh();
+    },
+    async onSuccess({ result }) {
+      if (result.outcome === "allocation_conflict") {
+        showConflict(result);
+      } else {
+        toast.success(
+          result.outcome === "already_adopted"
+            ? "This payment was already adopted with the same allocation."
+            : "Payment adopted as a gift.",
+        );
+      }
+
+      await refresh();
     },
   });
 
-  const readLines = () => {
+  const readLines = (amounts: Record<string, string>) => {
     try {
-      const lines = commitment.lines.map((line) => ({
-        line_id: line.line_id,
-        amount_cents: parseMoneyToMinorUnits(
-          amounts[line.line_id] ?? "",
-          commitment.currency,
-        ),
-      }));
+      const lines = commitment.lines
+        .map((line) => {
+          const amount = amounts[line.line_id]?.trim();
 
-      if (lines.some((line) => line.amount_cents <= 0)) {
-        throw new Error("positive");
+          return {
+            line_id: line.line_id,
+            amount_cents: amount ? parseMoneyToMinorUnits(amount, currency) : 0,
+          };
+        })
+        .filter((line) => line.amount_cents !== 0);
+
+      if (lines.some((line) => line.amount_cents < 0)) {
+        throw new Error("negative");
+      }
+
+      if (
+        !lines.length ||
+        lines.reduce((sum, line) => sum + line.amount_cents, 0) !== paidCents
+      ) {
+        setAmountError(
+          `The amounts must add up to ${formatCents(paidCents, currency)}.`,
+        );
+
+        return null;
       }
 
       setAmountError(null);
 
       return lines;
     } catch {
-      setAmountError("Enter an amount above zero for each line.");
+      setAmountError("Enter a positive amount or leave the destination blank.");
 
       return null;
     }
   };
+
+  const form = useAsymForm({
+    defaultValues: {
+      reason: "",
+      amounts: Object.fromEntries(
+        commitment.lines.map((line) => [
+          line.line_id,
+          allocationInput(single ? paidCents : line.amount_cents, currency),
+        ]),
+      ),
+    },
+    onSubmit: ({ value }) => {
+      const lines = readLines(value.amounts);
+
+      if (lines && !adopt.isPending) {
+        onIssue(null);
+        adopt.mutate({ lines, reason: value.reason.trim() });
+      }
+    },
+  });
 
   return (
     <form
@@ -521,31 +723,42 @@ function AdoptCaseForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        const lines = readLines();
-        const reason = field.check();
-
-        if (lines && reason && !adopt.isPending) {
-          adopt.mutate({ lines, reason });
-        }
+        void form.handleSubmit();
       }}
     >
-      {commitment.lines.map((line) => (
-        <AmountField
-          key={line.line_id}
-          label={`Amount for ${line.label}`}
-          value={amounts[line.line_id] ?? ""}
-          invalid={Boolean(amountError)}
-          onChange={(value) => {
-            setAmounts((current) => ({ ...current, [line.line_id]: value }));
-            setAmountError(null);
-          }}
-        />
-      ))}
+      {single ? null : (
+        <p className="text-sm text-muted-foreground">
+          Leave a destination blank or enter zero to exclude it.
+        </p>
+      )}
+      <form.Field name="amounts">
+        {(field) =>
+          commitment.lines.map((line) => (
+            <AmountField
+              key={line.line_id}
+              label={`Amount for ${allocationLabel(line)}`}
+              value={field.state.value[line.line_id] ?? ""}
+              errorId={amountError ? errorId : undefined}
+              onChange={(value) => {
+                field.handleChange({
+                  ...field.state.value,
+                  [line.line_id]: value,
+                });
+                setAmountError(null);
+              }}
+            />
+          ))
+        }
+      </form.Field>
       {amountError ? (
-        <p className="text-sm text-destructive">{amountError}</p>
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {amountError}
+        </p>
       ) : null}
-      <ReasonField label="Reason to adopt" field={field} />
-      {adopt.isError ? (
+      <form.AppField name="reason" validators={{ onSubmit: adoptionReason }}>
+        {(field) => <field.TextareaField label="Reason to adopt" />}
+      </form.AppField>
+      {adopt.isError && !shouldRefresh(adopt.error) ? (
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>{adopt.error.message}</AlertDescription>
@@ -563,23 +776,24 @@ function AdoptCaseForm({
 function AmountField({
   label,
   value,
-  invalid,
+  errorId,
   onChange,
 }: {
   label: string;
   value: string;
-  invalid: boolean;
+  errorId?: string;
   onChange: (value: string) => void;
 }) {
   const id = useId();
 
   return (
-    <Field data-invalid={invalid}>
+    <Field data-invalid={Boolean(errorId)}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
         id={id}
         inputMode="decimal"
-        aria-invalid={invalid}
+        aria-invalid={Boolean(errorId)}
+        aria-describedby={errorId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />

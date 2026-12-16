@@ -1,6 +1,6 @@
 -- Down for 20270234010000_wp12_staff_msn.sql. Roll back the application
 -- first, so no screen calls the three commands. Restores the refusing
--- bodies of 20270230010000 and drops the helper. A stop already recorded
+-- bodies of 20270230010000 and drops the helper and indexes. A stop already recorded
 -- stays recorded.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -40,6 +40,8 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.recurring_next_date(text, integer, date);
+DROP INDEX public.recurring_invoices_staff_period;
+DROP INDEX public.recurring_groups_staff_page;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
