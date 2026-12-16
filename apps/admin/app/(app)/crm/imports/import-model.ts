@@ -196,6 +196,10 @@ function minorDigits(currency: string): number | null {
   }
 }
 
+function isImportDecimal(value: string): value is Intl.StringNumericLiteral {
+  return /^\d+(?:\.\d+)?$/.test(value);
+}
+
 export function formatImportTotal(
   key: string,
   amount: string,
@@ -215,12 +219,16 @@ export function formatImportTotal(
   const fraction = padded.slice(padded.length - digits);
   const decimal = digits > 0 ? `${whole}.${fraction}` : whole;
 
+  if (!isImportDecimal(decimal)) {
+    return { entity, amount: `${amount} ${currency}` };
+  }
+
   return {
     entity,
     amount: new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: currency.toUpperCase(),
-    }).format(decimal as `${number}`),
+    }).format(decimal),
   };
 }
 
