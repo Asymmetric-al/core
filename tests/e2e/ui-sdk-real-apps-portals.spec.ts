@@ -18,7 +18,10 @@ import { expectTouchTarget } from "./helpers/touch";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
-import type { MissionaryPortalTask } from "../../packages/database/hooks/missionary-portal";
+import type {
+  MissionaryPortalSnapshot,
+  MissionaryPortalTask,
+} from "../../packages/database/hooks/missionary-portal";
 
 // Keyboard, focus and naming on the donor portal and the missionary
 // workspace, proven in the running Next.js apps (real server rendering,
@@ -1847,8 +1850,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               {
                 id: "partner-grace",
                 displayName: church,
+                email: null,
+                phone: null,
+                preferredContact: null,
+                avatarUrl: null,
+                location: null,
                 status: "active",
+                totalGivenCents: null,
+                lastGiftAt: date,
+                lastGiftAmountCents: null,
                 giftCount: 1,
+                frequency: null,
+                tags: [],
+                hasActivePledge: false,
               },
             ],
             recentGifts: [
@@ -1863,7 +1877,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             ],
             ministryUpdates: [],
             tasks: [],
-          },
+          } satisfies MissionaryPortalSnapshot,
         }),
       );
       await page.route("**/api/missionaries/*/metrics**", (route) =>
