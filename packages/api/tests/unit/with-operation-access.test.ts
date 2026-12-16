@@ -6,8 +6,7 @@ import { z } from "zod";
 import { offlineFetch } from "./offline-supabase";
 import { withOperation } from "../../src/shared/with-operation";
 
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
+import type { AuthContext, AuthContextReader } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
 
 const invalidInputErrorSchema = z.strictObject({
@@ -16,12 +15,7 @@ const invalidInputErrorSchema = z.strictObject({
   requestId: z.string(),
 });
 
-const h = vi.hoisted(() => ({ auth: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+const ports = { readAuth: vi.fn<AuthContextReader["getAuthContext"]>() };
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
@@ -75,12 +69,12 @@ async function status(
   options: Parameters<typeof withOperation>[1],
   auth: AuthContext,
 ) {
-  h.auth.mockResolvedValue(auth);
+  ports.readAuth.mockResolvedValue(auth);
 
   const incoming = request();
 
   const result = await withRequestStore(incoming, () =>
-    withOperation(ok, options)(incoming),
+    withOperation(ok, options, ports)(incoming),
   );
 
   return result.status;
@@ -157,11 +151,15 @@ describe("authenticated mutation admission", () => {
   it.each(["admin", "donor", "missionary"])(
     "verifies browser writes on %s",
     async (surface) => {
-      h.auth.mockResolvedValue(context({}));
+      ports.readAuth.mockResolvedValue(context({}));
       const origin = `https://${surface}.example.test`;
 
       const submit = (headers: Record<string, string>, body?: string) =>
-        withOperation(ok)(
+        withOperation(
+          ok,
+          undefined,
+          ports,
+        )(
           new NextRequest(`${origin}/api/example`, {
             method: "PATCH",
             headers: { authorization: "Bearer example", ...headers },

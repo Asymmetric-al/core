@@ -1,3 +1,5 @@
+import { sessionCookie, withRequestStore } from "../unit/next-request-store";
+import "@asym/lib/monitoring/sentry";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,8 +11,7 @@ import { vi } from "vitest";
 import { z } from "zod";
 
 import { admittedEveRouteExamples } from "../fixtures/eve-operator-route-examples";
-
-import type { AuthContext } from "@asym/auth/context";
+import { offlineFetch } from "../unit/offline-supabase";
 
 const ADR_0241_EVERY_ENDPOINT =
   'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "Every `/api/admin/eve/*` endpoint — including `governance`, `model-policy`, engineering monitors, approvals, and `launch-readiness` (`emergency_off` included, with zero `tenantAdministrator` exemption) — MUST enforce verified `authz.platform_operators` identity with MFA."';
@@ -57,14 +58,12 @@ type OperatorAnswer = {
 };
 
 type World = {
-  auth: AuthContext | null;
   operatorAnswer: OperatorAnswer;
   effects: string[];
   passedOuterGate: boolean;
 };
 
 const world = vi.hoisted((): World => ({
-  auth: null,
   operatorAnswer: { data: null, error: null },
   effects: [],
   passedOuterGate: false,
@@ -125,13 +124,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     return { client: recordingClient(), error: null };
   },
 }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => world.auth,
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: () => {} }));
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => {
@@ -357,49 +349,38 @@ const owedOperatorOnly = (history: History): Owed =>
     ? "acts or refused"
     : "refused";
 
-const authContextOf = (caller: Caller): AuthContext => {
-  if (!caller.signedIn || caller.membership === null) {
-    return {
-      isAuthenticated: false,
-      userId: null,
-      email: null,
-      tenantId: null,
-      role: null,
-      memberships: [],
-      assignment: null,
-      assignmentDenial: null,
-      profileId: null,
-    };
-  }
+const authContextOf = (caller: Caller) => {
+  offlineFetch((url) => {
+    switch (url.pathname) {
+      case "/auth/v1/user": {
+        return caller.signedIn && caller.membership !== null
+          ? Response.json({ id: USER, email: "caller@example.test" })
+          : Response.json({ message: "Signed out" }, { status: 401 });
+      }
 
-  const staffRole = caller.membership === "staff" ? "development" : null;
+      case "/rest/v1/profiles": {
+        return Response.json({ id: "00000000-0000-4000-8000-0000000c2910" });
+      }
 
-  return {
-    isAuthenticated: true,
-    userId: USER,
-    email: "caller@example.test",
-    tenantId: TENANT,
-    profileId: "00000000-0000-4000-8000-0000000c2910",
-    role: caller.tenantAdministrator ? "admin" : caller.membership,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: caller.membership,
-        staffRole,
-        isActive: true,
-        isTenantAdmin: caller.tenantAdministrator,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000d2910",
-      userId: USER,
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: caller.membership,
-      staffRole,
-      isTenantAdmin: caller.tenantAdministrator,
-    },
-  };
+      case "/rest/v1/rpc/current_user_assignments": {
+        return Response.json([
+          {
+            id: "00000000-0000-4000-8000-0000000d2910",
+            user_id: USER,
+            tenant_id: TENANT,
+            updated_at: "1",
+            role: caller.membership,
+            staff_role: caller.membership === "staff" ? "development" : null,
+            is_tenant_admin: caller.tenantAdministrator,
+          },
+        ]);
+      }
+
+      default: {
+        throw new Error(`Unexpected auth request: ${url.pathname}`);
+      }
+    }
+  });
 };
 
 const operatorAnswerOf = (caller: Caller): OperatorAnswer => {
@@ -442,7 +423,7 @@ const driveEveRoute = async (
   history: History,
   observe: (checkpoint: string, value: unknown) => void,
 ) => {
-  world.auth = authContextOf(history.caller);
+  authContextOf(history.caller);
   world.operatorAnswer = operatorAnswerOf(history.caller);
   world.effects = [];
   world.passedOuterGate = false;
@@ -461,6 +442,15 @@ const driveEveRoute = async (
 
     const headers = new Headers({ origin, "sec-fetch-site": "same-origin" });
 
+    if (history.caller.membership !== null) {
+      headers.set("x-asym-role-class", history.caller.membership);
+    }
+
+    const url = `${origin}/api/admin/eve/${history.route}`;
+    const authRequest = new NextRequest(url, { headers });
+
+    authRequest.cookies.set("__Host-sb-127-auth-token", sessionCookie());
+
     if (history.caller.session) {
       headers.set("cookie", "__Host-sb-127-auth-token=session");
     }
@@ -469,12 +459,14 @@ const driveEveRoute = async (
       headers.set("content-type", "application/json");
     }
 
-    const result = await handler.data(
-      new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
-        method: history.method,
-        headers,
-        body: carriesBody ? "{}" : undefined,
-      }),
+    const request = new NextRequest(url, {
+      method: history.method,
+      headers,
+      body: carriesBody ? "{}" : undefined,
+    });
+
+    const result = await withRequestStore(authRequest, () =>
+      handler.data(request),
     );
 
     observe(

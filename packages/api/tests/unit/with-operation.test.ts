@@ -1,16 +1,34 @@
 import { sessionCookie, withRequestStore } from "./next-request-store";
 import { offlineFetch } from "./offline-supabase";
-import { getAuthContext } from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
-import { captureError } from "@asym/lib/monitoring/sentry";
+import type { AuthContext, AuthContextReader } from "@asym/auth/context";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
+const mockedGetAuthContext = vi.fn<AuthContextReader["getAuthContext"]>();
+
+const captureError =
+  vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>();
+
+const ports = { readAuth: mockedGetAuthContext, captureError };
+
+async function loadOperations() {
+  const api = await import("../../src/shared/with-operation");
+
+  const withOperation: typeof api.withOperation = (handler, options) =>
+    api.withOperation(handler, options, ports);
+
+  const withPlatformOperation: typeof api.withPlatformOperation = (
+    handler,
+    options,
+  ) => api.withPlatformOperation(handler, options, ports);
+
+  return { withOperation, withPlatformOperation };
+}
+
 vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
 
-const { withOperation, withPlatformOperation } =
-  await import("../../src/shared/with-operation");
+const { withOperation, withPlatformOperation } = await loadOperations();
 
 vi.unstubAllEnvs();
 
@@ -24,14 +42,6 @@ const okBodySchema = z.strictObject({ ok: z.boolean() });
 
 const scope = { tenantId: "tenant-1", assignmentId: "assignment-1" };
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: vi.fn(),
-}));
-
-const mockedGetAuthContext = vi.mocked(getAuthContext);
 const auditWrites: unknown[] = [];
 const calls: string[] = [];
 
@@ -107,8 +117,7 @@ async function callerOnlyOperation() {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "invalid-origin");
 
   try {
-    const { withOperation: caller } =
-      await import("../../src/shared/with-operation");
+    const { withOperation: caller } = await loadOperations();
 
     const { getAdminClient } = await import("@asym/database/supabase/admin");
     expect(getAdminClient).toThrow(/supabaseUrl/i);
@@ -254,8 +263,7 @@ describe("withOperation", () => {
 
     vi.resetModules();
 
-    const { withPlatformOperation: withoutAdmin } =
-      await import("../../src/shared/with-operation");
+    const { withPlatformOperation: withoutAdmin } = await loadOperations();
 
     const handler = withoutAdmin(async () => NextResponse.json({ ok: true }));
     const response = await handler(createRequest());
@@ -597,7 +605,7 @@ describe("withOperation", () => {
 
     const response = await handler(createRequest());
     expect(response.status).toBe(500);
-    const stack = vi.mocked(captureError).mock.calls.at(-1)?.[0].stack;
+    const stack = captureError.mock.calls.at(-1)?.[0].stack;
     expect(stack).toBe(
       "Error: Request failed\n    at throwsEmptyError (handler.ts:1:1)",
     );
@@ -644,9 +652,7 @@ describe("withOperation", () => {
       request_id: body.requestId,
     });
     expect(JSON.stringify(logged.mock.calls)).not.toContain("private");
-    expect(vi.mocked(captureError).mock.calls.at(-1)?.[0].stack).not.toContain(
-      "private",
-    );
+    expect(captureError.mock.calls.at(-1)?.[0].stack).not.toContain("private");
     logged.mockRestore();
     expectBodyHasRequestId(body);
   });
