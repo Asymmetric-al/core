@@ -36,15 +36,13 @@ import {
   READER_ROLE,
 } from "./document-cutover-contract";
 import { createFakePgModule, fakePg } from "./fake-postgres";
-import { fakeDb } from "./fake-supabase";
+import { fakeDb, forbidSupabaseRequests } from "./fake-supabase";
 import {
   InMemoryDocumentCutoverProofStore,
   PHASE_18_PROTOTYPE_DOCUMENT_TABLES,
 } from "../../../../packages/api/src/document-cutover";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The census must count seeded rows without leaking their distinctive fields. The rows exist only in the in-memory reader.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());

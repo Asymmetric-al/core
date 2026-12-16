@@ -32,10 +32,9 @@ import {
 
 import { isObject, isString } from "../../helpers/workflow-values";
 import type { MintedProof } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verification must compare the stored proof to a stable current schema while other identity fields vary. No live target provides that fixture.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());

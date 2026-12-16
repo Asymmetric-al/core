@@ -66,22 +66,23 @@ import {
   proofRunMarker,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { READER_ROLE } from "./document-cutover-contract";
 import { fakePg } from "./fake-postgres";
 import { scriptedAllowlist } from "./scripted-allowlist";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The gate must expose effective pg settings, rejected attempts and certificate failures without dialing synthetic hosted endpoints.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The synthetic pooler must pass the gate’s fixed-path project allowlist before pg can record connection settings. The proof store cannot supply that file.
 vi.mock("node:fs", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFs(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Promise-based reads of the pooler allowlist must see the same fixture. The node:fs wrapper cannot intercept node:fs/promises imports.
 vi.mock("node:fs/promises", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFsPromises(await importOriginal()),
 );
@@ -384,8 +385,10 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
       const { port } = address;
 
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
+        stdio: "pipe",
         cwd: REPO_ROOT,
         env: {
+          NODE_ENV: "test",
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           SUPABASE_URL: `https://${REF}.supabase.co`,
@@ -752,17 +755,14 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54_322)));
     expect(run.output).not.toMatch(/ENOTFOUND/);
 
-    if (fakePg.connectAttempts.length === 0) {
-      expect(run.exitCode, run.output).not.toBe(0);
-      expect(run.output).toMatch(/::1|IPv6/i);
-      expect(run.stored).toEqual([]);
-    } else {
-      for (const attempt of fakePg.connectAttempts) {
-        expect(attempt.effective?.host).toBe("::1");
-      }
-
-      expect(run.exitCode, run.output).toBe(0);
+    for (const attempt of fakePg.connectAttempts) {
+      expect(attempt.effective?.host).toBe("::1");
     }
+
+    const connected = fakePg.connectAttempts.length > 0;
+    expect(run.exitCode === 0, run.output).toBe(connected);
+    expect(connected || /::1|IPv6/i.test(run.output), run.output).toBe(true);
+    expect(connected || run.stored.length === 0).toBe(true);
   });
 
   it("real subprocess: [::1] with a listener on ::1 — the gate reaches the listener or names [::1]/IPv6 in its blocker, and never fails with ENOTFOUND", async () => {
@@ -787,8 +787,10 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       const { port } = address;
 
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
+        stdio: "pipe",
         cwd: REPO_ROOT,
         env: {
+          NODE_ENV: "test",
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           SUPABASE_URL: LOCAL_TARGET_URL,
@@ -808,9 +810,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       });
       expect(output).not.toMatch(/ENOTFOUND/);
 
-      if (accepted === 0) {
-        expect(output).toMatch(/::1|IPv6/i);
-      }
+      expect(accepted > 0 || /::1|IPv6/i.test(output), output).toBe(true);
     } finally {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

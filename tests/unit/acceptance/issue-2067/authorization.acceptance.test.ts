@@ -33,11 +33,10 @@ import {
   readAllowlist,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The authorized owner must record a clean proof while unauthorized runs record none. The fixture has no live reader role.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());

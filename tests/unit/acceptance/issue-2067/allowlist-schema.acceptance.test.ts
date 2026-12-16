@@ -42,6 +42,7 @@ import {
   readAllowlist,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
 import type * as NodeFs from "node:fs";
@@ -57,9 +58,7 @@ const scripted = vi.hoisted((): AllowlistFixture => ({
   text: null,
 }));
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A valid allowlist must reach a clean reader census so schema failures stay distinguishable from database outages. No target is provisioned.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
@@ -101,6 +100,7 @@ function encodeAs(
   return encoding ? text : Buffer.from(text, "utf-8");
 }
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The loader reads a fixed repository path on each call. Serve malformed and control allowlists without replacing the committed file or bypassing its parser.
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFs>();
 
@@ -123,6 +123,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...wrapped, default: wrapped };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The same per-run allowlist must cover asynchronous readers. The node:fs wrapper cannot supply scripted bytes to node:fs/promises imports.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFsPromises>();
 

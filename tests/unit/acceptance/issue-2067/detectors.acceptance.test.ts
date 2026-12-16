@@ -56,6 +56,7 @@ import {
 import type { FakeMode } from "./fake-supabase";
 import type { DocumentCutoverSurfaceEvidence } from "../../../../packages/api/src/document-cutover";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 records RPC attempts on the client and every schema even if the command discards the lazy builder before a fetch.
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
