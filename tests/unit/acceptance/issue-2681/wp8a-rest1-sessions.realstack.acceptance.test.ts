@@ -262,6 +262,31 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.parties).toHaveLength(1);
       }));
 
+    it("removes its own temporary login but preserves another test's login with the same email prefix", async () => {
+      const other = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [other, uniqueEmail("staff")],
+      );
+
+      try {
+        let mine: string | undefined;
+        await committed(async (fx) => {
+          mine = (await commit(() => person(db, fx.A))).user;
+        });
+        expect(mine).toBeTruthy();
+
+        const remaining = await db.query<{ id: string }>(
+          "SELECT id FROM auth.users WHERE id = ANY($1::uuid[])",
+          [[mine, other]],
+        );
+
+        expect(remaining.rows).toEqual([{ id: other }]);
+      } finally {
+        await db.query("DELETE FROM auth.users WHERE id = $1", [other]);
+      }
+    });
+
     it("two gifts at once for one linked Party without a donor: one donor relationship and one donor membership", () =>
       committed(async (fx) => {
         const { login, e1, e2 } = await commit(async () => {
