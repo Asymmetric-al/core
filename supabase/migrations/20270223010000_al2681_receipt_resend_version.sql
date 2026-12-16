@@ -294,6 +294,18 @@ BEGIN
     PERFORM private.record_receipt_non_delivery(tenant,p_parent,p_review->>'identifier',
       p_review->>'kind',p_review->>'reference',p_ctx.actor_id,p_ctx.assignment_id);
   END IF;
+  -- Older workers send a reviewed first receipt with the original donation
+  -- key. Reserving the automatic key here would block that delivery.
+  IF expected IS NULL AND intent = 'primary' AND src.facts_version = 1
+     AND (target.id IS NULL OR (
+       target.mail_reason = 'first' AND target.previous_facts_id IS NULL
+       AND target.mail_disposition IN ('review','staff','held')
+       AND target.primary_delivery_id IS NULL AND target.active_dispatch_id IS NULL
+     )) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'legacyPrimary',true,'factsId',src.facts_id,'intent',intent
+    );
+  END IF;
   IF target.id IS NULL THEN
     INSERT INTO private.receipt_reissues(tenant_id,posted_gift_id,successor_facts_id,completed_at,mail_reason,mail_disposition)
     SELECT tenant,gift.id,f.id,pg_catalog.clock_timestamp(),
@@ -434,7 +446,9 @@ BEGIN
 
   binding := private.reserve_receipt_request(p_ctx,p_donation_id,p_staged_gift_id,p_resend_of,v_dispatch_id,p_evidence);
   IF binding ? 'outcome' THEN RETURN binding; END IF;
-  v_context := v_context || binding || pg_catalog.jsonb_build_object('requestHash',v_hash);
+  IF NOT (binding ? 'legacyPrimary') THEN
+    v_context := v_context || binding || pg_catalog.jsonb_build_object('requestHash',v_hash);
+  END IF;
   INSERT INTO public.workflow_dispatch_requests (
     id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
   ) VALUES (
