@@ -17,7 +17,7 @@ afterEach(() => {
   }
 });
 
-function loadAfterAppDirectory(override?: string) {
+function loadAfterAppDirectory(override?: string, compile = false) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-workspace-env-"));
   temporaryRoots.push(root);
   const app = path.join(root, "apps", "admin");
@@ -31,13 +31,30 @@ function loadAfterAppDirectory(override?: string) {
     "CORE_ENV_DEV_FIXTURE=development-value\n",
   );
 
+  const loaderPath = path.join(process.cwd(), "scripts/load-workspace-env.mjs");
+
+  if (compile) {
+    writeFileSync(
+      path.join(app, "next.config.ts"),
+      `import { loadWorkspaceEnvironment } from ${JSON.stringify(loaderPath)};
+       loadWorkspaceEnvironment(${JSON.stringify(root)});
+       export default {};`,
+    );
+  }
+
   const source = `
     import { pathToFileURL } from 'node:url';
-    const [app,root,nextEnvPath,loaderPath]=process.argv.slice(1);
+    const [app,root,nextEnvPath,loaderPath,compiler]=process.argv.slice(1);
     const {default: nextEnv}=await import(pathToFileURL(nextEnvPath));
     nextEnv.loadEnvConfig(app,true);
-    const {loadWorkspaceEnvironment}=await import(pathToFileURL(loaderPath));
-    loadWorkspaceEnvironment(root);
+    if (compiler) {
+      const {transpileConfig}=await import(pathToFileURL(compiler));
+      const {join}=await import("node:path");
+      await transpileConfig({dir:app,nextConfigPath:join(app,"next.config.ts")});
+    } else {
+      const {loadWorkspaceEnvironment}=await import(pathToFileURL(loaderPath));
+      loadWorkspaceEnvironment(root);
+    }
     console.log(JSON.stringify({value:process.env.CORE_ENV_LOADER_FIXTURE,development:process.env.CORE_ENV_DEV_FIXTURE,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
   `;
 
@@ -50,7 +67,13 @@ function loadAfterAppDirectory(override?: string) {
       app,
       root,
       requireFromRepo.resolve("@next/env"),
-      path.join(process.cwd(), "scripts/load-workspace-env.mjs"),
+      loaderPath,
+      compile
+        ? requireFromRepo.resolve(
+            "next/dist/build/next-config-ts/transpile-config.js",
+            { paths: [path.join(process.cwd(), "apps/admin")] },
+          )
+        : "",
     ],
     {
       encoding: "utf-8",
@@ -90,6 +113,14 @@ describe("workspace environment loading", () => {
 
     loadWorkspaceEnvironment(root);
     expect(process.env.CORE_CONFIG_UNIT_PROBE).toBe(before);
+  });
+
+  it("loads the workspace when Next compiles next.config.ts to CommonJS", () => {
+    expect(loadAfterAppDirectory(undefined, true)).toEqual({
+      value: "from-workspace",
+      development: "development-value",
+      ambient: "keep-shell-value",
+    });
   });
 
   it("loads the workspace env after Next has cached an empty app directory", () => {
