@@ -19,7 +19,10 @@ import type {
   RecurringDispatchPort,
   RecurringInvoiceReader,
 } from "../donate/recurring-contract";
-import { sendCancelPayment } from "../workflows/functions/money-schedule";
+import {
+  recurringDispatch,
+  sendCancelPayment,
+} from "../workflows/functions/money-schedule";
 
 export { DEFERRED_EVENT_TYPES } from "./payment-event-types";
 
@@ -481,6 +484,7 @@ export function createStripePaymentEventsWebhookHandler(
 
     if (
       dispatch &&
+      event.type === "invoice.payment_failed" &&
       typeof disableOperation === "string" &&
       OPERATION_ID.test(disableOperation)
     ) {
@@ -497,4 +501,6 @@ export function createStripePaymentEventsWebhookHandler(
   };
 }
 
-export const POST = createStripePaymentEventsWebhookHandler();
+export const POST = createStripePaymentEventsWebhookHandler({
+  dispatch: recurringDispatch,
+});
