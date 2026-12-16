@@ -1123,7 +1123,7 @@ function GiveForm(props: {
   const termsNow = useRef(termsKey);
   useEffect(() => {
     termsNow.current = termsKey;
-  }, [termsKey]);
+  }, [termsKey, termsNow]);
 
   useEffect(() => {
     const key = openRepeatKey.current;
