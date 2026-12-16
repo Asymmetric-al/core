@@ -7,12 +7,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { FileRow, Summary } from "@asym/database/types";
 
+import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   applyImportChunkRpc,
   callAsActor,
+  commitImportRpc,
   deactivateTestBatches,
+  issueImportUploadRpc,
   readImportBatchRpc,
   resetRole,
   resumeImportRpc,
@@ -20,9 +23,11 @@ import {
   reverseImportRpc,
   seedImportWorld,
   sha256Hex,
+  stageImportChunkRpc,
+  startImportDryRunRpc,
 } from "./wp13-0-harness";
 import type { ImportTenantFixture, ImportWorld } from "./wp13-0-harness";
-import { seedGiftTargets } from "./wp13-3-harness";
+import { claimFor, ok, seedGiftTargets } from "./wp13-3-harness";
 
 const MIGRATION = join(
   process.cwd(),
@@ -241,31 +246,184 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    function donor(externalId: string, email: string | null): StagedRow {
+    function donor(
+      externalId: string,
+      email: string | null,
+      name = `Donor ${externalId}`,
+    ): StagedRow {
       return {
         id: randomUUID(),
         row: {
           kind: "donor",
           source: "legacy-crm",
           external_id: externalId,
-          name: `Donor ${externalId}`,
+          name,
           email,
         },
       };
     }
 
-    function fund(externalId: string): StagedRow {
+    function fund(externalId: string, name = `Fund ${externalId}`): StagedRow {
       return {
         id: randomUUID(),
         row: {
           kind: "fund",
           source: "legacy-crm",
           external_id: externalId,
-          name: `Fund ${externalId}`,
+          name,
           restriction_class: "purpose_restricted",
         },
       };
     }
+
+    async function dryRun(t: ImportTenantFixture, rows: FileRow[]) {
+      const { batch_id } = ok(
+        await issueImportUploadRpc(db, t.admin, {
+          p_source: "legacy-crm",
+          p_request_id: randomUUID(),
+        }),
+      );
+
+      ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
+      const claim = await claimFor(db, "validate", batch_id);
+
+      const bytes = Buffer.from(
+        rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
+      );
+
+      ok(
+        await stageImportChunkRpc(
+          db,
+          parseImportChunk(claim, { bytes, eof: true }),
+        ),
+      );
+
+      return ok(
+        await readImportBatchRpc(db, t.admin, {
+          p_batch_id: batch_id,
+          p_after: 0,
+        }),
+      );
+    }
+
+    it("rejects oversized names and unsafe fund text by row before the batch can be committed", async () => {
+      const { A } = await world();
+      const long = "A".repeat(201);
+      const funds = ["F".repeat(161), "Food\u202EAid", "Food\nAid", "FoodAid"];
+
+      const status = await dryRun(A, [
+        worker("legal", { legal_name: long }).row,
+        worker("alias", { security_level: "restricted", alias: long }).row,
+        worker("standard", { alias: long }).row,
+        ...funds.map((name, i) => fund(`fund-${i}`, name).row),
+        donor("giver", null, long).row,
+      ]);
+
+      expect(status).toMatchObject({
+        state: "rejected",
+        rejected: 7,
+        errors: [
+          { row_no: 1, code: "invalid_name" },
+          { row_no: 2, code: "invalid_name" },
+          { row_no: 3, code: "invalid_name" },
+          { row_no: 4, code: "invalid_name" },
+          { row_no: 5, code: "fund_text_invalid_characters" },
+          { row_no: 6, code: "fund_text_invalid_characters" },
+          { row_no: 8, code: "invalid_name" },
+        ],
+      });
+      expect(
+        await one(
+          `SELECT count(*)::int AS rejected_without_payload FROM private.import_rows
+            WHERE tenant_id = $1 AND batch_id = $2 AND code IS NOT NULL
+              AND payload IS NULL AND external_id IS NULL AND kind IS NULL`,
+          [A.tenant, status.batch_id],
+        ),
+      ).toEqual({ rejected_without_payload: 7 });
+    });
+
+    it("commits normalized names at the limits, leaves donors unassigned and preserves a worker linked after import", async () => {
+      const { A } = await world();
+      const alias = "A".repeat(200);
+      const fundName = "F".repeat(160);
+      const donorName = "D".repeat(200);
+
+      const status = await dryRun(A, [
+        worker("worker", {
+          legal_name: "e\u0301".repeat(200),
+          alias: ` ${alias} `,
+          security_level: "restricted",
+        }).row,
+        fund("fund", `\u200B${fundName} `).row,
+        donor("donor", null, ` ${donorName} `).row,
+      ]);
+
+      expect(status).toMatchObject({ state: "ready", rejected: 0 });
+      const batch = status.batch_id;
+      ok(
+        await commitImportRpc(db, A.admin, {
+          p_batch_id: batch,
+          p_digest: status.digest!,
+          p_expected: status.expected!,
+          p_reason: "Reviewed names and totals",
+        }),
+      );
+      expect(await applyAll(batch)).toEqual({
+        state: "committed",
+        cursor: 3,
+        problem: null,
+      });
+      expect(
+        await one(
+          `SELECT r.legal_name, p.public_alias, f.name AS fund_name,
+                  d.name AS donor_name, d.ministry_assignment_id
+             FROM public.parties p
+             JOIN private.party_restricted r ON r.tenant_id = p.tenant_id AND r.party_id = p.id
+             JOIN public.funds f ON f.tenant_id = p.tenant_id AND f.import_batch_id = p.import_batch_id
+             JOIN public.donors d ON d.tenant_id = p.tenant_id AND d.import_batch_id = p.import_batch_id
+            WHERE p.tenant_id = $1 AND p.import_batch_id = $2`,
+          [A.tenant, batch],
+        ),
+      ).toEqual({
+        legal_name: "é".repeat(200),
+        public_alias: alias,
+        fund_name: fundName,
+        donor_name: donorName,
+        ministry_assignment_id: null,
+      });
+
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         SELECT tenant_id, $3, party_id, 'account_claim' FROM public.missionaries
+          WHERE tenant_id = $1 AND import_batch_id = $2`,
+        [A.tenant, batch, A.donor.user],
+      );
+      expect(await reverseAll(batch)).toMatchObject({ state: "reversed" });
+      expect(
+        await one(
+          `SELECT array_agg(result ORDER BY row_no) AS results FROM private.import_outcomes
+            WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'reverse'`,
+          [A.tenant, batch],
+        ),
+      ).toEqual({ results: ["skipped", "archived"] });
+    });
+
+    it("pauses safely if an older sealed fund row contains forbidden text", async () => {
+      const { A } = await world();
+      const unsafe = fund("unsafe", "Food\u202EAid");
+      const batch = await seedCommittingBatch(A, "legacy-crm", [unsafe]);
+      expect(await applyAll(batch)).toEqual({
+        state: "paused",
+        cursor: 0,
+        problem: "fund_text_invalid_characters",
+      });
+      expect(
+        await one(
+          "SELECT id FROM public.funds WHERE tenant_id = $1 AND id = $2",
+          [A.tenant, unsafe.id],
+        ),
+      ).toBeUndefined();
+    });
 
     it("proves 'A worker row' and 'An imported donor': workers, funds and donors are written through the owner with their batch and external identifier", async () => {
       const w = await world();
