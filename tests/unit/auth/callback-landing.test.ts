@@ -7,11 +7,13 @@ const held = vi.hoisted(() => ({
   link: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Donor landing runs under the giving host with an empty incoming cookie jar. Neither is available from Next outside a callback request.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "give.asymmetric.al" }),
   cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The landing choice combines exchange, operator status, revoked history and account links. Vary these independently without creating a donor session or reading live records.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     from: (table: string) => {

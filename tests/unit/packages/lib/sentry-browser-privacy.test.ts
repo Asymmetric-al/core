@@ -82,6 +82,7 @@ const { browserSentry, capturedEnvelopes, spyState } = await vi.hoisted(
 // independently of Vitest's default Node export condition.
 const Sentry = browserSentry;
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Route Next instrumentation through the real browser SDK and local envelope transport. Node resolves the server entry and cannot exercise browser URL and breadcrumb filtering by itself.
 vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
   captureRouterTransitionStart: (href: string, navigationType: string) => {

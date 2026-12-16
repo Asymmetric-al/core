@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
 
 beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Invite entry promises zero getUser and RPC calls. A real empty cookie jar can answer locally and would hide an unwanted getUser call.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

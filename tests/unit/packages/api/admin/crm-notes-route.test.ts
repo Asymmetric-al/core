@@ -27,6 +27,7 @@ const rpcMock =
     ) => Promise<{ data: unknown; error: null }>
   >();
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A successful CRM note invokes Next cache invalidation. Supply the missing cache boundary so UUID creation and normalization exercise the success path without manufacturing revalidation errors.
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));

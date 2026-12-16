@@ -7,6 +7,7 @@ const { rpcMock, createClient } = vi.hoisted(() => {
   return { rpcMock: rpc, createClient: vi.fn(() => ({ rpc })) };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: An export with no selected membership must fail before client construction, and a refused audit RPC must not expose its database message.
 vi.mock("@supabase/supabase-js", () => ({ createClient }));
 
 const CONTEXT: Parameters<typeof createAuditLogger>[0] = {

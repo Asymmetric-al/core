@@ -19,6 +19,7 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-admin-key");
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Reservation tests verify the privileged key before any RPC and replay the database's blank-key refusals without opening a sign-in window.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
     if (key !== "fixture-admin-key") {

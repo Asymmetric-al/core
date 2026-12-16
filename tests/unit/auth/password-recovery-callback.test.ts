@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery callback needs a request cookie jar that records exactly which session writes follow a valid or expired email code.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

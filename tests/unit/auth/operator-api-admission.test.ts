@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   operator: true,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The operator API must distinguish absent identity from a signed-in nonoperator, using controlled caller_is_platform_operator answers without a live role lookup.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

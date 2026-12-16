@@ -32,6 +32,7 @@ const sdk = vi.hoisted(() => ({
   installed: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record each app's tunnel and the point Replay is installed without starting a recording or exporting events during sign-in navigation.
 vi.mock("@sentry/nextjs", () => ({
   init: (options: InitOptions) => {
     sdk.inits.push(options);

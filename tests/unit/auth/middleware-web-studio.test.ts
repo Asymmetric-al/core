@@ -52,6 +52,7 @@ const state = vi.hoisted(() => ({
   refreshCookie: false,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Model Payload cookie admission and SSR refresh independently of the membership RPC, including the REST requests that must skip it and the pages that require it.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

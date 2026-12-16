@@ -49,6 +49,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keyboard tests need MapLibre to attach the supplied marker element to the DOM without a WebGL canvas, workers or remote map tiles.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: class extends Error {},
   Map: mapMocks.Map,
@@ -56,10 +57,6 @@ vi.mock("maplibre-gl", () => ({
   Popup: mapMocks.Popup,
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
-}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
 }));
 
 afterEach(cleanup);

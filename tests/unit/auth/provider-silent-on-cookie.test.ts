@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   handlerSignOut: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The proxy must distinguish thrown storage failures, retryable provider errors and definitive refusals while a separately reachable handler can still sign out. HTTP responses cannot supply all three SDK outcomes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
@@ -29,6 +30,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The handler needs its own cookie view after the proxy sees a session chunk. Direct invocation has no Next request store from which to read or clear that cookie.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3002" }),
   cookies: async () => ({

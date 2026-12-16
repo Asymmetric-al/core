@@ -6,6 +6,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const jar = vi.hoisted(() => new Map<string, string>());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real recovery client reads signed session material from a mutable cookie jar. Next supplies no request store for this direct screen read.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -16,15 +17,10 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next connection() throws without a render request. Isolate that framework call so the recovery screen exercises the real client, key set and token checks.
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<typeof import("next/server")>()),
   connection: async () => undefined,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
 }));
 
 const USER_ID = "0d7c5e3a-1b2f-4c6d-8e9a-0b1c2d3e4f5a";

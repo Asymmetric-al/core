@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Assert exact bearer constructor arguments and returned instance identity, including no construction without config. A later request cannot prove the original persistence and refresh settings.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));

@@ -36,6 +36,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The fallback must receive MapLibre's GPU initialization exception from the constructor before a worker or tile request can start in jsdom.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: mapMocks.GPUInitializationError,
   Map: mapMocks.Map,
@@ -43,13 +44,6 @@ vi.mock("maplibre-gl", () => ({
   Popup: mapMocks.Popup,
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
-}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({
-    resolvedTheme: "light",
-    setTheme: vi.fn(),
-  }),
 }));
 
 beforeEach(() => {

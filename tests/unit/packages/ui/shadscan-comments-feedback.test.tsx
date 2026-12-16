@@ -22,17 +22,11 @@ import type {
   UpdateComment,
 } from "../../../../packages/ui/components/ministry-update/engagement-transport";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
-  Toaster: () => null,
-}));
-
 const clients: QueryClient[] = [];
 
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
-  vi.mocked(toast.error).mockClear();
 });
 
 function renderComments(transport: EngagementTransport) {
@@ -160,6 +154,8 @@ test("keeps focus in the composer while a comment posts, then returns it to the 
 });
 
 test("returns focus to where the comment was sent from when it fails, keeping the text and saying it failed", async () => {
+  const toastStart = toast.getHistory().length;
+  const notificationId: unknown = expect.any(Number);
   const { posts, addComment } = pendingPosts();
   const { input, form } = await composer(addComment);
 
@@ -172,9 +168,12 @@ test("returns focus to where the comment was sent from when it fails, keeping th
   assert.isDefined(firstPost);
   await act(async () => firstPost.fail(new Error("Offline")));
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
-  expect(toast.error).toHaveBeenCalledWith(
-    "Couldn't add your comment. Please try again.",
-  );
+  expect(toast.getHistory().slice(toastStart)).toContainEqual({
+    type: "error",
+    title: "Couldn't add your comment. Please try again.",
+    dismissible: true,
+    id: notificationId,
+  });
   expect(input.value).toBe("Thank you");
   expect(document.activeElement).toBe(send);
 
@@ -185,7 +184,12 @@ test("returns focus to where the comment was sent from when it fails, keeping th
   assert.isDefined(secondPost);
   await act(async () => secondPost.fail(new Error("Offline")));
   await waitFor(() => expect(input.hasAttribute("disabled")).toBe(false));
-  expect(toast.error).toHaveBeenCalledTimes(2);
+  expect(
+    toast
+      .getHistory()
+      .slice(toastStart)
+      .filter((entry) => "type" in entry && entry.type === "error"),
+  ).toHaveLength(2);
   expect(input.value).toBe("Thank you");
   expect(document.activeElement).toBe(input);
 });

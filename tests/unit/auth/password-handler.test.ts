@@ -43,6 +43,7 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The password route uses a privileged client for reservations and recovery epochs. Those writes must be recorded separately from the real SDK's password checks.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
 
@@ -114,6 +115,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Password changes read and replace session cookies across requests, so the fixture must retain writes without a running Next server.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

@@ -25,6 +25,7 @@ const observers = vi.hoisted(() => ({
   onTTFB: vi.fn<Observe>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom cannot generate LCP and interaction entries across page restoration. Capture the metric observers to replay deltas and verify each registration and beacon.
 vi.mock("web-vitals", () => observers);
 
 beforeEach(() => {

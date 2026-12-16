@@ -18,6 +18,7 @@ import {
  * never a header the caller sent.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server-client factory reads the request host and cookies before the Data API transport can observe whether tenant and assignment headers were set.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [], set: () => {} }),

@@ -33,6 +33,7 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Sign-in attempts must reserve and settle a database window independently of the public client's offline password exchange.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
 
@@ -82,6 +83,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The sign-in handler writes through Next's request cookie API. The test needs those writes to compare successful and refused attempts.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

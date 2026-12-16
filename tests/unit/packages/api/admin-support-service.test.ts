@@ -18,6 +18,7 @@ const { randomUUIDMock } = vi.hoisted(() => ({
   randomUUIDMock: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Two tickets share a fixed millisecond. Supply successive UUIDs to verify the exact truncated, uppercase public IDs and catch reuse of the first suffix.
 vi.mock("node:crypto", () => ({
   randomUUID: randomUUIDMock,
 }));

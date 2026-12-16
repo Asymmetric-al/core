@@ -1,26 +1,21 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { toast } from "sonner";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { Toaster } from "../../../../packages/ui/components/shadcn/sonner";
 import { ThemeProvider } from "../../../../packages/ui/lib/theme-provider";
 
-vi.mock("sonner", () => ({
-  Toaster: ({ theme }: { theme: string }) => (
-    <ol aria-label="Notifications" data-theme={theme} />
-  ),
-}));
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-test("preserves the forced theme while escaping the isolated application stacking context", () => {
+test("preserves the forced theme while escaping the isolated application stacking context", async () => {
   vi.stubGlobal("matchMedia", () => ({
-    matches: false,
+    matches: true,
     addListener: vi.fn(),
     removeListener: vi.fn(),
   }));
@@ -33,12 +28,17 @@ test("preserves the forced theme while escaping the isolated application stackin
     </ThemeProvider>,
   );
 
-  expect(container.querySelector('ol[aria-label="Notifications"]')).toBeNull();
-  expect(
-    screen
-      .getByRole("list", { name: "Notifications" })
-      .getAttribute("data-theme"),
-  ).toBe("light");
+  toast.success("Saved");
+
+  const notifications = await screen.findByRole("region", {
+    name: /^Notifications/,
+  });
+
+  const list = await within(notifications).findByRole("list");
+
+  expect(container.querySelector("[data-sonner-toaster]")).toBeNull();
+  expect(container.contains(notifications)).toBe(false);
+  expect(list.getAttribute("data-sonner-theme")).toBe("light");
 });
 
 test("does not access or emit a DOM portal during server rendering", () => {

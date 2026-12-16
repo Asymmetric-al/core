@@ -45,6 +45,7 @@ const ROW = {
 
 const h = vi.hoisted(() => ({ select: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The profile projection runs through the real server client. Supply its project cookie and host outside Next so the offline provider receives the session token on the profiles read.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

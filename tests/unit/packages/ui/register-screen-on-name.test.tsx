@@ -10,10 +10,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
 
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
-
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
-
 const registrationRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {

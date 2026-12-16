@@ -10,11 +10,13 @@ const state = vi.hoisted(() => ({
   filters: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Portal admission opens a cookie-backed server client before reading account links. Vitest has no Next request carrying the loopback host and empty jar.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe both scope headers at client creation and the ordered link and donor filters, including the two-row ambiguity check, before any database operation.
 vi.mock("@supabase/ssr", () => ({ createServerClient: state.client }));
 
 const scope = {

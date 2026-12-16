@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback's real code exchange needs a writable request cookie store to distinguish issued session cookies from rejected exchanges.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

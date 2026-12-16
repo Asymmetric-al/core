@@ -78,6 +78,7 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The matcher matrix needs signed-in assignments on synthetic file and API paths while its network guard forbids every provider request. Supply the user independently of the forged scope headers.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

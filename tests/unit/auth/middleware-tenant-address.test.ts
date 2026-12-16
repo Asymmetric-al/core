@@ -66,6 +66,7 @@ const state = vi.hoisted((): MiddlewareState => ({
   refreshCookie: false,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Drive the SSR refresh callback and assignment failures independently to verify that a tenant rewrite preserves refreshed cookies and refuses an unreadable membership.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

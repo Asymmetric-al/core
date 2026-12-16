@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
   rowReads: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next's request cookie store is absent during a direct callback invocation. The exchange needs the verifier and a writable jar to check where each verified name lands.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

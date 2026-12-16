@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   act,
   cleanup,
@@ -29,11 +30,15 @@ import {
 
 import type { ClientAuthState } from "../../../../packages/auth/client-session";
 
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => router,
-}));
+const router = {
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "sign-in",
+};
 
 type Sent = { url: string; method: string; body: unknown };
 
@@ -131,9 +136,11 @@ function renderLogin(
   }),
 ) {
   return render(
-    <QueryClientProvider client={client}>
-      <LoginScreen appId="donor" nextPath={nextPath} demoOnly={false} />
-    </QueryClientProvider>,
+    <AppRouterContext value={router}>
+      <QueryClientProvider client={client}>
+        <LoginScreen appId="donor" nextPath={nextPath} demoOnly={false} />
+      </QueryClientProvider>
+    </AppRouterContext>,
   );
 }
 
@@ -486,11 +493,13 @@ async function renderMissionaryLogin({ offline = false } = {}) {
     />,
     {
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>
-          <SessionRetainedDraftProvider>
-            {children}
-          </SessionRetainedDraftProvider>
-        </QueryClientProvider>
+        <AppRouterContext value={router}>
+          <QueryClientProvider client={client}>
+            <SessionRetainedDraftProvider>
+              {children}
+            </SessionRetainedDraftProvider>
+          </QueryClientProvider>
+        </AppRouterContext>
       ),
     },
   );

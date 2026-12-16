@@ -1,22 +1,12 @@
 // @vitest-environment jsdom
 /** #2407 PR (a) (B): LegacyRichTextEditor uploads through the server route. */
+import { toast } from "sonner";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { LegacyRichTextEditor } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 import type { EditorImagePurpose } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
-
-import type * as Sonner from "sonner";
-
-const h = vi.hoisted(() => ({ toastError: vi.fn() }));
-
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof Sonner>();
-  Object.assign(actual.toast, { error: h.toastError });
-
-  return actual;
-});
 
 function upload(imagePurpose: EditorImagePurpose = "care-note") {
   const onChange = vi.fn<(value: string) => void>();
@@ -84,6 +74,8 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
   });
 
   it("keeps a public storage address out of a new care document", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json(
         { url: "https://legacy.example/editor/x.png" },
@@ -92,12 +84,19 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     );
     const { onChange } = upload();
     await waitFor(() =>
-      expect(h.toastError).toHaveBeenCalledWith("Failed to upload image"),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Failed to upload image",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(JSON.stringify(onChange.mock.calls)).not.toContain("legacy.example");
   });
 
   it("shows the route's error and inserts nothing when it refuses the file", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json(
         { error: "Image file must be 5 MB or smaller." },
@@ -106,9 +105,12 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     );
     const { onChange } = upload();
     await waitFor(() =>
-      expect(h.toastError).toHaveBeenCalledWith(
-        "Image file must be 5 MB or smaller.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Image file must be 5 MB or smaller.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(JSON.stringify(onChange.mock.calls)).not.toContain("image");
   });

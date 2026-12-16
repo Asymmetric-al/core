@@ -34,6 +34,7 @@ import { Switch } from "../../../../../../packages/ui/components/shadcn/switch";
 // module still does the work.
 const sdk = vi.hoisted(() => ({ loads: 0, bridges: 0 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The lazy bridge contract counts SDK module evaluation separately from bridge construction, including the zero-load case before a WebMCP request.
 vi.mock(
   "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js",
   async (importOriginal) => {

@@ -13,17 +13,7 @@ import {
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    rpc: async () => ({ data: { state: "active" }, error: null }),
-    auth: {
-      getUser: async () => ({ data: { user: { id: "user" } } }),
-      signOut: async () => ({ error: null }),
-    },
-  }),
-}));
-
-const bearer = vi.hoisted(() => vi.fn());
+const bearer = vi.fn();
 
 const tenant = "00000000-0000-0000-0000-000000000001";
 

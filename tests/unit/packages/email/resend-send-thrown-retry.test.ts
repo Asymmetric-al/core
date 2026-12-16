@@ -7,6 +7,7 @@ import {
 
 const resend = vi.hoisted(() => vi.fn());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise a thrown send error carrying Retry-After and specific verified webhook envelopes. The real SDK normalizes transport errors and requires signed provider payloads for verification.
 vi.mock(
   "../../../../packages/email/node_modules/resend/dist/index.mjs",
   () => ({

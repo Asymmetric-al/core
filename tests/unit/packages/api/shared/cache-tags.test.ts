@@ -10,6 +10,7 @@ import {
   revalidateAdminCrmCache,
 } from "../../../../../packages/api/src/shared/cache-tags";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next requires a cache work store for revalidation. Record tag order and the max profile and inject a failed invalidation to verify the remaining tags still run.
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));

@@ -8,10 +8,12 @@ const doubles = vi.hoisted(() => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Inspect the anonymous constructor's public key and disabled persistence and refresh options before any query. Those options are invisible on an RPC response.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: doubles.createClient,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record cookie access even if the anonymous factory catches the missing request error. Constructing this client must not consult Next's cookie store.
 vi.mock("next/headers", () => ({ cookies: doubles.cookies }));
 
 afterEach(() => {

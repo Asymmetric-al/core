@@ -14,10 +14,6 @@ import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoO
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
-}));
-
 afterEach(cleanup);
 
 function renderFullLogin(

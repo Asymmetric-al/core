@@ -28,11 +28,13 @@ const h = vi.hoisted(() => ({
   handler: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer client must surface the specified thrown and returned Auth failures to the route so a provider outage can be distinguished from a refused token.
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseJs>()),
   createClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Cookie requests must exercise the same outage matrix while recording signOut separately, without refreshing or terminating a real provider session.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: () => ({
@@ -41,6 +43,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Only the operator cases have a request store and operations host. The other cases need Next's outside-request failure while testing the explicit request.
 vi.mock("next/headers", () => ({
   cookies: async () => {
     if (h.inOperatorRequest) {

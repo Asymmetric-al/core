@@ -4,6 +4,7 @@ import { sendEmail } from "../../../../packages/email/resend";
 
 const resend = vi.hoisted(() => vi.fn());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The first case forces constructor failure before the submission callback. A transport stub would already be past that point and could not model it.
 vi.mock(
   "../../../../packages/email/node_modules/resend/dist/index.mjs",
   () => ({

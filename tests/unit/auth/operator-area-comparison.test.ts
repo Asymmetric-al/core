@@ -12,6 +12,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The comparison requests carry no session cookie. Both the bounded operator gate and its reference need the same authenticated operator and list result on every seeded request.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

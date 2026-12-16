@@ -51,6 +51,7 @@ const state = vi.hoisted(() => ({
 
 // The hosted embed is an external boundary. This checks Core's readiness,
 // refs, event ownership and stored-design adapter without contacting Unlayer.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Loading the hosted Unlayer embed would start a remote script. Deliver its ready, save and export callbacks under test control to exercise Core's editor lifecycle offline.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
 

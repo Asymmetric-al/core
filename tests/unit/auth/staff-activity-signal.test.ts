@@ -22,6 +22,7 @@ const session = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The activity tests must distinguish a cookie limit check from a renewal when a bearer is also present, without changing any real staff session.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,

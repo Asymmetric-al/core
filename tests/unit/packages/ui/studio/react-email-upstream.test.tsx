@@ -12,6 +12,7 @@ import type { ComponentType } from "react";
 
 // Next's client loader is the only substitution: the native upstream editor,
 // extensions, schema and email serializer all execute in this fixture.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vitest's Next dynamic wrapper exposes a loader ref without getJSON. React.lazy forwards the upstream editor ref so the stored merge tag is serialized by the real editor.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
 

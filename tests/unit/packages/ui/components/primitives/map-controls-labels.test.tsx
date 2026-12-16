@@ -34,6 +34,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom has no WebGL renderer or map worker. Supply map readiness and control methods so accessible names, icons and loading state can be checked without fetching tiles.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: class extends Error {},
   Map: mapMocks.Map,
@@ -41,10 +42,6 @@ vi.mock("maplibre-gl", () => ({
   Popup: mapMocks.Popup,
   getWorkerUrl: mapMocks.getWorkerUrl,
   setWorkerUrl: mapMocks.setWorkerUrl,
-}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
 }));
 
 afterEach(cleanup);

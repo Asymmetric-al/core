@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   bearer: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A stale cookie and a refused bearer require independent answers and a count of cookie sign-outs to verify which session survives.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,

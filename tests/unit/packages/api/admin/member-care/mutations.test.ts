@@ -13,6 +13,7 @@ const { revalidateTagMock } = vi.hoisted(() => ({
   revalidateTagMock: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retirement check must detect even an attempted revalidateTag after a care write, without relying on Next's missing cache store to throw.
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
 }));

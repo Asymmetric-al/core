@@ -24,6 +24,7 @@ const {
   captureRouterTransitionStart: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Loading each app initializer must expose integration registration and router handoff without starting Replay or sending events under the fixture DSN.
 vi.mock("@sentry/nextjs", () => ({
   init,
   replayIntegration,

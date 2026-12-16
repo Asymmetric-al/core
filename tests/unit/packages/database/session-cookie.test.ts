@@ -52,6 +52,7 @@ const h = vi.hoisted(() => ({
   proto: "https",
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise real SSR writes against changing host and protocol headers, recording each cookie and its attributes without Next's server action store.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),

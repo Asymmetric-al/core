@@ -16,6 +16,7 @@ const state = vi.hoisted((): HandOffState => ({
   answer: () => ({ data: [], error: null }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The hand-off checks the public client URL and key at construction as well as the site and host RPC arguments. A transport alone cannot count clients that never send a request.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (url: string, key: string) => {
     state.clients.push({ url, key });

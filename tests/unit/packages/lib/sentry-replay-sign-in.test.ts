@@ -100,6 +100,7 @@ const { browserSentry, sentryTimers, sdk } = await vi.hoisted(async () => {
 
 const BROWSER_BUNDLE = "__SENTRY_BROWSER_BUNDLE__";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real browser Replay integration needs an in-memory envelope transport and observable replay instances to check recording stops at sign-in without uploading a session.
 vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
   init: (options: Parameters<typeof browserSentry.init>[0]) =>

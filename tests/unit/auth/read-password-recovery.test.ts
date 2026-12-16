@@ -20,22 +20,17 @@ const connection = vi.hoisted(() =>
   vi.fn(async (): Promise<void> => undefined),
 );
 
-const redirect = vi.hoisted(() =>
-  vi.fn((url: string): Promise<never> => {
-    throw new Error(`redirect:${url}`);
-  }),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The anonymous gate checks client construction order relative to connection() and the first user read, which transport alone cannot observe.
 vi.mock("@supabase/ssr", () => ({ createServerClient }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Recovery reads require a local request host and empty cookie store even when the deferred connection is released outside a Next request.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The test deliberately suspends connection() to prove that client creation and the recovery clock wait for a request.
 vi.mock("next/server", () => ({ connection }));
-
-vi.mock("next/navigation", () => ({ redirect }));
 
 const NOW_MS = 1_800_000_000_000;
 const NOW = NOW_MS / 1000;
@@ -199,17 +194,21 @@ describe("requiring an anonymous visitor", () => {
       error: null,
     });
 
-    await expect(
-      requireAnonymousVisitor({
-        appId: "admin",
-        searchParams: { next: "/settings/eve" },
-      }),
-    ).rejects.toThrow("redirect:/settings/eve");
-    expect(redirect).toHaveBeenLastCalledWith("/settings/eve");
+    const requested = requireAnonymousVisitor({
+      appId: "admin",
+      searchParams: { next: "/settings/eve" },
+    });
 
-    await expect(requireAnonymousVisitor({ appId: "admin" })).rejects.toThrow(
-      "redirect:/",
-    );
-    expect(redirect).toHaveBeenLastCalledWith("/");
+    await expect(requested).rejects.toThrow("NEXT_REDIRECT");
+    await expect(requested).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/settings/eve;307;",
+    });
+
+    const fallback = requireAnonymousVisitor({ appId: "admin" });
+
+    await expect(fallback).rejects.toThrow("NEXT_REDIRECT");
+    await expect(fallback).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/;307;",
+    });
   });
 });

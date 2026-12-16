@@ -24,6 +24,7 @@ import { NavbarClient } from "../../../../packages/ui/components/public/navbar-c
 
 const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server-render check counts pathname reads even when no current link is marked. A pathname provider alone cannot detect that read before hydration.
 vi.mock("next/navigation", () => ({
   usePathname: () => {
     navigation.reads += 1;

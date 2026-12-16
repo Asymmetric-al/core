@@ -18,6 +18,7 @@ const ssr = vi.hoisted(() => ({
   writes: [] as [CookieWrite, Record<string, string>][],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: One user read deliberately invokes setAll twice with different cookies and cache headers to exercise the Studio proxy's accumulation of both writes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

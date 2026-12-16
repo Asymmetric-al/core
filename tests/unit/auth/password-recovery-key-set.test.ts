@@ -25,6 +25,7 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the SDK's public key-set verification real while isolating the privileged recovery-use check and recording whether a save advances the link epoch.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
 
@@ -68,6 +69,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The signed recovery token and subsequent password-route writes need a single request cookie jar outside Next's server runtime.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

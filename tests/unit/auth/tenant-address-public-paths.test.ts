@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   rpcCalls: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Recovery and confirmation URLs must stay public for both guest and signed-in visitors. Supply each app's membership without putting a session cookie on the bare callback requests.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

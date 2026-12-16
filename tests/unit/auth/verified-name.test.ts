@@ -12,6 +12,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 
 const mocks = vi.hoisted(() => ({ createClient: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The verified-name contract covers constructor failure, public client options and fresh construction per lookup, all before transport can observe a request.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));

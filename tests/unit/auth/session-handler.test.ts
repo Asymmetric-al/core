@@ -6,6 +6,7 @@ const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The session endpoint must see both empty and populated incoming cookie jars while the real Auth client verifies the user over the offline transport.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

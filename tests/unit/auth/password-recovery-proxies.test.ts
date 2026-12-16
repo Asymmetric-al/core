@@ -16,6 +16,7 @@ const supabase = vi.hoisted(() => ({
   rpc: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Across all three proxies a recovery session must reach reset routes without an ordinary role lookup. The test counts both user and assignment reads.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
 }));

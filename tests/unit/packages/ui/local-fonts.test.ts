@@ -13,6 +13,7 @@ const fontRoot = nodePath.resolve("packages/ui/fonts");
 const sha256 = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Capture localFont inputs before Next's compiler replaces them. The manifest test needs the original source paths and CSS variables to compare against the actual font files.
 vi.mock("next/font/local", () => ({
   default: vi.fn((options: { variable: string }) => ({
     variable: options.variable,

@@ -56,6 +56,7 @@ const names = vi.hoisted(() => ({
   asked: [] as { fn: string; host: string; path?: string | null }[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Tunnel tests must record name and public-path admission separately from the outbound envelope, whose exact destination and request count are asserted.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({

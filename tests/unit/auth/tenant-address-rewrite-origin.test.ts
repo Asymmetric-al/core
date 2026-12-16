@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
 
 beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the literal cookie and unusual inner path on each rewrite probe while giving both proxies a tenant member. A real provider would reject the placeholder cookie before reaching the rewrite.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

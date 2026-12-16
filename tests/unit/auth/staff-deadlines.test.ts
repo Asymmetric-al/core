@@ -16,6 +16,7 @@ import {
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The deadline reader and proxy use a placeholder cookie that the SDK would discard. Supply the same session and check_staff_session result for both clocks, including the unrestricted case.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,

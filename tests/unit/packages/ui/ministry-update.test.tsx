@@ -49,11 +49,6 @@ import type {
   ReactionKind,
 } from "@asym/ui/components/ministry-update";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
-  Toaster: () => null,
-}));
-
 beforeAll(() => {
   if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
@@ -462,7 +457,7 @@ describe("useEngagement", () => {
     const transport = createMemoryEngagementTransport();
     transport.failNext();
     const onError = vi.fn<() => void>();
-    vi.mocked(toast.error).mockClear();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 2 }, { transport, onError }),
@@ -480,14 +475,16 @@ describe("useEngagement", () => {
       { updateId: id, kind: "love" },
     );
     // Custom onError replaces the default toast.
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeToggle)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
   });
 
   it("shows one sonner toast by default when a toggle fails (I7)", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    vi.mocked(toast.error).mockClear();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 1 }, { transport }),
@@ -499,7 +496,12 @@ describe("useEngagement", () => {
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
 
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });
-    expect(toast.error).toHaveBeenCalledOnce();
+    expect(
+      toast
+        .getHistory()
+        .slice(beforeToggle)
+        .filter((item) => "type" in item && item.type === "error"),
+    ).toHaveLength(1);
   });
 
   it("coalesces rapid toggles: one op in flight, <=1 follow-up (I2)", async () => {

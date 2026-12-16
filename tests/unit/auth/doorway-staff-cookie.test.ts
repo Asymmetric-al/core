@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Distinguish a local sign-out from a skipped session read when an expired staff cookie reaches the doorway. Neither the local scope option nor a skipped getUser is observable over HTTP.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,

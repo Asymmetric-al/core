@@ -12,6 +12,7 @@ import {
 const exchanges = { count: 0 };
 const unexpected: string[] = [];
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Core-host control needs a verifier cookie for the real exchange so an organization-host refusal cannot pass merely because the verifier was missing.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({

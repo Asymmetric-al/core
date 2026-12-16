@@ -9,6 +9,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ rpcCalls: 0 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The empty-membership and missing-tenant cookies must meet a signed-out provider and perform zero assignment RPCs, including calls whose answer Core ignores.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },

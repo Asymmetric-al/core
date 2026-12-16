@@ -8,8 +8,7 @@
  * such a path (`/api/admin/support/tickets/x.json`), so there the proxy did
  * not run and `getAuthContext` read the class the client sent. Every `/api`
  * path is matched now; asset paths stay skipped, so the proxy serves no
- * static file. Exercised through the real proxies and their real `config`,
- * with only Supabase's client and config doubled.
+ * static file. Exercised through the real proxies and their real `config`.
  */
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
@@ -17,14 +16,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ROLE_CLASS_HEADER } from "../../../packages/auth/request-headers";
 
-const supabase = vi.hoisted(() => ({
-  getUser: vi.fn(),
-  createServerClient: vi.fn(),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: supabase.createServerClient,
-}));
+const providerRequest = vi.fn(async () => {
+  throw new Error(
+    "Classifying a request with no session must not contact Auth",
+  );
+});
 
 const PROXIES = {
   admin: () => import("../../../apps/admin/proxy"),
@@ -83,15 +79,16 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
-  supabase.createServerClient.mockReturnValue({
-    auth: { getUser: supabase.getUser },
-  });
-  supabase.getUser.mockResolvedValue({ data: { user: null } });
+  vi.stubGlobal("fetch", providerRequest);
 });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (providerRequest.mock.calls.length > 0) {
+    throw new Error("Role classification contacted the identity provider");
+  }
 });
 
 describe.each(APPS)("the %s proxy", (app) => {

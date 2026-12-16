@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   sessionReads: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the same refreshed cookie with different assignment sets so verified-name admission can prove which organization's row survived and when the session was never read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -82,6 +83,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verified-name middleware must never construct its own lookup client. Throw at construction because even an unused client violates the proxy's ownership of the lookup.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     throw new Error("the middleware makes no lookup client");

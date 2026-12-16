@@ -41,6 +41,7 @@ const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
   supabaseSessionRef: { userId: null as string | null },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The middleware must forward refresh writes and response headers supplied through setAll during getUser, which an empty local session cannot trigger.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

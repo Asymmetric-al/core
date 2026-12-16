@@ -14,6 +14,7 @@ const { mockedCreateServerClient, mockedGetUser, mockedGetSession } =
     mockedGetSession: vi.fn(),
   }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The donor proxy checks when a client is built and getUser is skipped, as well as how assignment answers change checkout and claim redirects.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: mockedCreateServerClient,
 }));
