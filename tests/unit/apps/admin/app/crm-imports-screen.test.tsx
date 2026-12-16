@@ -113,7 +113,13 @@ describe("AL-2686 the import screen", () => {
       .mockResolvedValueOnce(status({ state: "validating" }));
 
     const put = vi.fn(async () => undefined);
-    const api = { issue_import_upload: issue, start_import_dry_run: start };
+
+    const api = {
+      issue_import_upload: issue,
+      start_import_dry_run: start,
+      read_import_batch: vi.fn(async () => status({ state: "uploading" })),
+    };
+
     const file = new File(['{"kind":"donor"}\n'], "history.ndjson");
 
     const first = pendingImportStart(null, "old-crm", file, () => "r1");
@@ -131,6 +137,110 @@ describe("AL-2686 the import screen", () => {
     expect(start.mock.calls).toEqual([
       [{ p_batch_id: BATCH_ID }],
       [{ p_batch_id: BATCH_ID }],
+    ]);
+  });
+
+  it("checks the newly selected file even when its metadata matches an earlier upload", async () => {
+    const select = (donor: string) =>
+      new File([JSON.stringify({ donor })], "history.ndjson", {
+        lastModified: 20,
+      });
+
+    const original = select("A");
+    const correction = select("B");
+    const pending = pendingImportStart(null, "crm", original, () => "r1");
+    pending.batchId = BATCH_ID;
+
+    expect(pendingImportStart(pending, "crm", original, () => "unused")).toBe(
+      pending,
+    );
+    expect(
+      pendingImportStart(pending, "crm", correction, () => "r2"),
+    ).toMatchObject({
+      requestId: "r2",
+      batchId: null,
+    });
+    expect(
+      pendingImportStart(pending, "other", original, () => "r3"),
+    ).toMatchObject({
+      requestId: "r3",
+      batchId: null,
+    });
+  });
+
+  it.each(["ready", "rejected"] as const)(
+    "opens a %s batch when the dry-run response was lost",
+    async (state) => {
+      const file = new File(["record"], "history.ndjson");
+      const pending = pendingImportStart(null, "crm", file, () => "r1");
+      const put = vi.fn(async () => undefined);
+
+      const api = {
+        issue_import_upload: vi.fn(async () => ({
+          batch_id: BATCH_ID,
+          signedUrl: SIGNED_URL,
+        })),
+        start_import_dry_run: vi
+          .fn()
+          .mockRejectedValueOnce(new Error("Lost response"))
+          .mockRejectedValue(new Error("Already checked")),
+        read_import_batch: vi.fn(async () => status({ state })),
+      };
+
+      await expect(
+        startImportCheck(api, put, pending, "crm", file),
+      ).rejects.toThrow("Lost response");
+      const retry = pendingImportStart(pending, "crm", file, () => "r2");
+      await expect(
+        startImportCheck(api, put, retry, "crm", file),
+      ).resolves.toEqual(status({ state }));
+      expect(api.read_import_batch.mock.calls).toEqual([
+        [{ p_batch_id: BATCH_ID, p_after: 0 }],
+      ]);
+      expect(api.issue_import_upload).toHaveBeenCalledOnce();
+      expect(put).toHaveBeenCalledOnce();
+      expect(api.start_import_dry_run).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("uses a fresh upload after losing the storage response", async () => {
+    const file = new File(["record"], "history.ndjson");
+    const pending = pendingImportStart(null, "crm", file, () => "r1");
+    const nextId = "55555555-5555-4555-8555-555555555555";
+    const nextUrl = SIGNED_URL.replace(BATCH_ID, nextId);
+
+    const api = {
+      issue_import_upload: vi
+        .fn()
+        .mockResolvedValueOnce({ batch_id: BATCH_ID, signedUrl: SIGNED_URL })
+        .mockResolvedValueOnce({ batch_id: nextId, signedUrl: nextUrl }),
+      start_import_dry_run: vi.fn(async () =>
+        status({ batch_id: nextId, state: "validating" }),
+      ),
+      read_import_batch: vi.fn(),
+    };
+
+    const put = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Lost storage response"))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(
+      startImportCheck(api, put, pending, "crm", file),
+    ).rejects.toThrow("Lost storage response");
+    expect(api.start_import_dry_run).not.toHaveBeenCalled();
+    const again = pendingImportStart(pending, "crm", file, () => "r2");
+    await startImportCheck(api, put, again, "crm", file);
+    expect(api.issue_import_upload.mock.calls).toEqual([
+      [{ p_source: "crm", p_request_id: "r1" }],
+      [{ p_source: "crm", p_request_id: "r2" }],
+    ]);
+    expect(put.mock.calls).toEqual([
+      [SIGNED_URL, file],
+      [nextUrl, file],
+    ]);
+    expect(api.start_import_dry_run.mock.calls).toEqual([
+      [{ p_batch_id: nextId }],
     ]);
   });
 
