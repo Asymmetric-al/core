@@ -386,6 +386,7 @@ describe("staff monthly gifts", () => {
     status: "active",
     revision: 3,
     ctrl_state: "managed",
+    has_subscription: true,
     amount_cents: 2500,
     currency: "usd",
     giving_tz: "UTC",
@@ -522,6 +523,82 @@ describe("staff monthly gifts", () => {
     );
     expect(screen.queryByRole("button", { name: /older gifts/i })).toBeNull();
     expect(screen.queryByText("Last payment failed")).toBeNull();
+  });
+
+  it("can record money already collected after losing provider control, without offering a stop", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(page([{ ...held, ctrl_state: "control_lost" }]));
+
+    await open(fetch);
+    expect(await screen.findByText("Not controlled by Core")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Adopt as gift" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+  });
+
+  it("withholds cancellation until a pending gift has a current subscription", async () => {
+    const preparing = {
+      ...gift,
+      status: "pending",
+      has_subscription: false,
+      next_date: null,
+    };
+
+    const ready = {
+      ...preparing,
+      group_id: "10000000-0000-4000-8000-000000000019",
+      has_subscription: true,
+    };
+
+    await open(vi.fn().mockResolvedValueOnce(page([preparing, ready])));
+    const first = await screen.findByRole("group", { name: new RegExp(group) });
+
+    const second = screen.getByRole("group", {
+      name: new RegExp(ready.group_id),
+    });
+
+    expect(
+      within(first).queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+    expect(within(first).getByText(/cancel.*once.*setup/i)).toBeTruthy();
+    expect(
+      within(second).getByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeTruthy();
+  });
+
+  it("refreshes a pending amount until the confirmed amount changes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    try {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(page([{ ...gift, amount_change: "pending" }]))
+        .mockImplementation(async () =>
+          page([
+            {
+              ...gift,
+              amount_cents: 3100,
+              lines: [{ ...gift.lines[0], amount_cents: 2100 }, gift.lines[1]],
+            },
+          ]),
+        );
+
+      await open(fetch);
+      await screen.findByText(/Amount change pending/);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(await screen.findByText(/[$]31[.]00 a month/)).toBeTruthy();
+      expect(screen.queryByText(/Amount change pending/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rereads a pending stop until the provider fails, then offers retry without polling further", async () => {

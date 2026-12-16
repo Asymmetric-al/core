@@ -698,6 +698,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       view.getByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
     expect(view.getByRole("button", { name: /retry/i })).toBeTruthy();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
@@ -2183,6 +2184,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       const view = renderContributionsPage();
       const filter = await view.findByRole("region", { name: "Fund filter" });
       expect(filter.textContent).toMatch(/Couldn.t load this fund.s gifts/);
+      expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
       expect(view.queryByText("Gina General")).toBeNull();
       expect(view.queryByText("Mina Missionary")).toBeNull();
     });

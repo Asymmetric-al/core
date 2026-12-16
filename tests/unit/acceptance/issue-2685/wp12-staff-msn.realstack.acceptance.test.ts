@@ -243,6 +243,37 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
     await db.end();
   });
 
+  it("reports whether a pending commitment has a subscription without sharing provider IDs", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+
+      const waiting = await commitment(db, A, {
+        status: "pending",
+        invoice: null,
+      });
+
+      const linked = await commitment(db, A, {
+        status: "pending",
+        invoice: null,
+      });
+
+      await db.query(
+        "UPDATE public.recurring_execution_legs SET sub_id=NULL WHERE tenant_id=$1 AND id=$2",
+        [A.tenant, waiting.leg],
+      );
+
+      const rows = rowsOf(await readStaff(db, finance));
+
+      expect(rows.find((r) => r.group_id === waiting.group)).toMatchObject({
+        has_subscription: false,
+      });
+      expect(rows.find((r) => r.group_id === linked.group)).toMatchObject({
+        has_subscription: true,
+      });
+      expect(JSON.stringify(rows)).not.toContain(linked.sub);
+    }));
+
   it("continues past fifty gifts with tied creation times, without crossing organizations", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -573,6 +604,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const someoneElse = await worker(db, A, "standard");
         const named = await visibleDonor(db, A, "Named partner");
         const quiet = await existingDonor(db, A, { name: "Quiet partner" });
+        const restricted = await visibleDonor(db, A, "Restricted partner");
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.parties SET security_level='restricted',security_level_source='manual',public_alias='Protected Supporter' WHERE tenant_id=$1 AND id=(SELECT party_id FROM public.donors WHERE tenant_id=$1 AND id=$2)",
+          [A.tenant, restricted],
+        );
+        await commitment(db, A, {
+          donor: restricted,
+          worker: me.worker,
+          amount: 3600,
+        });
 
         const failing = await commitment(db, A, {
           donor: named,
@@ -603,7 +646,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const rows = rowsOf(await readSupport(db, me));
 
-        expect(rows).toHaveLength(3);
+        expect(rows).toHaveLength(4);
+        expect(rows).toContainEqual(
+          expect.objectContaining({ donor_id: null, amount_cents: 3600 }),
+        );
         expect(rows).toEqual(
           expect.arrayContaining([
             {
@@ -617,7 +663,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             expect.objectContaining({ donor_id: null, status: "active" }),
           ]),
         );
-        expect(rows.filter((r) => r.donor_id === null)).toHaveLength(2);
+        expect(rows.filter((r) => r.donor_id === null)).toHaveLength(3);
         expect(failing.group && anon.group && byDefault.group).toBeTruthy();
 
         const one = rowsOf(await readSupport(db, me, [named]));
@@ -626,6 +672,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           expect.objectContaining({ donor_id: named, amount_cents: 4000 }),
         ]);
         expect(rowsOf(await readSupport(db, me, [quiet]))).toEqual([]);
+        expect(rowsOf(await readSupport(db, me, [restricted]))).toEqual([]);
 
         const finance = await staff(db, A, "finance");
 
