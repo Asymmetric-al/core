@@ -47,16 +47,19 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-class Redirect extends Error {
-  constructor(readonly target: string) {
+class RedirectError extends Error {
+  readonly target: string;
+  constructor(target: string) {
     super(target);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 
 vi.mock("next/navigation", async (original) => ({
   ...(await original()),
   redirect: (to: string) => {
-    throw new Redirect(to);
+    throw new RedirectError(to);
   },
 }));
 
@@ -75,15 +78,15 @@ async function renderChooser(address: URL) {
 
 async function followOutageRedirect(request: Promise<unknown>) {
   const redirect = await request.catch((error: unknown) => {
-    if (error instanceof Redirect) {
+    if (error instanceof RedirectError) {
       return error;
     }
 
     throw error;
   });
 
-  if (!(redirect instanceof Redirect)) {
-    throw new Error("Expected an outage redirect");
+  if (!(redirect instanceof RedirectError)) {
+    throw new TypeError("Expected an outage redirect");
   }
 
   const address = new URL(redirect.target, "http://localhost:3030");
@@ -91,7 +94,6 @@ async function followOutageRedirect(request: Promise<unknown>) {
   await expect(renderChooser(address)).resolves.toContain(
     "Your organizations didn’t load",
   );
-  expect(provider.getUser).toHaveBeenCalledTimes(2);
 }
 
 describe("assignment callers during a persistent provider outage", () => {
@@ -105,8 +107,6 @@ describe("assignment callers during a persistent provider outage", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-    expect(provider.rpc).not.toHaveBeenCalled();
-    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("renders the Web Studio chooser's reload alert", async () => {
@@ -116,6 +116,8 @@ describe("assignment callers during a persistent provider outage", () => {
 
     expect(html).toContain("Your organizations didn’t load");
     expect(html).toContain("Reload the page to try again.");
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("returns the organization chooser's retry link with the original next address", async () => {
@@ -128,16 +130,24 @@ describe("assignment callers during a persistent provider outage", () => {
       kind: "unavailable",
       retryHref: "/choose-organization?next=%2Fcare%3Ftab%3Dopen",
     });
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("ends a selection action at the reload alert on the next request", async () => {
     const form = new FormData();
     form.set("next", nextPage);
     await followOutageRedirect(chooseWebStudioOrganization(form));
+    expect(provider.getUser).toHaveBeenCalledTimes(2);
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("ends a gated render at the reload alert on the next request", async () => {
     await followOutageRedirect(requireWebStudioAccess(nextPage));
+    expect(provider.getUser).toHaveBeenCalledTimes(2);
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("reports the server function as unavailable before running its Payload handler", async () => {
@@ -147,5 +157,7 @@ describe("assignment callers during a persistent provider outage", () => {
     );
     expect(provider.getUser).toHaveBeenCalledOnce();
     expect(handler).not.toHaveBeenCalled();
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 });

@@ -31,9 +31,8 @@ test("announces active domain filters while preserving toggle, reset, and search
   const all = screen.getByRole("button", { name: "All" });
   expect(all.getAttribute("aria-pressed")).toBe("true");
 
-  const domain = screen
-    .getAllByRole("button")
-    .find((button) => button !== all)!;
+  const domain = screen.getAllByRole("button").find((button) => button !== all);
+  assert.isDefined(domain);
 
   expect(domain.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(domain);

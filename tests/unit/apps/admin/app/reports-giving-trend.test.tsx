@@ -20,9 +20,11 @@ vi.mock("@asym/auth/tenant-server", () => ({
 
 vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
   class DashboardAuthorizationError extends Error {
-    constructor(public readonly auth: unknown) {
+    readonly auth: unknown;
+    constructor(auth: unknown) {
       super("Dashboard access refused");
       this.name = "DashboardAuthorizationError";
+      this.auth = auth;
     }
   }
 

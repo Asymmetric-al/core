@@ -51,11 +51,11 @@ function page(
 }
 
 function okJson(body: unknown) {
-  return { ok: true, json: async () => body } as unknown as Response;
+  return Response.json(body);
 }
 
 function failedJson(body: unknown) {
-  return { ok: false, json: async () => body } as unknown as Response;
+  return Response.json(body, { status: 500 });
 }
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -82,7 +82,9 @@ function requestedUrl(callIndex: number) {
   const mockCall = fetchMock.mock.calls[callIndex];
   assert.isDefined(mockCall);
 
-  return new URL(String(mockCall[0]), "http://x");
+  const [input] = mockCall;
+
+  return new URL(input instanceof Request ? input.url : input, "http://x");
 }
 
 describe("useAdminContributions", () => {
@@ -175,7 +177,7 @@ describe("useAdminContributions", () => {
   });
 
   it("stops when the server repeats a cursor", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockImplementation(async () =>
       okJson(page(["g1"], { hasMore: true, nextCursor: "same" })),
     );
 
@@ -188,7 +190,7 @@ describe("useAdminContributions", () => {
   });
 
   it("surfaces the server error message when the first page fails", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockImplementation(async () =>
       failedJson({ error: "Contributions are unavailable." }),
     );
 
@@ -260,7 +262,7 @@ describe("useAdminContributions", () => {
   ])(
     "says the gifts couldn't be read, with no gifts and so no totals, when the first page is %s",
     async (_case, body) => {
-      fetchMock.mockResolvedValue(okJson(body));
+      fetchMock.mockImplementation(async () => okJson(body));
 
       const { result } = renderListHook();
 
@@ -279,7 +281,9 @@ describe("useAdminContributions", () => {
       .mockResolvedValueOnce(
         okJson(page(["g1", "g2"], { hasMore: true, nextCursor: "c2" })),
       )
-      .mockResolvedValue(okJson({ rows: [{ id: "g3" }], hasMore: false }));
+      .mockImplementation(async () =>
+        okJson({ rows: [{ id: "g3" }], hasMore: false }),
+      );
 
     const { result } = renderListHook();
 
@@ -301,7 +305,9 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
     await waitFor(() => expect(result.current.data).toHaveLength(2));
 
-    fetchMock.mockResolvedValue(failedJson({ error: "Gateway timeout" }));
+    fetchMock.mockImplementation(async () =>
+      failedJson({ error: "Gateway timeout" }),
+    );
     await act(async () => {
       await result.current.refetch();
     });

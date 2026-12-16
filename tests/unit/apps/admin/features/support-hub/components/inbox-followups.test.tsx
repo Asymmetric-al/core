@@ -12,7 +12,7 @@ import { LabelsSettingsPanel } from "../../../../../../../apps/admin/features/su
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
 import { MacroPreviewLine } from "../../../../../../../apps/admin/features/support-hub/components/macros/MacroPreviewLine";
 import { DeleteSavedViewConfirm } from "../../../../../../../apps/admin/features/support-hub/components/views/DeleteSavedViewConfirm";
-import type { SupportSavedView } from "../../../../../../../apps/admin/features/support-hub/types";
+import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../../../../../../../apps/admin/features/support-hub/types/route-state";
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("label"),
@@ -87,11 +87,13 @@ test("reports label draft changes and saves a non-Latin label with a nonempty sl
     screen.getByLabelText("Name").closest("form")?.className,
   ).not.toContain("border");
   fireEvent.click(screen.getByRole("button", { name: "Create label" }));
+  const slug: unknown = expect.stringMatching(/^label-.+/);
+
   await waitFor(() =>
     expect(mocks.save).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "ช่วยเหลือ",
-        slug: expect.stringMatching(/^label-.+/),
+        slug,
       }),
     ),
   );
@@ -120,19 +122,22 @@ test("does not call loading macro targets unavailable", () => {
 });
 
 test("keeps failed view deletion open, blocks duplicate deletion, and permits retry", async () => {
-  let reject!: (error: Error) => void;
-  mocks.remove
-    .mockImplementationOnce(
-      () =>
-        new Promise((_resolve, rejectPromise) => {
-          reject = rejectPromise;
-        }),
-    )
-    .mockResolvedValueOnce(undefined);
+  const { promise, reject } = Promise.withResolvers<never>();
+  mocks.remove.mockReturnValueOnce(promise).mockResolvedValueOnce(undefined);
   const close = vi.fn<() => void>();
   render(
     <DeleteSavedViewConfirm
-      view={{ id: "view-1", name: "My view" } as SupportSavedView}
+      view={{
+        id: "view-1",
+        name: "My view",
+        slug: "my-view",
+        tenantId: "tenant-1",
+        ownerAgentId: "agent-1",
+        scope: "personal",
+        filter: DEFAULT_SUPPORT_INBOX_ROUTE_STATE,
+        createdAt: "2026-11-09T10:00:00Z",
+        updatedAt: "2026-11-09T10:00:00Z",
+      }}
       onClose={close}
     />,
   );

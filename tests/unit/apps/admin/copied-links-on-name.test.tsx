@@ -207,10 +207,10 @@ function inDocument(
   );
 }
 
-let writeText: ReturnType<typeof vi.fn>;
+const writeText = vi.fn<(text: string) => Promise<void>>();
 
 beforeEach(() => {
-  writeText = vi.fn().mockResolvedValue(undefined);
+  writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText },
@@ -253,7 +253,7 @@ async function copyContribution() {
   const firstCall = writeText.mock.calls[0];
   assert.isDefined(firstCall);
 
-  return firstCall[0] as string;
+  return firstCall[0];
 }
 
 async function copySavedView() {
@@ -264,7 +264,7 @@ async function copySavedView() {
   const firstCall1 = writeText.mock.calls[0];
   assert.isDefined(firstCall1);
 
-  return firstCall1[0] as string;
+  return firstCall1[0];
 }
 
 describe("on: copied links carry no sub-role and no ID", () => {

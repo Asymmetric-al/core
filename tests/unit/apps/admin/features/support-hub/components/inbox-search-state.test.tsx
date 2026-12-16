@@ -45,7 +45,9 @@ afterEach(() => {
 });
 
 function advance(ms: number) {
-  act(() => vi.advanceTimersByTime(ms));
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
 }
 
 describe("InboxToolbar search", () => {
@@ -53,9 +55,9 @@ describe("InboxToolbar search", () => {
     hooks.q = "receipt";
     render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     expect(search.value).toBe("receipt");
     expect(hooks.setState).not.toHaveBeenCalled();
@@ -74,9 +76,9 @@ describe("InboxToolbar search", () => {
     hooks.q = "receipt";
     render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search.value).toBe("");
@@ -90,9 +92,9 @@ describe("InboxToolbar search", () => {
     hooks.q = "receipt";
     const { rerender } = render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     search.focus();
     fireEvent.change(search, { target: { value: "unsaved search" } });
@@ -108,9 +110,9 @@ describe("InboxToolbar search", () => {
   it("keeps a cleared search when the earlier debounced query lands late", () => {
     const { rerender } = render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     fireEvent.change(search, { target: { value: "jkes" } });
     advance(200);
@@ -135,9 +137,9 @@ describe("InboxToolbar search", () => {
   it("keeps typing ahead of debounced queries that land one by one", () => {
     const { rerender } = render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     fireEvent.change(search, { target: { value: "jk" } });
     advance(200);
@@ -169,9 +171,9 @@ describe("InboxToolbar search", () => {
     hooks.q = "receipt";
     const { rerender } = render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({
@@ -192,9 +194,9 @@ describe("InboxToolbar search", () => {
   it("follows back and forward navigation after its own query has landed", () => {
     const { rerender } = render(<InboxToolbar />);
 
-    const search = screen.getByRole("textbox", {
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
-    }) as HTMLInputElement;
+    });
 
     fireEvent.change(search, { target: { value: "receipt" } });
     advance(200);
@@ -215,7 +217,9 @@ describe("InboxToolbar search", () => {
   it("cancels a pending URL update when the toolbar unmounts", () => {
     const { unmount } = render(<InboxToolbar />);
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Search conversations" }),
+      screen.getByRole<HTMLInputElement>("textbox", {
+        name: "Search conversations",
+      }),
       {
         target: { value: "pending" },
       },

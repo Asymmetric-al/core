@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const shared = vi.hoisted(() => ({
@@ -80,44 +81,51 @@ describe("each way into or out of a session marks the browser, with no identifie
   it.each([
     [
       "the sign-in callback",
-      "../../../../apps/admin/app/auth/callback/route",
+      async () =>
+        (await import("../../../../apps/admin/app/auth/callback/route")).GET,
       "GET",
       "https://admin.test/auth/callback?code=c",
     ],
     [
       "the password-reset callback",
-      "../../../../apps/admin/app/(auth)/forgot-password/callback/route",
+      async () =>
+        (
+          await import("../../../../apps/admin/app/(auth)/forgot-password/callback/route")
+        ).GET,
       "GET",
       "https://admin.test/forgot-password/callback?code=c",
     ],
     [
       "the demo account's sign-in",
-      "../../../../apps/admin/app/api/auth/demo-account/route",
+      async () =>
+        (await import("../../../../apps/admin/app/api/auth/demo-account/route"))
+          .POST,
       "POST",
       "https://admin.test/api/auth/demo-account",
     ],
     [
       "the sign-out, from whichever screen it is made",
-      "../../../../apps/admin/app/api/auth/signout/route",
+      async () =>
+        (await import("../../../../apps/admin/app/api/auth/signout/route"))
+          .POST,
       "POST",
       "https://admin.test/api/auth/signout",
     ],
     [
       "an invitation's acceptance, which can bring a person into another organization (round 2, G3)",
-      "../../../../apps/admin/app/api/invitations/accept/route",
+      async () =>
+        (
+          await import("../../../../apps/admin/app/api/invitations/accept/route")
+        ).POST,
       "POST",
       "https://admin.test/api/invitations/accept",
     ],
   ])(
     "%s answers as the shared handler does and sets the mark",
-    async (_label, file, method, url) => {
-      const route = (await import(file)) as Record<
-        string,
-        (request: Request) => Promise<Response>
-      >;
-
-      const request = new Request(url, { method });
-      const shareable = await route[method]!(request);
+    async (_label, load, method, url) => {
+      const handle = await load();
+      const request = new NextRequest(url, { method });
+      const shareable = await handle(request);
       expect(shared.requests).toEqual([request]);
       const marks = markOf(shareable);
       expect(marks).toHaveLength(1);

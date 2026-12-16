@@ -245,9 +245,7 @@ describe("admin shell identity", () => {
       ],
     });
 
-    const adminShell = (await getTenantShell("/")).shellState as unknown as {
-      capabilities: string[];
-    };
+    const adminShell = (await getTenantShell("/")).shellState;
 
     expect(adminShell.capabilities).not.toContain("care.access");
 
@@ -264,9 +262,7 @@ describe("admin shell identity", () => {
       ],
     });
 
-    const careShell = (await getTenantShell("/")).shellState as unknown as {
-      capabilities: string[];
-    };
+    const careShell = (await getTenantShell("/")).shellState;
 
     expect(careShell.capabilities).toContain("care.access");
   });

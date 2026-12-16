@@ -632,6 +632,9 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    await heldNotice(unconfirmed("Clinic opens"));
+    const alert = await heldNotice(unconfirmed("Clinic opens"));
+    expect(
+      within(alert).getByRole("button", { name: "Read again" }),
+    ).toBeTruthy();
   });
 });

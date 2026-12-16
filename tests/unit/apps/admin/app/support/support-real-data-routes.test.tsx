@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import ContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import MacrosPage from "../../../../../../apps/admin/app/(app)/support/macros/page";
@@ -9,7 +9,7 @@ import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
-  redirect: vi.fn(),
+  redirect: vi.fn<(target: string) => void>(),
   permanentRedirect: vi.fn(),
 }));
 
@@ -89,10 +89,9 @@ test("preserves repeated and unknown report query parameters", async () => {
 
   await resolveAsyncElement(element);
 
-  const url = new URL(
-    mocks.redirect.mock.calls.at(-1)![0],
-    "https://example.org",
-  );
+  const call = mocks.redirect.mock.calls.at(-1);
+  assert.isDefined(call);
+  const url = new URL(call[0], "https://example.org");
 
   expect(url.pathname).toBe("/support/reports/overview");
   expect(url.searchParams.getAll("label")).toEqual(["first", "second"]);

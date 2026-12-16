@@ -9,7 +9,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { EmailStudioHeader } from "../../../../../apps/admin/app/(app)/email/email-studio-header";
 import { TooltipProvider } from "../../../../../packages/ui/components/shadcn/tooltip";
@@ -189,9 +197,10 @@ describe("Email Studio header pending focus", () => {
           '[data-slot="tooltip-content"] kbd',
         );
 
-        expect(plain(hint?.textContent)).toBe(undoHint);
+        assert.isNotNull(hint);
+        expect(plain(hint.textContent)).toBe(undoHint);
 
-        return hint!;
+        return hint;
       });
 
       expect(tooltipHint.getAttribute("aria-hidden")).toBe("true");

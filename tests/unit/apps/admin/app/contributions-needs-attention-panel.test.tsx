@@ -9,7 +9,12 @@ import { ATTENTION_URGENCY } from "../../../../../apps/admin/features/mission-co
 
 afterEach(cleanup);
 
-function group(key: string, title: string, count: number, urgency = "high") {
+function group<U extends string>(
+  key: string,
+  title: string,
+  count: number,
+  urgency: U,
+) {
   return {
     key,
     title,
@@ -64,13 +69,11 @@ describe("Contributions needs attention panel", () => {
   it("names every other kind on phones, where only the most urgent shows", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [
-            group("critical:receipt_failed", "Receipt", 2, "critical"),
-            group("high:correction_review", "Correction review", 1),
-            group("high:crm_post_failed", "CRM post", 3),
-          ] as never
-        }
+        groups={[
+          group("critical:receipt_failed", "Receipt", 2, "critical"),
+          group("high:correction_review", "Correction review", 1, "high"),
+          group("high:crm_post_failed", "CRM post", 3, "high"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
@@ -100,8 +103,8 @@ describe("Contributions needs attention panel", () => {
         groups={
           [
             group("critical:receipt_failed", "Receipt", 2, "critical"),
-            group("high:correction_review", "Correction review", 1),
-            group("high:refund_review", "Refund review", 1),
+            group("high:correction_review", "Correction review", 1, "high"),
+            group("high:refund_review", "Refund review", 1, "high"),
             group("medium:import_review", "Import review", 4, "medium"),
             group("low:receipt_pending", "Receipt", 1, "low"),
           ] as never
@@ -121,12 +124,10 @@ describe("Contributions needs attention panel", () => {
   it("keeps the title, count and Show all on one line at phone width", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [
-            group("critical:receipt_failed", "Receipt", 2, "critical"),
-            group("high:crm_post_failed", "CRM post", 3),
-          ] as never
-        }
+        groups={[
+          group("critical:receipt_failed", "Receipt", 2, "critical"),
+          group("high:crm_post_failed", "CRM post", 3, "high"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
         onShowInGrid={vi.fn<() => void>()}
       />,
@@ -144,12 +145,13 @@ describe("Contributions needs attention panel", () => {
   it("puts each group's actions beside its summary from sm, so tablets stack less", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={[group("high:crm_post_failed", "CRM post", 3)] as never}
+        groups={[group("high:crm_post_failed", "CRM post", 3, "high")]}
         onOpenContribution={vi.fn<() => void>()}
         onShowInGrid={vi.fn<() => void>()}
       />,
     );
-    const row = screen.getByText("CRM post", { selector: "p" }).closest("li")!;
+    const row = screen.getByText("CRM post", { selector: "p" }).closest("li");
+    assert.isNotNull(row);
     expect(row.className.split(" ")).toEqual(
       expect.arrayContaining(["sm:flex-row", "sm:items-center", "lg:flex-col"]),
     );
@@ -159,14 +161,15 @@ describe("Contributions needs attention panel", () => {
   it("keeps group names readable, wrapping the title and count at narrow column widths", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [group("high:correction_review", "Correction review", 2)] as never
-        }
+        groups={[
+          group("high:correction_review", "Correction review", 2, "high"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
     const title = screen.getByText("Correction review", { selector: "p" });
-    const line = title.parentElement!;
+    const line = title.parentElement;
+    assert.isNotNull(line);
     expect(line.textContent).toBe("HighCorrection review2 items");
     expect(line.className.split(" ")).toContain("flex-wrap");
     expect(title.className.split(" ")).toContain("break-words");
@@ -176,12 +179,10 @@ describe("Contributions needs attention panel", () => {
   it("says when the open issues reached the read limit, so the count is not read as the whole queue", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [
-            group("critical:receipt_failed", "Receipt", 60, "critical"),
-            group("high:correction_review", "Correction review", 40),
-          ] as never
-        }
+        groups={[
+          group("critical:receipt_failed", "Receipt", 60, "critical"),
+          group("high:correction_review", "Correction review", 40, "high"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
@@ -196,9 +197,7 @@ describe("Contributions needs attention panel", () => {
   it("gives the exact count under the read limit", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [group("critical:receipt_failed", "Receipt", 2, "critical")] as never
-        }
+        groups={[group("critical:receipt_failed", "Receipt", 2, "critical")]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
@@ -216,19 +215,27 @@ describe("Contributions needs attention panel", () => {
 
     const donorOnly = {
       ...base,
-      items: [{ ...base.items[0]!, contributionId: null, donorId: "donor 7" }],
+      items: base.items.map((item) => ({
+        ...item,
+        contributionId: null,
+        donorId: "donor 7",
+      })),
     };
+
+    const other = group("normal:other", "Other follow-up", 1, "normal");
 
     const unlinked = {
-      ...group("normal:other", "Other follow-up", 1, "normal"),
+      ...other,
+      items: other.items.map((item) => ({
+        ...item,
+        contributionId: null,
+        donorId: null,
+      })),
     };
 
-    unlinked.items = [
-      { ...unlinked.items[0], contributionId: null, donorId: null },
-    ];
     render(
       <ContributionNeedsAttentionPanel
-        groups={[donorOnly, unlinked] as never}
+        groups={[donorOnly, unlinked]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
@@ -247,13 +254,11 @@ describe("Contributions needs attention panel", () => {
   it("reads urgency from the shared Mission Control vocabulary", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [
-            group("critical:receipt_failed", "Receipt", 1, "critical"),
-            group("high:correction_review", "Correction review", 1),
-            group("normal:review", "Review", 1, "normal"),
-          ] as never
-        }
+        groups={[
+          group("critical:receipt_failed", "Receipt", 1, "critical"),
+          group("high:correction_review", "Correction review", 1, "high"),
+          group("normal:review", "Review", 1, "normal"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );

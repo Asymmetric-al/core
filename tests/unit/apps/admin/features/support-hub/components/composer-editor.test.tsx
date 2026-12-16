@@ -11,7 +11,15 @@ import {
 } from "@testing-library/react";
 import { checkPattern, setPlatform } from "@ui-sdk/core/testing";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
@@ -134,13 +142,17 @@ const agent: SupportAssignee = {
   avatarUrl: null,
 };
 
-const response = {
+const response: SupportCannedResponse = {
   id: "response-1",
+  tenantId: "tenant-1",
+  ownerAgentId: null,
+  createdAt: "2026-11-09T10:00:00Z",
+  updatedAt: "2026-11-09T10:00:00Z",
   title: "Receipt",
   shortCode: "receipt",
   bodyHtml: "<p>Here is your receipt.</p>",
   bodyText: "Here is your receipt.",
-} as SupportCannedResponse;
+};
 
 beforeEach(() => {
   vi.stubGlobal("ClipboardEvent", Event);
@@ -167,17 +179,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function editorInstance() {
-  await waitFor(() => expect(state.editor).not.toBeNull());
+function editorInstance() {
+  return waitFor(() => {
+    const { editor } = state;
+    assert.isNotNull(editor);
 
-  return state.editor!;
+    return editor;
+  });
 }
 
 /** The editor behind the named textbox, holding text and focused at its end. */
 async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
   await waitFor(() => expect(state.editor?.view.dom).toBe(textbox));
-  const editor = state.editor!;
+  const editor = state.editor;
+  assert.isNotNull(editor);
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   fetchEmailTemplates,
@@ -27,7 +28,14 @@ const UNKNOWN_SAVE =
 const UNKNOWN_TEST_SEND =
   "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
-function templateRow(fields: Record<string, unknown> = {}) {
+type TemplateFields = {
+  id?: string;
+  name?: string;
+  builder?: string;
+  category?: string;
+};
+
+function templateRow(fields: TemplateFields = {}) {
   return {
     id: "tmpl_1",
     tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -55,7 +63,7 @@ function templateRow(fields: Record<string, unknown> = {}) {
   };
 }
 
-function savedAnswer(fields: Record<string, unknown> = {}) {
+function savedAnswer(fields: TemplateFields = {}) {
   const template = templateRow(fields);
 
   return {
@@ -84,7 +92,7 @@ function answering(body: unknown, status = 200) {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(body), {
+      Response.json(body, {
         status,
         headers: { "content-type": "application/json" },
       }),
@@ -185,10 +193,11 @@ describe("persistEmailTemplate", () => {
   });
 
   it("posts schema field names, trimmed name, and React Email design JSON", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => savedAnswer({ id: "tmpl_1", name: "Welcome" }),
-    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json(savedAnswer({ id: "tmpl_1", name: "Welcome" })),
+      );
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -204,30 +213,35 @@ describe("persistEmailTemplate", () => {
 
     expect(saved).toEqual({ id: "tmpl_1", name: "Welcome" });
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const call = fetchMock.mock.calls[0];
+    assert.isDefined(call);
+    const [url, init] = call;
+    assert.isDefined(init);
     expect(url).toBe("/api/email/templates");
     expect(init.method).toBe("POST");
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(body.name).toBe("Welcome");
-    expect(body.builder).toBe("react_email");
-    expect(body.builderVersion).toBe("1.5.3");
-    expect(body.category).toBe("campaign");
-    expect(body.designJson).toEqual({ blocks: [] });
-    expect(body.htmlContent).toBe("<p>Hi</p>");
-    expect(body.textContent).toBe("Hi");
-    expect(body.defaultSubject).toBe("Hello");
-    expect(body.defaultPreheader).toBe("Preview");
+    const body: unknown = JSON.parse(z.string().parse(init.body));
+    expect(body).toHaveProperty("name", "Welcome");
+    expect(body).toHaveProperty("builder", "react_email");
+    expect(body).toHaveProperty("builderVersion", "1.5.3");
+    expect(body).toHaveProperty("category", "campaign");
+    expect(body).toHaveProperty("designJson", { blocks: [] });
+    expect(body).toHaveProperty("htmlContent", "<p>Hi</p>");
+    expect(body).toHaveProperty("textContent", "Hi");
+    expect(body).toHaveProperty("defaultSubject", "Hello");
+    expect(body).toHaveProperty("defaultPreheader", "Preview");
     expect(body).not.toHaveProperty("html");
-    expect(body.editorMetadata).toEqual(
+    expect(body).toHaveProperty(
+      "editorMetadata",
       expect.objectContaining({ source: "admin_email_studio" }),
     );
   });
 
   it("patches an existing template id with the same schema field names", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => savedAnswer({ id: "tmpl_9", name: "Updated" }),
-    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json(savedAnswer({ id: "tmpl_9", name: "Updated" })),
+      );
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -241,13 +255,16 @@ describe("persistEmailTemplate", () => {
       exportResult,
     );
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const call = fetchMock.mock.calls[0];
+    assert.isDefined(call);
+    const [url, init] = call;
+    assert.isDefined(init);
     expect(url).toBe("/api/email/templates/tmpl_9");
     expect(init.method).toBe("PATCH");
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(body.htmlContent).toBe("<p>Hi</p>");
-    expect(body.defaultSubject).toBeNull();
-    expect(body.defaultPreheader).toBeNull();
+    const body: unknown = JSON.parse(z.string().parse(init.body));
+    expect(body).toHaveProperty("htmlContent", "<p>Hi</p>");
+    expect(body).toHaveProperty("defaultSubject", null);
+    expect(body).toHaveProperty("defaultPreheader", null);
   });
 
   it("says the save may have been made when its answer has no template id", async () => {
@@ -279,14 +296,13 @@ describe("sendTemplateTestEmail", () => {
   });
 
   it("posts html, builder, and optional preheader for a saved template", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
         success: true,
         messageId: "msg_1",
         auditLogged: true,
       }),
-    });
+    );
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -302,17 +318,20 @@ describe("sendTemplateTestEmail", () => {
     );
 
     expect(result.messageId).toBe("msg_1");
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const call = fetchMock.mock.calls[0];
+    assert.isDefined(call);
+    const [url, init] = call;
+    assert.isDefined(init);
     expect(url).toBe("/api/email/templates/tmpl_1/test-send");
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(body.toEmail).toBe("qa@example.com");
-    expect(body.subject).toBe("Hello");
-    expect(body.preheader).toBe("Preview");
-    expect(body.builder).toBe("react_email");
-    expect(body.builderVersion).toBe("1.5.3");
-    expect(body.designJson).toEqual({ blocks: [] });
-    expect(body.html).toBe("<p>Hi</p>");
-    expect(body.text).toBe("Hi");
+    const body: unknown = JSON.parse(z.string().parse(init.body));
+    expect(body).toHaveProperty("toEmail", "qa@example.com");
+    expect(body).toHaveProperty("subject", "Hello");
+    expect(body).toHaveProperty("preheader", "Preview");
+    expect(body).toHaveProperty("builder", "react_email");
+    expect(body).toHaveProperty("builderVersion", "1.5.3");
+    expect(body).toHaveProperty("designJson", { blocks: [] });
+    expect(body).toHaveProperty("html", "<p>Hi</p>");
+    expect(body).toHaveProperty("text", "Hi");
   });
 });
 
@@ -343,7 +362,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
           });
         }
 
-        return new Response(JSON.stringify(reply[0]), {
+        return Response.json(reply[0], {
           status: reply[1],
           headers: { "content-type": "application/json" },
         });
@@ -369,8 +388,8 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       (error: unknown) => error,
     );
 
-    expect(failure).toBeInstanceOf(UnknownOutcomeError);
-    expect((failure as Error).message).toBe(UNKNOWN_SAVE);
+    assert.instanceOf(failure, UnknownOutcomeError);
+    expect(failure.message).toBe(UNKNOWN_SAVE);
   });
 
   it("keeps a save the route refused a definite refusal, in the route's words", async () => {
@@ -380,10 +399,8 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       (error: unknown) => error,
     );
 
-    expect(failure).toBeInstanceOf(RefusedWrite);
-    expect((failure as Error).message).toBe(
-      "A template with this name already exists.",
-    );
+    assert.instanceOf(failure, RefusedWrite);
+    expect(failure.message).toBe("A template with this name already exists.");
   });
 
   it.each([
@@ -415,8 +432,8 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       exportResult,
     ).catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(UnknownOutcomeError);
-    expect((failure as Error).message).toBe(UNKNOWN_TEST_SEND);
+    assert.instanceOf(failure, UnknownOutcomeError);
+    expect(failure.message).toBe(UNKNOWN_TEST_SEND);
   });
 
   it("keeps a test send the route refused before sending a definite refusal, in the route's words", async () => {
@@ -436,8 +453,8 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       exportResult,
     ).catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(RefusedWrite);
-    expect((failure as Error).message).toBe(
+    assert.instanceOf(failure, RefusedWrite);
+    expect(failure.message).toBe(
       "qa@example.com has unsubscribed and cannot be emailed.",
     );
   });

@@ -12,8 +12,6 @@ import {
   summarizeContributions,
 } from "../../../../../apps/admin/app/(app)/contributions/hub-model";
 
-import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
-
 describe("matchesContributionSearch", () => {
   const gift = makeMobileContribution({
     donorName: "Priscilla Adeyemi",
@@ -370,7 +368,7 @@ describe("planBulkReceipt", () => {
         ...base.shared,
         receiptStatus: "not_sent",
         receiptSuppressed: true,
-      } as Contribution["shared"],
+      },
     });
 
     const notRequired = makeMobileContribution({
@@ -454,14 +452,14 @@ describe("planBulkReceipt", () => {
       isLineBasedGift: true,
       stagedGiftStatus: "needs_review",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
 
     const posted = makeMobileContribution({
       id: "line-posted",
       isLineBasedGift: true,
       stagedGiftStatus: "posted",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
 
     const plan = planBulkReceipt([unposted, posted]);
     expect(plan.ready.map((row) => row.id)).toEqual(["line-posted"]);

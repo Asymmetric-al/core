@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { assert, afterAll, afterEach, beforeAll, expect, test } from "vitest";
 
 import { ReportBarChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart";
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
@@ -28,7 +28,11 @@ function seriesOf(days: number): Series {
 
 // jsdom has no layout. Give the chart's container a size so Recharts draws
 // its SVG; everything else measures zero.
-const originalRect = HTMLElement.prototype.getBoundingClientRect;
+const originalRect = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "getBoundingClientRect",
+);
+
 const originalResizeObserver = window.ResizeObserver;
 const originalMatchMedia = window.matchMedia;
 
@@ -59,38 +63,38 @@ beforeAll(() => {
     element.classList.contains("recharts-responsive-container") ||
     element.classList.contains("recharts-wrapper");
 
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const [width, height] = sized(this) ? [600, 300] : [0, 0];
-
-    return {
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: width,
-      bottom: height,
-      width,
-      height,
-      toJSON() {},
-    } as DOMRect;
-  };
+  HTMLElement.prototype.getBoundingClientRect =
+    function getBoundingClientRect() {
+      return sized(this) ? new DOMRect(0, 0, 600, 300) : new DOMRect();
+    };
 
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
-    get() {
+    get: function get(this: HTMLElement) {
       return sized(this) ? 600 : 0;
     },
   });
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
-    get() {
+    get: function get(this: HTMLElement) {
       return sized(this) ? 300 : 0;
     },
   });
 });
 
+afterEach(cleanup);
+
 afterAll(() => {
-  HTMLElement.prototype.getBoundingClientRect = originalRect;
+  if (originalRect) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+      originalRect,
+    );
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+  }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: originalResizeObserver,
@@ -103,15 +107,13 @@ afterAll(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
 });
 
-afterEach(cleanup);
-
 async function renderedSurface(container: HTMLElement) {
   return await waitFor(
     () => {
       const svg = container.querySelector("svg.recharts-surface");
-      expect(svg).not.toBeNull();
+      assert.isNotNull(svg);
 
-      return svg!;
+      return svg;
     },
     { timeout: 10_000 },
   );

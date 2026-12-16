@@ -22,7 +22,7 @@ describe("pascalToKebab", () => {
 });
 
 /** Minimal lucide dynamic import key set — avoids resolving `lucide-react/dynamicIconImports` from repo-root Vitest. */
-const missionControlDynamicIconKeys: Record<string, unknown> = {
+const missionControlDynamicIconKeys = {
   globe: true,
   "user-plus": true,
   "pen-square": true,

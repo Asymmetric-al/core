@@ -27,49 +27,47 @@ import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contr
  * each observer watches and `resizePanels` reports a width for all of them,
  * as a browser would after layout.
  */
-const resizeObservers = new Set<{
-  callback: ResizeObserverCallback;
-  targets: Set<Element>;
-}>();
+const resizeObservers = new Set<StubResizeObserver>();
 
-class StubResizeObserver {
-  private readonly record: {
-    callback: ResizeObserverCallback;
-    targets: Set<Element>;
-  };
+class StubResizeObserver implements ResizeObserver {
+  readonly targets = new Set<Element>();
+  readonly notify: ResizeObserverCallback;
 
-  constructor(callback: ResizeObserverCallback) {
-    this.record = { callback, targets: new Set() };
-    resizeObservers.add(this.record);
+  constructor(notify: ResizeObserverCallback) {
+    this.notify = notify;
+    resizeObservers.add(this);
   }
 
   observe(target: Element) {
-    this.record.targets.add(target);
+    this.targets.add(target);
   }
 
   unobserve(target: Element) {
-    this.record.targets.delete(target);
+    this.targets.delete(target);
   }
 
   disconnect() {
-    this.record.targets.clear();
-    resizeObservers.delete(this.record);
+    this.targets.clear();
+    resizeObservers.delete(this);
   }
 }
 
 function resizePanels(width: number) {
   act(() => {
-    for (const record of [...resizeObservers]) {
-      const entries = [...record.targets].map((target) => ({
+    const size = [{ inlineSize: width, blockSize: 600 }];
+    const observers = [...resizeObservers];
+
+    for (const observer of observers) {
+      const entries = [...observer.targets].map((target) => ({
         target,
-        contentRect: { width, height: 600 },
+        contentRect: new DOMRectReadOnly(0, 0, width, 600),
+        borderBoxSize: size,
+        contentBoxSize: size,
+        devicePixelContentBoxSize: size,
       }));
 
       if (entries.length > 0) {
-        record.callback(
-          entries as unknown as ResizeObserverEntry[],
-          {} as ResizeObserver,
-        );
+        observer.notify(entries, observer);
       }
     }
   });
@@ -221,7 +219,8 @@ describe("Contributions hub grid", () => {
     // At 1024 the four metrics sit in one row instead of two.
     const card1 = cards[0];
     assert.isDefined(card1);
-    expect(card1.parentElement!.className.split(" ")).toEqual(
+    assert.isNotNull(card1.parentElement);
+    expect(card1.parentElement.className.split(" ")).toEqual(
       expect.arrayContaining(["grid-cols-2", "lg:grid-cols-4"]),
     );
   });
@@ -259,7 +258,9 @@ describe("Contributions hub grid", () => {
 
     const average = within(summary)
       .getByText("Average gift")
-      .closest<HTMLElement>('[data-slot="metric-card"]')!;
+      .closest<HTMLElement>('[data-slot="metric-card"]');
+
+    assert.isNotNull(average);
 
     expect(average.dataset.state).toBe("unavailable");
     expect(within(average).queryByText("$0.00")).toBeNull();
@@ -356,7 +357,9 @@ describe("Contributions hub grid", () => {
 
     const toolbar = document.querySelector<HTMLElement>(
       '[data-slot="data-grid-panel-toolbar"]',
-    )!;
+    );
+
+    assert.isNotNull(toolbar);
 
     expect(
       within(toolbar).getByRole("button", { name: "Status" }),
@@ -399,9 +402,11 @@ describe("Contributions hub grid", () => {
         name: /^Kenji Nakamura.*General Fund/,
       }),
     ).toBeTruthy();
+    const kenji = rows[1];
+    assert.isDefined(kenji);
     expect(
       within(list).getByRole("checkbox", {
-        name: `Select contribution ${rows[1]!.id} from Kenji Nakamura`,
+        name: `Select contribution ${kenji.id} from Kenji Nakamura`,
       }),
     ).toBeTruthy();
     // Columns do not apply to cards, so the column menu steps aside.
@@ -430,7 +435,7 @@ describe("Contributions hub grid", () => {
     expect(cards).toHaveLength(10);
     expect(
       cards.map((card) =>
-        Number(card.className.match(/xl:col-span-(\d+)/)?.[1]),
+        Number(/xl:col-span-(\d+)/.exec(card.className)?.[1]),
       ),
     ).toEqual([2, 2, 2, 2, 2, 2, 3, 3, 3, 3]);
   });
@@ -446,8 +451,8 @@ describe("Contributions hub grid", () => {
     });
 
     const content = primary.closest("[data-slot='item-content']");
-    expect(content).not.toBeNull();
-    expect(content!.className.split(" ")).toContain("self-start");
+    assert.isNotNull(content);
+    expect(content.className.split(" ")).toContain("self-start");
   });
 
   it("sorts gift cards from a sort control, since cards have no headers", async () => {
@@ -741,9 +746,13 @@ describe("Contributions hub grid column fit", () => {
   }
 
   function donorCell(name: string) {
-    return within(grid())
+    const cell = within(grid())
       .getByRole("button", { name: new RegExp(`^${name}`) })
-      .closest("td") as HTMLElement;
+      .closest("td");
+
+    assert.isNotNull(cell);
+
+    return cell;
   }
 
   it("names the fund under the donor on a laptop-width panel, as the mobile card does", () => {
@@ -828,7 +837,7 @@ describe("Contributions hub grid column fit", () => {
       }),
     ]);
 
-    async function showColumn(name: string) {
+    async function showColumn(name: keyof typeof columnIdFor) {
       // Checkbox items may keep the menu open; only open it when closed.
       if (!screen.queryByRole("menuitemcheckbox", { name })) {
         fireEvent.click(screen.getByRole("button", { name: "View" }));
@@ -838,10 +847,10 @@ describe("Contributions hub grid column fit", () => {
       await act(async () => {
         fireEvent.click(option);
       });
-      await waitFor(() => expect(headerCell(columnIdFor[name]!)).toBeTruthy());
+      await waitFor(() => expect(headerCell(columnIdFor[name])).toBeTruthy());
     }
 
-    const columnIdFor: Record<string, string> = {
+    const columnIdFor = {
       "Donor type": "donorType",
       "Entry method": "entryMethod",
     };
@@ -857,7 +866,8 @@ describe("Contributions hub grid column fit", () => {
     await showColumn("Entry method");
 
     const cellFor = (donorName: string, columnId: string) => {
-      const row = donorCell(donorName).closest("tr")!;
+      const row = donorCell(donorName).closest("tr");
+      assert.isNotNull(row);
 
       const index = [...grid().querySelectorAll("th")].findIndex(
         (th) => th.getAttribute("data-col-id") === columnId,

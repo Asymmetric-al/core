@@ -8,7 +8,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
@@ -109,9 +118,11 @@ describe("Contribution mobile card selection", () => {
       }),
     );
     await waitFor(() => expect(fetchBatch).toHaveBeenCalledOnce());
-    const [path, init] = fetchBatch.mock.calls[0];
+    const call = fetchBatch.mock.calls[0];
+    assert.isDefined(call);
+    const [path, init] = call;
     expect(path).toBe("/api/admin/contribution-batches");
-    expect(JSON.parse(String(init?.body))).toMatchObject({
+    expect(JSON.parse(z.string().parse(init?.body))).toMatchObject({
       actionType: "resend_receipt",
       records: rows.map((row) => ({
         id: row.id,
@@ -185,9 +196,9 @@ describe("Contribution mobile card selection", () => {
     // The donor name, fund and status row share one content column, so the
     // badge starts on the same edge as the name instead of a guessed offset.
     const column = primary.closest<HTMLElement>('[data-slot="item-content"]');
-    expect(column).toBeTruthy();
-    expect(within(column!).getByText("Completed")).toBeTruthy();
-    expect(within(column!).getByText(/One-time · Credit card/)).toBeTruthy();
-    expect(column!.querySelector('[data-slot="avatar"]')).toBeNull();
+    assert.instanceOf(column, HTMLElement);
+    expect(within(column).getByText("Completed")).toBeTruthy();
+    expect(within(column).getByText(/One-time · Credit card/)).toBeTruthy();
+    expect(column.querySelector('[data-slot="avatar"]')).toBeNull();
   });
 });

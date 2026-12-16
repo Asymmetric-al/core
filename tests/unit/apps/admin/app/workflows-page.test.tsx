@@ -315,7 +315,7 @@ describe("Workflow runs page", () => {
 
       const active = await Promise.race([
         focusAfterPress,
-        new Promise<never>((_, reject) => {
+        new Promise<never>((resolve, reject) => {
           timer = setTimeout(
             () => reject(new Error("Retry did not appear within 5 s")),
             5000,
@@ -398,7 +398,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
     await expect(
       screen.findByText("Couldn't load workflow runs"),
     ).resolves.toBeTruthy();
-    expect(screen.getByText(UNREAD)).toBeTruthy();
+
     expect(screen.queryByText(/Showing the latest/)).toBeNull();
     expect(
       screen.queryByRole("region", { name: "Workflow summary" }),
@@ -409,12 +409,14 @@ describe("The workflow runs page reads the summaries through the route's schema"
     answer({ summaries: "none", counts: { urgent: 0, visible: 0 } });
     render(<WorkflowsPageClient />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the same when the counts are missing", async () => {
     answer({ summaries: [run("a", "completed", "visible")] });
     render(<WorkflowsPageClient />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the same of a notification level the screen does not know", async () => {
@@ -429,6 +431,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
     });
     render(<WorkflowsPageClient />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the runs couldn't be read when the request threw", async () => {
@@ -438,6 +441,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
     );
     render(<WorkflowsPageClient />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("shows a run state it does not know as itself, as the table is built to", async () => {

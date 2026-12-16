@@ -22,44 +22,9 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
-  requireAuth: vi.fn((context) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-  }),
-  requireRole: vi.fn((context, roles: string[]) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-
-    if (!roles.includes(context.role)) {
-      throw new Error(`Forbidden: requires one of ${roles.join(", ")} role`);
-    }
-  }),
 }));
 
 const baseAuth = {
@@ -88,20 +53,13 @@ function request(path: string) {
 }
 
 function queryResult(data: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() => Promise.resolve({ data, error: null })),
-    or: vi.fn(() => query),
-    order: vi.fn(() => query),
-    select: vi.fn(() => query),
+  return {
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+    or: vi.fn().mockReturnThis(),
+    order: vi.fn().mockResolvedValue({ data, error: null }),
+    select: vi.fn().mockReturnThis(),
   };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve({ data, error: null }).then(onFulfilled, onRejected);
-
-  return query;
 }
 
 const ticketRow = {
@@ -228,11 +186,10 @@ describe("admin support API auth", () => {
       const response = await getSupportSummary(request("/api/admin/support"));
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        tickets: expect.any(Array),
-        contacts: expect.any(Array),
-        queues: expect.any(Array),
-      });
+      const summary: unknown = await response.json();
+      expect(summary).toHaveProperty("tickets", expect.any(Array));
+      expect(summary).toHaveProperty("contacts", expect.any(Array));
+      expect(summary).toHaveProperty("queues", expect.any(Array));
     },
   );
 

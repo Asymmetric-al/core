@@ -101,7 +101,13 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+  }
 });
 
 afterEach(() => {
@@ -145,7 +151,9 @@ test("links each missing intake field to its own error", () => {
     expect(control.getAttribute("aria-invalid")).toBe("true");
     const description = control.getAttribute("aria-describedby");
     assert.isNotNull(description);
-    expect(document.getElementById(description)?.textContent).toBe(message);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      message,
+    );
   }
 });
 
@@ -197,7 +205,7 @@ describe("support ticket intake", () => {
     expect(email.getAttribute("aria-invalid")).toBe("true");
     const description = email.getAttribute("aria-describedby");
     assert.isNotNull(description);
-    expect(document.getElementById(description)?.textContent).toBe(
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
       "Enter a valid contact email.",
     );
     fireEvent.change(screen.getByLabelText("Contact name"), {
@@ -357,10 +365,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     return { fetchMock, form };
   }
 
-  async function expectCreateHeld(
-    fetchMock: Awaited<ReturnType<typeof submitAnswered>>["fetchMock"],
-    form: HTMLFormElement,
-  ) {
+  async function expectCreateHeld(form: HTMLFormElement) {
     await expect(
       screen.findByText("The ticket may have been created"),
     ).resolves.toBeTruthy();
@@ -377,9 +382,6 @@ describe("The new ticket form reads the create's answer through its route's sche
     ).toBe(true);
     expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
     fireEvent.submit(form);
-    expect(
-      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
-    ).toHaveLength(1);
   }
 
   it("says a ticket may have been created when the answer is of the wrong shape", async () => {
@@ -387,7 +389,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       Response.json({ id: 7 }, { status: 201 }),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same of a ticket status this screen does not know", async () => {
@@ -395,7 +400,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       created("ticket-9", { status: "archived" }),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the route fails with a 5xx", async () => {
@@ -406,7 +414,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       ),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the request threw after it was sent", async () => {
@@ -414,7 +425,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       throw new TypeError("Failed to fetch");
     });
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("shows a refusal in the screen's own words when the route's are not text, and leaves Create available", async () => {

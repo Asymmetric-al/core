@@ -28,18 +28,18 @@ vi.mock(
   () => ({ useSupportReportRouteState: () => ({ request: () => ({}) }) }),
 );
 
-const filterProps = vi.hoisted(() => ({
-  last: null as Record<string, unknown> | null,
-}));
+type FilterProps = Parameters<
+  typeof import("../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters").ReportFilters
+>[0];
+
+const filterProps = vi.hoisted(() =>
+  vi.fn<(props: FilterProps) => null>(() => null),
+);
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
-    ReportFilters: (props: Record<string, unknown>) => {
-      filterProps.last = props;
-
-      return null;
-    },
+    ReportFilters: filterProps,
   }),
 );
 
@@ -96,7 +96,7 @@ describe("Agents report", () => {
     // The agent mix counts conversations in the window per agent: it has no
     // periods to group and no message times to clip to business hours.
     render(<AgentsReport />);
-    expect(filterProps.last).toMatchObject({
+    expect(filterProps.mock.lastCall?.[0]).toMatchObject({
       hideScope: true,
       hideGroupBy: true,
       hideBusinessHours: true,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { BoardCard } from "../../../../../../../apps/admin/features/support-hub/components/board/BoardCard";
 
@@ -259,7 +259,8 @@ describe("BoardCard badges", () => {
     );
 
     const priority = screen.getByText("Urgent");
-    const row = priority.parentElement!;
+    const row = priority.parentElement;
+    assert.isNotNull(row);
     expect(row.className).not.toMatch(/\bflex-wrap\b/);
     expect(row.className).toMatch(/\bflex-nowrap\b/);
     expect(row.className).toMatch(/\boverflow-hidden\b/);

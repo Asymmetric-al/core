@@ -5,9 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LabelsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/LabelsReport";
 
-const filterProps = vi.hoisted(() => ({
-  last: null as Record<string, unknown> | null,
-}));
+type FilterProps = Parameters<
+  typeof import("../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters").ReportFilters
+>[0];
+
+const filterProps = vi.hoisted(() =>
+  vi.fn<(props: FilterProps) => null>(() => null),
+);
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
@@ -22,11 +26,7 @@ vi.mock(
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
-    ReportFilters: (props: Record<string, unknown>) => {
-      filterProps.last = props;
-
-      return null;
-    },
+    ReportFilters: filterProps,
   }),
 );
 
@@ -50,10 +50,10 @@ afterEach(cleanup);
 describe("Labels report", () => {
   it("offers only the filters the label mix applies: scope, no Group by, no Business hours", () => {
     render(<LabelsReport />);
-    expect(filterProps.last).toMatchObject({
+    expect(filterProps.mock.lastCall?.[0]).toMatchObject({
       hideGroupBy: true,
       hideBusinessHours: true,
     });
-    expect(filterProps.last?.hideScope).toBeFalsy();
+    expect(filterProps.mock.lastCall?.[0]?.hideScope).toBeFalsy();
   });
 });

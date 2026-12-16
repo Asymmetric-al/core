@@ -7,7 +7,15 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   parseWorkflowStatusFilter,
   shortWorkflowRecordId,
@@ -132,7 +140,7 @@ describe("WorkflowSummariesTable (#298)", () => {
       <WorkflowSummariesTable
         summaries={[
           summary({
-            state: "paused_for_review" as WorkflowSummaryRow["state"],
+            state: "paused_for_review",
           }),
         ]}
       />,
@@ -383,7 +391,7 @@ describe("WorkflowSummariesTable on phones", () => {
   it("lets touch users copy a shortened record ID in full", async () => {
     vi.stubGlobal("innerWidth", 390);
     const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     const longId = "8f14e45f-ceea-467a-9575-1e2b3c4d5e6f";
     render(
       <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,
@@ -439,7 +447,8 @@ describe("WorkflowSummariesTable on phones", () => {
     vi.stubGlobal("innerWidth", 390);
     render(<WorkflowSummariesTable summaries={[summary()]} />);
     const card = screen.getByRole("list", { name: "Workflow runs" });
-    const row = within(card).getByText("Retrying").parentElement!;
+    const row = within(card).getByText("Retrying").parentElement;
+    assert.isNotNull(row);
     expect(row.className).not.toContain("flex-wrap");
   });
 
@@ -463,7 +472,10 @@ describe("WorkflowSummariesTable on phones", () => {
     );
     // The shared default (sm:w-64) cut the placeholder off at desktop
     // widths; the wrapper is the search's outermost element.
-    const wrapper = search.closest("[data-slot=input-group]")!.parentElement!;
+    const group = search.closest("[data-slot=input-group]");
+    assert.isNotNull(group);
+    const wrapper = group.parentElement;
+    assert.isNotNull(wrapper);
     expect(wrapper.className).toContain("sm:w-80");
     expect(wrapper.className).not.toContain("sm:w-64");
   });

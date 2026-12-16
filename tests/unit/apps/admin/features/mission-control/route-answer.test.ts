@@ -2,7 +2,7 @@ import {
   markRouteRefusal,
   ROUTE_REFUSAL_HEADER,
 } from "@asym/database/request-scope-headers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -27,15 +27,17 @@ function answering(status: number, body: string, type = "application/json") {
     );
 }
 
-const writers: [string, (send: () => Promise<Response>) => Promise<unknown>][] =
+const writers: [
+  string,
+  (send: () => Promise<Response>) => Promise<z.output<typeof receipt>>,
+][] = [
+  ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
   [
-    ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
-    [
-      "writeRouteWithRefusal",
-      (send) =>
-        writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
-    ],
-  ];
+    "writeRouteWithRefusal",
+    (send) =>
+      writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
+  ],
+];
 
 describe.each(writers)("%s", (_, write) => {
   it("reads a 408 as an unknown outcome, even when it says why, since the write may still be running", async () => {
@@ -62,9 +64,9 @@ describe.each(writers)("%s", (_, write) => {
       answering(409, JSON.stringify({ error: "Someone changed it first." })),
     ).catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(RefusedWrite);
-    expect((refused as RefusedWrite).message).toBe("Someone changed it first.");
-    expect((refused as RefusedWrite).status).toBe(409);
+    assert.instanceOf(refused, RefusedWrite);
+    expect(refused.message).toBe("Someone changed it first.");
+    expect(refused.status).toBe(409);
   });
 
   it("reads a refusal carried only in a top-level message in the screen's own words, never the message", async () => {
@@ -72,14 +74,16 @@ describe.each(writers)("%s", (_, write) => {
       answering(400, JSON.stringify({ message: "relation does not exist" })),
     ).catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(RefusedWrite);
-    expect((refused as RefusedWrite).message).toBe(REFUSED);
+    assert.instanceOf(refused, RefusedWrite);
+    expect(refused.message).toBe(REFUSED);
   });
 });
 
 const onlyTheRouteRefuses: [
   string,
-  (send: () => Promise<Response>) => Promise<unknown>,
+  (
+    send: () => Promise<Response>,
+  ) => Promise<z.output<typeof receipt>> | Promise<void>,
 ][] = [
   [
     "writeRoute",
@@ -133,10 +137,8 @@ describe.each(onlyTheRouteRefuses)(
         ),
       ).catch((error: unknown) => error);
 
-      expect(refused).toBeInstanceOf(RefusedWrite);
-      expect((refused as RefusedWrite).message).toBe(
-        "Someone changed it first.",
-      );
+      assert.instanceOf(refused, RefusedWrite);
+      expect(refused.message).toBe("Someone changed it first.");
     });
 
     it("reads a JSON 4xx with words that the route did not mark, as a gateway or proxy sends, as an unknown outcome (red: read as a refusal, so nothing was held)", async () => {
@@ -216,7 +218,7 @@ describe("a refused write", () => {
       { refused: REFUSED },
     ).catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(RefusedWrite);
+    assert.instanceOf(refused, RefusedWrite);
     expect(refused).toHaveProperty("message", "No.");
     expect(refused).toHaveProperty("status", 409);
     expect(refused).toHaveProperty("payload", { error: "No.", code: "STALE" });
@@ -261,7 +263,7 @@ describe("a refused write", () => {
         null,
     ).catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(RefusedWrite);
+    assert.instanceOf(refused, RefusedWrite);
     expect(refused).toHaveProperty("message", "Name taken.");
     expect(refused).toHaveProperty("payload", { problem: "Name taken." });
   });
@@ -298,8 +300,8 @@ describe("the route's mark on its own refusals", () => {
 
     for (const [, write] of [...onlyTheRouteRefuses, ...writers]) {
       const refused = await write(send).catch((error: unknown) => error);
-      expect(refused).toBeInstanceOf(RefusedWrite);
-      expect((refused as RefusedWrite).message).toBe("Already sent.");
+      assert.instanceOf(refused, RefusedWrite);
+      expect(refused.message).toBe("Already sent.");
     }
   });
 });

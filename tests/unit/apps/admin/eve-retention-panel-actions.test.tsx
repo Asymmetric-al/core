@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { EveRetentionPanel } from "../../../../apps/admin/app/(app)/settings/eve/retention-panel";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -36,14 +37,14 @@ test("preserves the expiry action and blocks duplicate activation while pending"
     }
 
     return Promise.resolve(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           categories: [],
           artifacts: [],
           holds: [],
           lifecycle: [],
           requestId: "fixture-request",
-        }),
+        },
         { status: 200 },
       ),
     );
@@ -80,15 +81,13 @@ test("preserves the expiry action and blocks duplicate activation while pending"
       fetchMock.mock.calls.find(([, init]) => init?.method === "POST") ?? [];
 
     expect(request?.credentials).toBe("same-origin");
-    expect(JSON.parse(String(request?.body))).toEqual({
+    expect(JSON.parse(z.string().parse(request?.body))).toEqual({
       action: "run_expiry",
       limit: 100,
     });
 
     await act(async () => {
-      completeExpiry?.(
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
+      completeExpiry?.(Response.json({ ok: true }, { status: 200 }));
       await pendingExpiry;
     });
     await waitFor(() =>
@@ -117,7 +116,7 @@ test("keeps the existing permission-error response visible without inventing suc
             };
 
       return Promise.resolve(
-        new Response(JSON.stringify(payload), {
+        Response.json(payload, {
           status: init?.method === "POST" ? 403 : 200,
         }),
       );

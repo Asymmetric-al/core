@@ -1,6 +1,6 @@
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
-import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   BULK_RECEIPT_CREATE_UNKNOWN,
@@ -134,13 +134,14 @@ describe("contribution batch continuation", () => {
     });
 
     expect(fetcher).toHaveBeenCalledTimes(2);
+    const signal: unknown = expect.any(AbortSignal);
     expect(fetcher).toHaveBeenNthCalledWith(1, processAction.href, {
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal,
     });
     expect(fetcher).toHaveBeenNthCalledWith(2, processAction.href, {
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal,
     });
     expect(onProgress).toHaveBeenLastCalledWith(result.batch);
     expect(result.batch.status).toBe("complete");
@@ -269,8 +270,8 @@ describe("contribution batch continuation", () => {
         },
       );
 
-    const route = (answer: () => never | Response) =>
-      withPlatformOperation(async () => answer() as never)(request());
+    const route = (answer: () => NextResponse) =>
+      withPlatformOperation(async () => answer())(request());
 
     const refused = await route(() => {
       throw new ApiHttpError(
@@ -286,9 +287,9 @@ describe("contribution batch continuation", () => {
       BULK_RECEIPT_CREATE_UNKNOWN,
     ).catch((error: unknown) => error);
 
-    expect(read).toBeInstanceOf(Error);
-    expect((read as Error).name).toBe("Error");
-    expect((read as Error).message).toBe(
+    assert.instanceOf(read, Error);
+    expect(read.name).toBe("Error");
+    expect(read.message).toBe(
       "This confirmation was already used. Close the dialog and start again.",
     );
 
@@ -300,7 +301,7 @@ describe("contribution batch continuation", () => {
     expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
 
     const done = await route(() =>
-      Response.json({ batch: { ...runningBatch, status: "complete" } }),
+      NextResponse.json({ batch: { ...runningBatch, status: "complete" } }),
     );
 
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
@@ -318,28 +319,28 @@ describe("contribution batch continuation", () => {
       });
 
       const signals: (AbortSignal | undefined)[] = [];
-      let created: unknown = "still waiting";
-      void createContributionBatch(async (signal?: AbortSignal) => {
-        signals.push(signal);
+      const created = vi.fn<(error: unknown) => void>();
 
-        return stalled();
-      }).then(
-        () => {
-          created = "answered";
+      const createdResult = createContributionBatch(
+        async (signal?: AbortSignal) => {
+          signals.push(signal);
+
+          return stalled();
         },
-        (error: unknown) => {
-          created = error;
-        },
-      );
+      ).catch(created);
+
       await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(created).toMatchObject({
+      expect(created).toHaveBeenCalledOnce();
+      await createdResult;
+      expect(created.mock.calls[0]?.[0]).toMatchObject({
         name: "UnknownOutcomeError",
         message: BULK_RECEIPT_CREATE_UNKNOWN,
       });
 
       const onContinuationAction = vi.fn<() => void>();
-      let continued: unknown = "still waiting";
-      void continueContributionBatch({
+      const continued = vi.fn<(error: unknown) => void>();
+
+      const continuedResult = continueContributionBatch({
         fetcher: (_path: string, init?: RequestInit) => {
           signals.push(init?.signal ?? undefined);
 
@@ -347,16 +348,12 @@ describe("contribution batch continuation", () => {
         },
         initialResponse: { batch: runningBatch, nextAction: processAction },
         onContinuationAction,
-      }).then(
-        () => {
-          continued = "answered";
-        },
-        (error: unknown) => {
-          continued = error;
-        },
-      );
+      }).catch(continued);
+
       await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(continued).toMatchObject({
+      expect(continued).toHaveBeenCalledOnce();
+      await continuedResult;
+      expect(continued.mock.calls[0]?.[0]).toMatchObject({
         name: "UnknownOutcomeError",
         message: BULK_RECEIPT_PROCESS_UNKNOWN,
       });

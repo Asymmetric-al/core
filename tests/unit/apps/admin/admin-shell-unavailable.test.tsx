@@ -26,18 +26,10 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
   useTenantRouter: () => ({ refresh: mocks.refresh }),
 }));
 
-vi.mock("@asym/ui/components/staff-idle-limit-from-request", () => ({
-  StaffIdleLimitFromRequest: () => null,
-}));
-
 vi.mock("../../../../apps/admin/app/mc-shell", () => ({
   MCShell: ({ children }: { children: ReactNode }) => (
     <div data-testid="mc-shell">{children}</div>
   ),
-}));
-
-vi.mock("../../../../apps/admin/app/staff-proof-prompt", () => ({
-  StaffProofPrompt: () => null,
 }));
 
 vi.mock("../../../../apps/admin/lib/admin-access", () => ({

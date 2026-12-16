@@ -8,9 +8,12 @@ import type * as AuthContextModule from "@asym/auth/context";
 import type * as OperatorMfaModule from "@asym/auth/operator-mfa";
 import EvePage from "../../../../../apps/admin/app/(app)/settings/eve/page";
 
-class RedirectSignal extends Error {
-  constructor(readonly target: string) {
+class RedirectError extends Error {
+  readonly target: string;
+  constructor(target: string) {
     super(`REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 
@@ -52,7 +55,7 @@ beforeEach(() => {
     async (path: string) => `${TENANT_PREFIX}${path}`,
   );
   mocks.redirectInTenant.mockImplementation(async (target: string) => {
-    throw new RedirectSignal(target);
+    throw new RedirectError(target);
   });
   mocks.createClient.mockResolvedValue({ rpc: vi.fn() });
   mocks.confirmOperatorSession.mockResolvedValue(false);
@@ -90,7 +93,7 @@ describe("Eve operations page gate", () => {
       memberships: [],
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    await expect(EvePage()).rejects.toThrow(RedirectError);
     expect(mocks.tenantHref).toHaveBeenCalledWith("/settings/eve");
     expect(mocks.tenantHref).not.toHaveBeenCalledWith("/admin/eve");
     expect(mocks.redirectInTenant).toHaveBeenCalledWith(
@@ -117,7 +120,7 @@ describe("Eve operations page gate", () => {
       ],
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    await expect(EvePage()).rejects.toThrow(RedirectError);
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
 
@@ -125,7 +128,7 @@ describe("Eve operations page gate", () => {
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
     mocks.confirmOperatorSession.mockResolvedValue(false);
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    await expect(EvePage()).rejects.toThrow(RedirectError);
     expect(mocks.confirmOperatorSession).toHaveBeenCalledOnce();
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
@@ -172,7 +175,7 @@ describe("Eve operations page gate", () => {
       const outcome = await EvePage().catch((error: unknown) => error);
 
       expect(outcome).toBeInstanceOf(Error);
-      expect(outcome).not.toBeInstanceOf(RedirectSignal);
+      expect(outcome).not.toBeInstanceOf(RedirectError);
       expect(mocks.redirectInTenant).not.toHaveBeenCalled();
     },
   );
@@ -200,7 +203,7 @@ describe("Eve operations page gate", () => {
     const outcome = await EvePage().catch((error: unknown) => error);
 
     expect(outcome).toBeInstanceOf(Error);
-    expect(outcome).not.toBeInstanceOf(RedirectSignal);
+    expect(outcome).not.toBeInstanceOf(RedirectError);
     expect(mocks.redirectInTenant).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -224,7 +227,7 @@ describe("Eve operations page gate", () => {
       rpc: vi.fn(),
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    await expect(EvePage()).rejects.toThrow(RedirectError);
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
 
@@ -250,7 +253,7 @@ describe("Eve operations page gate", () => {
       })),
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    await expect(EvePage()).rejects.toThrow(RedirectError);
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
 });

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import nodePath from "node:path";
 
 import { expect, test } from "vitest";
 
 const source = (path: string) =>
-  readFileSync(resolve("apps/admin/app/(app)/support", path), "utf-8");
+  readFileSync(nodePath.resolve("apps/admin/app/(app)/support", path), "utf-8");
 
 test("keeps metadata in server route wrappers", () => {
   for (const route of [
@@ -29,7 +29,7 @@ test("loads the current compact four-metric inbox geometry", () => {
   expect(source("loading.tsx")).toContain("SupportInboxSkeleton");
 
   const skeleton = readFileSync(
-    resolve(
+    nodePath.resolve(
       "apps/admin/features/support-hub/components/SupportInboxSkeleton.tsx",
     ),
     "utf-8",
@@ -44,7 +44,7 @@ test("loads the current compact four-metric inbox geometry", () => {
 
 test("uses the settings navigation label as the page heading and leaves breadcrumbs to the app shell", () => {
   const shell = readFileSync(
-    resolve(
+    nodePath.resolve(
       "apps/admin/features/support-hub/components/workspace/SupportWorkspaceShell.tsx",
     ),
     "utf-8",

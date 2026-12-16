@@ -8,7 +8,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import {
   QueryClient,
@@ -70,7 +79,13 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+  }
 });
 
 afterEach(() => {
@@ -130,14 +145,10 @@ function renderFlow() {
 
 describe("the one create flow (D-18: WP6 part 2b folds the giving, project and update create views into New page, one pages collection with a Site and a starter in code)", () => {
   it("keeps draft input and the request intact through pending, connection failure and retry", async () => {
-    let reject!: (reason: unknown) => void;
-
-    const pending = new Promise<Response>((_resolve, rejectPromise) => {
-      reject = rejectPromise;
-    });
+    const { promise: pending, reject } = Promise.withResolvers<Response>();
 
     const create = vi
-      .fn()
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
       .mockReturnValueOnce(pending)
       .mockResolvedValueOnce(
         Response.json({ id: "page-1", collectionSlug: "pages" }),
@@ -168,10 +179,12 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       fireEvent.submit(form());
     });
     expect(create).toHaveBeenCalledOnce();
-    const [url, init] = create.mock.calls[0] as [string, RequestInit];
+    const call = create.mock.calls[0];
+    assert.isDefined(call);
+    const [url, init] = call;
     expect(url).toBe("/api/cms/web-studio/create-from-template");
     expect(init.credentials).toBe("include");
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(z.string().parse(init.body))).toEqual({
       starterKey: "standard",
       site: SITE,
       title: "Quarterly update",
@@ -231,7 +244,8 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       ([, init]) => init?.method === "POST",
     );
 
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
       missionaryId: "m-2",
@@ -250,7 +264,13 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     "marks $label required and reports a missing choice under it",
     async ({ search, label, message }) => {
       fixture.search = search;
-      const create = vi.fn();
+
+      const create = vi.fn<
+        (url: string, init: RequestInit) => Promise<Response>
+      >(() => {
+        throw new Error("Unexpected create request");
+      });
+
       vi.stubGlobal(
         "fetch",
         vi.fn((url: string, init?: RequestInit) =>
@@ -279,7 +299,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       expect(
         describedBy
           .split(" ")
-          .map((id) => document.getElementById(id)?.textContent)
+          .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
           .join(" "),
       ).toContain(message);
       client.clear();
@@ -330,7 +350,8 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       ([, init]) => init?.method === "POST",
     );
 
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toMatchObject({
       site: OTHER_SITE,
     });
     client.clear();

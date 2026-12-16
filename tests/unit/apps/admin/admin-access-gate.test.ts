@@ -18,8 +18,11 @@ vi.mock("@asym/auth/context", () => ({
 }));
 
 class RedirectError extends Error {
-  constructor(public readonly target: string) {
+  readonly target: string;
+  constructor(target: string) {
     super(`NEXT_REDIRECT:${target}`);
+    this.name = "RedirectError";
+    this.target = target;
   }
 }
 

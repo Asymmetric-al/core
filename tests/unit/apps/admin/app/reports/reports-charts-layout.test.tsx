@@ -71,9 +71,11 @@ describe("Reports charts layout", () => {
     const figure = figures[0];
     assert.isDefined(figure);
 
-    const summary = document.getElementById(
-      figure.getAttribute("aria-describedby")!.split(" ")[0]!,
-    );
+    const description = figure.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    const [id] = description.split(" ");
+    assert.isDefined(id);
+    const summary = document.querySelector(`[id="${id}"]`);
 
     expect(summary?.textContent).toContain("General Fund: $48,250.00");
     expect(summary?.textContent).toContain(

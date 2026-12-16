@@ -32,15 +32,15 @@ vi.mock("@asym/lib/hooks/use-locale-format", () => ({
 const { default: Moderation } =
   await import("../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client");
 
+beforeEach(() => {
+  identity.tenant.id = "tenant-a";
+  identity.user.id = "user-a";
+});
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.unstubAllGlobals();
-});
-
-beforeEach(() => {
-  identity.tenant.id = "tenant-a";
-  identity.user.id = "user-a";
 });
 
 function response(url: string) {
@@ -330,8 +330,10 @@ test("names the moderation tab list and keeps the tabs pattern", async () => {
   mount();
   await screen.findByText("Real update");
   const list = screen.getByRole("tablist", { name: "Moderation lists" });
+  const tabs = list.closest('[data-slot="tabs"]');
+  expect(tabs).not.toBeNull();
   await act(async () => {
-    await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
+    await checkPattern(tabs, "tabs");
   });
 });
 

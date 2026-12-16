@@ -5,16 +5,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { getCustomCollectionViewByRoute } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Root/getCustomCollectionViewByRoute.js";
 
-type Views = Record<string, unknown> | undefined;
-
-type CollectionDef = {
-  slug: string;
-  admin?: { components?: { views?: Views } };
-};
+type CollectionDef =
+  typeof import("../../../../apps/admin/src/cms/collections/pages").Pages;
 
 const ADMIN_ROUTE = "/web-studio";
 
-const CREATE_FLOWS: Record<string, string> = {
+const CREATE_FLOWS = {
   pages:
     "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
 };
@@ -31,7 +27,7 @@ beforeAll(async () => {
   collections = Object.fromEntries(
     [pages.Pages, navigation.Navigation, media.Media].map((collection) => [
       collection.slug,
-      collection as unknown as CollectionDef,
+      collection,
     ]),
   );
 });
@@ -41,7 +37,7 @@ function resolve(slug: string, route: string) {
     adminRoute: ADMIN_ROUTE,
     baseRoute: `/collections/${slug}`,
     currentRoute: `${ADMIN_ROUTE}${route}`,
-    views: collections[slug]?.admin?.components?.views as never,
+    views: collections[slug]?.admin?.components?.views,
   });
 }
 

@@ -15,7 +15,7 @@ const { agentsMock, inboxesMock, labelsMock, routeStateMock, setStateMock } =
         to: "2026-05-01T00:00:00.000Z",
         groupBy: "day" as const,
         businessHoursOnly: false,
-        scopeKind: "inbox" as "inbox" | "team",
+        scopeKind: "inbox",
         scopeId: "",
       },
     },

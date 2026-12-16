@@ -77,10 +77,24 @@ vi.mock(
   () => ({ useCurrentSupportAgentId: () => mocks.currentAgentId }),
 );
 
-const LABELS = [
-  { id: "label-a", slug: "urgent", name: "Urgent", tone: "rose" },
-  { id: "label-b", slug: "follow-up", name: "Follow Up", tone: "blue" },
-] as SupportLabel[];
+const LABELS: SupportLabel[] = [
+  {
+    id: "label-a",
+    tenantId: "tenant-1",
+    description: null,
+    slug: "urgent",
+    name: "Urgent",
+    tone: "rose",
+  },
+  {
+    id: "label-b",
+    tenantId: "tenant-1",
+    description: null,
+    slug: "follow-up",
+    name: "Follow Up",
+    tone: "blue",
+  },
+];
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
@@ -306,7 +320,7 @@ describe("conversation label menu", () => {
     render(<ConversationLabelMenu conversation={conversation} compact />);
     const trigger = screen.getByRole("combobox", { name: /^Edit labels/ });
     fireEvent.click(trigger);
-    await screen.findByRole("listbox");
+    await expect(screen.findByRole("listbox")).resolves.toBeTruthy();
     await act(async () => {
       await checkPattern(trigger, "combobox");
     });

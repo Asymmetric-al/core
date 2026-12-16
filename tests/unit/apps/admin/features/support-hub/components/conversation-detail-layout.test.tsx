@@ -136,9 +136,9 @@ describe("ConversationDetail layouts", () => {
     const toggle = screen.getByRole("button", { name: "Hide composer" });
     const composer = screen.getByTestId("composer");
 
-    const region = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? "",
-    );
+    const regionId = toggle.getAttribute("aria-controls");
+    expect(regionId).toBeTruthy();
+    const region = document.querySelector<HTMLElement>(`[id="${regionId}"]`);
 
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(region?.contains(composer)).toBe(true);

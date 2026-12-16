@@ -319,7 +319,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const summaryId = figure.getAttribute("aria-describedby")?.split(" ")[0];
 
     const summaryText = summaryId
-      ? document.getElementById(summaryId)?.textContent
+      ? document.querySelector(`[id="${summaryId}"]`)?.textContent
       : "";
 
     expect(summaryText).toContain("Tokyo Outreach: ¥5,000");

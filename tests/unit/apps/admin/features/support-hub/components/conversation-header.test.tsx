@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationHeader } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader";
 
@@ -144,10 +144,13 @@ describe("ConversationHeader", () => {
     // The desktop pane is a third of the page: a viewport breakpoint would
     // squeeze the donor card and the menus side by side, so the header
     // measures itself (container query) instead.
-    expect(container.querySelector("header")!.className).toContain(
-      "@container",
-    );
-    const row = screen.getByText("Donor card").parentElement!.parentElement!;
+    const header = container.querySelector("header");
+    assert.isNotNull(header);
+    expect(header.className).toContain("@container");
+    const card = screen.getByText("Donor card").parentElement;
+    assert.isNotNull(card);
+    const row = card.parentElement;
+    assert.isNotNull(row);
     expect(row.className.split(" ")).toContain("@md:flex-row");
     expect(row.className).not.toContain("lg:flex-row");
   });
