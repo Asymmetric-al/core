@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 
 import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
@@ -214,6 +215,77 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     } finally {
       await gate.end();
     }
+  });
+
+  it("yields a late claim without losing progress, forgetting crashes or unfencing an old attempt", async () => {
+    const before = await stage([worker], false);
+    const tenant = world.A.tenant;
+    await db.query(
+      "update private.import_batches set failures = 4 where tenant_id = $1 and id = $2",
+      [tenant, batch],
+    );
+    const claim = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
+
+    if (!claim || claim.batch_id !== batch) {
+      throw new Error("Expected this batch");
+    }
+
+    const unexpected = async (): Promise<never> => {
+      throw new Error("Unexpected operation");
+    };
+
+    const stageChunk = vi.fn(
+      async (args: Parameters<typeof stageImportChunkRpc>[1]) =>
+        value(await stageImportChunkRpc(db, args)),
+    );
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    try {
+      await expect(
+        runImports(
+          {
+            claim_import_chunk: async () => {
+              vi.setSystemTime(Date.now() + 20_001);
+
+              return claim;
+            },
+            stage_import_chunk: stageChunk,
+            apply_import_chunk: unexpected,
+            reverse_import_chunk: unexpected,
+          },
+          { sign: unexpected, remove: unexpected, read: unexpected },
+        ),
+      ).resolves.toEqual({ chunks: 0, failed: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(stageChunk).toHaveBeenCalledOnce();
+    expect(
+      value(
+        await readImportBatchRpc(db, world.A.admin, {
+          p_batch_id: batch,
+          p_after: 0,
+        }),
+      ),
+    ).toEqual(before);
+    const next = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
+    expect(next).toEqual({ ...claim, attempt: claim.attempt + 1 });
+    expect(
+      await stageImportChunkRpc(db, stageChunk.mock.calls[0]![0]),
+    ).toMatchObject({
+      ok: false,
+      code: "40001",
+    });
+    expect(
+      (
+        await db.query(
+          "select failures, lease_until is not null as leased from private.import_batches where tenant_id = $1 and id = $2",
+          [tenant, batch],
+        )
+      ).rows,
+    ).toEqual([{ failures: 4, leased: true }]);
   });
 
   it("requires progress before the end of the file but keeps the terminal oversized-row rejection", async () => {

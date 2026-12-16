@@ -1904,7 +1904,7 @@ BEGIN
      OR p_attempt IS NULL
      OR p_offset IS NULL OR p_offset < 0
      OR p_next IS NULL OR p_next < p_offset
-     OR (NOT p_eof AND p_next = p_offset)
+     OR (NOT p_eof AND p_next = p_offset AND p_rows <> '[]'::jsonb)
      OR (p_next - p_offset) > 262144
      OR p_rows IS NULL
      OR pg_catalog.jsonb_typeof(p_rows) <> 'array'
@@ -1974,6 +1974,27 @@ BEGIN
 
   IF p_offset IS DISTINCT FROM v_batch.byte_offset THEN
     RAISE EXCEPTION 'Import byte offset mismatch' USING ERRCODE = '40001';
+  END IF;
+
+  -- An empty, nonterminal range at the current offset yields a late claim.
+  IF NOT p_eof AND p_next = p_offset THEN
+    UPDATE private.import_batches AS b
+       SET lease_until = NULL,
+           next_at = pg_catalog.clock_timestamp()
+     WHERE b.tenant_id = p_tenant_id
+       AND b.id = p_batch_id
+       AND b.attempt = p_attempt
+       AND b.lease_until > pg_catalog.clock_timestamp();
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Import chunk lease is stale or expired' USING ERRCODE = '40001';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'state', v_batch.state,
+      'cursor', v_batch.cursor,
+      'problem', v_batch.problem
+    );
   END IF;
 
   v_cursor := v_batch.cursor;
