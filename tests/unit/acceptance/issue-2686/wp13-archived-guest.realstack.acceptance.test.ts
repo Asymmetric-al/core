@@ -25,6 +25,7 @@ import {
   giftOf,
   identityRows,
   inTx,
+  intakeRow,
   moneyRows,
   pay,
   seedTwoTenants,
@@ -176,9 +177,11 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         outcome: "no_change",
       });
       const money = await moneyRows(db, fx.A.tenant);
-      expect(money.intakes).toMatchObject([
-        { id: intake.donationId, status: "completed", donor_id: null },
-      ]);
+      expect(money.intakes).toHaveLength(1);
+      expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        status: "completed",
+        donor_id: null,
+      });
       expect(money.gifts).toMatchObject([
         {
           donation_id: intake.donationId,
