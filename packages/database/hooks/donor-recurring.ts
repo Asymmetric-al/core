@@ -50,7 +50,7 @@ export function useMonthlyChange(donorId: string, groupId: string) {
         },
       );
 
-      return parseJsonResponse<unknown>(response);
+      return await parseJsonResponse<unknown>(response);
     },
     onSuccess: async (_, input) => {
       if (input.action !== "payment-method/setup") {

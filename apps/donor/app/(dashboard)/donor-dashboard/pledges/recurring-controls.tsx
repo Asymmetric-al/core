@@ -142,7 +142,9 @@ function CardForm({
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={busy || !stripe || !elements}
-          onClick={() => submit().catch(() => setError("Try again."))}
+          onClick={() => {
+            submit().catch(() => setError("Try again."));
+          }}
         >
           {busy ? "Saving…" : "Save card for future gifts"}
         </Button>
@@ -393,7 +395,9 @@ function Controls({
           <Button
             variant={edit.kind === "cancel" ? "destructive" : "default"}
             disabled={mutation.isPending || Boolean(line && !valid)}
-            onClick={() => confirm().catch(() => setError("Try again."))}
+            onClick={() => {
+              confirm().catch(() => setError("Try again."));
+            }}
           >
             {mutation.isPending ? "Working…" : labels[edit.kind]}
           </Button>
@@ -455,7 +459,7 @@ function MonthlyGift({
           {gift.pm_last4 ? (
             <p>
               {gift.pm_brand || "Card"} ending in {gift.pm_last4}
-              {gift.pm_exp_month && gift.pm_exp_year
+              {gift.pm_exp_month !== null && gift.pm_exp_year !== null
                 ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
                 : ""}
             </p>
@@ -501,7 +505,9 @@ export function MonthlyGifts({
         <Button
           variant="outline"
           className="self-start"
-          onClick={() => query.refetch().catch(() => undefined)}
+          onClick={() => {
+            query.refetch().catch(() => undefined);
+          }}
         >
           Try again
         </Button>
