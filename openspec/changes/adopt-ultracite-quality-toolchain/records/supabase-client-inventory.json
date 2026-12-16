@@ -1420,7 +1420,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 322,
+    "line": 326,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7764,7 +7764,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-preservation.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 229,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -7773,7 +7773,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-preservation.test.ts",
     "scope": "test",
-    "line": 281,
+    "line": 280,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -7782,7 +7782,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-preservation.test.ts",
     "scope": "test",
-    "line": 309,
+    "line": 308,
     "column": 20,
     "kind": "call",
     "name": "stub",
@@ -7791,7 +7791,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-preservation.test.ts",
     "scope": "test",
-    "line": 344,
+    "line": 343,
     "column": 20,
     "kind": "call",
     "name": "stub",
