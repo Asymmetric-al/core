@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   actionResult as wholeActionResult,
+  readActionBody,
   receiptOutcome,
 } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -27,56 +28,6 @@ import {
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
-
-// WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
-// download itself is replaced, ownApiFetch stays real.
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: ownApiDownloadMock,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-/**
- * Compat shim for the AL-265 split: the shell imports
- * `isFailedProviderOutcomeStatus` from the shared operations package, whose
- * export lands with the server-side refund work. Until then, mirror the
- * spec'd failed provider-outcome statuses; once the real export exists this
- * mock passes it straight through.
- */
-vi.mock("@asym/api/admin/contribution-operations", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-
-  const fallbackIsFailedProviderOutcomeStatus = (status: string) =>
-    status === "failed" ||
-    status === "local_update_failed" ||
-    status === "canceled" ||
-    status === "requires_action";
-
-  return {
-    ...actual,
-    isFailedProviderOutcomeStatus:
-      typeof actual.isFailedProviderOutcomeStatus === "function"
-        ? actual.isFailedProviderOutcomeStatus
-        : fallbackIsFailedProviderOutcomeStatus,
-  };
-});
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
@@ -191,7 +142,13 @@ function makeRefundableDetail(
   };
 }
 
-function makeReceiptDelivery(overrides: Partial<Record<string, unknown>> = {}) {
+type ReceiptDelivery = NonNullable<
+  ReturnType<typeof fullContributionDetail>["receiptDelivery"]
+>;
+
+function makeReceiptDelivery(
+  overrides: Partial<ReceiptDelivery> = {},
+): ReceiptDelivery {
   return {
     options: [
       {
@@ -233,9 +190,11 @@ function wholeActionAnswer(actionResult: Record<string, unknown>) {
 
 function fetchMockForShell(
   actionResult: Record<string, unknown>,
-  detail = makeDetail(),
+  detail:
+    | ReturnType<typeof makeDetail>
+    | ReturnType<typeof makeRefundableDetail> = makeDetail(),
 ) {
-  return vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+  return vi.fn(async (url: string, init?: RequestInit) => {
     if (typeof url === "string" && url.includes("/actions")) {
       return {
         ok: true,
@@ -304,7 +263,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="00000000-0000-4000-8000-0000000000b1"
           sourceSurface="donor_crm_record"
         />
@@ -344,7 +303,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -395,10 +354,10 @@ describe("ContributionOperationShell", () => {
     expect(view.queryByText(/receipt:/i)).toBeNull();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body).toMatchObject({
       actionType: "amount_correction",
       contributionId: DONATION_ID,
@@ -407,8 +366,20 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "idempotencyKey",
+      "payload",
+    ]);
+    expect(body).not.toHaveProperty("expectedStagedGiftUpdatedAt");
     expect(body.idempotencyKey).toBeTypeOf("string");
-    expect(body.idempotencyKey.length).toBeGreaterThan(10);
+    expect(body.idempotencyKey).toMatch(/^.{11}/s);
   });
 
   it("is a real form, so Enter in a field submits once and only when the submit is enabled", async () => {
@@ -436,7 +407,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -464,8 +435,7 @@ describe("ContributionOperationShell", () => {
     }
 
     const actionCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => String(url).includes("/actions"))
-        .length;
+      fetchMock.mock.calls.filter(([url]) => url.includes("/actions")).length;
 
     // An incomplete draft does not submit.
     fireEvent.submit(form!);
@@ -524,7 +494,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -643,7 +613,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open={open}
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -727,7 +697,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -770,7 +740,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -819,7 +789,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -849,7 +819,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -874,10 +844,10 @@ describe("ContributionOperationShell", () => {
     expect(view.getByText("Receipt: Emailed to the donor")).toBeTruthy();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.stagedGiftId).toBe("staged-1");
     expect(body.payload).toEqual({});
   });
@@ -909,7 +879,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -953,7 +923,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -985,7 +955,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -1040,7 +1010,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1057,9 +1027,9 @@ describe("ContributionOperationShell", () => {
     expect(
       view.queryByRole("button", { name: "Correct gift amount" }),
     ).toBeNull();
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-    ).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("/actions"))).toBe(
+      false,
+    );
   });
 
   it("keeps the operation blocked when current gift detail fails to load", async () => {
@@ -1085,7 +1055,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="donor_crm_record"
           onOpenFullDetail={onOpenFullDetail}
@@ -1120,7 +1090,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="invalid-contribution-id"
           sourceSurface="donor_crm_record"
         />
@@ -1137,7 +1107,7 @@ describe("ContributionOperationShell", () => {
 
   it("preserves entered form state on failure and offers retry", async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
-      if (String(url).includes("/actions")) {
+      if (url.includes("/actions")) {
         return {
           ok: false,
           json: async () => ({ error: "The operation failed upstream." }),
@@ -1163,7 +1133,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -1225,7 +1195,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/actions")) {
+        if (url.includes("/actions")) {
           return {
             ok: true,
             init,
@@ -1263,7 +1233,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1336,9 +1306,7 @@ describe("ContributionOperationShell", () => {
 
     expect(actionCalls).toHaveLength(1);
 
-    const retryBody = JSON.parse(
-      (actionCalls[0]![1] as RequestInit).body as string,
-    );
+    const retryBody = readActionBody(actionCalls[0]?.[1]);
 
     expect(retryBody.expectedRevision).toBe("2026-05-02T00:00:00.000Z#1");
   });
@@ -1356,7 +1324,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/actions")) {
+        if (url.includes("/actions")) {
           return {
             ok: false,
             status: 409,
@@ -1384,7 +1352,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={onClose}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1425,7 +1393,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.expectedRevision).toBe("2026-05-01T00:00:00.000Z#0");
   });
 
@@ -1489,7 +1457,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1535,7 +1503,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1574,7 +1542,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.amount_correction!}
+            operation={OPERATION_DEFINITIONS.amount_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -1616,7 +1584,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1640,10 +1608,10 @@ describe("ContributionOperationShell", () => {
     await view.findByTestId("operation-result-panel");
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload).toEqual({ amount: 15_000 });
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
@@ -1680,7 +1648,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1708,13 +1676,18 @@ describe("ContributionOperationShell", () => {
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),
     ).toBeNull();
-    expect(ownApiDownloadMock).not.toHaveBeenCalled();
-
-    const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(
+      new Set([
+        `/api/admin/contribution-operations/${donationId}`,
+        "/api/admin/contribution-operations/actions",
+      ]),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const actionCall = fetchMock.mock.calls.find(([url]) =>
+      url.includes("/actions"),
+    );
+
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
@@ -1736,7 +1709,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -1855,7 +1828,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -2140,7 +2113,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.resend_receipt!}
+            operation={OPERATION_DEFINITIONS.resend_receipt}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -2334,10 +2307,10 @@ describe("ContributionOperationShell", () => {
     await submitRefund(view, "$150.10");
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload).toMatchObject({ amount: 15_010 });
   });
 
@@ -2567,10 +2540,10 @@ describe("ContributionOperationShell", () => {
     await submitRefund(view, "150.25");
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body).toMatchObject({
       actionType: "refund",
       contributionId: donationId,
@@ -2699,7 +2672,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -2764,7 +2737,7 @@ describe("ContributionOperationShell", () => {
       return vi
         .fn()
         .mockImplementation(async (url: string, init?: RequestInit) => {
-          const href = String(url);
+          const href = url;
 
           if (href.startsWith("/api/admin/funds")) {
             const result = fundsResponse(new URL(href, "http://admin.test"));
@@ -2811,7 +2784,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.fund_correction!}
+            operation={OPERATION_DEFINITIONS.fund_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -2992,7 +2965,7 @@ describe("ContributionOperationShell", () => {
         String(url).includes("/actions"),
       );
 
-      const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+      const body = readActionBody(actionCall?.[1]);
       expect(body.actionType).toBe("fund_correction");
       expect(body.payload).toEqual({ fundId: "fund-2" });
     });

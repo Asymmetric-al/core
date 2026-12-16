@@ -3,6 +3,7 @@
 import { useLiveQuery } from "@tanstack/react-db";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -12,12 +13,63 @@ import { readErrorBody } from "../http/parse-json-response";
 import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
 
-import type { AdminCrmListResponse, CrmGridRow } from "@asym/database/types";
+import type { CrmGridRow } from "@asym/database/types";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
+
+const recordSchema = z.looseObject({
+  id: z.string(),
+  recordType: z.string().nullable(),
+  displayName: z.string().nullable(),
+  title: z.string().nullable(),
+  primaryOrganization: z.string().nullable(),
+  primaryContactLine: z.string().nullable(),
+  location: z.string().nullable(),
+  lifecycleStatus: z.string().nullable(),
+  lastGiftAt: z.string().nullable(),
+  lifetimeGiving: z.number(),
+  fundsGivenToSummary: z.string().nullable(),
+  lastTouchAt: z.string().nullable(),
+  nextTaskSummary: z.string().nullable(),
+  portalAccessLabel: z.enum(["linked", "none"]),
+  linkedAuthUserId: z.string().nullable(),
+  tags: z.array(z.string()),
+  assignedMissionaryName: z.string().nullable(),
+  ownerAssignmentId: z.string().nullish(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  notesPreview: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<CrmGridRow>;
+
+const recordsSchema = z.array(recordSchema);
+
+const pageSchema = z.looseObject({
+  rows: z.array(recordSchema.partial().required({ id: true })),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+  limit: z.number().optional(),
+  sort: z
+    .looseObject({ field: z.string(), direction: z.enum(["asc", "desc"]) })
+    .optional(),
+  filters: z
+    .looseObject({
+      recordTypes: z.array(z.string()),
+      lifecycleStatuses: z.array(z.string()),
+      tags: z.array(z.string()),
+      hasPortal: z.boolean().nullable(),
+    })
+    .optional(),
+});
 
 const CRM_QUERY_KEY = ["admin", "crm", "records", "infinite"] as const;
 
-type CrmLoadedRow = CrmGridRow & { sortPosition: number };
+type CrmLoadedRow = {
+  id: string;
+  record: Pick<CrmGridRow, "id"> & Partial<CrmGridRow>;
+  sortPosition: number;
+};
 
 function useDebouncedValue<T>(value: T, delayMs: number) {
   const [debouncedValue, setDebouncedValue] = React.useState(value);
@@ -163,7 +215,7 @@ async function fetchCrmPage({
     );
   }
 
-  return (await response.json()) as AdminCrmListResponse;
+  return pageSchema.parse(await response.json());
 }
 
 export function useAdminCrmRecordsInfiniteGrid(
@@ -222,7 +274,8 @@ export function useAdminCrmRecordsInfiniteGrid(
 
     return (infiniteQuery.data?.pages ?? []).flatMap((page) => {
       const mappedRows = page.rows.map((row, index) => ({
-        ...row,
+        id: row.id,
+        record: row,
         sortPosition: offset + index,
       }));
 
@@ -257,13 +310,20 @@ export function useAdminCrmRecordsInfiniteGrid(
     }
   }, [flattenedRows, loadedCollection]);
 
-  const rows = React.useMemo(
-    () =>
-      (loadedRowsQuery.data ?? []).map(
-        ({ sortPosition: _sortPosition, ...row }) => row,
-      ),
-    [loadedRowsQuery.data],
-  );
+  const grid = React.useMemo(() => {
+    const rows = (loadedRowsQuery.data ?? []).map(
+      ({ id: _id, sortPosition: _sortPosition, record, ...metadata }) => ({
+        ...record,
+        ...metadata,
+      }),
+    );
+
+    const complete = recordsSchema.safeParse(rows);
+
+    return complete.success
+      ? { rows: complete.data, hasIncompleteRows: false as const }
+      : { rows, hasIncompleteRows: true as const };
+  }, [loadedRowsQuery.data]);
 
   const { refetch: refetchRecords } = infiniteQuery;
 
@@ -276,7 +336,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     hasMore: infiniteQuery.hasNextPage ?? false,
     isError: infiniteQuery.isError,
     isFetchingMore: infiniteQuery.isFetchingNextPage,
-    isLoading: infiniteQuery.isPending && rows.length === 0,
+    isLoading: infiniteQuery.isPending && grid.rows.length === 0,
     loadMore: () => {
       if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
         runDetached(infiniteQuery.fetchNextPage());
@@ -285,7 +345,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,
     onSortingChange: setSorting,
-    rows,
+    ...grid,
     sorting,
     tableError:
       infiniteQuery.error instanceof Error ? infiniteQuery.error : null,

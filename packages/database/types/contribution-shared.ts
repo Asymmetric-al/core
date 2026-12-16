@@ -9,12 +9,16 @@
  * reference one definition without a package cycle.
  */
 
+export const SHARED_CONTRIBUTION_PAYMENT_STATUSES = [
+  "completed",
+  "pending",
+  "failed",
+  "refunded",
+  "reversed",
+] as const;
+
 export type SharedContributionPaymentStatus =
-  | "completed"
-  | "pending"
-  | "failed"
-  | "refunded"
-  | "reversed";
+  (typeof SHARED_CONTRIBUTION_PAYMENT_STATUSES)[number];
 
 export type SharedContributionReceiptStatus =
   | "sent"

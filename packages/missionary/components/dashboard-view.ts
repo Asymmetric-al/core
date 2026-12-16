@@ -10,15 +10,15 @@ import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
  */
 
 export interface DashboardSupportView {
-  goalCents: number | null;
-  goalCurrency: string | null;
-  monthlyCommittedCurrency: string | null;
+  goalCents: number | null | undefined;
+  goalCurrency: string | null | undefined;
+  monthlyCommittedCurrency: string | null | undefined;
   /** Active recurring pledges, normalised to a month. */
-  monthlyCommittedCents: number | null;
+  monthlyCommittedCents: number | null | undefined;
   remainingCents: number | null;
   percentFunded: number | null;
-  giftCount: number;
-  activeDonorCount: number;
+  giftCount: number | undefined;
+  activeDonorCount: number | undefined;
   hasGoal: boolean;
 }
 

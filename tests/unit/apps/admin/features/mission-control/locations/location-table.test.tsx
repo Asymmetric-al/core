@@ -25,6 +25,10 @@ const SOURCE = join(
 function location(overrides: Partial<Location>): Location {
   return {
     id: "loc-1",
+    tenant_id: "tenant-1",
+    created_at: null,
+    image_public_id: null,
+    sort_key: 0,
     title: "Amazon Medical Center",
     summary: "",
     type: "project",
@@ -34,7 +38,7 @@ function location(overrides: Partial<Location>): Location {
     lng: -60.02,
     updated_at: "2026-10-01T12:00:00.000Z",
     ...overrides,
-  } as Location;
+  };
 }
 
 const LOCATIONS = [
@@ -72,12 +76,33 @@ afterEach(() => {
 });
 
 describe("Locations list", () => {
+  it("leaves a missing update date unreported on a legacy location", () => {
+    const legacy = location({
+      type: null,
+      status: null,
+      updated_at: null,
+    });
+
+    render(
+      <LocationTable
+        data={[legacy]}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText(legacy.title)).toBeTruthy();
+    expect(within(table).getByText("—")).toBeTruthy();
+    expect(within(table).queryByText(/1969|1970/)).toBeNull();
+  });
+
   it("renders partner and unknown stored types without crashing", () => {
     render(
       <LocationTable
         data={[
           location({ type: "partner" }),
-          location({ id: "future", type: "future-kind" as Location["type"] }),
+          location({ id: "future", type: "future-kind" }),
         ]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { useAdminContributionsInfiniteGrid } from "../../../../packages/database/hooks/admin-contributions-infinite";
 import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
@@ -157,4 +157,351 @@ describe("the column filters an admin grid sends", () => {
     expect(records?.searchParams.has("recordType")).toBe(false);
     expect(records?.searchParams.has("hasPortal")).toBe(false);
   });
+});
+
+describe("Mission Control reads", () => {
+  it("retains optional activity omissions, null failure times and open automation data", async () => {
+    const { useMissionControlAutomations } =
+      await import("../../../../packages/database/hooks/mission-control-automations");
+
+    const rule = {
+      name: "Follow up",
+      mode: "simple",
+      trigger: { kind: "contribution_issue_created", source: "legacy" },
+      conditions: [{ kind: "always" }],
+      actions: [
+        {
+          kind: "create_task",
+          issueType: "receipt_failed",
+          details: { urgent: false },
+        },
+      ],
+      runMode: "review_first",
+      enabled: false,
+    };
+
+    const payload = {
+      requestId: "r1",
+      automationRules: [
+        rule,
+        {
+          ...rule,
+          id: "r",
+          activationStatus: "paused",
+          runs24h: 0,
+          failedRuns24h: 0,
+          lastFailureAt: null,
+        },
+      ],
+      summary: {
+        totalRules: 2,
+        activeRules: 0,
+        pausedRules: 1,
+        readyRules: 0,
+        draftRules: 1,
+        invalidRules: 0,
+        executions24h: 0,
+        failedRuns24h: 0,
+        activityLogBacked: true,
+        integrationHealthBacked: false,
+        source: "log",
+      },
+    };
+
+    vi.stubGlobal("fetch", async () => Response.json(payload));
+
+    const { result } = renderHook(() => useMissionControlAutomations(), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data).toStrictEqual(payload));
+    expect(
+      getQueryClient().getQueryData([
+        "admin",
+        "mission-control",
+        "automations",
+      ]),
+    ).toStrictEqual(payload);
+  });
+
+  it("preserves nullable links in both the grouped and flat attention lists", async () => {
+    const { useMissionControlNeedsAttention } =
+      await import("../../../../packages/database/hooks/mission-control-tasks");
+
+    const item = {
+      id: "alert",
+      taskId: null,
+      issueType: "receipt_failed",
+      issueLabel: "Receipt",
+      urgency: "high",
+      status: "open",
+      summary: "Retry",
+      contributionId: null,
+      donorId: null,
+      firstSeenAt: "today",
+      lastSeenAt: "today",
+      newField: [0],
+    };
+
+    const payload = {
+      items: [item],
+      groups: [
+        {
+          key: "retry",
+          title: "Retry",
+          urgency: "high",
+          count: 1,
+          items: [item],
+          extra: true,
+        },
+      ],
+      requestId: "r2",
+    };
+
+    vi.stubGlobal("fetch", async () => Response.json(payload));
+
+    const { result } = renderHook(() => useMissionControlNeedsAttention(), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data).toStrictEqual(payload));
+    expect(
+      getQueryClient().getQueryData([
+        "admin",
+        "mission-control",
+        "needs-attention",
+      ]),
+    ).toStrictEqual(payload);
+  });
+
+  it.each(["refunded", "reversed"])(
+    "keeps the server's restricted view and %s state on a CRM record",
+    async (paymentStatus) => {
+      const { useAdminCrmRecordDetail } =
+        await import("../../../../packages/database/hooks/admin-crm-detail");
+
+      const shared = {
+        donationId: "d1",
+        amountCents: 0,
+        currencyCode: "USD",
+        giftDate: "2026-01-01",
+        donorId: null,
+        donorName: "Anonymous",
+        designationSummary: {
+          fundId: null,
+          fundName: "General",
+          missionaryId: null,
+          missionaryName: null,
+          lineCount: 1,
+        },
+        paymentStatus,
+        receiptStatus: "not_sent",
+        crmPostStatus: null,
+        refundState: "refunded",
+        refundedAmountCents: 200,
+        correctionState: "applied",
+        recurringLinkState: "none",
+        receiptSuppressed: true,
+        amountNetOfRefunds: true,
+      };
+
+      const payload = {
+        requestId: "r3",
+        donor: {
+          id: "donor",
+          name: null,
+          title: null,
+          email: null,
+          phone: null,
+          organization: null,
+          location: null,
+          status: null,
+          type: null,
+          profileId: null,
+          notesPreview: null,
+          tags: [],
+          avatarUrl: null,
+          createdAt: null,
+          updatedAt: null,
+        },
+        giftHistory: [
+          {
+            shared,
+            id: "g",
+            donationId: "d1",
+            stagedGiftId: null,
+            amountCents: 0,
+            currencyCode: "USD",
+            giftDate: null,
+            paymentStatus: null,
+            receiptStatus: null,
+            crmPostStatus: null,
+            twentyRecordId: null,
+            fundId: null,
+            fundName: null,
+            missionaryId: null,
+            missionaryName: null,
+            inlineActions: {
+              nextBestActionType: null,
+              entries: [
+                {
+                  actionType: "refund",
+                  available: false,
+                  blockedReason: "Refunded",
+                  nextStep: null,
+                  riskLevel: "high",
+                },
+              ],
+            },
+          },
+        ],
+        giftHistoryTruncated: true,
+        timeline: [
+          {
+            id: "t",
+            kind: "gift",
+            occurredAt: "2026-01-01",
+            title: "Refund",
+            description: null,
+            amountCents: 0,
+            currencyCode: null,
+            paymentStatus,
+            source: "platform",
+            visibility: "restricted",
+          },
+        ],
+        duplicateWarnings: [
+          {
+            id: "w",
+            candidateId: null,
+            candidateLabel: null,
+            confidence: null,
+            score: null,
+            reason: "duplicate",
+          },
+        ],
+        support: {
+          lifetimeGivingCents: -200,
+          lastGiftAt: null,
+          activeRecurringCommitments: 0,
+          lapsedCommitments: 0,
+          atRiskCommitments: 0,
+          byFund: [],
+          byMissionary: [],
+        },
+        privacy: {
+          roleGate: "staff",
+          restrictedNotesVisible: false,
+          missionaryContactDataExposed: false,
+          source: "staff",
+        },
+        reconciliation: {
+          crmWriteMode: "disabled",
+          platformPaymentTruth: true,
+        },
+      };
+
+      vi.stubGlobal("fetch", async () => Response.json(payload));
+
+      const { result } = renderHook(() => useAdminCrmRecordDetail("donor"), {
+        wrapper: Wrapper,
+      });
+
+      await waitFor(() => expect(result.current.data).toStrictEqual(payload));
+      expect(
+        getQueryClient().getQueryData([
+          "admin",
+          "crm",
+          "records",
+          "detail",
+          "donor",
+        ]),
+      ).toStrictEqual(payload);
+    },
+  );
+
+  it("does not retry a forbidden record or turn it into a successful read", async () => {
+    const { useAdminCrmRecordDetail } =
+      await import("../../../../packages/database/hooks/admin-crm-detail");
+
+    const send = vi.fn(async () =>
+      Response.json({ error: "Wrong organization" }, { status: 403 }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    const { result } = renderHook(() => useAdminCrmRecordDetail("other"), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() =>
+      expect(result.current.error).toMatchObject({
+        status: 403,
+        message: "Wrong organization",
+      }),
+    );
+    expect(result.current.data).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+  });
+});
+
+test("does not cache a success with invalid Mission Control activity or urgency", async () => {
+  const { useMissionControlAutomations } =
+    await import("../../../../packages/database/hooks/mission-control-automations");
+
+  const { useMissionControlNeedsAttention } =
+    await import("../../../../packages/database/hooks/mission-control-tasks");
+
+  const item = {
+    id: "alert",
+    taskId: null,
+    issueType: "receipt_failed",
+    issueLabel: "Receipt",
+    urgency: "urgent",
+    status: "open",
+    summary: "Retry",
+    contributionId: null,
+    donorId: null,
+    firstSeenAt: "today",
+    lastSeenAt: "today",
+  };
+
+  vi.stubGlobal("fetch", async (path: string) =>
+    Response.json(
+      path.endsWith("automations")
+        ? {
+            automationRules: [],
+            summary: {
+              totalRules: 0,
+              activeRules: 0,
+              pausedRules: 0,
+              readyRules: 0,
+              draftRules: 0,
+              invalidRules: 0,
+              executions24h: 0,
+              failedRuns24h: "0",
+              activityLogBacked: true,
+              integrationHealthBacked: false,
+            },
+          }
+        : { items: [item], groups: [] },
+    ),
+  );
+
+  const { result } = renderHook(
+    () => ({
+      tasks: useMissionControlNeedsAttention(),
+      automations: useMissionControlAutomations(),
+    }),
+    { wrapper: Wrapper },
+  );
+
+  await waitFor(() =>
+    expect([
+      result.current.tasks.isError,
+      result.current.automations.isError,
+    ]).toEqual([true, true]),
+  );
+  expect(result.current.tasks.data).toBeUndefined();
+  expect(result.current.automations.data).toBeUndefined();
 });

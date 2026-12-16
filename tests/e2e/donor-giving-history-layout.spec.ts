@@ -4,25 +4,14 @@ import type { Page, Locator } from "@playwright/test";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { waitForOverlayOpen } from "./helpers/overlay";
 
-interface HistoryLayoutDonation {
-  id: string;
-  date: string;
-  amount: number;
-  status: string;
-  type: string;
-  method: string;
-  designation: {
-    name: string;
-    type: string;
-    avatarUrl: null;
-  };
-  fund: null;
-  missionary: null;
+import type { DonorPortalDonation } from "../../packages/database/hooks/donor-portal";
+
+type HistoryLayoutDonation = DonorPortalDonation & {
   receiptFile?: {
-    state: string;
+    state: "ready";
     url: string;
   };
-}
+};
 
 function createDeferred() {
   let resolveDeferred!: () => void;
@@ -47,21 +36,27 @@ async function ensureDonorSession(page: Page, storageState: unknown) {
 
 const year = new Date().getFullYear();
 
-const donations: HistoryLayoutDonation[] = [
+const statuses: DonorPortalDonation["status"][] = [
   "Paid",
   "Received",
   "Processing",
   "Failed",
   "Refunded",
-].map((status, index) => {
+];
+
+const donations = statuses.map((status, index) => {
   const donation: HistoryLayoutDonation = {
     id: `history-layout-gift-${index}`,
     date: `${year}-01-15T10:00:00`,
+    amountCents: index === 0 ? 123_456 : 2500,
     amount: index === 0 ? 1234.56 : 25,
+    currency: "USD",
+    statementYear: year,
     status,
     type: "Recurring",
     method: "Card",
     designation: {
+      id: null,
       name: "Community outreach partnership fund",
       type: "fund",
       avatarUrl: null,

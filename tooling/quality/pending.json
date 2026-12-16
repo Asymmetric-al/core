@@ -18,12 +18,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 16
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 34
@@ -33,12 +27,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 41
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 88
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -107,21 +95,9 @@
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 76
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 188
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 8
   },
   {
     "rule": "anti-slop/no-unknown-returns",
@@ -137,21 +113,9 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 87
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 232
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 3
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -213,12 +177,6 @@
   },
   {
     "rule": "eslint/no-eq-null",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 30
-  },
-  {
-    "rule": "eslint/no-eq-null",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 44
@@ -243,12 +201,6 @@
     "rule": "eslint/no-multi-assign",
     "task": "RS-javascript",
     "count": 14
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 141
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -355,12 +307,6 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 321
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 185
@@ -386,12 +332,6 @@
     "rule": "eslint/no-useless-return",
     "task": "RS-javascript",
     "count": 5
-  },
-  {
-    "rule": "eslint/no-void",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 86
   },
   {
     "rule": "eslint/no-void",
@@ -587,12 +527,6 @@
   },
   {
     "rule": "typescript/no-floating-promises",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 61
-  },
-  {
-    "rule": "typescript/no-floating-promises",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 61
@@ -622,12 +556,6 @@
     "rule": "typescript/no-misused-spread",
     "task": "RS-typescript",
     "count": 15
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 32
   },
   {
     "rule": "typescript/no-non-null-assertion",
@@ -705,12 +633,6 @@
   },
   {
     "rule": "typescript/no-unsafe-return",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 418
@@ -720,12 +642,6 @@
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 314
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 15
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -805,12 +721,6 @@
   },
   {
     "rule": "typescript/strict-boolean-expressions",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 113
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 134
@@ -820,12 +730,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 206
-  },
-  {
-    "rule": "typescript/strict-void-return",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 51
   },
   {
     "rule": "typescript/strict-void-return",
@@ -975,11 +879,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 8
-  },
-  {
-    "rule": "unicorn/prefer-logical-operator-over-ternary",
-    "task": "RS-unicorn",
-    "count": 10
   },
   {
     "rule": "unicorn/prefer-module",

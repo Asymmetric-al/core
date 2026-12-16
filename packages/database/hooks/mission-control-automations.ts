@@ -1,10 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { jsonObjectSchema } from "../types/json";
 
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 import type { JsonObject } from "../types/json";
@@ -56,6 +58,40 @@ export interface MissionControlAutomationsResponse {
   summary: MissionControlAutomationSummary;
 }
 
+const automationsSchema = z.looseObject({
+  automationRules: z.array(
+    z.looseObject({
+      id: z.string().optional(),
+      name: z.string(),
+      mode: z.enum(["simple", "advanced"]),
+      trigger: z.looseObject({ kind: z.string() }),
+      conditions: z.array(jsonObjectSchema),
+      actions: z.array(jsonObjectSchema),
+      runMode: z.enum(["automatic", "review_first"]),
+      enabled: z.boolean(),
+      activationStatus: z
+        .enum(["draft", "ready", "active", "paused", "disabled"])
+        .optional(),
+      runs24h: z.number().optional(),
+      failedRuns24h: z.number().optional(),
+      lastFailureAt: z.string().nullish(),
+    }),
+  ),
+  summary: z.looseObject({
+    totalRules: z.number(),
+    activeRules: z.number(),
+    pausedRules: z.number(),
+    readyRules: z.number(),
+    draftRules: z.number(),
+    invalidRules: z.number(),
+    executions24h: z.number(),
+    failedRuns24h: z.number(),
+    failedRunsWithoutRule24h: z.number().optional(),
+    activityLogBacked: z.boolean(),
+    integrationHealthBacked: z.boolean(),
+  }),
+});
+
 export const MISSION_CONTROL_AUTOMATIONS_QUERY_KEY = [
   "admin",
   "mission-control",
@@ -74,7 +110,7 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
     );
   }
 
-  return (await response.json()) as MissionControlAutomationsResponse;
+  return automationsSchema.parse(await response.json());
 }
 
 export function useMissionControlAutomations() {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import { monthlyGivingSeries } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import {
@@ -45,6 +45,7 @@ describe("date-only gift dates west of UTC", () => {
       new Date(2026, 5, 15),
     );
 
+    assert.isNotNull(total);
     expect(total.totals).toEqual([
       { currency: "USD", paidUnits: 5000, processingUnits: 0 },
     ]);
