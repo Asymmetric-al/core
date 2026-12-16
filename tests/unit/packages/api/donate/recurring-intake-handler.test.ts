@@ -208,6 +208,29 @@ it.each([
   },
 );
 
+it.each([true, false])(
+  "checks the payment and checkout identity after dispatch (same gift %s)",
+  async (sameGift) => {
+    const t = testCheckout();
+    t.rpc.mockResolvedValue({
+      data: {
+        ...t.linked,
+        group_id: sameGift ? t.first.group_id : randomUUID(),
+        first_invoice_paid: true,
+        status: "active",
+      },
+      error: null,
+    });
+
+    const reply = await t.submit();
+    expect(await reply.json()).toEqual({
+      error: sameGift ? "gift_already_completed" : "payment_unconfirmed",
+    });
+    expect(t.sendOperation).toHaveBeenCalledOnce();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
 it("withholds confirmation after an uncertain send", async () => {
   const t = testCheckout();
   t.sendOperation.mockRejectedValueOnce(new Error("timeout"));
