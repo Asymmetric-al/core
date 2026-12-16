@@ -313,6 +313,26 @@ describe.skipIf(!ADMIN_URL)(
         expect(await tenantQueue(B.tenant)).toEqual(otherBefore);
       }));
 
+    it("refuses a missing organization before validating a receipt failure on fresh and reused connections", async () => {
+      const client = new pg.Client({ connectionString: ADMIN_URL });
+      await client.connect();
+
+      try {
+        const defer = () =>
+          client.query(
+            "select private.defer_receipt_target(null, null, null, null)",
+          );
+
+        await expect(defer()).rejects.toMatchObject({ code: "42501" });
+        await client.query(
+          "select set_config('app.current_tenant_id', '', false)",
+        );
+        await expect(defer()).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await client.end();
+      }
+    });
+
     it("grants the defer command to service_role only, runs its organization check inside tenant_guard, and leaves the private writer to tenant_guard alone", async () => {
       const { rows } = await db.query(
         `select n.nspname || '.' || p.proname fn, pg_get_userbyid(p.proowner) owner,
