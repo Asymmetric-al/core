@@ -81,16 +81,16 @@ describe("CRM stored-value spellings", () => {
 });
 
 describe("CRM records list filters", () => {
-  it("passes the same substring wildcards and punctuation to the scoped search", async () => {
+  it("passes raw search text including wildcards and punctuation verbatim to search_crm_donors (D-18: SQL now escapes LIKE metacharacters so TypeScript stops stripping or rewriting terms)", async () => {
     const { calls, client } = createRecordingSupabase();
     await listAdminCrmRecords(
       client as never,
       "tenant-1",
-      parseAdminCrmParams(new URLSearchParams({ q: "A*d_a,(b)%" })),
+      parseAdminCrmParams(new URLSearchParams({ q: 'A*d_a,(b)%\\"x' })),
     );
     expect(calls).toContainEqual({
       method: "search_crm_donors",
-      args: [{ p_tenant_id: "tenant-1", p_term: "A%d_a  b  " }],
+      args: [{ p_tenant_id: "tenant-1", p_term: 'A*d_a,(b)%\\"x' }],
     });
   });
 

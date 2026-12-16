@@ -232,14 +232,30 @@ export function buildSharedContributionDesignationSets(input: {
     const stagedGiftId = stagedGiftIdByDonationId.get(donation.id);
     const postedRow = input.postedRowsByDonationId?.get(donation.id);
 
+    const stagedAllocations = stagedGiftId
+      ? (input.allocationsByStagedGiftId.get(stagedGiftId) ?? [])
+      : [];
+
     const allocations = effectiveResult?.effectiveDesignationLines
       ? effectiveDesignationAllocations(
           effectiveResult.effectiveDesignationLines,
           postedRow?.lines,
         )
-      : stagedGiftId
-        ? (input.allocationsByStagedGiftId.get(stagedGiftId) ?? [])
-        : [];
+      : donation.intake_format !== "line_based" &&
+          stagedAllocations.length === 1 &&
+          effectiveResult
+        ? stagedAllocations.map((allocation) => ({
+            ...allocation,
+            fund_id: effectiveResult.changedFields.includes("fundId")
+              ? effective.fundId
+              : allocation.fund_id,
+            missionary_id: effectiveResult.changedFields.includes(
+              "missionaryId",
+            )
+              ? effective.missionaryId
+              : allocation.missionary_id,
+          }))
+        : stagedAllocations;
 
     const designationSet = buildContributionDesignationSet({
       donation: {

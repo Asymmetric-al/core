@@ -8328,7 +8328,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 476,
+    "line": 559,
     "column": 30,
     "kind": "wrapper",
     "name": "createLoaderStub",
@@ -8337,7 +8337,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 520,
+    "line": 603,
     "column": 26,
     "kind": "call",
     "name": "createLoaderStub",
@@ -8346,7 +8346,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 575,
+    "line": 658,
     "column": 29,
     "kind": "call",
     "name": "createLoaderStub",
@@ -8355,7 +8355,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 610,
+    "line": 693,
     "column": 37,
     "kind": "wrapper",
     "name": "sessionWithoutSystemFunds",
@@ -8364,7 +8364,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 734,
+    "line": 817,
     "column": 21,
     "kind": "call",
     "name": "sessionWithoutSystemFunds",

@@ -1036,3 +1036,392 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
     },
   );
 });
+
+const FILTER_FUND_A1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+const FILTER_FUND_A2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+const FILTER_FUND_B1 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+const FILTER_WORKER_A1 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1";
+const FILTER_WORKER_A2 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc2";
+const FILTER_WORKER_B1 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+const FILTER_LINE_GIFT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+const FILTER_ADJUSTED_GIFT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+const FILTER_SUPPRESSED_GIFT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3";
+const FILTER_FOREIGN_GIFT_B = "ffffffff-ffff-4fff-8fff-fffffffffff1";
+
+const FILTER_ROWS: Record<string, Record<string, unknown>[]> = {
+  donations: [
+    {
+      ...giftOf(TENANT_A, FILTER_LINE_GIFT_A, "donor-a2", "2026-10-05"),
+      intake_format: "line_based",
+      fund_id: null,
+      missionary_id: null,
+      amount: 5150,
+    },
+    {
+      ...giftOf(TENANT_A, FILTER_ADJUSTED_GIFT_A, "donor-a2", "2026-10-04"),
+      intake_format: "line_based",
+      fund_id: null,
+      missionary_id: null,
+      amount: 4200,
+    },
+    {
+      ...giftOf(TENANT_A, FILTER_SUPPRESSED_GIFT_A, "donor-a2", "2026-10-03"),
+      intake_format: "legacy_header",
+      fund_id: FILTER_FUND_A1,
+      missionary_id: null,
+      amount: 1900,
+    },
+    {
+      ...giftOf(TENANT_B, FILTER_FOREIGN_GIFT_B, "donor-b1", "2026-10-06"),
+      intake_format: "line_based",
+      fund_id: null,
+      missionary_id: null,
+      amount: 7700,
+    },
+  ],
+  donors: ROWS.donors!,
+  account_links: ROWS.account_links!,
+  staged_gifts: [
+    {
+      id: "staged-line-a",
+      tenant_id: TENANT_A,
+      donation_id: FILTER_LINE_GIFT_A,
+      fund_id: null,
+      missionary_id: null,
+      status: "posted",
+      review_reason: null,
+      receipt_status: "sent",
+      crm_post_status: "posted",
+    },
+    {
+      id: "staged-adjusted-a",
+      tenant_id: TENANT_A,
+      donation_id: FILTER_ADJUSTED_GIFT_A,
+      fund_id: null,
+      missionary_id: null,
+      status: "posted",
+      review_reason: null,
+      receipt_status: "failed",
+      crm_post_status: "posted",
+    },
+    {
+      id: "staged-suppressed-a",
+      tenant_id: TENANT_A,
+      donation_id: FILTER_SUPPRESSED_GIFT_A,
+      fund_id: FILTER_FUND_A1,
+      missionary_id: null,
+      status: "posted",
+      review_reason: null,
+      receipt_status: "suppressed",
+      crm_post_status: "posted",
+    },
+    {
+      id: "staged-foreign-b",
+      tenant_id: TENANT_B,
+      donation_id: FILTER_FOREIGN_GIFT_B,
+      fund_id: null,
+      missionary_id: null,
+      status: "posted",
+      review_reason: null,
+      receipt_status: "sent",
+      crm_post_status: "posted",
+    },
+  ],
+  posted_gifts: [
+    {
+      id: "posted-line-a",
+      tenant_id: TENANT_A,
+      donation_id: FILTER_LINE_GIFT_A,
+    },
+    {
+      id: "posted-adjusted-a",
+      tenant_id: TENANT_A,
+      donation_id: FILTER_ADJUSTED_GIFT_A,
+    },
+    {
+      id: "posted-foreign-b",
+      tenant_id: TENANT_B,
+      donation_id: FILTER_FOREIGN_GIFT_B,
+    },
+  ],
+  contribution_corrections: [],
+  contribution_correction_requests: [],
+  contribution_adjustments: [],
+  staged_gift_allocations: [],
+  funds: [
+    { id: FILTER_FUND_A1, tenant_id: TENANT_A, name: "General A1" },
+    { id: FILTER_FUND_A2, tenant_id: TENANT_A, name: "Adjusted A2" },
+    { id: FILTER_FUND_B1, tenant_id: TENANT_B, name: "Foreign B1" },
+  ],
+};
+
+const FILTER_EFFECTIVE_TARGETS: Record<
+  string,
+  { fundIds: string[]; missionaryIds: string[]; receiptStatus: string }
+> = {
+  [FILTER_LINE_GIFT_A]: {
+    fundIds: [FILTER_FUND_A1],
+    missionaryIds: [FILTER_WORKER_A1],
+    receiptStatus: "sent",
+  },
+  [FILTER_ADJUSTED_GIFT_A]: {
+    fundIds: [FILTER_FUND_A2],
+    missionaryIds: [FILTER_WORKER_A2],
+    receiptStatus: "failed",
+  },
+  [FILTER_SUPPRESSED_GIFT_A]: {
+    fundIds: [FILTER_FUND_A1],
+    missionaryIds: [],
+    receiptStatus: "not_sent",
+  },
+  [FILTER_FOREIGN_GIFT_B]: {
+    fundIds: [FILTER_FUND_B1],
+    missionaryIds: [FILTER_WORKER_B1],
+    receiptStatus: "sent",
+  },
+};
+
+function filteredSessionOf(tenantId: string) {
+  const tables = Object.fromEntries(
+    Object.entries(FILTER_ROWS).map(([table, rows]) => [
+      table,
+      rows.filter((row) => row.tenant_id === tenantId),
+    ]),
+  );
+
+  const strict = strictTableClient(tables);
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+
+  const wrapDonations = (rows: Record<string, unknown>[]) => {
+    const query = strictTableClient({ donations: rows }).from("donations");
+
+    const wrapped = Object.assign(query, {
+      or() {
+        return wrapped;
+      },
+    });
+
+    return wrapped;
+  };
+
+  return {
+    rpcCalls,
+    rpc(fn: string, args: Record<string, unknown> = {}) {
+      rpcCalls.push({ fn, args });
+
+      if (fn === "staff_filtered_contributions") {
+        const fundIds = (args.p_fund_ids as string[] | null) ?? null;
+
+        const missionaryIds =
+          (args.p_missionary_ids as string[] | null) ?? null;
+
+        const receiptStatuses =
+          (args.p_receipt_statuses as string[] | null) ?? null;
+
+        const matching = (tables.donations ?? []).filter((row) => {
+          const target = FILTER_EFFECTIVE_TARGETS[String(row.id)];
+
+          if (!target) {
+            return false;
+          }
+
+          if (
+            fundIds &&
+            fundIds.length > 0 &&
+            !target.fundIds.some((id) => fundIds.includes(id))
+          ) {
+            return false;
+          }
+
+          if (
+            missionaryIds &&
+            missionaryIds.length > 0 &&
+            !target.missionaryIds.some((id) => missionaryIds.includes(id))
+          ) {
+            return false;
+          }
+
+          if (
+            receiptStatuses &&
+            receiptStatuses.length > 0 &&
+            !receiptStatuses.includes(target.receiptStatus)
+          ) {
+            return false;
+          }
+
+          return true;
+        });
+
+        return wrapDonations(matching);
+      }
+
+      if (fn === "staff_posted_contribution_rows") {
+        const donationIds = (args.p_donation_ids as string[]) ?? [];
+
+        return Promise.resolve({
+          data: donationIds.map((donationId) => {
+            const target = FILTER_EFFECTIVE_TARGETS[donationId];
+
+            return {
+              donation_id: donationId,
+              correction_state:
+                donationId === FILTER_ADJUSTED_GIFT_A ? "applied" : "none",
+              line_count: 1,
+              lines: [
+                {
+                  line_number: 1,
+                  fund_id: target?.fundIds[0] ?? null,
+                  fund_name:
+                    target?.fundIds[0] === FILTER_FUND_A2
+                      ? "Adjusted A2"
+                      : "General A1",
+                  missionary_id: target?.missionaryIds[0] ?? null,
+                  worker_public_name:
+                    target?.missionaryIds[0] === FILTER_WORKER_A2
+                      ? "Worker A2"
+                      : "Worker A1",
+                  is_fee_cover: false,
+                  amount: 5000,
+                },
+              ],
+            };
+          }),
+          error: null,
+        });
+      }
+
+      if (fn === "tenant_member_directory") {
+        return Promise.resolve({ data: [], error: null });
+      }
+
+      if (fn === "crm_missionary_labels") {
+        return Promise.resolve({
+          data: ((args.p_ids as string[]) ?? []).map((id) => ({
+            id,
+            profile_id: `${id}-login`,
+            member_profile_id: `${id}-login`,
+            display_name: id === FILTER_WORKER_A2 ? "Worker A2" : "Worker A1",
+            email: null,
+          })),
+          error: null,
+        });
+      }
+
+      return Promise.resolve({
+        data: null,
+        error: { message: `unexpected rpc ${fn}` },
+      });
+    },
+    from(table: string) {
+      if (table === "donations") {
+        return wrapDonations(tables.donations ?? []);
+      }
+
+      return strict.from(table);
+    },
+  };
+}
+
+describe("GET /api/admin/contributions filters line-based gifts, posted adjustments and receipt statuses (AL-2681)", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function requestFiltered(tenantId: string, query: string) {
+    const session = filteredSessionOf(tenantId);
+    routeMocks.getAuthContext.mockResolvedValue(staffOf(tenantId));
+    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+
+    const response = await contributionsGET(
+      new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`),
+    );
+
+    const body = (await response.json()) as { rows: { id: string }[] };
+
+    return { body, response, session };
+  }
+
+  it("returns line-based gifts when filtering by fundId and excludes gifts adjusted away to another fund", async () => {
+    const { body, response } = await requestFiltered(
+      TENANT_A,
+      `fundId=${FILTER_FUND_A1}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body.rows.map((row) => row.id)).toEqual([
+      FILTER_LINE_GIFT_A,
+      FILTER_SUPPRESSED_GIFT_A,
+    ]);
+  });
+
+  it("returns a gift with a posted fund adjustment when filtering by its adjusted fundId", async () => {
+    const { body, response } = await requestFiltered(
+      TENANT_A,
+      `fundId=${FILTER_FUND_A2}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body.rows.map((row) => row.id)).toEqual([FILTER_ADJUSTED_GIFT_A]);
+  });
+
+  it("returns line-based gifts and adjusted gifts by effective missionaryId", async () => {
+    const initial = await requestFiltered(
+      TENANT_A,
+      `missionaryId=${FILTER_WORKER_A1}`,
+    );
+
+    expect(initial.response.status).toBe(200);
+    expect(initial.body.rows.map((row) => row.id)).toEqual([
+      FILTER_LINE_GIFT_A,
+    ]);
+
+    const adjusted = await requestFiltered(
+      TENANT_A,
+      `missionaryId=${FILTER_WORKER_A2}`,
+    );
+
+    expect(adjusted.response.status).toBe(200);
+    expect(adjusted.body.rows.map((row) => row.id)).toEqual([
+      FILTER_ADJUSTED_GIFT_A,
+    ]);
+  });
+
+  it.each([
+    ["sent", [FILTER_LINE_GIFT_A]],
+    ["failed", [FILTER_ADJUSTED_GIFT_A]],
+    ["not_sent", [FILTER_SUPPRESSED_GIFT_A]],
+  ])(
+    "filters by staged_gifts receiptStatus=%s and never leaks another organization's row",
+    async (receiptStatus, expectedIds) => {
+      const { body, response } = await requestFiltered(
+        TENANT_A,
+        `receiptStatus=${receiptStatus}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(body.rows.map((row) => row.id)).toEqual(expectedIds);
+      expect(body.rows.map((row) => row.id)).not.toContain(
+        FILTER_FOREIGN_GIFT_B,
+      );
+    },
+  );
+
+  it("never returns another organization's gift when filtering by another organization's fundId or missionaryId", async () => {
+    const foreignFund = await requestFiltered(
+      TENANT_A,
+      `fundId=${FILTER_FUND_B1}`,
+    );
+
+    expect(foreignFund.response.status).toBe(200);
+    expect(foreignFund.body.rows).toEqual([]);
+
+    const foreignWorker = await requestFiltered(
+      TENANT_A,
+      `missionaryId=${FILTER_WORKER_B1}`,
+    );
+
+    expect(foreignWorker.response.status).toBe(200);
+    expect(foreignWorker.body.rows).toEqual([]);
+  });
+});
