@@ -127,6 +127,15 @@ export function isSharedReceiptSuppressed(
     );
   }
 
+  if (
+    delivery &&
+    (delivery.factsVersion ?? 0) > 1 &&
+    delivery.reason !== "contact_blocked" &&
+    delivery.reason !== "needs_review"
+  ) {
+    return false;
+  }
+
   return "receiptSuppressed" in shared && shared.receiptSuppressed === true;
 }
 

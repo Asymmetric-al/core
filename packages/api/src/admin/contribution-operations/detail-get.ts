@@ -127,9 +127,9 @@ export const GET = withOperation(
         : projected.shared;
 
       const receiptStatus =
-        receiptState?.state === "withheld" &&
-        (receiptState.reason === "contact_blocked" ||
-          !receiptState.factsVersion)
+        receiptState &&
+        (receiptState.factsVersion !== null ||
+          receiptState.state === "withheld")
           ? receiptStatusForAction(shared, receiptState)
           : null;
 
