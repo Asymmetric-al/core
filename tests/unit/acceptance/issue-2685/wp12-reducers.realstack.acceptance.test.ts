@@ -821,10 +821,26 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        await rows(
-          "UPDATE public.recurring_groups SET commitment_status = 'cancelled' WHERE tenant_id = $1",
-          [A.tenant],
-        );
+        expect(
+          await subscriptionEvent(c, "unpaid", { created: acknowledged + 3 }),
+        ).toMatchObject({
+          status: "cancelled",
+        });
+        expect(
+          await attempt(
+            db,
+            "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
+            [A.tenant],
+          ),
+        ).toMatchObject({
+          code: "40001",
+          message: "tenant_has_active_obligations",
+        });
+        expect(
+          await subscriptionEvent(c, "canceled", { created: acknowledged + 4 }),
+        ).toMatchObject({
+          status: "cancelled",
+        });
         expect(
           await attempt(
             db,

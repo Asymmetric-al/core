@@ -729,7 +729,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       "a failed staff stop is visible and retryable by %s, with one operation until provider confirmation",
       (actor) =>
         inTx(db, async () => {
-          const { group, portal, stop, readStaff, ops } = await monthly();
+          const { group, portal, stop, readStaff, readSupport, ops } =
+            await monthly();
+
           const first = await stop(1);
 
           const failed = await send(first.op_id!, {
@@ -767,8 +769,20 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
           expect(sent.claimed.idem_key).toBe(failed.claimed.idem_key);
           expect(sent.recorded.status).toBe("linked");
-          expect(await readStaff()).toMatchObject([
-            { status: "stop_pending", stop_failed: false },
+
+          const ended = [
+            {
+              status: "cancelled",
+              stop_failed: false,
+              revision: 3,
+              next_date: null,
+            },
+          ];
+
+          expect(await readStaff()).toMatchObject(ended);
+          expect(await portal.list()).toMatchObject(ended);
+          expect(await readSupport()).toMatchObject([
+            { status: "cancelled", next_date: null },
           ]);
         }),
     );

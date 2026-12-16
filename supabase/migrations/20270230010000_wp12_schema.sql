@@ -516,13 +516,20 @@ BEGIN
 
   IF EXISTS (SELECT FROM public.recurring_groups g
               WHERE g.tenant_id = NEW.id AND g.commitment_status IN ('pending','active','past_due','stop_pending'))
+     -- An unpaid subscription can outlive the local commitment. Check every
+     -- linked leg, including a previous binding and an unknown provider state.
+     OR EXISTS (SELECT FROM public.recurring_execution_legs l
+                 WHERE l.tenant_id = NEW.id AND l.sub_id IS NOT NULL
+                   AND (l.p_status IN ('canceled','incomplete_expired')) IS NOT TRUE)
      OR EXISTS (SELECT FROM public.recurring_provider_ops o
                  WHERE o.tenant_id = NEW.id AND
                    (o.unknown_out OR o.status IN ('queued','sending','retry_wait','parked','dead_letter')))
      OR EXISTS (SELECT FROM public.recurring_invoice_cases c
                  WHERE c.tenant_id = NEW.id AND c.resolved_at IS NULL)
      OR EXISTS (SELECT FROM public.recurring_invoices i
-                 WHERE i.tenant_id = NEW.id AND i.invoice_status = 'reconciliation_needed') THEN
+                 WHERE i.tenant_id = NEW.id AND
+                   (i.invoice_status = 'reconciliation_needed'
+                    OR (i.invoice_status IN ('draft','open','payment_failed') AND i.due_cents > i.paid_cents))) THEN
     RAISE EXCEPTION 'tenant_has_active_obligations' USING ERRCODE = '40001';
   END IF;
   RETURN NEW;

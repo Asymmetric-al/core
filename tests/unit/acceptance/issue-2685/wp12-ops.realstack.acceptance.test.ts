@@ -8,20 +8,24 @@ import {
   claimArgs,
   reportArgs,
 } from "../../../../packages/api/src/donate/recurring-operations/run";
+import { subscriptionApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
 import {
   donorAssignment,
   website,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  claimEvent,
   enterAs,
   inTx,
   person,
   role,
   seedTwoTenants,
+  staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
@@ -362,6 +366,179 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     return { ...gift, donor };
   }
 
+  async function requestStop(actor: string) {
+    const { A, group, cohort, donor } = await activeGift();
+    const caller = actor === "donor" ? donor : await staff(db, A, "finance");
+
+    await db.query(
+      `INSERT INTO public.recurring_occurrences
+         (tenant_id,cohort_id,leg_id,epoch_id,term_rev,occ_num,scheduled_date,expected_cents,status)
+       SELECT l.tenant_id,l.cohort_id,l.id,e.id,1,v.n,current_date+v.n,5000,v.status
+         FROM public.recurring_execution_legs l
+         JOIN public.recurring_schedule_epochs e ON e.tenant_id=l.tenant_id AND e.cohort_id=l.cohort_id
+         CROSS JOIN (VALUES (1,'paid'),(2,'scheduled')) v(n,status)
+        WHERE l.tenant_id=$1 AND l.cohort_id=$2`,
+      [A.tenant, cohort],
+    );
+
+    const response = await asCaller(
+      db,
+      caller,
+      actor === "donor"
+        ? "SELECT public.cancel_recurring($1,$2,1,$3) AS result"
+        : "SELECT public.cancel_recurring_staff($1,$2,'Requested by phone',1,$3) AS result",
+      [A.tenant, group, randomUUID()],
+    );
+
+    expect(response, response.message).toMatchObject({
+      ok: true,
+      rows: [{ result: { status: "stop_pending", revision: 2 } }],
+    });
+    const stop = (response.rows[0]!.result as { op_id: string }).op_id;
+
+    async function state() {
+      const result = await db.query(
+        `SELECT g.commitment_status, g.commitment_revision, g.ended_reason, g.ended_at::text,
+                g.cancel_kind, g.cancel_user_id, g.cancel_reason, l.p_status,
+                ARRAY(SELECT o.status FROM public.recurring_occurrences o
+                       WHERE o.tenant_id=l.tenant_id AND o.leg_id=l.id ORDER BY o.occ_num) AS occurrences
+           FROM public.recurring_groups g
+           JOIN public.recurring_cohorts c ON c.tenant_id=g.tenant_id AND c.group_id=g.id
+           JOIN public.recurring_execution_legs l ON l.tenant_id=c.tenant_id AND l.cohort_id=c.id
+          WHERE g.tenant_id=$1 AND g.id=$2`,
+        [A.tenant, group],
+      );
+
+      return result.rows[0];
+    }
+
+    async function webhook(status: string, created: number) {
+      const event = await storeEvent(db, A, {
+        type:
+          status === "canceled"
+            ? "customer.subscription.deleted"
+            : "customer.subscription.updated",
+        created,
+        payload: (base) => ({
+          ...base,
+          data: { object: { id: "sub_A", object: "subscription", status } },
+        }),
+      });
+
+      const claimed = await claimEvent(db, event.id);
+      const args = subscriptionApplyArgs(event.id, claimed.attempt as number);
+      await role(db, "service_role");
+
+      const result = await db.query(
+        "SELECT public.apply_subscription_state($1,$2) AS result",
+        [args.p_event, args.p_attempt],
+      );
+
+      await role(db, null);
+
+      return result.rows[0].result;
+    }
+
+    return { stop, caller, state, webhook };
+  }
+
+  const cancelled = {
+    result: "succeeded",
+    providerObjectId: "sub_A",
+    status: "canceled",
+  } as const;
+
+  it.each(["donor", "staff"])(
+    "ends a %s stop on the verified reply once, even with late subscription events",
+    (actor) =>
+      inTx(db, async () => {
+        const { stop, caller, state, webhook } = await requestStop(actor);
+        const { attempt } = await claim(stop);
+        const before = Math.floor(Date.now() / 1000) - 60;
+        expect(await report(stop, attempt, cancelled)).toMatchObject({
+          status: "linked",
+        });
+        const ended = await state();
+        expect(ended).toEqual({
+          commitment_status: "cancelled",
+          commitment_revision: 3,
+          ended_reason: `${actor}_cancelled`,
+          ended_at: expect.any(String),
+          cancel_kind: actor,
+          cancel_user_id: caller.user,
+          cancel_reason: actor === "staff" ? "Requested by phone" : null,
+          p_status: "canceled",
+          occurrences: ["paid", "cancelled"],
+        });
+        expect(await report(stop, attempt, cancelled)).toMatchObject({
+          outcome: "already_linked",
+        });
+        expect(await webhook("unpaid", before)).toMatchObject({
+          outcome: "stale",
+        });
+        expect(await webhook("canceled", before + 120)).toMatchObject({
+          status: "cancelled",
+        });
+        expect(await webhook("active", before + 30)).toMatchObject({
+          outcome: "stale",
+        });
+        expect(await state()).toEqual(ended);
+      }),
+  );
+
+  it("keeps the first confirmed end when the webhook beats the stop reply", () =>
+    inTx(db, async () => {
+      const { stop, state, webhook } = await requestStop("staff");
+      const { attempt } = await claim(stop);
+      await webhook("canceled", Math.floor(Date.now() / 1000));
+      const ended = await state();
+      expect(ended).toMatchObject({
+        ended_reason: "staff_cancelled",
+        commitment_revision: 3,
+      });
+      expect(await report(stop, attempt, cancelled)).toMatchObject({
+        status: "linked",
+      });
+      expect(await state()).toEqual(ended);
+    }));
+
+  it("keeps an unverified stop retryable until the provider confirms cancellation", () =>
+    inTx(db, async () => {
+      const { stop, state } = await requestStop("donor");
+      const pending = await state();
+
+      for (const status of [undefined, "unpaid"]) {
+        const { attempt } = await claim(stop);
+        expect(
+          await report(stop, attempt, { ...cancelled, status }),
+        ).toMatchObject({
+          status: "retry_wait",
+        });
+        expect(await state()).toEqual(pending);
+        await makeDue(stop);
+      }
+
+      const { attempt } = await claim(stop);
+      expect(await report(stop, attempt, cancelled)).toMatchObject({
+        status: "linked",
+      });
+      expect(await state()).toMatchObject({ commitment_status: "cancelled" });
+    }));
+
+  it("refuses staff rollback while a requested stop still needs confirmation", () =>
+    inTx(db, async () => {
+      await requestStop("staff");
+
+      const down = migrationBody(
+        "supabase/migrations/rollback_20270234010000_wp12_staff_msn.sql",
+      );
+
+      await expect(db.query(down)).rejects.toMatchObject({
+        code: "55000",
+        message: expect.stringMatching(/repair forward/i),
+      });
+    }));
+
   it("rejects stale cancellation reports after an authorized resend and keeps a fresh bounded allowance", () =>
     inTx(db, async () => {
       const { A, group, donor } = await activeGift();
@@ -388,10 +565,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       const first = await claim(stop);
       const refused = { result: "refused", errorCode: "rejected" } as const;
 
-      const success = {
-        result: "succeeded",
-        providerObjectId: "sub_A",
-      } as const;
+      const success = cancelled;
 
       expect(await report(stop, first.attempt, refused)).toMatchObject({
         status: "refused",
@@ -569,6 +743,71 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       });
     }));
 
+  it.each(["canceled", "incomplete_expired"])(
+    "requires every linked subscription to be terminated before closure (%s)",
+    (terminal) =>
+      inTx(db, async () => {
+        const { A, group, cohort, op, success } = await fixture();
+        await claim(op);
+        await report(op, 1, success);
+        await db.query(
+          "UPDATE public.recurring_groups SET commitment_status=$3 WHERE tenant_id=$1 AND id=$2",
+          [
+            A.tenant,
+            group,
+            terminal === "canceled" ? "cancelled" : "not_started",
+          ],
+        );
+
+        const close = () =>
+          attempt(db, "UPDATE public.tenants SET status='closed' WHERE id=$1", [
+            A.tenant,
+          ]);
+
+        const providerState = (value: string | null) =>
+          db.query(
+            "UPDATE public.recurring_execution_legs SET p_status=$3,is_current=false WHERE tenant_id=$1 AND cohort_id=$2",
+            [A.tenant, cohort, value],
+          );
+
+        for (const value of [
+          null,
+          "incomplete",
+          "trialing",
+          "active",
+          "past_due",
+          "unpaid",
+          "paused",
+        ]) {
+          await providerState(value);
+          expect(await close(), value ?? "unknown").toMatchObject({
+            code: "40001",
+            message: "tenant_has_active_obligations",
+          });
+        }
+
+        await providerState(terminal);
+        expect(await close()).toMatchObject({ ok: true });
+      }),
+  );
+
+  it("allows closure when the provider definitively refused to create the subscription", () =>
+    inTx(db, async () => {
+      const { A, op } = await fixture();
+      await claim(op);
+      await report(op, 1, {
+        result: "refused",
+        errorCode: "stripe_card_error",
+      });
+      expect(
+        await attempt(
+          db,
+          "UPDATE public.tenants SET status='closed' WHERE id=$1",
+          [A.tenant],
+        ),
+      ).toMatchObject({ ok: true });
+    }));
+
   it.each(["void", "paid", "zero_due"])(
     "retires only settled, known retry suppression at tenant closure (%s)",
     (terminal) =>
@@ -579,6 +818,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         await db.query(
           "UPDATE public.recurring_groups SET commitment_status='cancelled' WHERE tenant_id=$1 AND id=$2",
           [A.tenant, group],
+        );
+        await db.query(
+          "UPDATE public.recurring_execution_legs SET p_status='canceled' WHERE tenant_id=$1 AND cohort_id=$2",
+          [A.tenant, cohort],
         );
         await db.query(
           `INSERT INTO public.recurring_invoices

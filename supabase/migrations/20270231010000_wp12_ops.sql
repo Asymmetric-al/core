@@ -323,11 +323,12 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'invalid recurring anchor' USING ERRCODE='42501';
   END IF;
-  IF result='refused' THEN
+  IF result='refused' OR (result='succeeded' AND p_res->>'status'='canceled') THEN
     -- Match the group-before-cohort lock order used by subscription events.
     PERFORM 1 FROM public.recurring_groups g
       JOIN public.recurring_provider_ops o ON o.tenant_id=g.tenant_id AND o.group_id=g.id
-     WHERE o.tenant_id=p_tenant_id AND o.id=p_op AND o.request_kind='create_subscription'
+     WHERE o.tenant_id=p_tenant_id AND o.id=p_op
+       AND o.request_kind=CASE WHEN result='refused' THEN 'create_subscription' ELSE 'cancel_subscription' END
        FOR NO KEY UPDATE OF g;
   END IF;
   SELECT c.* INTO STRICT cohort FROM public.recurring_cohorts c
@@ -346,6 +347,11 @@ BEGIN
   END IF;
   IF op.status<>'sending' OR claim_number IS DISTINCT FROM p_attempt OR (op.lease_at>ts) IS NOT TRUE THEN
     RETURN jsonb_build_object('outcome','lease_lost','op_id',p_op,'status',op.status);
+  END IF;
+
+  IF op.request_kind='cancel_subscription' AND result='succeeded' AND p_res->>'status' IS DISTINCT FROM 'canceled' THEN
+    result := 'unknown';
+    p_res := jsonb_build_object('errorCode','stripe_unconfirmed');
   END IF;
 
   IF result='succeeded' THEN
@@ -386,6 +392,22 @@ BEGIN
       payload := jsonb_build_object('sub_id',obj,'latest_invoice_id',p_res->>'latestInvoiceId','pi_id',p_res->>'paymentIntentId');
     ELSIF (obj=leg.sub_id) IS NOT TRUE THEN
       RAISE EXCEPTION 'wrong subscription' USING ERRCODE='22023';
+    ELSIF op.request_kind='cancel_subscription' THEN
+      -- The verified reply is stop proof. Older snapshots, including unpaid,
+      -- cannot supersede that observation. A webhook may already have won.
+      UPDATE public.recurring_execution_legs
+         SET p_status='canceled',last_event_at=greatest(last_event_at,ts),updated_at=ts
+       WHERE tenant_id=p_tenant_id AND id=leg.id AND p_status IS DISTINCT FROM 'canceled';
+      UPDATE public.recurring_groups
+         SET commitment_status='cancelled',ended_at=coalesce(ended_at,ts),
+             ended_reason=coalesce(ended_reason,CASE cancel_kind
+               WHEN 'donor' THEN 'donor_cancelled' WHEN 'staff' THEN 'staff_cancelled' ELSE 'provider_cancelled' END),
+             commitment_revision=commitment_revision+1,updated_at=ts
+       WHERE tenant_id=p_tenant_id AND id=op.group_id AND commitment_status='stop_pending';
+      IF FOUND THEN
+        UPDATE public.recurring_occurrences SET status='cancelled',updated_at=ts
+         WHERE tenant_id=p_tenant_id AND cohort_id=op.cohort_id AND leg_id=leg.id AND status='scheduled';
+      END IF;
     ELSIF op.request_kind='update_item_amount' THEN
       rev := coalesce((op.req_params->>'term_rev')::integer,substring(op.idem_key FROM ':rev:([0-9]+):')::integer);
       UPDATE public.recurring_item_bindings b SET active_cents=v.amount_cents,price_id=i->>'priceId',updated_at=ts

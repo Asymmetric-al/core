@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
       await db.query(insert, [A.tenant, group, line, A.fund]);
     }));
 
-  it.each(["open case", "reconciliation_needed"])(
+  it.each(["draft", "open", "payment_failed", "reconciliation_needed"])(
     "allows suspension but refuses closure with a live group, unresolved operation or %s",
     (blocker) =>
       inTx(db, async () => {
@@ -220,25 +220,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
 
         await db.query(
           `INSERT INTO public.recurring_execution_legs
-          (tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,is_current)
-         VALUES ($1,$2,$3,1,1,$4,false,false)`,
+          (tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,is_current,sub_id,p_status)
+         VALUES ($1,$2,$3,1,1,$4,false,false,'sub_Closed','canceled')`,
           [A.tenant, leg, cohort, A.account],
         );
         await db.query(
           `INSERT INTO public.recurring_invoices
           (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
          VALUES ($1,$2,$3,$4,$5,false,'in_close',500,400,'usd',$6)`,
-          [
-            A.tenant,
-            invoice,
-            group,
-            leg,
-            A.account,
-            blocker === "open case" ? "open" : "reconciliation_needed",
-          ],
+          [A.tenant, invoice, group, leg, A.account, blocker],
         );
 
-        if (blocker === "open case") {
+        if (blocker !== "reconciliation_needed") {
           const event = await storeEvent(db, A, { type: "invoice.paid" });
 
           await db.query(
@@ -255,9 +248,14 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
 
         expect(await status("closed")).toMatchObject(refused);
 
-        if (blocker === "open case") {
+        if (blocker !== "reconciliation_needed") {
           await db.query(
             "UPDATE public.recurring_invoice_cases SET resolved_at=now(),res_outcome='dismissed' WHERE tenant_id=$1 AND inv_row_id=$2",
+            [A.tenant, invoice],
+          );
+          expect(await status("closed")).toMatchObject(refused);
+          await db.query(
+            "UPDATE public.recurring_invoices SET paid_cents=due_cents WHERE tenant_id=$1 AND id=$2",
             [A.tenant, invoice],
           );
         } else {
