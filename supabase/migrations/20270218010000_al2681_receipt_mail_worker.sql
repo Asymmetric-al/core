@@ -281,7 +281,8 @@ DECLARE
   v_next timestamptz;
   v_disposition text;
 BEGIN
-  IF pg_catalog.current_setting('app.current_tenant_id', true) IS DISTINCT FROM p_tenant::text THEN
+  IF p_tenant IS NULL
+     OR pg_catalog.current_setting('app.current_tenant_id', true) IS DISTINCT FROM p_tenant::text THEN
     RAISE EXCEPTION 'Receipt mail context changed.' USING ERRCODE = '42501';
   END IF;
   IF p_reason IS NULL OR p_reason NOT IN (
