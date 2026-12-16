@@ -77,14 +77,16 @@ function folded(host: string): string {
   return host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
 }
 
-const NAMES: Record<string, Answer> = {
-  "a.test": row({}),
-  "r.test": row({ state: "ready" }),
-  "w.test": row({ is_home: false, surfaces: ["website"] }),
-};
+const NAMES = new Map(
+  Object.entries({
+    "a.test": row({}),
+    "r.test": row({ state: "ready" }),
+    "w.test": row({ is_home: false, surfaces: ["website"] }),
+  } satisfies Record<string, Answer>),
+);
 
 function lookupAnswer(host: string): Answer {
-  return NAMES[folded(host)] ?? { data: [], error: null };
+  return NAMES.get(folded(host)) ?? { data: [], error: null };
 }
 
 let adminKey: string;

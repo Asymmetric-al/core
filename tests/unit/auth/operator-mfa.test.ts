@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import {
   AuthApiError,
   AuthRetryableFetchError,
@@ -15,7 +16,10 @@ import {
   enrolFactor,
   verifyCode,
 } from "../../../packages/auth/operator-mfa";
-import type { OperatorMfaClient } from "../../../packages/auth/operator-mfa";
+import type {
+  OperatorMfaClient,
+  OperatorMfaError,
+} from "../../../packages/auth/operator-mfa";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 
@@ -47,16 +51,16 @@ function fakeClient(
   options: {
     factors?: Factor[][];
     levels?: string[];
-    rpc?: { data: unknown; error: { code?: string; message?: string } | null };
+    rpc?: { data: Json; error: { code?: string; message?: string } | null };
     enroll?: {
-      data: unknown;
+      data: null;
       error: { code?: string; status?: number } | null;
     }[];
     verify?: { code?: string; status?: number } | null;
     unenroll?: { code?: string; status?: number } | null;
     listError?: { code?: string; status?: number } | null;
     user?: { id: string } | null;
-    userError?: unknown;
+    userError?: OperatorMfaError;
   } = {},
 ) {
   const calls: string[] = [];
@@ -77,11 +81,13 @@ function fakeClient(
 
         return { data: { user }, error: null };
       }),
-      refreshSession: vi.fn(async () => {
-        calls.push("refreshSession");
+      refreshSession: vi.fn<OperatorMfaClient["auth"]["refreshSession"]>(
+        async () => {
+          calls.push("refreshSession");
 
-        return { data: {}, error: null };
-      }),
+          return { data: {}, error: null };
+        },
+      ),
       mfa: {
         listFactors: vi.fn(async () => {
           calls.push("listFactors");
@@ -160,7 +166,7 @@ function fakeClient(
     }),
   };
 
-  return { client: client as unknown as OperatorMfaClient, calls, raw: client };
+  return { client, calls, raw: client };
 }
 
 afterEach(() => {
@@ -453,8 +459,8 @@ describe("AL-2675 WP2c part 2a, T4: the fixed messages", () => {
     [{ message: "Auth's own words: secret ABCD" }, "generic", false],
   ] as const)(
     "maps %j to %s, and calls only a wrong code a mismatch (R4)",
-    (error, key, mismatch) => {
-      expect(operatorMfaFailure(error)).toEqual({
+    (failure, key, mismatch) => {
+      expect(operatorMfaFailure(failure)).toEqual({
         ok: false,
         message: OPERATOR_MFA_MESSAGES[key],
         reread: false,
@@ -517,9 +523,8 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
   it("asks for a fresh read, never a second removal, when the factor went but the session refresh failed (B2)", async () => {
     const { client, calls, raw } = fakeClient();
     raw.auth.refreshSession.mockResolvedValueOnce({
-      data: {},
       error: { code: "unexpected_failure", status: 500 },
-    } as never);
+    });
     await expect(removeFactor("v2", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.generic,

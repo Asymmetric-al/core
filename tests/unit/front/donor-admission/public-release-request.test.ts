@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { BaseNextRequest } from "next/dist/server/base-http";
 import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
@@ -77,21 +79,31 @@ const donorModule = await import("../../../../apps/donor/proxy");
 const releaseRequest =
   await import("../../../../apps/donor/lib/public-release-request");
 
-type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
+const { getMiddlewareMatchers } = z
+  .object({
+    getMiddlewareMatchers: z.function({
+      input: [
+        z.array(z.union([z.string(), z.looseObject({ source: z.string() })])),
+        z.strictObject({}),
+      ],
+      output: z.array(
+        z.looseObject({ regexp: z.string(), originalSource: z.string() }),
+      ),
+    }),
+  })
+  .parse(pageStaticInfo);
 
-const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
-  getMiddlewareMatchers: (
-    matcher: typeof donorModule.config.matcher,
-    nextConfig: Record<string, unknown>,
-  ) => CompiledMatcher;
-};
+class MatcherRequest extends BaseNextRequest<null> {
+  headers = {};
+  fetchMetrics = undefined;
+}
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
 
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
-    { headers: {} } as never,
+    new MatcherRequest("GET", pathname, null),
     {},
   );
 }

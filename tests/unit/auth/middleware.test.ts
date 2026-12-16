@@ -1,9 +1,9 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 
@@ -32,11 +32,6 @@ type MockCookieToSet = {
 };
 
 // Stable object identity for hoisted mock factory (reassigning `let` can desync the mock).
-const mockSupabaseConfig = {
-  url: null as string | null,
-  key: null as string | null,
-  keyType: null as "anon" | "publishable" | null,
-};
 
 const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
   supabaseCookiesToSetRef: {
@@ -44,10 +39,6 @@ const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
     headers: {},
   },
   supabaseSessionRef: { userId: null as string | null },
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => mockSupabaseConfig,
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -114,18 +105,16 @@ function createRequest(
 }
 
 function mockNoConfig() {
-  mockSupabaseConfig.url = null;
-  mockSupabaseConfig.key = null;
-  mockSupabaseConfig.keyType = null;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   supabaseCookiesToSetRef.cookies = [];
   supabaseCookiesToSetRef.headers = {};
   supabaseSessionRef.userId = null;
 }
 
 function mockConfigWithUser(userId: string | null = "user_123") {
-  mockSupabaseConfig.url = "https://example.supabase.co";
-  mockSupabaseConfig.key = "anon-key";
-  mockSupabaseConfig.keyType = "anon";
+  stubSupabasePublicEnv();
   supabaseSessionRef.userId = userId;
 }
 
@@ -297,7 +286,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
 
@@ -375,7 +364,7 @@ describe("createAuthMiddleware", () => {
     vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
 
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
@@ -427,7 +416,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
 
@@ -643,7 +632,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: e2eValue,
+        asym_e2e_auth: e2eValue,
       }),
     );
 
@@ -656,7 +645,7 @@ describe("createAuthMiddleware", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
     // Point at a production-looking ref that is NOT in the allowlist.
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
 
     const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 

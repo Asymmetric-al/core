@@ -136,7 +136,7 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
       const exported = (await APPS[app].config()).default;
 
       const config =
-        typeof exported === "function"
+        "call" in exported
           ? await exported("phase-production-build", { defaultConfig: {} })
           : exported;
 

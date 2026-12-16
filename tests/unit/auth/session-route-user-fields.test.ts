@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { GET } from "../../../packages/api/src/auth/session";
 
@@ -24,20 +33,68 @@ const PROVIDER_USER = {
 
 const NAMED = ["email", "id"];
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: PROVIDER_USER }, error: null }),
-    },
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: null, error: null }),
-        }),
-      }),
-    }),
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "sb-session-fixture-auth-token",
+        value: `base64-${Buffer.from(
+          JSON.stringify({
+            access_token: "fixture-access-token",
+            refresh_token: "fixture-refresh",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            user: PROVIDER_USER,
+          }),
+        ).toString("base64url")}`,
+      },
+    ],
   }),
 }));
+
+const unexpected: string[] = [];
+
+beforeEach(() => {
+  const restore = stubSupabasePublicEnv(
+    "https://session-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      if (
+        request.method === "GET" &&
+        url.origin === "https://session-fixture.supabase.co" &&
+        request.headers.get("authorization") === "Bearer fixture-access-token"
+      ) {
+        if (url.pathname === "/auth/v1/user") {
+          return Response.json(PROVIDER_USER);
+        }
+
+        if (
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${PROVIDER_USER.id}`
+        ) {
+          return Response.json([]);
+        }
+      }
+
+      unexpected.push(request.url);
+      throw new Error("Unexpected session read");
+    },
+  );
+
+  return restore;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 describe("AL-2671 N6 PR 1 addendum 1, A3: the session route names the user's fields too", () => {
   it.each(["/api/auth/session", "/api/auth/session?profile=1"])(

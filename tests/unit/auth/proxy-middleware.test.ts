@@ -1,3 +1,4 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,24 +7,15 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 
-const {
-  mockedCreateServerClient,
-  mockedGetUser,
-  mockedGetSession,
-  mockedGetSupabasePublicConfig,
-} = vi.hoisted(() => ({
-  mockedCreateServerClient: vi.fn(),
-  mockedGetUser: vi.fn(),
-  mockedGetSession: vi.fn(),
-  mockedGetSupabasePublicConfig: vi.fn(),
-}));
+const { mockedCreateServerClient, mockedGetUser, mockedGetSession } =
+  vi.hoisted(() => ({
+    mockedCreateServerClient: vi.fn(),
+    mockedGetUser: vi.fn(),
+    mockedGetSession: vi.fn(),
+  }));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: mockedCreateServerClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: mockedGetSupabasePublicConfig,
 }));
 
 const originalE2EAuthBypass = process.env.E2E_AUTH_BYPASS;
@@ -84,11 +76,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("sends a verified login with zero assignments to the claim page, while refusing operators and failed reads", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({
       data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
     });
@@ -140,11 +128,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("redirects unauthenticated protected routes to login with next param", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
@@ -158,15 +142,15 @@ describe("apps/donor/proxy (auth middleware)", () => {
     expect(response.headers.get("location")).not.toContain(
       "auth_misconfigured",
     );
-    expect(mockedGetSupabasePublicConfig).toHaveBeenCalledWith();
+    expect(mockedCreateServerClient).toHaveBeenCalledWith(
+      "https://example.supabase.co",
+      "anon-key",
+      expect.any(Object),
+    );
   });
 
   it("sends signed-out checkout visitors to sign in and back to the same gift", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
@@ -184,11 +168,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("allows authenticated checkout visitors through the donor proxy", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     process.env.E2E_AUTH_BYPASS = "1";
     vi.stubEnv("NODE_ENV", "development");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
@@ -212,11 +192,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("throws before serving when bypass is enabled against a non-allowlisted datasource", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://prodxxxx.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
     process.env.E2E_AUTH_BYPASS = "1";
     vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
@@ -237,11 +213,9 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("fails closed on protected routes when public Supabase config is missing", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: null,
-      key: null,
-      keyType: null,
-    });
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
 
     const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 

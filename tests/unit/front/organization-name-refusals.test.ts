@@ -107,12 +107,14 @@ const ACTIVE = "active.hope-mission.org";
 const FOREIGN_PREVIEW = "someone-else.vercel.app";
 const SEEDED = "hope.localhost:25160";
 
-const ROWS: Record<string, Answer> = {
-  [CLAIMED]: hostRow(TA, { state: "claimed" }),
-  [READY]: hostRow(TA, { state: "ready" }),
-  [ACTIVE]: hostRow(TA),
-  [SEEDED]: hostRow(TA),
-};
+const ROWS = new Map(
+  Object.entries({
+    [CLAIMED]: hostRow(TA, { state: "claimed" }),
+    [READY]: hostRow(TA, { state: "ready" }),
+    [ACTIVE]: hostRow(TA),
+    [SEEDED]: hostRow(TA),
+  } satisfies Record<string, Answer>),
+);
 
 const ORGANIZATION_NAMES = [
   UNKNOWN,
@@ -214,7 +216,7 @@ function reset(mode: "off" | "on") {
     state.refreshCookie = true;
   }
 
-  state.answer = (host) => ROWS[host] ?? { data: [], error: null };
+  state.answer = (host) => ROWS.get(host) ?? { data: [], error: null };
   state.sessionReads = 0;
   state.lookups = [];
   state.lookupClients = 0;

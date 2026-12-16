@@ -14,16 +14,18 @@ const T = "00000000-0000-0000-0000-000000000001";
 
 const WHOLE_SUBTREE = /^(.*?)\/:\w+[*+]$/;
 
-const REVIEWED_EXACT_ALIASES: Record<string, readonly string[]> = {
-  staff: ["/mc", "/mc/"],
-  workspace: [
-    "/ministry-updates",
-    "/:prefix/ministry-updates",
-    "/email-studio",
-    "/:prefix/email-studio",
-  ],
-  donor: [],
-};
+const REVIEWED_EXACT_ALIASES = new Map(
+  Object.entries({
+    staff: ["/mc", "/mc/"],
+    workspace: [
+      "/ministry-updates",
+      "/:prefix/ministry-updates",
+      "/email-studio",
+      "/:prefix/email-studio",
+    ],
+    donor: [],
+  }),
+);
 
 const REVIEWED_MIDDLEWARE_ALIASES = ["/web-studio/organization/x"];
 
@@ -245,9 +247,10 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
           continue;
         }
 
-        expect(REVIEWED_EXACT_ALIASES[app], `${app}: ${row.source}`).toContain(
-          namedSource(row.source),
-        );
+        expect(
+          REVIEWED_EXACT_ALIASES.get(app),
+          `${app}: ${row.source}`,
+        ).toContain(namedSource(row.source));
         expect(
           safeNextParam(landing(row.destination)),
           `${app}: ${row.source} -> ${row.destination}`,

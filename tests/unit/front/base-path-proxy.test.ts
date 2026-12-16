@@ -45,6 +45,11 @@ const state = vi.hoisted((): ProxyState => ({
   refreshHeaders: null,
 }));
 
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
+}));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -59,6 +64,7 @@ vi.mock("@supabase/ssr", () => ({
     },
   ) => ({
     auth: {
+      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
       getUser: async () => {
         if (state.refreshCookies && opts?.cookies?.setAll) {
           opts.cookies.setAll(
@@ -71,18 +77,6 @@ vi.mock("@supabase/ssr", () => ({
           data: { user: state.userId ? { id: state.userId } : null },
         };
       },
-    },
-    rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
-      getUser: async () => ({
-        data: { user: state.userId ? { id: state.userId } : null },
-      }),
     },
     rpc: async () => ({ data: state.rows, error: null }),
   }),

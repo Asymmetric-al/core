@@ -1,5 +1,14 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
@@ -25,10 +34,6 @@ vi.mock("@supabase/ssr", () => ({
 
 const bearer = vi.hoisted(() => vi.fn());
 
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: bearer,
-}));
-
 const tenant = "00000000-0000-0000-0000-000000000001";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
 
@@ -39,7 +44,37 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+
   const restorePublicEnv = stubSupabasePublicEnv(
     "http://local-db.example",
     "fixture",
@@ -57,15 +92,19 @@ beforeEach(() => {
   session.signOut.mockReset().mockResolvedValue({ error: null });
   bearer.mockReset().mockResolvedValue({
     state: "active",
-    userId: "user",
-    sessionId: "session",
+    user_id: "user",
+    session_id: "session",
     proof: null,
   });
 
   return restorePublicEnv;
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 type Kind = {
   path: string;
@@ -292,24 +331,22 @@ describe.each([false, true])(
         }),
       );
 
-      if (REFUSED_BEFORE_THE_CHECK.has(label)) {
-        expect(response.status).toBe(403);
-        expect(touches()).toEqual([]);
+      const refused = REFUSED_BEFORE_THE_CHECK.has(label);
 
-        return;
-      }
+      const admittedStatus = kind.path === "/dashboard" ? 307 : 200;
 
-      expect(touches()).toEqual([renews]);
+      expect(response.status).toBe(refused ? 403 : admittedStatus);
 
-      if (!renews) {
-        expect(
-          session.rpc.mock.calls.filter(
-            ([name]) => name === "check_staff_session",
-          ),
-        ).toEqual([
-          ["check_staff_session", { p_tenant_id: null, p_touch: false }],
-        ]);
-      }
+      expect(touches()).toEqual(refused ? [] : [renews]);
+      expect(
+        session.rpc.mock.calls.filter(
+          ([name]) => name === "check_staff_session",
+        ),
+      ).toEqual(
+        refused
+          ? []
+          : [["check_staff_session", { p_tenant_id: null, p_touch: renews }]],
+      );
     });
   },
 );

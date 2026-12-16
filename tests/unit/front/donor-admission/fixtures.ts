@@ -87,18 +87,20 @@ export const BARE_B = "bare-b.localhost:25160";
 export const READY_B = "ready-b.localhost:25160";
 export const UNKNOWN = "unknown.localhost:25160";
 
-export const FIXTURES: Record<string, Answer> = {
-  [HOME_A]: hostRow(TA),
-  [HOME_B]: hostRow(TB),
-  [SITE_A]: hostRow(TA, { is_home: false, surfaces: ["website"] }),
-  [SECOND_A]: hostRow(TA, {
-    is_home: false,
-    surfaces: ["website", "donor_account"],
-  }),
-  [BARE_B]: hostRow(TB, { is_home: true, surfaces: ["donor_account"] }),
-  [READY_B]: hostRow(TB, { state: "ready" }),
-  [UNKNOWN]: { data: [], error: null },
-};
+export const FIXTURES = new Map(
+  Object.entries({
+    [HOME_A]: hostRow(TA),
+    [HOME_B]: hostRow(TB),
+    [SITE_A]: hostRow(TA, { is_home: false, surfaces: ["website"] }),
+    [SECOND_A]: hostRow(TA, {
+      is_home: false,
+      surfaces: ["website", "donor_account"],
+    }),
+    [BARE_B]: hostRow(TB, { is_home: true, surfaces: ["donor_account"] }),
+    [READY_B]: hostRow(TB, { state: "ready" }),
+    [UNKNOWN]: { data: [], error: null },
+  } satisfies Record<string, Answer>),
+);
 
 export function freshKey() {
   return randomBytes(32).toString("hex").slice(0, 32);
@@ -116,7 +118,7 @@ export function donorRequest(
   init: Init = {},
 ) {
   const origin = `http://${host && host.trim() ? host.trim() : "placeholder.localhost:25160"}`;
-  const headers: Record<string, string> = { ...init.headers };
+  const headers = { ...init.headers };
 
   if (host !== null && !("host" in headers)) {
     headers.host = host;
@@ -198,7 +200,7 @@ export function resetOnMode(state: AdmissionState) {
   state.lookups = [];
   state.lookupClients = 0;
   state.offMode = false;
-  state.answer = (host) => FIXTURES[host] ?? { data: [], error: null };
+  state.answer = (host) => FIXTURES.get(host) ?? { data: [], error: null };
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "http://localhost:25161");

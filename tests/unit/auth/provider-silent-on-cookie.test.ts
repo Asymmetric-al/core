@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
+  handling: false,
   user: { id: "00000000-0000-4000-8000-0000000000c1" },
   rpc: vi.fn(),
   proxyRead: vi.fn(),
@@ -19,16 +20,22 @@ const h = vi.hoisted(() => ({
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
-    auth: { getUser: h.proxyRead, signOut: h.signOut },
+    auth: h.handling
+      ? {
+          getUser: async () => ({ data: { user: h.user }, error: null }),
+          signOut: h.handlerSignOut,
+        }
+      : { getUser: h.proxyRead, signOut: h.signOut },
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: h.user }, error: null }),
-      signOut: h.handlerSignOut,
-    },
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3002" }),
+  cookies: async () => ({
+    getAll: () => [
+      { name: "sb-local-db-auth-token.0", value: "fixture" },
+      { name: "asym-session", value: "fixture" },
+    ],
   }),
 }));
 
@@ -132,7 +139,13 @@ async function throughProxy(request: NextRequest): Promise<Response> {
   }
 
   if (request.nextUrl.pathname === "/api/auth/other-sessions") {
-    return await signOutOthers(request);
+    h.handling = true;
+
+    try {
+      return await signOutOthers(request);
+    } finally {
+      h.handling = false;
+    }
   }
 
   return new Response("handler", { status: 299 });

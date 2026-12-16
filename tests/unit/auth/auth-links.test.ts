@@ -20,14 +20,6 @@ const TOKEN_HASH =
 
 const USER_ID = "4a1d2c3b-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: URL_BASE,
-    key: PUBLIC_KEY,
-    keyType: "publishable",
-  }),
-}));
-
 const generateBody = z.object({
   type: z.enum(["recovery", "signup"]),
   email: z.string(),
@@ -86,6 +78,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       });
     }
 
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_BASE);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", PUBLIC_KEY);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
     vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
   });
 
@@ -95,8 +90,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     vi.restoreAllMocks();
 
     for (const line of logs) {
-      expect(line).not.toContain(TOKEN_HASH);
-      expect(line).not.toContain(SECRET);
+      assert.notInclude(line, TOKEN_HASH);
+      assert.notInclude(line, SECRET);
     }
   });
 
@@ -443,7 +438,18 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
     expect(
       vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => init?.redirect),
-    ).toEqual([...Array(5).fill(undefined), ...Array(5).fill("error")]);
+    ).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "error",
+      "error",
+      "error",
+      "error",
+      "error",
+    ]);
   });
 });
 
@@ -453,6 +459,9 @@ const addressBody = z
 
 describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_BASE);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", PUBLIC_KEY);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
     vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
   });
   afterEach(() => {

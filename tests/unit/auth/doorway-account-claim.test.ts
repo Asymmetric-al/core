@@ -1,3 +1,4 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   assert,
   afterEach,
@@ -30,6 +31,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "donor.example.test" }),
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
     set: (name: string, value: string) => {
@@ -38,8 +40,8 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
     auth: {
       getUser: async () => ({ data: { user: h.user.current }, error: null }),
     },
@@ -53,14 +55,6 @@ vi.mock("@asym/database/supabase/server", () => ({
           h.order.push(name);
 
           return Promise.resolve(h.answer(name, args));
-        },
-        then(
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) {
-          h.order.push(name);
-
-          return Promise.resolve(h.answer(name, args)).then(resolve, reject);
         },
       };
     },
@@ -135,6 +129,7 @@ const clearsLanding = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.jar.clear();

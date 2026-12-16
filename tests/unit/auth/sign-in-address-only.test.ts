@@ -1,20 +1,77 @@
+import type { Database } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../packages/api/src/auth/sign-in";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
+type RpcName = "reserve_sign_in_attempt" | "settle_sign_in_attempt";
+
+type RpcCall = {
+  [Name in RpcName]: [Name, Database["public"]["Functions"][Name]["Args"]];
+}[RpcName];
+
 const fixture = vi.hoisted(() => ({
-  take: vi.fn(),
+  take: vi.fn<
+    typeof import("../../../packages/api/src/identity/sign-in-limits").takeSignInAttempt
+  >(),
   settle: vi.fn(),
 }));
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
+});
+
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (
+      url: string,
+      key: string,
+      options: Parameters<typeof sdk.createClient>[2],
+    ) => {
+      if (key !== "fixture-limits-key") {
+        return sdk.createClient(url, key, options);
+      }
+
+      return {
+        rpc: async (...[name, args]: RpcCall) => {
+          switch (name) {
+            case "reserve_sign_in_attempt": {
+              const reservation = await fixture.take({
+                account: args.p_account,
+                address: args.p_address,
+              });
+
+              return { data: reservation?.window ?? null, error: null };
+            }
+
+            case "settle_sign_in_attempt": {
+              await fixture.settle(
+                {
+                  account: args.p_account,
+                  address: args.p_address,
+                  window: args.p_window,
+                },
+                args.p_outcome,
+              );
+
+              return { data: null, error: null };
+            }
+
+            default: {
+              throw new Error(name);
+            }
+          }
+        },
+      };
+    },
+  };
+});
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [], set: () => undefined }),
-}));
-
-vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: fixture.take,
-  settleSignInAttempt: fixture.settle,
 }));
 
 const fetchMock = vi.fn(async () =>

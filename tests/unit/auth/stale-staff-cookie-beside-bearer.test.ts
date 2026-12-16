@@ -1,5 +1,14 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
@@ -19,10 +28,6 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: h.bearer,
-}));
-
 const { proxy: admin } = await import("../../../apps/admin/proxy");
 const { proxy: missionary } = await import("../../../apps/missionary/proxy");
 
@@ -39,8 +44,8 @@ const bearers = [
     "another login's valid bearer",
     {
       state: "active",
-      userId: "00000000-0000-4000-8000-0000000000b2",
-      sessionId: "other-login",
+      user_id: "00000000-0000-4000-8000-0000000000b2",
+      session_id: "other-login",
       proof: null,
       deadlines: null,
     },
@@ -49,8 +54,8 @@ const bearers = [
     "the same person's valid bearer",
     {
       state: "active",
-      userId: h.cookieUser,
-      sessionId: "same-person",
+      user_id: h.cookieUser,
+      session_id: "same-person",
       proof: null,
       deadlines: null,
     },
@@ -85,7 +90,37 @@ const routes = [
   ],
 ] as const;
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await h.bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+
   const restorePublicEnv = stubSupabasePublicEnv(
     "http://local-db.example",
     "fixture",
@@ -102,6 +137,12 @@ beforeEach(() => {
   h.bearer.mockReset();
 
   return restorePublicEnv;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 const sameUser = bearers[1][1];

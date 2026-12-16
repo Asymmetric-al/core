@@ -73,11 +73,6 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
 }));
 
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  readSessionSignal: async () => null,
-}));
-
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 

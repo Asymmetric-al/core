@@ -1,3 +1,5 @@
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
 import {
   afterEach,
   assert,
@@ -20,6 +22,11 @@ import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
 import type { AuthMailRequest } from "../../../packages/api/src/identity/auth-mail-store";
 import type { pressProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
 const h = vi.hoisted(() => ({
   after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
@@ -29,8 +36,14 @@ const h = vi.hoisted(() => ({
   record: vi.fn(),
   finish: vi.fn(),
   advance: vi.fn(),
-  setAddress: vi.fn(),
-  sender: vi.fn(),
+  setAddress:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").setLoginAddress
+    >(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
   send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
   deliver:
@@ -47,8 +60,13 @@ vi.mock("next/server", async (importActual) => ({
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "app.asymmetric.al" }),
+  cookies: async () => ({ getAll: () => [] }),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
     auth: {
       getUser: async () => {
         if (h.sessionDown) {
@@ -67,7 +85,6 @@ vi.mock("@asym/database/supabase/server", () => ({
       },
     },
   }),
-  createAnonymousClient: () => null,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -77,19 +94,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   finishAddressChange: h.finish,
   advanceLoginLinkEpoch: h.advance,
   readProtectedLinkOrigin: h.origin,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  setLoginAddress: h.setAddress,
-  redeemProviderToken: vi.fn(),
-  visitorForwardingFetch: () => undefined,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
 }));
 
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
@@ -205,7 +209,72 @@ async function runAfter() {
   }
 }
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://address.example.test");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fixture");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method === "POST" &&
+        request.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        request.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await request.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      if (
+        request.method !== "PUT" ||
+        request.url !==
+          `https://address.example.test/auth/v1/admin/users/${USER}`
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected address update");
+      }
+
+      const body = z
+        .strictObject({ email: z.string(), email_confirm: z.literal(true) })
+        .parse(await request.json());
+
+      const status = await h.setAddress(USER, body.email);
+
+      if (status === "changed") {
+        return Response.json({ id: USER, email: body.email });
+      }
+
+      if (status === "taken") {
+        return Response.json({ error_code: "email_exists" }, { status: 422 });
+      }
+
+      return Response.json({}, { status: status === "refused" ? 400 : 503 });
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
@@ -248,8 +317,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {

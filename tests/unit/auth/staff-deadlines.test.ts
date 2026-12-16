@@ -1,3 +1,4 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,13 +23,6 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: { id: "user" } } }),
       signOut: session.signOut,
     },
-  }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
   }),
 }));
 
@@ -64,6 +58,7 @@ const active = {
 };
 
 beforeEach(() => {
+  stubSupabasePublicEnv("http://local-db.example", "fixture");
   session.rpc.mockReset();
   session.signOut.mockReset().mockResolvedValue({ error: null });
 });

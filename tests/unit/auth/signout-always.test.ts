@@ -9,7 +9,7 @@ const HOST = "donor.asymmetric.al";
 
 const base64url = (text: string) => Buffer.from(text).toString("base64url");
 
-function sessionCookie(tag: string): { value: string; token: string } {
+function sessionCookie(tag: string) {
   const exp = Math.floor(Date.now() / 1000) + 3600;
 
   const token = [

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
@@ -334,9 +335,18 @@ describe("on: hostile paths", () => {
       req.resolve("next/package.json", { paths: [donorDir, repoRoot] }),
     );
 
-    const { getRouteRegex } = req(
+    const router: unknown = req(
       nodePath.join(nextDir, "dist/shared/lib/router/utils/route-regex.js"),
-    ) as { getRouteRegex: (route: string) => { re: RegExp } };
+    );
+
+    const { getRouteRegex } = z
+      .object({
+        getRouteRegex: z.function({
+          input: [z.string()],
+          output: z.object({ re: z.instanceof(RegExp) }),
+        }),
+      })
+      .parse(router);
 
     const filesystemSource = readFileSync(
       nodePath.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),

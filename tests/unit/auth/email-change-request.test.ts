@@ -1,3 +1,4 @@
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import {
   afterEach,
   assert,
@@ -24,11 +25,21 @@ import type {
 } from "../../../packages/api/src/identity/auth-mail-store";
 import type { issueAddressChange } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const unexpected: string[] = [];
+
 const h = vi.hoisted(() => ({
   after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
   check: vi.fn(),
-  sender: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
   send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   take: vi.fn(),
   suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
@@ -81,13 +92,6 @@ vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
     typeof import("../../../packages/api/src/auth/password")
   >()),
   checkCurrentPassword: h.check,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -162,6 +166,45 @@ async function runAfter() {
 }
 
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const senderRequest = new Request(input, init);
+
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        senderRequest.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await senderRequest.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      unexpected.push(senderRequest.url);
+      throw new Error("Unexpected sender request");
+    },
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
@@ -219,8 +262,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a login's sign-in e-mail on Core's name", () => {
@@ -566,11 +611,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.send, why).not.toHaveBeenCalled();
     }
 
+    const requestIdMatcher: unknown = expect.stringMatching(/^[0-9a-f-]{36}$/);
     expect(h.refuse).toHaveBeenCalledWith(
       {
         tenantId: TENANT,
         purpose: "auth_address_change_current",
-        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requestId: requestIdMatcher,
         recipient: { kind: "login", id: USER, email: CURRENT },
       },
       { membershipId: MEMBERSHIP },
@@ -645,11 +691,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     }
 
     expect(new Set(currentMails).size).toBe(1);
+    const requestIdMatcher: unknown = expect.stringMatching(/^[0-9a-f-]{36}$/);
     expect(h.refuse).toHaveBeenCalledWith(
       {
         tenantId: TENANT,
         purpose: "auth_address_change_new",
-        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requestId: requestIdMatcher,
         recipient: { kind: "typed", id: USER, email: "next@example.test" },
       },
       { membershipId: MEMBERSHIP },

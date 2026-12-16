@@ -16,6 +16,11 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-clear-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://clear.example.test");
+});
+
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   sets: [] as {
@@ -46,7 +51,10 @@ const h = vi.hoisted(() => ({
     >(),
   consume: vi.fn(),
   advance: vi.fn(),
-  redeem: vi.fn(),
+  redeem:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").redeemProviderToken
+    >(),
   clear: vi.fn(),
   host: "localhost:3000",
   proto: "http",
@@ -82,21 +90,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   consumeProtectedLanding: h.consume,
   advanceLoginLinkEpoch: h.advance,
 }));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  redeemProviderToken: h.redeem,
-  visitorForwardingFetch: () => undefined,
-}));
-
-vi.mock(
-  "../../../packages/api/src/identity/sign-in-limits",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../packages/api/src/identity/sign-in-limits")
-    >()),
-    clearSignInAccount: h.clear,
-  }),
-);
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const SELECTOR = "s".repeat(43);
@@ -141,6 +134,8 @@ const jwt = (method: string) =>
     "c2ln",
   ].join(".");
 
+const unexpected: string[] = [];
+
 type Call = { method: string; url: string; body: string; auth: string };
 
 function provider(
@@ -165,7 +160,54 @@ function provider(
         auth: new Headers(init?.headers).get("authorization") ?? "",
       };
 
+      if (
+        url ===
+          "https://clear.example.test/rest/v1/rpc/clear_sign_in_account" &&
+        call.method === "POST" &&
+        new Headers(init?.headers).get("apikey") === "fixture-clear-key"
+      ) {
+        const args = z
+          .strictObject({ p_account: z.string() })
+          .parse(JSON.parse(call.body));
+
+        await h.clear(args.p_account);
+
+        return new Response(null, { status: 204 });
+      }
+
       calls.push(call);
+
+      if (
+        url === "https://doorway-fixture.supabase.co/auth/v1/verify" &&
+        call.method === "POST"
+      ) {
+        const body = z
+          .object({
+            type: z.enum(["recovery", "signup"]),
+            token_hash: z.string(),
+          })
+          .parse(JSON.parse(call.body));
+
+        const result = await h.redeem(
+          body.type,
+          body.token_hash,
+          new Headers(init?.headers).get("sb-forwarded-for"),
+        );
+
+        if (result === "refused") {
+          return Response.json({}, { status: 403 });
+        }
+
+        if (result === "unavailable") {
+          return Response.json({}, { status: 503 });
+        }
+
+        return Response.json({
+          access_token: result.accessToken,
+          refresh_token: result.refreshToken,
+          user: { id: result.userId },
+        });
+      }
 
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         userReads += 1;
@@ -207,7 +249,8 @@ function provider(
             });
       }
 
-      return Response.json({}, { status: 404 });
+      unexpected.push(url);
+      throw new Error("Unexpected auth provider request");
     }),
   );
 
@@ -291,6 +334,7 @@ beforeEach(() => {
     "fixture-anon-key",
   );
 
+  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.jar.clear();
@@ -321,6 +365,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the password is typed after the link is pressed)", () => {

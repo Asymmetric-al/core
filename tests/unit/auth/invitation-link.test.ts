@@ -1,3 +1,5 @@
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
 import {
   afterEach,
   assert,
@@ -25,6 +27,13 @@ import type {
 } from "../../../packages/api/src/identity/auth-mail-store";
 import type { issueInvitationLink } from "../../../packages/api/src/identity/protected-links";
 
+const unexpected: string[] = [];
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
 const h = vi.hoisted(() => ({
   deliver:
     vi.fn<
@@ -41,26 +50,21 @@ const h = vi.hoisted(() => ({
         anchor: AuthMailAnchor,
       ) => Promise<ReturnType<typeof refusal> | null>
     >(),
-  token: vi.fn(),
+  token:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
+    >(),
   home: vi.fn(),
   admit: vi.fn(),
   issue: vi.fn<typeof issueInvitationLink>(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-  sender: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
   end: vi.fn(),
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -125,6 +129,76 @@ const refusal = (reason: "suppressed" | "do_not_contact") => ({
 const logs: string[] = [];
 
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method === "POST" &&
+        request.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        request.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await request.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "https://issuer.example.test/auth/v1/admin/generate_link"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected provider request");
+      }
+
+      const body = z
+        .object({ type: z.enum(["signup", "recovery"]), email: z.string() })
+        .parse(await request.json());
+
+      const result = await h.token(
+        body.type,
+        body.email,
+        request.headers.get("sb-forwarded-for"),
+      );
+
+      if (result === null) {
+        return Response.json({}, { status: 422 });
+      }
+
+      if (result === "unavailable") {
+        return Response.json({}, { status: 503 });
+      }
+
+      return Response.json({
+        id: result.userId,
+        email: result.email,
+        hashed_token: result.tokenHash,
+      });
+    },
+  );
   logs.length = 0;
 
   for (const fn of Object.values(h)) {
@@ -153,7 +227,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 test("uses the dispatch identity and frozen Core invite address for queued Members mail", async () => {

@@ -21,14 +21,11 @@ import type * as SupabaseJs from "@supabase/supabase-js";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
+  inOperatorRequest: false,
   read: vi.fn(),
   signOut: vi.fn(),
   rpc: vi.fn(),
   handler: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
 }));
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
@@ -38,11 +35,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => ({
 
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
-  createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
+  createServerClient: () => ({
     auth: { getUser: h.read, signOut: h.signOut },
     rpc: h.rpc,
   }),
@@ -50,25 +43,19 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 vi.mock("next/headers", () => ({
   cookies: async () => {
+    if (h.inOperatorRequest) {
+      return { getAll: () => [] };
+    }
+
     throw new Error("outside a request");
   },
   headers: async () => {
+    if (h.inOperatorRequest) {
+      return new Headers({ host: "ops.example.test" });
+    }
+
     throw new Error("outside a request");
   },
-}));
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: vi.fn(),
-  releaseLinkIssuanceLease: vi.fn(),
-}));
-
-vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: vi.fn(),
-  settleSignInAttempt: vi.fn(),
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
 }));
 
 const { getAuthContext } = await import("../../../packages/auth/context");
@@ -160,26 +147,27 @@ const NO_STORE = "private, no-cache, no-store, must-revalidate, max-age=0";
 const route = (headers: Record<string, string>) =>
   new NextRequest("http://localhost:3002/api/missionary/tasks", { headers });
 
-let quiet: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   const restorePublicEnv = stubSupabasePublicEnv(
     "http://local-db.example",
     "fixture",
   );
 
+  h.inOperatorRequest = false;
   h.read.mockReset();
   h.rpc
     .mockReset()
     .mockResolvedValue({ data: null, error: { message: "not in this test" } });
   h.handler.mockReset().mockResolvedValue(NextResponse.json({ ok: true }));
-  quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
 
-  return restorePublicEnv;
+  return () => {
+    quiet.mockRestore();
+    restorePublicEnv();
+  };
 });
 
 afterEach(() => {
-  quiet.mockRestore();
   vi.unstubAllEnvs();
 });
 
@@ -297,6 +285,7 @@ describe("the operator second-factor routes' session gate", () => {
     );
 
   beforeEach(() => {
+    h.inOperatorRequest = true;
     vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   });
 

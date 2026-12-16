@@ -13,15 +13,11 @@ import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recover
 const supabase = vi.hoisted(() => ({
   getUser: vi.fn(),
   createServerClient: vi.fn(),
-  resolveUserRole: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
-}));
-
-vi.mock("@asym/auth/resolve-user-role", () => ({
-  resolveUserRoleFromDatabase: supabase.resolveUserRole,
 }));
 
 const PROXIES = {
@@ -72,9 +68,10 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   supabase.createServerClient.mockReturnValue({
     auth: { getUser: supabase.getUser },
+    rpc: supabase.rpc,
   });
   supabase.getUser.mockResolvedValue({ data: { user: null } });
-  supabase.resolveUserRole.mockResolvedValue(null);
+  supabase.rpc.mockResolvedValue({ data: [], error: null });
 });
 
 afterEach(() => {
@@ -97,7 +94,7 @@ describe.each(APPS)("the %s proxy", (app) => {
       supabase.getUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
       const response = await visit(app, path);
       expect(response.headers.get("location")).toBeNull();
-      expect(supabase.resolveUserRole).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalledWith("current_user_assignments");
     },
   );
 

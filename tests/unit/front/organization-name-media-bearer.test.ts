@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
+  handlingMedia: false,
   handlerTokens: [] as (string | null)[],
   handlerAuthorization: [] as (string | null)[],
   mediaAdmissions: [] as string[],
@@ -35,19 +36,47 @@ const state = vi.hoisted(() => ({
 beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
+  createServerClient: (
+    _url: string,
+    _key: string,
+    options: { global?: { headers: Record<string, string> } },
+  ) => {
+    if (state.handlingMedia) {
+      state.handlerAuthorization.push(
+        options.global?.headers.Authorization ?? null,
+      );
 
-        return { data: { user: null } };
+      return {
+        auth: {
+          getUser: async (token?: string) => {
+            state.handlerTokens.push(token ?? null);
+
+            return token === MEMBER_BEARER
+              ? { data: { user: { id: "member" } }, error: null }
+              : { data: { user: null }, error: null };
+          },
+        },
+        rpc: async () => ({
+          data: null,
+          error: { message: "member media read" },
+        }),
+      };
+    }
+
+    return {
+      auth: {
+        getUser: async () => {
+          state.sessionReads += 1;
+
+          return { data: { user: null } };
+        },
+        signOut: async () => ({ error: null }),
       },
-      signOut: async () => ({ error: null }),
-    },
-    rpc: async (fn: string) => {
-      throw new Error(fn);
-    },
-  }),
+      rpc: async (fn: string) => {
+        throw new Error(fn);
+      },
+    };
+  },
   parseCookieHeader: () => [],
 }));
 
@@ -74,40 +103,11 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import("../../../packages/api/src/shared/request-session-client")
-      >();
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
+}));
 
-    return {
-      ...original,
-      createRequestSessionClient: async (request: Request) => {
-        state.handlerAuthorization.push(request.headers.get("authorization"));
-
-        return {
-          auth: {
-            getUser: async (token?: string) => {
-              state.handlerTokens.push(token ?? null);
-
-              return token === MEMBER_BEARER
-                ? { data: { user: { id: "member" } }, error: null }
-                : { data: { user: null }, error: null };
-            },
-          },
-          rpc: async () => ({
-            data: null,
-            error: { message: "member media read" },
-          }),
-        };
-      },
-    };
-  },
-);
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const donor = await import("../../../apps/donor/proxy");
 const { GET: mediaGet } = await import("@asym/api/media/route");
@@ -146,9 +146,16 @@ async function throughTheDonorApp(
     cookie: handled.headers.get("cookie"),
   });
 
-  const answered = await mediaGet(handled, {
-    params: Promise.resolve({ assetId }),
-  });
+  state.handlingMedia = true;
+  let answered: Response;
+
+  try {
+    answered = await mediaGet(handled, {
+      params: Promise.resolve({ assetId }),
+    });
+  } finally {
+    state.handlingMedia = false;
+  }
 
   return {
     status: answered.status,

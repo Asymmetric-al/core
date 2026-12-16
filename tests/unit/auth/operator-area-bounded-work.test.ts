@@ -1,3 +1,4 @@
+import { isText } from "../../../packages/auth/guards";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +17,7 @@ function spend(text: unknown, form: boolean) {
     work.forms += 1;
   }
 
-  work.characters += typeof text === "string" ? text.length : 0;
+  work.characters += isText(text) ? text.length : 0;
 
   if (work.forms > work.formBudget || work.characters > work.characterBudget) {
     throw new Error("the host gate's work bound is exceeded");
@@ -26,18 +27,33 @@ function spend(text: unknown, form: boolean) {
 vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   const actual = await importOriginal<typeof TenantAddress>();
 
-  return Object.fromEntries(
-    Object.entries(actual).map(([name, value]) => [
-      name,
-      typeof value === "function"
-        ? (...args: unknown[]) => {
-            spend(args[0], true);
+  function measured<Args extends unknown[], Result>(
+    read: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
+      spend(args[0], true);
 
-            return (value as (...inner: unknown[]) => unknown)(...args);
-          }
-        : value,
-    ]),
-  );
+      return read(...args);
+    };
+  }
+
+  return {
+    ...actual,
+    addressPrefixEnds: measured(actual.addressPrefixEnds),
+    parseTenantAddress: measured(actual.parseTenantAddress),
+    parseSubRoleAddress: measured(actual.parseSubRoleAddress),
+    startsWithOrganizationId: measured(actual.startsWithOrganizationId),
+    subRoleStartsAnotherAuthority: measured(
+      actual.subRoleStartsAnotherAuthority,
+    ),
+    nameAddressPrefix: measured(actual.nameAddressPrefix),
+    isOutsideTenantSegment: measured(actual.isOutsideTenantSegment),
+    refusesAddressOnName: measured(actual.refusesAddressOnName),
+    stripTenantAddress: measured(actual.stripTenantAddress),
+    buildTenantPrefix: measured(actual.buildTenantPrefix),
+    withTenantAddress: measured(actual.withTenantAddress),
+    nameAddressSegmentOf: measured(actual.nameAddressSegmentOf),
+  } satisfies typeof actual;
 });
 
 vi.mock("@supabase/ssr", () => ({

@@ -1,3 +1,6 @@
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { createHash } from "node:crypto";
 
 import {
@@ -27,11 +30,19 @@ import type {
 } from "../../../packages/api/src/identity/auth-mail-store";
 import type { issueAccountClaimLink } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
 const h = vi.hoisted(() => {
   const state = {
     after: new Array<() => Promise<void>>(),
-    entry: vi.fn(),
-    sender: vi.fn(),
+    entry: vi.fn<() => Promise<{ siteId: string; tenantId: string } | null>>(),
+    sender:
+      vi.fn<
+        typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+      >(),
     take: vi.fn(),
     lease: vi.fn(),
     extend: vi.fn(),
@@ -69,15 +80,6 @@ const h = vi.hoisted(() => {
 
           return Promise.resolve(state.answer(name, args));
         },
-        then(
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) {
-          return Promise.resolve(state.answer(name, args)).then(
-            resolve,
-            reject,
-          );
-        },
       };
     },
   });
@@ -90,17 +92,6 @@ vi.mock("next/server", async (importActual) => ({
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
-}));
-
-vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
-  readEntrySite: h.entry,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -117,8 +108,13 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   deliverAuthMail: h.deliver,
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => h.client(),
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "give.asymmetric.al" }),
+  cookies: async () => ({ getAll: () => [] }),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => h.client(),
 }));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -151,6 +147,7 @@ function ask(body: unknown = {}, headers: Record<string, string> = {}) {
       method: "POST",
       headers: {
         host: "give.asymmetric.al",
+        cookie: `asym-entry-site=v1.${SITE}.`,
         "content-type": "application/json",
         "x-asym-role-class": "donor",
         "x-asym-front-visitor": "198.51.100.23",
@@ -174,7 +171,63 @@ const callsOf = (name: string) => h.calls.filter((c) => c.name === name);
 const work = () => [h.sender, h.take, h.consent, h.lease, h.issue, h.deliver];
 const logs: string[] = [];
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  stubSupabasePublicEnv("https://entry.example.test");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const query = new Request(input, init);
+
+      if (
+        query.method === "POST" &&
+        query.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        query.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await query.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      if (
+        query.method !== "POST" ||
+        query.url !==
+          "https://entry.example.test/rest/v1/rpc/check_website_hand_off" ||
+        !z
+          .strictObject({ p_site_id: z.literal(SITE), p_host: z.null() })
+          .safeParse(await query.json()).success
+      ) {
+        unexpected.push(query.url);
+        throw new Error("Unexpected claim hand-off");
+      }
+
+      const entry = await h.entry();
+
+      return Response.json(
+        entry ? [{ tenant_id: entry.tenantId, host_admitted: true }] : [],
+      );
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.after.length = 0;
@@ -223,8 +276,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a link that adds an organization's giving history to the account", () => {
@@ -262,6 +317,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
         method: "POST",
         headers: {
           host: "give.asymmetric.al",
+          cookie: `asym-entry-site=v1.${SITE}.`,
           "content-type": "application/x-www-form-urlencoded",
           "x-asym-role-class": "donor",
           "x-asym-front-visitor": "198.51.100.23",
@@ -571,7 +627,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
 });
 
 describe("AL-2678 WP5 claim B: what the claim page shows", () => {
-  const page = (cookie = "asym-entry-site=x") =>
+  const page = (cookie = `asym-entry-site=v1.${SITE}.`) =>
     readClaimPageState(new Headers({ host: "give.asymmetric.al", cookie }));
 
   it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {

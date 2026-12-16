@@ -1,3 +1,5 @@
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
 import {
   afterEach,
   assert,
@@ -25,11 +27,21 @@ import type {
 } from "../../../packages/api/src/identity/auth-mail-store";
 import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
+const unexpected: string[] = [];
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
 const h = vi.hoisted(() => ({
   after: new Array<() => Promise<void>>(),
-  entry: vi.fn(),
+  entry: vi.fn<() => Promise<{ tenantId: string; siteId: string } | null>>(),
   sole: vi.fn(),
-  sender: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
   deliver:
     vi.fn<
       (
@@ -38,7 +50,10 @@ const h = vi.hoisted(() => ({
         anchor: AuthMailAnchor,
       ) => Promise<{ status: string }>
     >(),
-  token: vi.fn(),
+  token:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
+    >(),
   issue: vi.fn<typeof issueProtectedLink>(),
   admit: vi.fn(),
   take: vi.fn(),
@@ -58,21 +73,6 @@ vi.mock("next/server", async (importActual) => ({
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
-}));
-
-vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
-  readEntrySite: h.entry,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -135,6 +135,7 @@ function ask(
           "content-type": "application/json",
           "x-asym-role-class": options.role ?? "donor",
           "x-asym-front-visitor": "198.51.100.23",
+          cookie: `asym-entry-site=v1.${SITE_A}.`,
           "x-forwarded-for": "198.51.100.23",
           ...options.headers,
         },
@@ -169,6 +170,99 @@ describe.each([
   ["set", "1"],
 ])("with CORE_SERVE_UNDER_PATHS %s", (_mode, paths) => {
   beforeEach(() => {
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+
+        if (
+          request.method === "POST" &&
+          request.url ===
+            "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+          request.headers.get("apikey") === "fixture-sender-key"
+        ) {
+          const { p_tenant_id: tenantId } = z
+            .strictObject({ p_tenant_id: z.string() })
+            .parse(await request.json());
+
+          const sender = await h.sender(tenantId);
+
+          if (!sender) {
+            return Response.json(null);
+          }
+
+          return Response.json({
+            id: "sender",
+            tenant_id: tenantId,
+            is_connected: true,
+            domain_authenticated: true,
+            default_from_email: sender.fromEmail,
+            default_from_name: sender.fromName,
+            reply_to_email: sender.replyTo,
+            resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+          });
+        }
+
+        if (
+          request.method === "POST" &&
+          request.url ===
+            "https://issuer.example.test/rest/v1/rpc/check_website_hand_off"
+        ) {
+          const binding = await h.entry();
+
+          const body = z
+            .object({ p_host: z.null(), p_site_id: z.string() })
+            .parse(await request.json());
+
+          if (body.p_site_id !== SITE_A) {
+            unexpected.push(request.url);
+          }
+
+          return Response.json(
+            binding
+              ? [{ tenant_id: binding.tenantId, host_admitted: true }]
+              : [],
+          );
+        }
+
+        if (
+          request.method !== "POST" ||
+          request.url !==
+            "https://issuer.example.test/auth/v1/admin/generate_link"
+        ) {
+          unexpected.push(request.url);
+          throw new Error("Unexpected provider request");
+        }
+
+        const body = z
+          .object({ type: z.enum(["signup", "recovery"]), email: z.string() })
+          .parse(await request.json());
+
+        const result = await h.token(
+          body.type,
+          body.email,
+          request.headers.get("sb-forwarded-for"),
+        );
+
+        if (result === null) {
+          return Response.json({}, { status: 422 });
+        }
+
+        if (result === "unavailable") {
+          return Response.json({}, { status: 503 });
+        }
+
+        return Response.json({
+          id: result.userId,
+          email: result.email,
+          hashed_token: result.tokenHash,
+        });
+      },
+    );
+
     if (paths) {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     } else {
@@ -207,8 +301,10 @@ describe.each([
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    assert.deepEqual(unexpected.splice(0), []);
   });
 
   it("recovery with a validated entry Site uses its organization and sender, even when the person holds an assignment elsewhere", async () => {

@@ -7,12 +7,27 @@ const held = vi.hoisted(() => ({
   link: vi.fn(),
 }));
 
-vi.mock("../../../packages/api/src/auth/donor-portal-admission", () => ({
-  donorPortalLinkRedirect: held.link,
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "give.asymmetric.al" }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    from: (table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: held.link,
+        limit: async () => ({ data: [{ id: "donor" }], error: null }),
+      };
+
+      if (table !== "account_links" && table !== "donors") {
+        throw new Error(table);
+      }
+
+      return query;
+    },
     rpc: async (name: string) => {
       if (name === "current_user_assignments") {
         return {
@@ -54,10 +69,14 @@ function callbackRequest(path: string): Request {
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-  held.link.mockReset().mockResolvedValue(null);
+  held.link
+    .mockReset()
+    .mockResolvedValue({ data: { party_id: "party" }, error: null });
   held.roles = [];
   held.operator = false;
   held.history = false;
+
+  return () => vi.unstubAllEnvs();
 });
 
 describe("the donor app's sign-in callback landing", () => {
@@ -92,7 +111,7 @@ describe("the donor app's sign-in callback landing", () => {
   );
 
   it("sends one unlinked donor to claim and refuses two donor assignments", async () => {
-    held.link.mockResolvedValue("/auth/claim");
+    held.link.mockResolvedValue({ data: null, error: null });
     held.roles = ["donor"];
     expect(
       (

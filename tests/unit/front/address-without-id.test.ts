@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -150,7 +151,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

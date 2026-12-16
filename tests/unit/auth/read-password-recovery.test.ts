@@ -1,3 +1,4 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   afterEach,
   assert,
@@ -13,43 +14,40 @@ import {
 } from "../../../packages/auth/auth-screen";
 
 const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
-const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
+const createServerClient = vi.hoisted(() => vi.fn(() => ({ auth })));
 
 const connection = vi.hoisted(() =>
   vi.fn(async (): Promise<void> => undefined),
 );
 
-const redirectInTenant = vi.hoisted(() =>
-  vi.fn(async (url: string): Promise<never> => {
+const redirect = vi.hoisted(() =>
+  vi.fn((url: string): Promise<never> => {
     throw new Error(`redirect:${url}`);
   }),
 );
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient,
+vi.mock("@supabase/ssr", () => ({ createServerClient }));
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 
 vi.mock("next/server", () => ({ connection }));
 
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
-}));
-
-vi.mock("../../../packages/auth/tenant-server", () => ({
-  redirectInTenant,
-}));
+vi.mock("next/navigation", () => ({ redirect }));
 
 const NOW_MS = 1_800_000_000_000;
 const NOW = NOW_MS / 1000;
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.useFakeTimers();
   vi.setSystemTime(NOW_MS);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -157,18 +155,24 @@ describe("requiring an anonymous visitor", () => {
     await Promise.resolve();
 
     expect(connection).toHaveBeenCalledOnce();
-    expect(createClient).not.toHaveBeenCalled();
+    expect(createServerClient).not.toHaveBeenCalled();
     expect(auth.getUser).not.toHaveBeenCalled();
 
     releaseConnection();
     await expect(pending).resolves.toEqual({ nextPath: null });
-    expect(createClient).toHaveBeenCalledWith(null);
-    const callOrder1 = createClient.mock.invocationCallOrder[0];
+    expect(createServerClient).toHaveBeenCalledWith(
+      "https://example.supabase.co",
+      "anon-key",
+      expect.objectContaining({ global: { headers: {} } }),
+    );
+    const callOrder1 = createServerClient.mock.invocationCallOrder[0];
     assert.isDefined(callOrder1);
     expect(connection.mock.invocationCallOrder[0]).toBeLessThan(callOrder1);
     const callOrder2 = auth.getUser.mock.invocationCallOrder[0];
     assert.isDefined(callOrder2);
-    expect(createClient.mock.invocationCallOrder[0]).toBeLessThan(callOrder2);
+    expect(createServerClient.mock.invocationCallOrder[0]).toBeLessThan(
+      callOrder2,
+    );
   });
 
   it("returns a safe next path for an anonymous visitor and drops unsafe targets", async () => {
@@ -201,11 +205,11 @@ describe("requiring an anonymous visitor", () => {
         searchParams: { next: "/settings/eve" },
       }),
     ).rejects.toThrow("redirect:/settings/eve");
-    expect(redirectInTenant).toHaveBeenLastCalledWith("/settings/eve");
+    expect(redirect).toHaveBeenLastCalledWith("/settings/eve");
 
     await expect(requireAnonymousVisitor({ appId: "admin" })).rejects.toThrow(
       "redirect:/",
     );
-    expect(redirectInTenant).toHaveBeenLastCalledWith("/");
+    expect(redirect).toHaveBeenLastCalledWith("/");
   });
 });

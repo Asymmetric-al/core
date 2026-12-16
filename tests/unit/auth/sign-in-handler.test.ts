@@ -1,3 +1,5 @@
+import type { Database } from "@asym/database/types";
+import { isText } from "../../../packages/auth/guards";
 import {
   assert,
   afterEach,
@@ -12,12 +14,73 @@ import { POST } from "../../../packages/api/src/auth/sign-in";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
+type RpcName = "reserve_sign_in_attempt" | "settle_sign_in_attempt";
+
+type RpcCall = {
+  [Name in RpcName]: [Name, Database["public"]["Functions"][Name]["Args"]];
+}[RpcName];
+
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   writes: [] as { name: string; value: string }[],
-  take: vi.fn(),
+  take: vi.fn<
+    typeof import("../../../packages/api/src/identity/sign-in-limits").takeSignInAttempt
+  >(),
   settle: vi.fn(),
 }));
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
+});
+
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (
+      url: string,
+      key: string,
+      options: Parameters<typeof sdk.createClient>[2],
+    ) => {
+      if (key !== "fixture-limits-key") {
+        return sdk.createClient(url, key, options);
+      }
+
+      return {
+        rpc: async (...[name, args]: RpcCall) => {
+          switch (name) {
+            case "reserve_sign_in_attempt": {
+              const reservation = await fixture.take({
+                account: args.p_account,
+                address: args.p_address,
+              });
+
+              return { data: reservation?.window ?? null, error: null };
+            }
+
+            case "settle_sign_in_attempt": {
+              await fixture.settle(
+                {
+                  account: args.p_account,
+                  address: args.p_address,
+                  window: args.p_window,
+                },
+                args.p_outcome,
+              );
+
+              return { data: null, error: null };
+            }
+
+            default: {
+              throw new Error(name);
+            }
+          }
+        },
+      };
+    },
+  };
+});
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
@@ -30,22 +93,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-vi.mock(
-  "../../../packages/api/src/identity/sign-in-limits",
-  async (importActual) => {
-    const actual =
-      await importActual<
-        typeof import("../../../packages/api/src/identity/sign-in-limits")
-      >();
-
-    return {
-      ...actual,
-      takeSignInAttempt: fixture.take,
-      settleSignInAttempt: fixture.settle,
-    };
-  },
-);
 
 const RIGHT = "right sign-in phrase";
 const WRONG = "wrong sign-in phrase";
@@ -113,15 +160,15 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
   });
 }
 
-function signIn(
-  body: unknown,
-  headers: Record<string, string> = { "x-forwarded-for": "198.51.100.7" },
-) {
+function signIn(body: unknown, headers?: Record<string, string>) {
   return POST(
     new Request("http://localhost:3000/api/auth/sign-in", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      headers: {
+        "content-type": "application/json",
+        ...(headers ?? { "x-forwarded-for": "198.51.100.7" }),
+      },
+      body: isText(body) ? body : JSON.stringify(body),
     }),
   );
 }

@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,11 +6,67 @@ import { z } from "zod";
 import { POST } from "../../../packages/api/src/auth/password";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
+type RpcName = "login_recovery_unused" | "advance_login_link_epoch";
+
+type RpcCall = {
+  [Name in RpcName]: [Name, Database["public"]["Functions"][Name]["Args"]];
+}[RpcName];
+
 const fixture = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  recoveryUnused: vi.fn(),
+  recoveryUnused:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").loginRecoveryUnused
+    >(),
   advanceEpoch: vi.fn(),
 }));
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
+});
+
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (
+      url: string,
+      key: string,
+      options: Parameters<typeof sdk.createClient>[2],
+    ) => {
+      if (key !== "fixture-limits-key") {
+        return sdk.createClient(url, key, options);
+      }
+
+      return {
+        rpc: async (...[name, args]: RpcCall) => {
+          switch (name) {
+            case "login_recovery_unused": {
+              return {
+                data: await fixture.recoveryUnused(
+                  args.p_user_id,
+                  new Date(args.p_started_at),
+                ),
+                error: null,
+              };
+            }
+
+            case "advance_login_link_epoch": {
+              await fixture.advanceEpoch(args.p_user_id);
+
+              return { data: null, error: null };
+            }
+
+            default: {
+              throw new Error(name);
+            }
+          }
+        },
+      };
+    },
+  };
+});
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
@@ -19,11 +76,6 @@ vi.mock("next/headers", () => ({
       fixture.jar.set(name, value);
     },
   }),
-}));
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  loginRecoveryUnused: fixture.recoveryUnused,
-  advanceLoginLinkEpoch: fixture.advanceEpoch,
 }));
 
 const USER_ID = "3a6c9e1f-2b4d-4f6a-8c0e-1f3a5c7e9b2d";

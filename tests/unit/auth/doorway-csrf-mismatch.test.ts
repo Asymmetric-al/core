@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   assert,
   afterEach,
@@ -13,22 +14,17 @@ import {
   newLinkSecrets,
 } from "../../../packages/api/src/auth/link-seal";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-doorway-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://doorway.example.test");
+});
+
+const unexpected: string[] = [];
+
 const store = vi.hoisted(() => ({
   press: vi.fn(),
   read: vi.fn(),
-  open: vi.fn(),
-  confirm: vi.fn(),
-  consume: vi.fn(),
   origin: vi.fn(),
-}));
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  pressProtectedLink: store.press,
-  readProtectedLanding: store.read,
-  openProtectedLanding: store.open,
-  confirmProtectedLanding: store.confirm,
-  consumeProtectedLanding: store.consume,
-  readProtectedLinkOrigin: store.origin,
 }));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -90,6 +86,38 @@ function changedLastCharacter(value: string): string {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const query = new Request(input, init);
+
+      if (
+        query.method === "POST" &&
+        query.headers.get("apikey") === "fixture-doorway-key"
+      ) {
+        const base = "https://doorway.example.test/rest/v1/rpc/";
+
+        const args = z
+          .looseObject({ p_selector: z.string() })
+          .parse(await query.json());
+
+        if (query.url === `${base}protected_link_origin`) {
+          return Response.json([await store.origin(args.p_selector)]);
+        }
+
+        if (query.url === `${base}press_protected_link`) {
+          return Response.json(await store.press(args));
+        }
+
+        if (query.url === `${base}read_protected_landing`) {
+          return Response.json(await store.read(args));
+        }
+      }
+
+      unexpected.push(query.url);
+      throw new Error("Unexpected doorway read");
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
@@ -98,7 +126,7 @@ beforeEach(() => {
   }
 
   store.origin.mockResolvedValue({
-    tenantId: TENANT,
+    tenant_id: TENANT,
     host: HOST,
     surface: "staff",
   });
@@ -108,6 +136,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 const mismatches: readonly (readonly [

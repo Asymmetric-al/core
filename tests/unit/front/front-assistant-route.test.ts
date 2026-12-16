@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -142,7 +143,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  expect(network.reached.splice(0)).toEqual([]);
+  deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

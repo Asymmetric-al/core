@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import {
   afterEach,
   assert,
@@ -26,9 +30,19 @@ import type {
 } from "../../../packages/api/src/identity/auth-mail-store";
 import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const unexpected: string[] = [];
+
 const h = vi.hoisted(() => ({
   after: new Array<() => Promise<void>>(),
-  sender: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
   send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   token: vi.fn(),
   issue: vi.fn<typeof issueProtectedLink>(),
@@ -50,7 +64,6 @@ const h = vi.hoisted(() => ({
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-  entry: vi.fn(),
   sole: vi.fn(),
   end: vi.fn(),
 }));
@@ -60,17 +73,6 @@ vi.mock("next/server", async (importActual) => ({
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
-}));
-
-vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
-  readEntrySite: h.entry,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<
-    typeof import("../../../packages/api/src/auth/auth-mail")
-  >()),
-  readAuthSender: h.sender,
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
@@ -107,6 +109,36 @@ const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 
+function mailLookupClient(
+  lookup: (
+    name: string,
+  ) => Promise<{ data: null; error: { message: string } | null }>,
+) {
+  return createClient<Database>("https://lookup.example.test", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+
+        if (
+          request.method !== "POST" ||
+          request.url !==
+            "https://lookup.example.test/rest/v1/rpc/mail_link_source_id"
+        ) {
+          unexpected.push(request.url);
+          throw new Error("Unexpected mail lookup");
+        }
+
+        const result = await lookup("mail_link_source_id");
+
+        return result.error
+          ? Response.json(result.error, { status: 400 })
+          : Response.json(result.data);
+      },
+    },
+  });
+}
+
 function ask(email: unknown, headers: Record<string, string> = {}) {
   return POST(
     new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
@@ -134,6 +166,45 @@ async function settle() {
 const logs: string[] = [];
 
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const senderRequest = new Request(input, init);
+
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        senderRequest.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await senderRequest.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      unexpected.push(senderRequest.url);
+      throw new Error("Unexpected sender request");
+    },
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
@@ -150,7 +221,6 @@ beforeEach(() => {
     h.lease,
     h.release,
     h.extend,
-    h.entry,
     h.sole,
     h.end,
   ]) {
@@ -158,7 +228,6 @@ beforeEach(() => {
   }
 
   h.end.mockResolvedValue(true);
-  h.entry.mockResolvedValue(null);
   h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
@@ -188,8 +257,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Core's name, for the one organization of the address's live assignment", () => {
@@ -539,9 +610,13 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
 
       h.deliver.mockImplementationOnce(
         (...args: Parameters<typeof deliverAuthMail>) =>
-          deliverAuthMail(args[0], args[1], args[2], args[3], {
-            rpc: lookup,
-          } as never),
+          deliverAuthMail(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            mailLookupClient(lookup),
+          ),
       );
       await ask("known@example.test");
       await settle();
@@ -586,7 +661,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           mail,
           { selector: "missing-or-other-org" },
           undefined,
-          { rpc: lookup } as never,
+          mailLookupClient(lookup),
         ),
       ).rejects.toMatchObject({
         code: "42501",
@@ -598,7 +673,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           mail,
           { selector: "transient-failure" },
           undefined,
-          { rpc: lookup } as never,
+          mailLookupClient(lookup),
         ),
       ).resolves.toMatchObject({
         status: "not_sent",

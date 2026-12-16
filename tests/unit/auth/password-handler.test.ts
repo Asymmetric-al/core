@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import {
   afterEach,
   assert,
@@ -12,15 +13,106 @@ import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
+type RpcName =
+  | "reserve_sign_in_attempt"
+  | "settle_sign_in_attempt"
+  | "clear_sign_in_account"
+  | "login_recovery_unused"
+  | "advance_login_link_epoch";
+
+type RpcCall = {
+  [Name in RpcName]: [Name, Database["public"]["Functions"][Name]["Args"]];
+}[RpcName];
+
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  take: vi.fn(),
+  take: vi.fn<
+    typeof import("../../../packages/api/src/identity/sign-in-limits").takeSignInAttempt
+  >(),
   settle: vi.fn(),
   clear: vi.fn(),
   epochs: new Map<string, number>(),
-  recoveryUnused: vi.fn(),
+  recoveryUnused:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").loginRecoveryUnused
+    >(),
   advanceEpoch: vi.fn(),
 }));
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
+});
+
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (
+      url: string,
+      key: string,
+      options: Parameters<typeof sdk.createClient>[2],
+    ) => {
+      if (key !== "fixture-limits-key") {
+        return sdk.createClient(url, key, options);
+      }
+
+      return {
+        rpc: async (...[name, args]: RpcCall) => {
+          switch (name) {
+            case "reserve_sign_in_attempt": {
+              const reservation = await fixture.take({
+                account: args.p_account,
+                address: args.p_address,
+              });
+
+              return { data: reservation?.window ?? null, error: null };
+            }
+
+            case "settle_sign_in_attempt": {
+              await fixture.settle(
+                {
+                  account: args.p_account,
+                  address: args.p_address,
+                  window: args.p_window,
+                },
+                args.p_outcome,
+              );
+
+              return { data: null, error: null };
+            }
+
+            case "clear_sign_in_account": {
+              await fixture.clear(args.p_account);
+
+              return { data: null, error: null };
+            }
+
+            case "login_recovery_unused": {
+              return {
+                data: await fixture.recoveryUnused(
+                  args.p_user_id,
+                  new Date(args.p_started_at),
+                ),
+                error: null,
+              };
+            }
+
+            case "advance_login_link_epoch": {
+              await fixture.advanceEpoch(args.p_user_id);
+
+              return { data: null, error: null };
+            }
+
+            default: {
+              throw new Error(name);
+            }
+          }
+        },
+      };
+    },
+  };
+});
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
@@ -31,28 +123,6 @@ vi.mock("next/headers", () => ({
       fixture.cookies.set(name, value);
     },
   }),
-}));
-
-vi.mock(
-  "../../../packages/api/src/identity/sign-in-limits",
-  async (importActual) => {
-    const actual =
-      await importActual<
-        typeof import("../../../packages/api/src/identity/sign-in-limits")
-      >();
-
-    return {
-      ...actual,
-      takeSignInAttempt: fixture.take,
-      settleSignInAttempt: fixture.settle,
-      clearSignInAccount: fixture.clear,
-    };
-  },
-);
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  loginRecoveryUnused: fixture.recoveryUnused,
-  advanceLoginLinkEpoch: fixture.advanceEpoch,
 }));
 
 const CURRENT = "current account phrase";
@@ -217,7 +287,7 @@ function fakeProvider(
           expires_at: nowSeconds() + 3600,
           refresh_token: `refresh-${issued.length}`,
           ...(options.checkUser === "none"
-            ? {}
+            ? undefined
             : {
                 user:
                   options.checkUser === "another"
@@ -381,14 +451,14 @@ function fakeProvider(
   return { fetch, calls, issued };
 }
 
-function change(
-  body: unknown,
-  headers: Record<string, string> = { "x-forwarded-for": "198.51.100.9" },
-) {
+function change(body: unknown, headers?: Record<string, string>) {
   return POST(
     new Request("http://localhost:3000/api/auth/password", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: {
+        "content-type": "application/json",
+        ...(headers ?? { "x-forwarded-for": "198.51.100.9" }),
+      },
       body: JSON.stringify(body),
     }),
   );
@@ -416,7 +486,11 @@ beforeEach(() => {
   fixture.cookies.clear();
   fixture.take
     .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
+    .mockImplementation(
+      async (
+        key: import("../../../packages/api/src/identity/sign-in-limits").SignInLimitKey,
+      ) => ({ ...key, window: WINDOW }),
+    );
   fixture.settle.mockReset().mockResolvedValue(undefined);
   fixture.clear.mockReset().mockResolvedValue(undefined);
   fixture.epochs.clear();
@@ -496,15 +570,17 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toContain("no-store");
 
-    const order = provider.calls.map((call) =>
-      call.url.includes("grant_type=password")
-        ? "verify"
-        : call.url.includes("/logout")
-          ? `logout ${call.auth}`
-          : call.method === "PUT"
-            ? `update ${call.auth}`
-            : null,
-    );
+    const order = provider.calls.map((call) => {
+      if (call.url.includes("grant_type=password")) {
+        return "verify";
+      }
+
+      if (call.url.includes("/logout")) {
+        return `logout ${call.auth}`;
+      }
+
+      return call.method === "PUT" ? `update ${call.auth}` : null;
+    });
 
     expect(order.filter(Boolean)).toEqual([
       "verify",
@@ -769,7 +845,9 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
           String(input instanceof Request ? input.url : input).includes(
             "grant_type=password",
           ),
-        )!;
+        );
+
+        assert.isDefined(grant);
 
         const headers = new Headers(grant[1]?.headers);
         expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");

@@ -1,35 +1,74 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   readAuthSender,
   recoveryMail,
 } from "../../../packages/api/src/auth/auth-mail";
 
-const h = vi.hoisted(() => ({ settings: vi.fn() }));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://mail.example.test");
+});
 
-vi.mock("../../../packages/api/src/email/sender-secrets", () => ({
-  readSystemTenantSender: h.settings,
-}));
-
-vi.mock("../../../packages/api/src/email/crypto", () => ({
-  decryptResendApiKey: (value: string) => `plain:${value}`,
-}));
+const settings = vi.fn();
+const unexpected: string[] = [];
 
 const READY = {
+  id: "sender",
+  tenant_id: "t",
   is_connected: true,
   domain_authenticated: true,
-  resend_api_key_encrypted: "sealed-key",
   default_from_email: "care@a.example.test",
   default_from_name: "Give Hope",
   reply_to_email: null,
 };
 
 beforeEach(() => {
-  h.settings.mockReset();
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-key");
+  settings.mockReset();
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.url !==
+          "https://mail.example.test/rest/v1/rpc/mail_read_tenant_sender" ||
+        request.headers.get("apikey") !== "test-service-key" ||
+        request.method !== "POST" ||
+        (await request.text()) !== JSON.stringify({ p_tenant_id: "t" })
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected sender lookup");
+      }
+
+      return Response.json(await settings());
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready sender (ADR-0029, ruling Q6)", () => {
   it("is ready only when the sender is connected, its domain authenticated, its key stored and its address set", async () => {
-    h.settings.mockResolvedValue(READY);
+    const ready = {
+      ...READY,
+      resend_api_key_encrypted: encryptResendApiKey("plain:sealed-key"),
+    };
+
+    settings.mockResolvedValue(ready);
     await expect(readAuthSender("t")).resolves.toEqual({
       apiKey: "plain:sealed-key",
       fromEmail: "care@a.example.test",
@@ -43,11 +82,11 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       { resend_api_key_encrypted: null },
       { default_from_email: null },
     ]) {
-      h.settings.mockResolvedValue({ ...READY, ...missing });
+      settings.mockResolvedValue({ ...ready, ...missing });
       await expect(readAuthSender("t")).resolves.toBeNull();
     }
 
-    h.settings.mockResolvedValue(null);
+    settings.mockResolvedValue(null);
     await expect(readAuthSender("t")).resolves.toBeNull();
   });
 

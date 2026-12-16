@@ -553,12 +553,11 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       expect(refused).toBeGreaterThan(paths.length / 10);
       expect(passed).toBeGreaterThan(paths.length / 10);
       expect([...differences].sort()).toEqual(
-        INTENDED_DIFFERENCES.map(({ reason }) => reason)
-          .filter(
-            (reason) =>
-              mode.name === "on" || !reason.startsWith("with the switch on"),
-          )
-          .sort(),
+        INTENDED_DIFFERENCES.flatMap(({ reason }) =>
+          mode.name === "on" || !reason.startsWith("with the switch on")
+            ? [reason]
+            : [],
+        ).sort(),
       );
     },
   );
