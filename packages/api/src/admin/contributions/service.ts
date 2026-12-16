@@ -214,9 +214,9 @@ const UUID_FILTER_PATTERN =
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export interface StaffFilteredContributionsArgs {
-  p_fund_ids: string[] | null;
-  p_missionary_ids: string[] | null;
-  p_receipt_statuses: string[] | null;
+  p_fund_ids?: string[];
+  p_missionary_ids?: string[];
+  p_receipt_statuses?: string[];
 }
 
 export function buildStaffFilteredContributionsArgs(
@@ -250,9 +250,9 @@ export function buildStaffFilteredContributionsArgs(
   }
 
   return {
-    p_fund_ids: validFundIds.length > 0 ? validFundIds : null,
-    p_missionary_ids: validMissionaryIds.length > 0 ? validMissionaryIds : null,
-    p_receipt_statuses: hasReceipt ? [...filters.receiptStatuses] : null,
+    ...(hasFund ? { p_fund_ids: validFundIds } : {}),
+    ...(hasMissionary ? { p_missionary_ids: validMissionaryIds } : {}),
+    ...(hasReceipt ? { p_receipt_statuses: [...filters.receiptStatuses] } : {}),
   };
 }
 
