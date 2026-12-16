@@ -90,3 +90,32 @@ it("recovers a failed invoice through its reducer and immediately disables autom
   expect(calls.filter((fn) => fn === "claim_provider_event")).toHaveLength(1);
   expect(calls).toContain("record_recurring_op_result");
 });
+
+it("settles an invoice or subscription event the monthly path does not claim as an ordinary payment event", async () => {
+  const calls: string[] = [];
+
+  const rpc = vi.fn(async (fn: string) => {
+    calls.push(fn);
+
+    if (fn === "money_due_work") {
+      return {
+        data: [{ kind: "payment_event", id, detail: "invoice.updated" }],
+        error: null,
+      };
+    }
+
+    if (fn === "claim_provider_event") {
+      return { data: { claimed: true, attempt: 1 }, error: null };
+    }
+
+    return { data: { outcome: "processed" }, error: null };
+  });
+
+  await runMoneySchedule({
+    rpc,
+    accountReader: vi.fn(),
+    paymentAdapter: vi.fn(),
+  });
+
+  expect(calls).toContain("apply_payment_outcome");
+});

@@ -378,4 +378,147 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         request: { sub_id: "sub_A" },
       });
     }));
+
+  it("keeps the monthly event types out of the payment event slice, so a one-time gift is not starved", () =>
+    inTx(db, async () => {
+      const { A } = await fixture();
+      const monthly = await storeEvent(db, A, { type: "invoice.paid" });
+
+      const gift = await storeEvent(db, A, {
+        type: "payment_intent.succeeded",
+      });
+
+      const other = await storeEvent(db, A, { type: "invoice.updated" });
+
+      for (const [day, event] of [monthly, gift, other].entries()) {
+        await db.query(
+          "UPDATE public.stripe_connect_events SET received_at=timestamptz '2000-01-01'+make_interval(days=>$2) WHERE id=$1",
+          [event.id, day],
+        );
+      }
+
+      async function payments(limit: number) {
+        await role(db, "service_role");
+
+        const rows = (
+          await db.query(
+            "SELECT id FROM public.money_due_work($1) WHERE kind='payment_event'",
+            [limit],
+          )
+        ).rows.map((row) => row.id);
+
+        await role(db, null);
+
+        return rows;
+      }
+
+      expect(await payments(1)).toEqual([gift.id]);
+      expect(await payments(2)).toEqual([gift.id, other.id]);
+      await role(db, "service_role");
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.recurring_due_work(1000) WHERE tenant_id=$1 AND kind='invoice_event'",
+            [A.tenant],
+          )
+        ).rows.map((row) => row.id),
+      ).toEqual([monthly.id]);
+      await role(db, null);
+    }));
+
+  it("moves an operation that cannot be claimed out of the head of the due queue", () =>
+    inTx(db, async () => {
+      const first = await fixture();
+      const second = await fixture();
+
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET status='parked',park_reason='outcome_unknown',parked_at=now(),unknown_out=true WHERE id=$1",
+        [first.op],
+      );
+
+      const stuck = [
+        await first.queue(2, "set_payment_method", { pm_id: "pm_A" }),
+        await first.queue(3, "cancel_subscription"),
+      ];
+
+      for (const [day, id] of [...stuck, second.op].entries()) {
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET next_at=timestamptz '2000-01-01'+make_interval(days=>$2) WHERE id=$1",
+          [id, day],
+        );
+      }
+
+      async function due() {
+        await role(db, "service_role");
+
+        const rows = (
+          await db.query(
+            "SELECT id FROM public.recurring_due_work(2) WHERE kind='recurring_op'",
+          )
+        ).rows.map((row) => row.id);
+
+        await role(db, null);
+
+        return rows;
+      }
+
+      expect(await due()).toEqual(stuck);
+
+      for (const id of stuck) {
+        expect(await claim(id)).toMatchObject({ outcome: "blocked" });
+      }
+
+      expect(await due()).toContain(second.op);
+      expect(await claim(second.op)).toMatchObject({ outcome: "claimed" });
+
+      await db.query(
+        "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+        [first.A.tenant],
+      );
+
+      const later = await first.queue(4, "update_item_amount", {
+        term_rev: 1,
+      });
+
+      expect(await claim(later)).toMatchObject({ outcome: "inactive" });
+      expect(await claim(later)).toMatchObject({ outcome: "not_due" });
+    }));
+
+  it("lets a donor's cancellation past an earlier parked or uncertain change, but not past one being sent", () =>
+    inTx(db, async () => {
+      const { op, success, queue } = await fixture();
+
+      await claim(op);
+      await report(op, 1, success);
+      const change = await queue(2, "set_payment_method", { pm_id: "pm_A" });
+      const stop = await queue(3, "cancel_subscription");
+
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET status='sending',attempts=1,lease_at=now()+interval '1 minute' WHERE id=$1",
+        [change],
+      );
+      expect(await claim(stop)).toMatchObject({ outcome: "blocked" });
+
+      for (const state of [
+        "status='parked',park_reason='outcome_unknown',parked_at=now(),unknown_out=true",
+        "status='retry_wait',park_reason=NULL,parked_at=NULL,unknown_out=true",
+      ]) {
+        await db.query(
+          `UPDATE public.recurring_provider_ops SET ${state},lease_at=NULL WHERE id=$1`,
+          [change],
+        );
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+          [stop],
+        );
+        expect(await claim(stop)).toMatchObject({
+          outcome: "claimed",
+          request: { sub_id: "sub_A" },
+        });
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status='queued',attempts=0,lease_at=NULL,sent_at=NULL,send_deadline=NULL WHERE id=$1",
+          [stop],
+        );
+      }
+    }));
 });
