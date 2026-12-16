@@ -143,6 +143,8 @@ export function useDataTableVirtualization({
   legacy,
   defaults,
 }: UseDataTableVirtualizationOptions): UseDataTableVirtualizationReturn {
+  "use no memo";
+
   const resolvedDefaults = React.useMemo<VirtualizationDefaults>(
     () => ({
       ...DEFAULT_VIRTUALIZATION_DEFAULTS,
@@ -184,6 +186,7 @@ export function useDataTableVirtualization({
     );
   }, [overlappingOptions]);
 
+  // oxlint-disable-next-line react/incompatible-library -- AL-2728: this uncompiled hook rereads the mutable virtualizer on every resize and scroll.
   const virtualizer = useVirtualizer({
     // TanStack Virtual v3 supports `enabled`; keep real item count and toggle
     // observers/state through this flag instead of forcing `count` to 0.

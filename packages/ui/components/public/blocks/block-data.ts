@@ -111,11 +111,17 @@ export function isRawBlock(value: unknown): value is RawBlock {
   return isObjectValue(value) && !Array.isArray(value);
 }
 
-/** A non-blank string, or null. */
-function readText(raw: RawBlock, field: TextField): string | null {
+function readString(raw: RawBlock, field: TextField): string | null {
   const value = raw[field];
 
-  return isText(value) && value.trim() ? value : null;
+  return isText(value) ? value : null;
+}
+
+/** A non-blank string, or null. */
+function readText(raw: RawBlock, field: TextField): string | null {
+  const value = readString(raw, field);
+
+  return value?.trim() ? value : null;
 }
 
 function readItems(raw: RawBlock): RawBlock[] {
@@ -126,7 +132,7 @@ function readItems(raw: RawBlock): RawBlock[] {
 
 export function parseHeroBlock(raw: RawBlock): HeroBlockData {
   const label = readText(raw, "primaryCtaLabel");
-  const href = readPublicLinkAddress(raw.primaryCtaHref);
+  const href = readPublicLinkAddress(readString(raw, "primaryCtaHref"));
 
   return {
     eyebrow: readText(raw, "eyebrow"),
@@ -134,8 +140,8 @@ export function parseHeroBlock(raw: RawBlock): HeroBlockData {
     subheading: readText(raw, "subheading"),
     backgroundImage: raw.backgroundImage ?? null,
     releaseImage: readReleaseImage(
-      raw.backgroundImageId,
-      raw.backgroundImageAlt,
+      isText(raw.backgroundImageId) ? raw.backgroundImageId : null,
+      readString(raw, "backgroundImageAlt"),
     ),
     // The hero offers its button only when both halves are filled in.
     primaryAction: label && href ? { label, href } : null,
@@ -151,13 +157,16 @@ export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {
     title: readText(raw, "title"),
     body: readText(raw, "body"),
     media: raw.media ?? null,
-    releaseImage: readReleaseImage(raw.mediaId, raw.mediaAlt),
+    releaseImage: readReleaseImage(
+      isText(raw.mediaId) ? raw.mediaId : null,
+      readString(raw, "mediaAlt"),
+    ),
     mediaCaption: readText(raw, "mediaCaption"),
   };
 }
 
 export function parseCallToActionBlock(raw: RawBlock): CallToActionBlockData {
-  const href = readPublicLinkAddress(raw.buttonHref);
+  const href = readPublicLinkAddress(readString(raw, "buttonHref"));
 
   return {
     headline: readText(raw, "headline"),

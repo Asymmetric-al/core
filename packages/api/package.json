@@ -283,6 +283,7 @@
     "./eve/launch-readiness": "./src/eve/launch-readiness/index.ts",
     "./eve/launch-readiness/answer": "./src/eve/launch-readiness/answer.ts",
     "./eve/launch-readiness/route": "./src/eve/launch-readiness/route.ts",
+    "./eve/launch-readiness/types": "./src/eve/launch-readiness/types.ts",
     "./eve/launch-readiness/operators": "./src/eve/launch-readiness/operators.ts",
     "./field-policies": "./src/field-policies/index.ts",
     "./projection": "./src/projection/index.ts",

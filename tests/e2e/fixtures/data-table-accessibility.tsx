@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+import { useDataTableVirtualization } from "../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-virtualization";
 import { DataTablePagination } from "../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbarResponsive } from "../../../packages/ui/components/shadcn/data-table/data-table-toolbar-responsive";
 import {
@@ -117,10 +118,56 @@ function DataTableAccessibilityFixture() {
   );
 }
 
+function MeasuredRows() {
+  const scrollElementRef = React.useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = React.useState<number | null>(null);
+
+  const { virtualItems, virtualizer, totalSize } = useDataTableVirtualization({
+    count: 80,
+    scrollElementRef,
+    virtualization: { enabled: true, estimateSize: 40, overscan: 2 },
+  });
+
+  return (
+    <div ref={scrollElementRef} style={{ height: 240, overflow: "auto" }}>
+      <div
+        style={{ height: totalSize, position: "relative" }}
+        data-testid="rows"
+      >
+        {virtualItems.map((row) => (
+          <button
+            key={row.key}
+            type="button"
+            ref={virtualizer.measureElement}
+            data-index={row.index}
+            aria-expanded={expanded === row.index}
+            onClick={() =>
+              setExpanded(expanded === row.index ? null : row.index)
+            }
+            style={{
+              position: "absolute",
+              top: row.start,
+              height: expanded === row.index ? 88 : 40,
+            }}
+          >
+            Person {row.index + 1}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const root = document.querySelector("#root");
 
 if (!root) {
   throw new Error("Missing #root mount element.");
 }
 
-createRoot(root).render(<DataTableAccessibilityFixture />);
+createRoot(root).render(
+  root.hasAttribute("data-measured-rows") ? (
+    <MeasuredRows />
+  ) : (
+    <DataTableAccessibilityFixture />
+  ),
+);

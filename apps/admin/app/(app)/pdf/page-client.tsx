@@ -1335,7 +1335,9 @@ type TemplateSavePayload =
   | {
       name: string;
       description: string | undefined;
-      design: UnlayerDesignJSON;
+      design: Awaited<
+        ReturnType<LegacyUnlayerDocumentEditorHandle["exportDesign"]>
+      >;
       html: string;
       category: PDFTemplateCategory;
       page_size: PDFMetadata["pageSize"];
@@ -1704,7 +1706,7 @@ export function usePDFStudioController() {
           }),
         });
 
-        const { ok, body } = await readJsonBody<unknown>(response);
+        const { ok, body } = await readJsonBody(response);
         const answer = nativeRenderAnswerSchema.safeParse(body);
 
         const said =

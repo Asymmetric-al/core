@@ -1,5 +1,6 @@
 "use client";
 
+import { useRender } from "@base-ui/react/use-render";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   uploadToCloudinary,
@@ -26,14 +27,13 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { ImageCropper } from "./image-cropper";
 import {
-  imageUploadClonedTriggerProps,
-  isImageUploadButtonLike,
+  composeEventHandlers,
+  isKeyboardClickKey,
+  resolveButtonTriggerType,
 } from "./image-upload-helpers";
-import type { ImageUploadTriggerProps } from "./image-upload-helpers";
 import { hasErrorText, hasUrlText } from "../../lib/api-body";
-import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { runDetached } from "../../lib/detached";
-import { isCallable, isText } from "../../lib/guards";
+import { isCallable } from "../../lib/guards";
 import { isEmptyNode } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 
@@ -77,69 +77,140 @@ function resolveImageUploadChildren(
   return isCallable(children) ? children(props) : children;
 }
 
-function cloneImageUploadTrigger(
-  content: React.ReactElement,
-  {
-    isInteractive,
-    openFilePicker,
-    triggerAriaLabel,
-    sharedClassName,
-    isUploading,
-  }: {
-    isInteractive: boolean;
-    openFilePicker: () => void;
-    triggerAriaLabel?: string;
-    sharedClassName: string;
-    isUploading: boolean;
-  },
-) {
-  const element = content as React.ReactElement<{
-    className?: React.ComponentProps<typeof Button>["className"];
-    focusableWhenDisabled?: boolean;
-    onClick?: React.MouseEventHandler;
-    onKeyDown?: React.KeyboardEventHandler;
-    role?: string;
-    tabIndex?: number;
-    type?: "button" | "submit" | "reset";
-    disabled?: boolean;
-    "aria-disabled"?: boolean;
-    "aria-label"?: string;
-  }>;
+function isBaseButtonElement(
+  element: React.ReactElement,
+): element is React.ReactElement<React.ComponentProps<typeof Button>> {
+  return element.type === Button;
+}
 
-  const isButtonLike = isImageUploadButtonLike(element.type, Button);
+function isNativeButtonElement(
+  element: React.ReactElement,
+): element is React.ReactElement<React.ComponentProps<"button">> {
+  return element.type === "button";
+}
 
-  const clonedTriggerProps = imageUploadClonedTriggerProps({
-    elementProps: element.props as ImageUploadTriggerProps,
-    isInteractive,
-    isButtonLike,
-    openFilePicker,
-    triggerAriaLabel,
-    className: isText(element.props.className)
-      ? cn(element.props.className, sharedClassName)
-      : sharedClassName,
+function ImageUploadRenderedTrigger({
+  element,
+  isInteractive,
+  openFilePicker,
+  triggerAriaLabel,
+  sharedClassName,
+}: {
+  element: React.ReactElement;
+  isInteractive: boolean;
+  openFilePicker: () => void;
+  triggerAriaLabel?: string;
+  sharedClassName: string;
+}) {
+  return useRender({
+    render: element,
+    props: {
+      role: "button",
+      tabIndex: isInteractive ? 0 : -1,
+      "aria-disabled": isInteractive ? undefined : true,
+      "aria-label": triggerAriaLabel,
+      className: sharedClassName,
+      onClick: isInteractive
+        ? (event: React.MouseEvent) => {
+            if (!event.defaultPrevented) {
+              openFilePicker();
+            }
+          }
+        : undefined,
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (
+          event.defaultPrevented ||
+          !isInteractive ||
+          !isKeyboardClickKey(event.key)
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        openFilePicker();
+      },
+    },
   });
+}
 
-  const isBaseButton = element.type === Button;
+function ImageUploadElementTrigger({
+  element,
+  isInteractive,
+  isDragging,
+  openFilePicker,
+  triggerAriaLabel,
+  sharedClassName,
+  isUploading,
+}: {
+  element: React.ReactElement;
+  isInteractive: boolean;
+  isDragging: boolean;
+  openFilePicker: () => void;
+  triggerAriaLabel?: string;
+  sharedClassName: string;
+  isUploading: boolean;
+}) {
+  if (isBaseButtonElement(element)) {
+    const { disabled, focusableWhenDisabled, onClick, type, ...rest } =
+      element.props;
 
-  const nextTriggerProps: Partial<typeof element.props> = {
-    ...clonedTriggerProps,
-    "aria-label": isButtonLike
-      ? element.props["aria-label"]
-      : (element.props["aria-label"] ?? triggerAriaLabel),
-    className: isBaseButton
-      ? mergeBaseUIClassName(sharedClassName, element.props.className)
-      : clonedTriggerProps.className,
-    disabled: isButtonLike
-      ? Boolean(element.props.disabled) || !isInteractive
-      : undefined,
-  };
-
-  if (isBaseButton) {
-    nextTriggerProps.focusableWhenDisabled =
-      element.props.focusableWhenDisabled ?? isUploading;
+    return (
+      <div
+        className={cn(
+          isDragging && "ring-2 ring-ring ring-offset-2 rounded-lg",
+        )}
+      >
+        <Button
+          {...rest}
+          data-dragging={isDragging ? "" : undefined}
+          type={resolveButtonTriggerType(type)}
+          disabled={Boolean(disabled) || !isInteractive}
+          focusableWhenDisabled={focusableWhenDisabled ?? isUploading}
+          aria-disabled={isInteractive ? undefined : true}
+          onClick={composeEventHandlers(
+            onClick,
+            isInteractive ? () => openFilePicker() : undefined,
+          )}
+        />
+      </div>
+    );
   }
 
-  return React.cloneElement(element, nextTriggerProps);
+  if (isNativeButtonElement(element)) {
+    const { className, disabled, onClick, type, ...rest } = element.props;
+    const resolvedType = resolveButtonTriggerType(type);
+
+    const nativeButtonProps = {
+      ...rest,
+      disabled: Boolean(disabled) || !isInteractive,
+      "aria-disabled": isInteractive ? undefined : true,
+      className: cn(className, sharedClassName),
+      onClick: composeEventHandlers(
+        onClick,
+        isInteractive ? () => openFilePicker() : undefined,
+      ),
+    };
+
+    if (resolvedType === "submit") {
+      return <button {...nativeButtonProps} type="submit" />;
+    }
+
+    if (resolvedType === "reset") {
+      return <button {...nativeButtonProps} type="reset" />;
+    }
+
+    return <button {...nativeButtonProps} type="button" />;
+  }
+
+  return (
+    <ImageUploadRenderedTrigger
+      element={element}
+      isInteractive={isInteractive}
+      openFilePicker={openFilePicker}
+      triggerAriaLabel={triggerAriaLabel}
+      sharedClassName={sharedClassName}
+    />
+  );
 }
 
 function ImageUploadCustomTrigger({
@@ -173,13 +244,17 @@ function ImageUploadCustomTrigger({
   const isSingleElement = React.isValidElement(content);
 
   if (isSingleElement) {
-    return cloneImageUploadTrigger(content, {
-      isInteractive,
-      openFilePicker,
-      triggerAriaLabel,
-      sharedClassName,
-      isUploading,
-    });
+    return (
+      <ImageUploadElementTrigger
+        element={content}
+        isInteractive={isInteractive}
+        isDragging={isDragging}
+        openFilePicker={openFilePicker}
+        triggerAriaLabel={triggerAriaLabel}
+        sharedClassName={sharedClassName}
+        isUploading={isUploading}
+      />
+    );
   }
 
   return (

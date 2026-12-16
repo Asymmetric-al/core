@@ -62,7 +62,12 @@ import React, { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { FollowerRequestsCard } from "./feed-follow-requests";
-import { POST_TYPES, postTypeLabel, VISIBILITY_LABELS } from "./feed-model";
+import {
+  POST_TYPES,
+  postTypeLabel,
+  VISIBILITY_LABELS,
+  isStringValue,
+} from "./feed-model";
 import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
 import { EmptyState, PublishedFeedPane } from "./feed-support-ui";
@@ -303,7 +308,7 @@ function PostComposerCard({
   const noticeId = useId();
   const readOnlyNoticeId = vm.canWrite ? undefined : noticeId;
   const editing = vm.editingPostId !== null;
-  const isComposerEmpty = isPostContentEmpty(vm.postContent);
+  const isComposerEmpty = isPostContentEmpty(vm.postContent ?? "");
 
   const postActionDisabled =
     vm.isSaving ||
@@ -393,7 +398,7 @@ function PostComposerCard({
           aria-describedby={readOnlyNoticeId}
           disabled={!vm.canWrite}
           spacing={2}
-          value={[vm.postType]}
+          value={isStringValue(vm.postType) ? [vm.postType] : []}
           // Pressing the chosen type sends an empty list; one type stays on.
           onValueChange={(next) => {
             const type = next[0];
@@ -435,7 +440,7 @@ function PostComposerCard({
           aria-label="Ministry post content"
           aria-describedby={readOnlyNoticeId}
           imagePurpose="feed"
-          value={vm.postContent}
+          value={vm.postContent ?? ""}
           onChange={vm.setPostContent}
           // Not disabled: that dims the kept draft below readable contrast.
           readOnly={!vm.canWrite}

@@ -115,7 +115,7 @@ const navigationItemSchema = z
   .object({
     id: optionalStringSchema,
     label: requiredStringSchema,
-    href: z.unknown().optional(),
+    href: optionalStringSchema,
     openInNewTab: optionalBooleanSchema,
   })
   .transform((item): SerializedPublicNavigationItem => ({
@@ -160,10 +160,10 @@ const rawBlockSchema = z.object({
   subheading: optionalStringSchema,
   backgroundImage: mediaValueSchema,
   primaryCtaLabel: optionalStringSchema,
-  primaryCtaHref: z.unknown().optional(),
+  primaryCtaHref: optionalStringSchema,
   copy: optionalStringSchema,
   buttonLabel: optionalStringSchema,
-  buttonHref: z.unknown().optional(),
+  buttonHref: optionalStringSchema,
   openInNewTab: optionalBooleanSchema,
   heading: optionalStringSchema,
   body: z.unknown().optional(),

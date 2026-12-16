@@ -496,14 +496,10 @@ test("an open popover is a named non-modal dialog that Escape closes back to its
   await expect(popup).toBeVisible();
   await expect(popup).not.toHaveAttribute("aria-modal");
   expect(
-    await page.evaluate(() =>
-      Boolean(
-        document
-          .querySelector('[data-widget="tabs"]')
-          ?.closest('[aria-hidden="true"], [inert]'),
-      ),
+    await widget(page, "tabs").evaluate(
+      (tabs) => tabs.closest('[aria-hidden="true"], [inert]') === null,
     ),
-  ).toBe(false);
+  ).toBe(true);
   await page.keyboard.press("Escape");
   await expect(popup).toBeHidden();
   await expect(opener).toBeFocused();

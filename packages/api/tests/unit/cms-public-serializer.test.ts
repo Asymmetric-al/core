@@ -343,6 +343,7 @@ describe("serializePublicNavigation", () => {
         // oxlint-disable-next-line eslint/no-script-url -- Reject executable links in untrusted navigation before they reach a public page AL-2728
         { id: "n2", label: "Evil", href: "javascript:alert(1)" },
         { id: "n3", label: "Give", href: "https://example.org/give" },
+        { id: "n4", label: "Unlinked", href: ["/give"] },
         "not-an-object",
       ],
       updatedAt: "2026-07-22T00:00:00.000Z",
@@ -360,6 +361,7 @@ describe("serializePublicNavigation", () => {
           href: "https://example.org/give",
           openInNewTab: false,
         },
+        { id: "n4", label: "Unlinked", href: null, openInNewTab: false },
       ],
       updatedAt: "2026-07-22T00:00:00.000Z",
     });

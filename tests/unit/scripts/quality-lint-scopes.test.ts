@@ -2057,4 +2057,105 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "checks sign-out, capability inputs and the backfill yield (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/no-alert",
+          file: "packages/auth/notify.ts",
+          fail: "export function notify(text: string) { window.alert(text); }\n",
+          clean:
+            "export function notify(text: string, show: (value: string) => void) { show(text); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/auth/grant.ts",
+          typed: true,
+          fail: "export function grant(input: string | null) { return input as string; }\n",
+          clean:
+            "export function grant(input: string | null) { return input?.trim(); }\n",
+        },
+        {
+          rule: "eslint/no-promise-executor-return",
+          file: "scripts/db/yield.mjs",
+          fail: "export function pause() { return new Promise((resolve) => setImmediate(resolve)); }\n",
+          clean:
+            "export function pause() { return new Promise((resolve) => { setImmediate(resolve); }); }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "checks each retired UI and library policy in its workspace (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/ui/design.ts",
+          typed: true,
+          fail: "export function design(input: string | null) { return input as string; }\n",
+          clean:
+            "export function design(input: string | null) { return input ?? ''; }\n",
+        },
+        {
+          rule: "react/incompatible-library",
+          file: "packages/ui/virtual-rows.ts",
+          fail: 'import { useVirtualizer } from "@tanstack/react-virtual";\n\nexport function useRows() {\n  const rows = useVirtualizer({ count: 1, estimateSize: () => 40, getScrollElement: () => null });\n\n  return rows.getTotalSize();\n}\n',
+          clean:
+            "export function totalHeight(count: number, height: number) { return count * height; }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/lib/display-label.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/ui/display-label.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/lib/network-result.ts",
+          typed: true,
+          fail: "export function read(value: string | null) { return value as string; }\n",
+          clean:
+            "export function read(value: string | null) { return value ?? ''; }\n",
+        },
+        {
+          rule: "anti-slop/no-chained-type-assertions",
+          file: "packages/ui/label-conversion.ts",
+          fail: "export function price(amount: number) { return amount as unknown as string; }\n",
+          clean:
+            "export function price(amount: number) { return amount.toFixed(2); }\n",
+        },
+        {
+          rule: "anti-slop/no-unsafe-dictionary-type",
+          file: "packages/ui/labels.ts",
+          fail: "export type Labels = Record<string, unknown>;\n",
+          clean: "export type Labels = Record<string, string>;\n",
+        },
+        {
+          rule: "react/no-react-children",
+          file: "packages/ui/react-children.tsx",
+          fail: 'import { Children } from "react";\nimport type { ReactNode } from "react";\n\nexport function Count({ children }: { children: ReactNode }) {\n  return <span>{Children.count(children)}</span>;\n}\n',
+          clean:
+            'import type { ReactNode } from "react";\n\nexport function Count({ items }: { items: readonly ReactNode[] }) {\n  return <span>{items.length}</span>;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });
