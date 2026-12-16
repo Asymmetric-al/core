@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import {
   Check,
   Copy,
@@ -80,14 +81,21 @@ export function EmailStudioExportDialog({
             </div>
           </div>
           <div className="relative flex-1 overflow-hidden rounded-lg border bg-muted/30">
-            <pre
-              role="region"
-              aria-label="HTML preview"
-              tabIndex={0}
-              className="h-100 overflow-auto p-4 text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-ring"
+            <ScrollArea
+              className="h-100"
+              scrollbars="both"
+              viewportProps={{
+                role: "region",
+                "aria-label": "HTML preview",
+                tabIndex: 0,
+                className:
+                  "p-4 text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-ring",
+              }}
             >
-              <code>{exportedHtml.slice(0, 3000)}</code>
-            </pre>
+              <pre>
+                <code>{exportedHtml.slice(0, 3000)}</code>
+              </pre>
+            </ScrollArea>
             {exportedHtml.length > 3000 ? (
               <div className="border-t p-3 text-center text-xs text-muted-foreground">
                 <Layers aria-hidden="true" className="mr-1 inline size-3" />
