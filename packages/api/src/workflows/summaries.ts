@@ -2,7 +2,6 @@ import type { getAdminClient } from "@asym/database/supabase/admin";
 import { z } from "zod";
 
 import { workflowDispatchRequestRowSchema } from "./ledger";
-import type { WorkflowDispatchRequestRow } from "./ledger";
 
 type SummariesClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -43,21 +42,7 @@ export interface WorkflowRunSummary {
 const SUMMARY_LEDGER_COLUMNS =
   "id, product_area, workflow_name, subject_type, subject_id, status, dispatch_attempts, last_error_code, created_at, dispatched_at";
 
-type SummaryLedgerRow = Pick<
-  WorkflowDispatchRequestRow,
-  | "id"
-  | "product_area"
-  | "workflow_name"
-  | "subject_type"
-  | "subject_id"
-  | "status"
-  | "dispatch_attempts"
-  | "last_error_code"
-  | "created_at"
-  | "dispatched_at"
->;
-
-const summaryLedgerRowSchema = workflowDispatchRequestRowSchema.pick({
+const summaryFields = workflowDispatchRequestRowSchema.pick({
   id: true,
   product_area: true,
   workflow_name: true,
@@ -69,6 +54,15 @@ const summaryLedgerRowSchema = workflowDispatchRequestRowSchema.pick({
   created_at: true,
   dispatched_at: true,
 });
+
+const postgresDate = z.date().transform((date) => date.toISOString());
+
+const summaryLedgerRowSchema = summaryFields.extend({
+  created_at: summaryFields.shape.created_at.or(postgresDate),
+  dispatched_at: summaryFields.shape.dispatched_at.or(postgresDate),
+});
+
+type SummaryLedgerRow = z.infer<typeof summaryLedgerRowSchema>;
 
 function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
   if (row.status === "dead_letter") {
