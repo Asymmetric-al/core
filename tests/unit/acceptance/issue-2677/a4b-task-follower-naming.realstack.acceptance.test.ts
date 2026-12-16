@@ -1,3 +1,7 @@
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { readPgFailure } from "../issue-2678/harness";
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
@@ -12,7 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { GET as listFollowerRequests } from "../../../../packages/api/src/follower-requests";
 import { PATCH as decideFollowerRequest } from "../../../../packages/api/src/follower-requests/request";
@@ -24,72 +28,19 @@ import {
   isAnonymousToRecipient,
 } from "../../../../packages/api/src/missionary-portal/redaction";
 import { listMissionaryTasks } from "../../../../packages/api/src/missionary-portal/service";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { createRequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
-import type * as SessionClient from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthContext from "@asym/auth/context";
-
 type ReaderResult = { data: unknown; error: unknown };
 
-type RouteRpc = (fn: string, args: JsonObject) => Promise<ReaderResult>;
+type RouteRpc = (
+  fn: string,
+  args: JsonObject,
+  params: URLSearchParams,
+) => Promise<ReaderResult>;
 
-const route = vi.hoisted(() => ({
-  caller: null as null | {
-    userId: string;
-    tenantId: string;
-    assignmentId: string;
-  },
-  rpc: null as null | RouteRpc,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => {
-    const caller = route.caller;
-
-    if (caller === null) {
-      throw new Error("Missing route caller");
-    }
-
-    return {
-      userId: caller.userId,
-      profileId: caller.userId,
-      email: null,
-      tenantId: caller.tenantId,
-      isAuthenticated: true,
-      role: "missionary",
-      memberships: membershipsForRole("missionary", caller.tenantId),
-      assignment: {
-        assignmentId: caller.assignmentId,
-        membershipRole: "missionary",
-        tenantId: caller.tenantId,
-        userId: caller.userId,
-        revision: "1",
-        staffRole: null,
-        isTenantAdmin: false,
-      },
-      assignmentDenial: null,
-    };
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionClient>()),
-    createRequestSessionClient: async () => ({
-      rpc: (fn: string, args: JsonObject) => {
-        if (route.rpc === null) {
-          throw new Error("Missing route RPC");
-        }
-
-        return route.rpc(fn, args);
-      },
-    }),
-  }),
-);
+let routeRpc: RouteRpc | null = null;
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -429,10 +380,39 @@ describe.skipIf(!ADMIN_URL)(
       }));
     }
 
+    function connectRoute() {
+      callerTransport(
+        ctxA,
+        "missionary",
+        async (address, request) => {
+          if (!routeRpc) {
+            throw new Error("Missing route RPC");
+          }
+
+          expect(request.method).toBe("POST");
+
+          const args = z
+            .record(z.string(), z.json())
+            .parse(await request.json());
+
+          return postgrestResult(
+            await routeRpc(
+              address.pathname.replace("/rest/v1/rpc/", ""),
+              args,
+              address.searchParams,
+            ),
+          );
+        },
+        "caller-token",
+      );
+    }
+
     function routeEdit(body: unknown) {
+      connectRoute();
+
       return rolledBack(async () => {
         const sent: unknown[] = [];
-        route.rpc = async (fn, args) => {
+        routeRpc = async (fn, args) => {
           if (fn !== "update_missionary_partner") {
             throw new Error(`unexpected RPC ${fn}`);
           }
@@ -466,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
                 method: "PATCH",
                 headers: {
                   authorization: "Bearer caller-token",
+                  "x-asym-role-class": "missionary",
                   "sec-fetch-site": "same-origin",
                   "content-type": "application/json",
                 },
@@ -481,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
             stored: await storedPartner(),
           };
         } finally {
-          route.rpc = null;
+          routeRpc = null;
         }
       });
     }
@@ -535,13 +516,6 @@ describe.skipIf(!ADMIN_URL)(
       return isText(body.name) ? body.name.trim() : null;
     }
 
-    type ReaderQuery = Promise<ReaderResult> & {
-      select: (list: string) => ReaderQuery;
-      eq: (column: string, value: unknown) => ReaderQuery;
-      order: (...args: unknown[]) => ReaderQuery;
-      maybeSingle: () => Promise<ReaderResult>;
-    };
-
     const READER_SQL = {
       missionary_own_tasks: () => [
         "SELECT * FROM public.missionary_own_tasks()",
@@ -573,7 +547,11 @@ describe.skipIf(!ADMIN_URL)(
       return Object.hasOwn(READER_SQL, fn);
     }
 
-    function readerRpc(fn: string, args: JsonObject = {}) {
+    function readerRpc(
+      fn: string,
+      args: JsonObject,
+      paramsIn: URLSearchParams,
+    ) {
       if (!isReader(fn)) {
         throw new Error(`unexpected RPC ${fn}`);
       }
@@ -584,7 +562,17 @@ describe.skipIf(!ADMIN_URL)(
       const columns: string[] = [];
       const filters: [string, unknown][] = [];
 
-      const result = Promise.resolve().then(async (): Promise<ReaderResult> => {
+      for (const [column, value] of paramsIn) {
+        if (column === "select") {
+          columns.push(...value.split(",").map((item) => item.trim()));
+        } else if (value.startsWith("eq.")) {
+          filters.push([column, value.slice(3)]);
+        } else if (column !== "order") {
+          throw new Error(`Unexpected reader filter ${column}`);
+        }
+      }
+
+      return Promise.resolve().then(async (): Promise<ReaderResult> => {
         const outcome = await asCaller<Row>(ctxA, sql, params, keep);
 
         if (!outcome.ok) {
@@ -613,46 +601,22 @@ describe.skipIf(!ADMIN_URL)(
 
         return { data: rows, error: null };
       });
-
-      const query: ReaderQuery = Object.assign(result, {
-        select(list: string) {
-          columns.push(...list.split(",").map((column) => column.trim()));
-
-          return query;
-        },
-        eq(column: string, value: unknown) {
-          filters.push([column, value]);
-
-          return query;
-        },
-        order() {
-          return query;
-        },
-        async maybeSingle(): Promise<ReaderResult> {
-          const { data, error } = await result;
-
-          return {
-            data: Array.isArray(data) ? (data[0] ?? null) : null,
-            error,
-          };
-        },
-      });
-
-      return query;
     }
 
     async function throughRoutes<T>(work: () => Promise<T>): Promise<T> {
-      route.rpc = readerRpc;
+      connectRoute();
+      routeRpc = readerRpc;
 
       try {
         return await work();
       } finally {
-        route.rpc = null;
+        routeRpc = null;
       }
     }
 
     const routeHeaders = {
       authorization: "Bearer caller-token",
+      "x-asym-role-class": "missionary",
       "sec-fetch-site": "same-origin",
       "content-type": "application/json",
     };
@@ -718,7 +682,6 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      route.caller = ctxA;
       await db.connect();
       await db.query("BEGIN");
       await db.query(
@@ -1226,14 +1189,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(listed, "partner reader, list").toMatchObject(partnerRow);
         expect(byId, "partner reader, by ID").toMatchObject(partnerRow);
 
-        const shownTasks = await listMissionaryTasks({
-          sessionClient: { rpc: readerRpc } as unknown as Parameters<
-            typeof listMissionaryTasks
-          >[0]["sessionClient"],
-          profileId: id.userA,
-          tenantId: id.tenant,
-          assignmentId: id.memA,
-        });
+        const shownTasks = await throughRoutes(
+          async () =>
+            await listMissionaryTasks({
+              sessionClient: await createRequestSessionClient(
+                new NextRequest("https://app.test/api/missionary/tasks", {
+                  headers: routeHeaders,
+                }),
+                ctxA,
+              ),
+              profileId: id.userA,
+              tenantId: id.tenant,
+              assignmentId: id.memA,
+            }),
+        );
 
         const shownTask = (taskId: string) =>
           shownTasks.find((task) => task.id === taskId)?.donor;
@@ -1324,10 +1293,20 @@ describe.skipIf(!ADMIN_URL)(
           buildMissionaryDonorRows({
             workerId: id.workerA,
             donors: [
-              { ...listed, ministry_assignment_id: id.workerA },
-            ] as unknown as Parameters<
-              typeof buildMissionaryDonorRows
-            >[0]["donors"],
+              {
+                ...z
+                  .looseObject({
+                    id: z.string(),
+                    name: z.string().nullable(),
+                    email: z.string().nullable(),
+                    avatar_url: z.string().nullable(),
+                    named_to_worker: z.boolean(),
+                    donor_is_restricted_party: z.boolean(),
+                  })
+                  .parse(listed),
+                ministry_assignment_id: id.workerA,
+              },
+            ],
             activities: [],
             pledges: [],
           }),

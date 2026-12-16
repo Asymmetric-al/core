@@ -1,8 +1,9 @@
+import { z } from "zod";
 import type { Database } from "@asym/database/types";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   anon,
@@ -19,39 +20,7 @@ import {
 } from "../../../../packages/api/src/missionary-portal/service";
 import { donorActivitySchema } from "../../../../packages/database/collections/schemas/giving";
 
-import type * as AuthModule from "../../../../packages/auth/context";
 import { fixtureSetting, readResponseRows, readResponse } from "./harness";
-
-const s = vi.hoisted(() => ({
-  auth: null,
-}));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2678 identity keys through PostgREST with real tokens",
@@ -112,7 +81,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const rows = readResponseRows(await body(raw));
       expect(raw.status, JSON.stringify(rows)).toBe(200);
-      expect(rows.map((r) => typeof r.sort_key)).toEqual(["number", "number"]);
+      expect(rows.map((r) => z.number().safeParse(r.sort_key).success)).toEqual(
+        [true, true],
+      );
       expect(
         rows.map((r) =>
           r.donor === null || r.donor === undefined

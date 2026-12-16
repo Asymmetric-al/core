@@ -1,3 +1,8 @@
+import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { readPgFailure } from "../issue-2678/harness";
 import type { JsonObject, Tables } from "@asym/database/types";
@@ -17,7 +22,6 @@ import {
   expect,
   it,
   test,
-  vi,
 } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
@@ -31,23 +35,6 @@ import {
 } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
-
-const staffSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof import("@asym/auth/context")>()),
-  getAuthContext: staffSession.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: staffSession.client,
-  }),
-);
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -462,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return { data: rows[0] ?? null, error: null };
           },
-          then<R>(resolve: (value: { data: StaffRow[]; error: null }) => R) {
+          execute() {
             let rows = source.filter((row) => filters.every((f) => f(row)));
             rows = [...rows].sort((left, right) => {
               for (const column of orders) {
@@ -497,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
               }));
             }
 
-            return Promise.resolve({ data: rows, error: null }).then(resolve);
+            return { data: rows, error: null };
           },
         };
 
@@ -893,7 +880,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const want = masks.map((mask) =>
           mask.reduce(
-            (sum, mine, index) => sum + (mine ? expected[index]! : 0),
+            (sum, mine, index) => sum + (mine ? entryAt(expected, index) : 0),
             0,
           ),
         );
@@ -961,20 +948,79 @@ describe.skipIf(!ADMIN_URL)(
 
     it("N3: staff metrics match each worker's Home amounts and donor visibility for every gift", async () => {
       const tables = await staffTenantTables();
-      staffSession.client.mockReturnValue(staffReaderOver(tables));
-      staffSession.auth.mockResolvedValue({
-        isAuthenticated: true,
-        role: "admin",
-        ...staffCtx,
-        assignment: staffCtx,
-        memberships: [
-          {
-            tenantId: id.tenantA,
-            role: "staff",
-            staffRole: "development",
-            isActive: true,
-          },
-        ],
+      const reader = staffReaderOver(tables);
+      callerTransport(staffCtx, "staff", async (address, request) => {
+        const resource = address.pathname.replace("/rest/v1/", "");
+
+        if (resource === "rpc/staff_donor_recipient_anonymity") {
+          const args = z
+            .object({ p_donor_ids: z.array(z.string()) })
+            .parse(await request.json());
+
+          const result = await reader.rpc(
+            "staff_donor_recipient_anonymity",
+            args,
+          );
+
+          if (!("data" in result)) {
+            throw new Error("Expected anonymity rows");
+          }
+
+          return postgrestResult(result);
+        }
+
+        if (resource === "rpc/posted_gift_effective_lines_for_staff") {
+          const empty = reader.rpc("posted_gift_effective_lines_for_staff", {});
+
+          if (!("execute" in empty)) {
+            throw new Error("Expected posted lines");
+          }
+
+          return postgrestResult(empty.execute());
+        }
+
+        if (!Object.hasOwn(tables, resource) && resource !== "posted_gifts") {
+          throw new Error(`Unexpected staff read ${resource}`);
+        }
+
+        expect(request.method).toBe("GET");
+        const query = reader.from(resource);
+        const params = address.searchParams;
+        const offset = Number(params.get("offset") ?? 0);
+
+        for (const [column, value] of params) {
+          if (column === "select") {
+            query.select(value);
+          } else if (column === "order") {
+            for (const item of value.split(",")) {
+              query.order(item.replace(/[.]asc$/, ""));
+            }
+          } else if (column === "limit") {
+            query.range(offset, offset + Number(value) - 1);
+          } else if (column === "offset") {
+            continue;
+          } else if (value.startsWith("eq.")) {
+            query.eq(column, value.slice(3));
+          } else if (value.startsWith("neq.")) {
+            query.neq(column, value.slice(4));
+          } else if (value.startsWith("gte.")) {
+            query.gte(column, value.slice(4));
+          } else if (value.startsWith("in.(")) {
+            query.in(column, value.slice(4, -1).split(","));
+          } else if (value.startsWith("cs.")) {
+            query.filter(column, "cs", value.slice(3));
+          } else {
+            throw new Error(`Unexpected staff filter ${column}`);
+          }
+        }
+
+        if (resource === "missionaries") {
+          const result = await query.maybeSingle();
+
+          return Response.json(result.data === null ? [] : [result.data]);
+        }
+
+        return postgrestResult(query.execute());
       });
 
       for (const [ctx, workerId] of [
@@ -984,7 +1030,12 @@ describe.skipIf(!ADMIN_URL)(
         const response = await GET(
           new NextRequest(
             `http://localhost/api/missionaries/${workerId}/metrics`,
-            { headers: { authorization: "Bearer fixture" } },
+            {
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "staff",
+              },
+            },
           ),
           { params: Promise.resolve({ id: workerId }) },
         );

@@ -1,3 +1,21 @@
+import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
+import { getAdminClient } from "@asym/database/supabase/admin";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { rpcArgs } from "@asym/database/types";
+import { IncrementalCache } from "next/dist/server/lib/incremental-cache";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import {
+  aroundEach,
+  beforeEach,
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -5,7 +23,6 @@ import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET as getCrmRelationships } from "../../../../packages/api/src/admin/crm/relationships";
 import { POST as postActivity } from "../../../../packages/api/src/admin/member-care/activity";
@@ -40,47 +57,114 @@ function responseRows(value: unknown) {
   return readRows(value);
 }
 
-const adminGuard = vi.hoisted(() => ({
-  allowAdminClient: false,
-  adminClientCalls: 0,
-  revalidateTag: vi.fn(),
-}));
+vi.hoisted(() => {
+  const key = process.env.MEMBER_CARE_IT_ANON_KEY;
 
-vi.mock("next/cache", () => ({
-  revalidateTag: adminGuard.revalidateTag,
-}));
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.MEMBER_CARE_IT_SUPABASE_URL,
+  );
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY,
+  );
+});
 
-function fixtureAdminClient() {
-  const endpoint = process.env.MEMBER_CARE_IT_SUPABASE_URL;
+const adminGuard = { allowAdminClient: false, adminClientCalls: 0 };
+
+function requireAdminAccess() {
+  if (!adminGuard.allowAdminClient) {
+    adminGuard.adminClientCalls += 1;
+    throw new Error("Member Care handler used the service key");
+  }
+
   const key = process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY;
-  assert.isDefined(endpoint);
+  assert.isDefined(url);
   assert.isDefined(key);
-
-  return createClient(endpoint, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
 }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    if (!adminGuard.allowAdminClient) {
-      adminGuard.adminClientCalls += 1;
-      throw new Error("Member Care handler used the service key");
+aroundEach(async (run) => {
+  const request = new NextRequest("http://localhost/api/admin/member-care");
+
+  const previewProps = {
+    previewModeId: "offline",
+    previewModeEncryptionKey: "offline",
+    previewModeSigningKey: "offline",
+  };
+
+  const incrementalCache = new IncrementalCache({
+    dev: false,
+    requestHeaders: {},
+    previewProps,
+    prerenderManifest: {
+      version: 4,
+      routes: {},
+      dynamicRoutes: {},
+      notFoundRoutes: [],
+      // oxlint-disable-next-line typescript/no-deprecated -- AL-2728: Next 16.5 still requires preview in the prerender manifest passed to IncrementalCache.
+      preview: previewProps,
+    },
+  });
+
+  await withRequestStore(request, () => {
+    const work = workAsyncStorage.getStore();
+    assert.isDefined(work);
+
+    return workAsyncStorage.run({ ...work, incrementalCache }, () =>
+      runWithOperationResources(
+        {
+          createAuditLogger,
+          getAdminClient: () => {
+            requireAdminAccess();
+
+            return getAdminClient();
+          },
+        },
+        run,
+      ),
+    );
+  });
+});
+
+beforeEach(() => {
+  const key = process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY;
+  const send = globalThis.fetch;
+  const failures: unknown[] = [];
+
+  const guarded: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+
+      if (!url || new URL(req.url).origin !== new URL(url).origin) {
+        throw new Error("Unexpected Member Care origin");
+      }
+
+      if (
+        req.headers.get("apikey") === key ||
+        req.headers.get("authorization") === `Bearer ${key}`
+      ) {
+        requireAdminAccess();
+      }
+
+      return await send(req);
+    } catch (error) {
+      failures.push(error);
+      throw error;
     }
+  };
 
-    const client = fixtureAdminClient();
+  vi.stubGlobal("fetch", guarded);
 
-    return { client, error: null };
-  },
-  createAdminClient: () => {
-    if (!adminGuard.allowAdminClient) {
-      adminGuard.adminClientCalls += 1;
-      throw new Error("Member Care handler used the service key");
+  return () => {
+    vi.unstubAllGlobals();
+
+    if (failures.length) {
+      throw new AggregateError(failures, "Member Care requests failed");
     }
-
-    return fixtureAdminClient();
-  },
-}));
+  };
+});
 
 const url = process.env.MEMBER_CARE_IT_SUPABASE_URL;
 const tenantA = "00000000-0000-0000-0000-000000000001";
@@ -283,10 +367,6 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           "Member Care PostgREST suite requires local Supabase URL, database URL, anon key, and service role key",
         );
       }
-
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
 
       db = new Client({ connectionString: database });
       await db.connect();
@@ -703,7 +783,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       adminGuard.allowAdminClient = false;
       adminGuard.adminClientCalls = 0;
-      adminGuard.revalidateTag.mockClear();
+      const work = workAsyncStorage.getStore();
+      assert.isDefined(work);
+      work.pendingRevalidatedTags ??= [];
+      const revalidateTag = vi.spyOn(work.pendingRevalidatedTags, "push");
 
       const dashRes = await getDashboard(
         scopedRequest("/api/admin/member-care/dashboard", careA, {
@@ -1080,7 +1163,8 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         audit: 0,
         crm: 0,
       });
-      expect(adminGuard.revalidateTag).not.toHaveBeenCalled();
+      expect(revalidateTag).not.toHaveBeenCalled();
+      expect(work.pendingRevalidatedTags).toEqual([]);
       expect(adminGuard.adminClientCalls).toBe(0);
 
       const tenantBAttention = readRequiredRow(
@@ -1211,11 +1295,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(res.data, table).toEqual([{ id: ownId }]);
       }
 
-      const unauthRpc = await scopedA.rpc("member_care_directory_rows", {
-        p_tenant_id: tenantB,
-        p_personnel_id: null,
-        p_limit: 250,
-      });
+      const unauthRpc = await scopedA.rpc(
+        "member_care_directory_rows",
+        rpcArgs("member_care_directory_rows", {
+          p_tenant_id: tenantB,
+          p_personnel_id: null,
+          p_limit: 250,
+        }),
+      );
 
       expect(unauthRpc.error).toBeNull();
       expect(unauthRpc.data).toEqual([]);
@@ -1462,11 +1549,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           expect(tableRes.data, `${caller.label} ${table}`).toEqual([]);
         }
 
-        const dirRpc = await direct.rpc("member_care_directory_rows", {
-          p_tenant_id: tenantA,
-          p_personnel_id: null,
-          p_limit: 250,
-        });
+        const dirRpc = await direct.rpc(
+          "member_care_directory_rows",
+          rpcArgs("member_care_directory_rows", {
+            p_tenant_id: tenantA,
+            p_personnel_id: null,
+            p_limit: 250,
+          }),
+        );
 
         expect(dirRpc.error).toBeNull();
         expect(dirRpc.data).toEqual([]);
@@ -1657,11 +1747,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             expect(res.data, `${status} ${table}`).toEqual([]);
           }
 
-          const dirRpc = await direct.rpc("member_care_directory_rows", {
-            p_tenant_id: tenantA,
-            p_personnel_id: null,
-            p_limit: 250,
-          });
+          const dirRpc = await direct.rpc(
+            "member_care_directory_rows",
+            rpcArgs("member_care_directory_rows", {
+              p_tenant_id: tenantA,
+              p_personnel_id: null,
+              p_limit: 250,
+            }),
+          );
 
           expect(dirRpc.error).toBeNull();
           expect(dirRpc.data).toEqual([]);

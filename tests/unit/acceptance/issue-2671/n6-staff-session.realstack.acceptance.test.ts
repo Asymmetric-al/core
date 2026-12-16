@@ -1,3 +1,8 @@
+import { z } from "zod";
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import {
   readBoolean,
   readInteger,
@@ -6,30 +11,14 @@ import {
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { NextRequest } from "next/server";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { POST as changeRole } from "../../../../packages/api/src/admin/members/role";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import {
   isLoopbackDatabaseUrl,
   spawnPsql,
 } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
-
-const transport = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<object>()),
-  getAuthContext: transport.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<object>()),
-    createRequestSessionClient: transport.client,
-  }),
-);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job database",
@@ -74,6 +63,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const result = spawnPsql({
         databaseUrl: ADMIN_URL,
+        cwd: undefined,
+        input: undefined,
         args: [
           "-q",
           "-v",
@@ -148,27 +139,25 @@ describe.skipIf(!ADMIN_URL)(
             [target],
           );
 
-          transport.auth.mockResolvedValue({
-            userId: user,
-            tenantId: tenant,
-            role: "admin",
-            isAuthenticated: true,
-            assignment: { tenantId: tenant, assignmentId: membership },
-            memberships: membershipsForRole("admin", tenant),
-          });
-          transport.client.mockResolvedValue({
-            async rpc(
-              name: string,
-              args: {
-                p_tenant_id: string;
-                p_membership_id?: string;
-                p_role?: string;
-                p_staff_role?: string | null;
-                p_is_tenant_admin?: boolean;
-                p_reason?: string;
-                p_expected_updated_at?: string;
-              },
-            ) {
+          callerTransport(
+            { userId: user, tenantId: tenant, assignmentId: membership },
+            "staff",
+            async (address, request) => {
+              expect(request.method).toBe("POST");
+              const name = address.pathname.replace("/rest/v1/rpc/", "");
+
+              const args = z
+                .object({
+                  p_tenant_id: z.literal(tenant),
+                  p_membership_id: z.string().optional(),
+                  p_role: z.string().optional(),
+                  p_staff_role: z.string().nullable().optional(),
+                  p_is_tenant_admin: z.boolean().optional(),
+                  p_reason: z.string().optional(),
+                  p_expected_updated_at: z.string().optional(),
+                })
+                .parse(await request.json());
+
               let query;
 
               if (name === "check_staff_session") {
@@ -195,9 +184,14 @@ describe.skipIf(!ADMIN_URL)(
                 throw new Error("Unexpected role command");
               }
 
-              return { data: readRow(query.rows[0]).data, error: null };
+              return postgrestResult({
+                data: readRow(query.rows[0]).data,
+                error: null,
+              });
             },
-          });
+            "fixture",
+            "finance",
+          );
 
           const check = () =>
             changeRole(
@@ -206,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
                 headers: {
                   "content-type": "application/json",
                   authorization: "Bearer fixture",
+                  "x-asym-role-class": "staff",
                 },
                 body: JSON.stringify({
                   membershipId: target,

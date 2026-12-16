@@ -1,9 +1,26 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { createAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  afterEach,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve/approval-budget/control";
 import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
@@ -194,11 +211,50 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   });
 });
 
+const transportErrors: unknown[] = [];
+
+function rpcResult(name: string, data: unknown) {
+  const worker = name === "read_eve_notification_worker_context";
+
+  const transport: typeof fetch = (input, init) => {
+    try {
+      expect(postgrestRequestUrl(input).pathname).toBe(`/rest/v1/rpc/${name}`);
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("apikey")).toBe(
+        worker ? "offline-worker" : "anon-key",
+      );
+
+      return Promise.resolve(Response.json(data));
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  };
+
+  if (!worker) {
+    return createFakeSupabaseClient(transport);
+  }
+
+  return createClient<Database>(FAKE_SUPABASE_URL, "offline-worker", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: transport },
+  });
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 2B: Assistant routes & runtime real-stack acceptance",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
+    afterEach(() => {
+      if (transportErrors.length) {
+        throw new AggregateError(
+          transportErrors.splice(0),
+          "Eve request errors",
+        );
+      }
+    });
 
     afterAll(() => db.end());
 
@@ -795,9 +851,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const parsedWorkerCtx = await loadEveNotificationWorkerContext({
           notificationId: notifIdA,
-          supabaseAdmin: {
-            rpc: async () => ({ data: payload, error: null }),
-          } as never,
+          supabaseAdmin: rpcResult(
+            "read_eve_notification_worker_context",
+            payload,
+          ),
         });
 
         const channelConfig: unknown = expect.objectContaining({
@@ -823,9 +880,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const parsedUnknown = await loadEveNotificationWorkerContext({
           notificationId: unknownNotifId,
-          supabaseAdmin: {
-            rpc: async () => ({ data: unknownCtx.rows[0]?.r, error: null }),
-          } as never,
+          supabaseAdmin: rpcResult(
+            "read_eve_notification_worker_context",
+            unknownCtx.rows[0]?.r,
+          ),
         });
 
         expect(parsedUnknown).toBeNull();
@@ -848,9 +906,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const parsedView = await loadEveGovernanceOperatorView({
           tenantId: A,
-          sessionClient: {
-            rpc: async () => ({ data: viewRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_governance_view_for_operator",
+            viewRes.rows[0]?.r,
+          ),
         });
 
         expect(parsedView.system.source).toBe("persisted");
@@ -958,25 +1017,29 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(configuredConsult.ok, configuredConsult.message).toBe(true);
 
+        const adminIdentity = createAdminEveSessionIdentity({
+          userId: adminA.user,
+          profileId: adminA.user,
+          role: "admin",
+          email: null,
+          isAuthenticated: true,
+          tenantId: A,
+          memberships: membershipsForRole("admin", A),
+        });
+
+        if (!adminIdentity.ok) {
+          throw new Error(adminIdentity.reason);
+        }
+
         const parsedConfigured = await executeEveRuntimePolicyConsult({
           actionId: "engineering.shared_context.write",
-          identity: {
-            actorId: adminA.user,
-            actorProfileId: adminA.user,
-            actorRole: "admin",
-            identityMode: "admin",
-            initiatorId: adminA.user,
-            initiatorType: "authenticated_admin",
-            tenantId: A,
-          } as never,
+          identity: adminIdentity.identity,
           sessionId,
           targetKey: "shared:test",
-          sessionClient: {
-            rpc: async () => ({
-              data: configuredConsult.rows[0]?.r,
-              error: null,
-            }),
-          } as never,
+          sessionClient: rpcResult(
+            "consult_eve_runtime_budget_for_session",
+            configuredConsult.rows[0]?.r,
+          ),
         });
 
         expect(parsedConfigured).toMatchObject({
@@ -1416,9 +1479,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const binding = await loadActiveEveModelPolicyBinding({
           tenantId: A,
-          sessionClient: {
-            rpc: async () => ({ data: catalogRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_catalog",
+            catalogRes.rows[0]?.r,
+          ),
         });
 
         expect(binding).toEqual({ revision: activeHash, version: 1 });
@@ -1435,9 +1499,10 @@ describe.skipIf(!ADMIN_URL)(
         const loadedById = await loadEveModelPolicyById({
           tenantId: A,
           policyId: activeId,
-          sessionClient: {
-            rpc: async () => ({ data: byIdRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_by_id",
+            byIdRes.rows[0]?.r,
+          ),
         });
 
         expect(loadedById?.id).toBe(activeId);

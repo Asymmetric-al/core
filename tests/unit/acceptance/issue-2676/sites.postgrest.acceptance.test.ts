@@ -2,7 +2,16 @@ import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ALL_SURFACES, HOME_SURFACES, claimSql } from "./site-fixture";
 import {
@@ -564,7 +573,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     let user: string | undefined;
     let token = "";
     let forged = false;
-    let unmock: (() => void) | undefined;
 
     type Handler = (
       request: import("next/server").NextRequest,
@@ -574,46 +582,56 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       | { read: Handler; create: Handler; status: Handler; brand: Handler }
       | undefined;
 
-    const authFor = (tenantId: string, assignmentId: string) => ({
-      userId: user,
-      profileId: user,
-      tenantId,
-      isAuthenticated: true,
-      role: "admin",
-      memberships: [
-        {
-          tenantId,
-          role: "staff",
-          staffRole: "development",
-          isActive: true,
-          isTenantAdmin: true,
-        },
-      ],
-      assignment: {
-        assignmentId,
-        userId: user,
-        tenantId,
-        revision: "1",
-        membershipRole: "staff",
-        staffRole: "development",
-        isTenantAdmin: true,
-      },
-      assignmentDenial: null,
-    });
+    const failures: unknown[] = [];
+    const send = globalThis.fetch;
 
     async function loadRoutes() {
       if (routes) {
         return routes;
       }
 
-      vi.doMock("@asym/auth/context", async (original) => ({
-        ...(await original<typeof import("@asym/auth/context")>()),
-        getAuthContext: async () =>
-          forged
-            ? authFor(other, forgedAssignment)
-            : authFor(tenant, membership),
-      }));
-      unmock = () => vi.doUnmock("@asym/auth/context");
+      const transport: typeof fetch = async (input, init) => {
+        try {
+          const req = new Request(input, init);
+          const address = new URL(req.url);
+
+          if (!url || address.origin !== new URL(url).origin) {
+            throw new Error("Unexpected site request origin");
+          }
+
+          if (
+            forged &&
+            address.pathname === "/rest/v1/rpc/current_user_assignments"
+          ) {
+            if (
+              req.headers.get("authorization") !== `Bearer ${token}` ||
+              req.headers.get("apikey") !== anon ||
+              req.method !== "POST"
+            ) {
+              throw new Error("Wrong site assignment reader");
+            }
+
+            return Response.json([
+              {
+                id: forgedAssignment,
+                user_id: user,
+                tenant_id: other,
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: true,
+                updated_at: "1",
+              },
+            ]);
+          }
+
+          return await send(req);
+        } catch (error) {
+          failures.push(error);
+          throw error;
+        }
+      };
+
+      vi.stubGlobal("fetch", transport);
 
       const settings =
         await import("../../../../packages/api/src/admin/sites/settings");
@@ -643,6 +661,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       return new NextRequest(`http://localhost${path}`, {
         method: body ? "POST" : "GET",
         headers: {
+          "x-asym-role-class": "staff",
+          "x-asym-tenant": forged ? other : tenant,
+          "x-asym-assignment": forged ? forgedAssignment : membership,
           authorization: `Bearer ${token}`,
           ...(body && { "content-type": "application/json" }),
         },
@@ -781,6 +802,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     beforeAll(prepareSiteFixture);
 
+    afterEach(() => {
+      if (failures.length) {
+        throw new AggregateError(failures.splice(0), "Site requests failed");
+      }
+    });
+
     async function cleanUpSiteFixture() {
       for (const key of ENV_KEYS) {
         if (savedEnv[key] === undefined) {
@@ -792,7 +819,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }
       }
 
-      unmock?.();
+      vi.unstubAllGlobals();
 
       try {
         if (db) {

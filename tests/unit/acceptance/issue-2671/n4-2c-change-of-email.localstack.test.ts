@@ -1,3 +1,7 @@
+import {
+  authRequest,
+  captureAuthMail,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { z } from "zod";
 import { readOptionalColumn } from "../../../fixtures/pg-results";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
@@ -7,6 +11,7 @@ import { createClient as createSupabase } from "@supabase/supabase-js";
 import {
   assert,
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -37,73 +42,18 @@ test.runIf(REQUIRED && !READY)(
   () => expect(READY).toBe(true),
 );
 
-const h = vi.hoisted(() => ({
+const h = {
   jar: new Map<string, string>(),
   tasks: [] as (() => Promise<void> | void)[],
   sent: [] as { to: string; subject: string; text: string }[],
-}));
+};
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    get: (name: string) => {
-      const value = h.jar.get(name);
-
-      return value === undefined ? undefined : { name, value };
-    },
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) {
-        h.jar.delete(name);
-      } else {
-        h.jar.set(name, value);
-      }
-    },
-  }),
-  headers: async () => new Headers(),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.tasks.push(task);
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/auth/auth-mail",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/auth/auth-mail")
-    >()),
-    readAuthSender: async () => ({
-      apiKey: "re_never_used",
-      fromEmail: "accounts@d3.example.test",
-      fromName: "D3 Organization",
-      replyTo: null,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/identity/auth-mail-store",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/identity/auth-mail-store")
-    >()),
-    deliverAuthMail: async (
-      request: { recipient: { email: string } },
-      mail: { subject: string; text: string },
-    ) => {
-      h.sent.push({
-        to: request.recipient.email,
-        subject: mail.subject,
-        text: mail.text,
-      });
-
-      return { status: "sent", called: true };
-    },
-  }),
-);
+function inRequest<Args extends unknown[], Result>(
+  operation: (...args: Args) => Promise<Result>,
+) {
+  return async (...args: Args) =>
+    await authRequest(h, () => operation(...args));
+}
 
 type Route = { params: Promise<{ selector: string }> };
 
@@ -135,6 +85,7 @@ describe.skipIf(!READY)(
     let serverClient: typeof ServerClient.createClient;
     let links: typeof AuthLinks;
 
+    let mailbox: Awaited<ReturnType<typeof captureAuthMail>>;
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
@@ -144,6 +95,18 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       await f.setup();
+      mailbox = await captureAuthMail(
+        API,
+        SERVICE,
+        {
+          key: "re_never_used",
+          email: "accounts@d3.example.test",
+          name: "D3 Organization",
+        },
+        (mail) => {
+          h.sent.push(mail);
+        },
+      );
       ({ POST: register } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ POST: askChange } =
@@ -158,6 +121,8 @@ describe.skipIf(!READY)(
         await import("@asym/database/supabase/server"));
       links = await import("../../../../packages/api/src/auth/auth-links");
     });
+
+    afterEach(() => mailbox.verify());
 
     afterAll(async () => {
       await f.admin.query(
@@ -261,14 +226,16 @@ describe.skipIf(!READY)(
 
     async function signIn(who: Browser, email: string, password: string) {
       h.jar = who.jar;
-      const client = await serverClient(null);
+      await authRequest(h, async () => {
+        const client = await serverClient(null);
 
-      const { error } = await client.auth.signInWithPassword({
-        email,
-        password,
+        const { error } = await client.auth.signInWithPassword({
+          email,
+          password,
+        });
+
+        expect(error).toBeNull();
       });
-
-      expect(error).toBeNull();
     }
 
     async function signsIn(email: string, password: string) {
@@ -353,7 +320,7 @@ describe.skipIf(!READY)(
       if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
-          await doorwayGet(
+          await inRequest(doorwayGet)(
             new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
               headers: names(base),
             }),
@@ -364,7 +331,7 @@ describe.skipIf(!READY)(
 
       h.jar = who.jar;
 
-      const response = await doorwayPost(
+      const response = await inRequest(doorwayPost)(
         new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {
@@ -424,7 +391,7 @@ describe.skipIf(!READY)(
       h.jar = who.jar;
       h.sent.length = 0;
 
-      const answer = await askChange(
+      const answer = await inRequest(askChange)(
         new Request(`${origin("/admin")}/admin/api/auth/email-change`, {
           method: "POST",
           headers: {
@@ -500,7 +467,7 @@ describe.skipIf(!READY)(
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
       h.sent.length = 0;
-      expect((await register(request)).status).toBe(200);
+      expect((await inRequest(register)(request)).status).toBe(200);
 
       while (h.tasks.length) {
         const run = h.tasks.shift();
@@ -595,7 +562,7 @@ describe.skipIf(!READY)(
           "Your sign-in e-mail is changed",
         );
       } finally {
-        vi.unstubAllGlobals();
+        vi.stubGlobal("fetch", realFetch);
       }
 
       await expect(sessions(person.user)).resolves.toBe(before);

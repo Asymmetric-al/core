@@ -1,3 +1,16 @@
+import {
+  aroundEach,
+  afterEach,
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -5,7 +18,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
@@ -21,16 +33,31 @@ function isUserId(value: unknown): value is string {
   );
 }
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+vi.hoisted(() => {
+  const key = process.env.DEMO_CARE_IT_ANON_KEY;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("Member Care handler used the service key");
-  },
-  createAdminClient: () => {
-    throw new Error("Member Care handler used the service key");
-  },
-}));
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.DEMO_CARE_IT_SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+});
+
+const privilegedAccess = vi.fn(() => {
+  throw new Error("Unexpected privileged client");
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: privilegedAccess },
+    run,
+  );
+});
+
+afterEach(() => {
+  if (privilegedAccess.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const url = process.env.DEMO_CARE_IT_SUPABASE_URL;
 const DEMO = "00000000-0000-0000-0000-000000000001";
@@ -160,9 +187,6 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         );
       }
 
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
       db = new Client({ connectionString: database });
       await db.connect();
     });

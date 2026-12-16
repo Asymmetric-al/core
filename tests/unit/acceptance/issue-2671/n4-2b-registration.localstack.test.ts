@@ -1,3 +1,7 @@
+import {
+  authRequest,
+  captureAuthMail,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { z } from "zod";
 import {
   readInteger,
@@ -11,6 +15,7 @@ import { createClient as createSupabase } from "@supabase/supabase-js";
 import {
   assert,
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -40,64 +45,18 @@ test.runIf(REQUIRED && !READY)(
   () => expect(READY).toBe(true),
 );
 
-const h = vi.hoisted(() => ({
+const h = {
   jar: new Map<string, string>(),
   tasks: [] as (() => Promise<void> | void)[],
   sent: [] as { to: string; text: string }[],
-}));
+};
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) {
-        h.jar.delete(name);
-      } else {
-        h.jar.set(name, value);
-      }
-    },
-  }),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.tasks.push(task);
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/auth/auth-mail",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/auth/auth-mail")
-    >()),
-    readAuthSender: async () => ({
-      apiKey: "re_never_used",
-      fromEmail: "accounts@d4.example.test",
-      fromName: "D4 Organization",
-      replyTo: null,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/identity/auth-mail-store",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/identity/auth-mail-store")
-    >()),
-    deliverAuthMail: async (
-      request: { recipient: { email: string } },
-      mail: { subject: string; text: string },
-    ) => {
-      h.sent.push({ to: request.recipient.email, text: mail.text });
-
-      return { status: "sent", called: true };
-    },
-  }),
-);
+function inRequest<Args extends unknown[], Result>(
+  operation: (...args: Args) => Promise<Result>,
+) {
+  return async (...args: Args) =>
+    await authRequest(h, () => operation(...args));
+}
 
 type Route = { params: Promise<{ selector: string }> };
 
@@ -134,6 +93,7 @@ describe.skipIf(!READY)(
 
     let mailInvitation: typeof InvitationLink.mailInvitationLink;
 
+    let mailbox: Awaited<ReturnType<typeof captureAuthMail>>;
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
@@ -143,6 +103,18 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       await f.setup();
+      mailbox = await captureAuthMail(
+        API,
+        SERVICE,
+        {
+          key: "re_never_used",
+          email: "accounts@d4.example.test",
+          name: "D4 Organization",
+        },
+        (mail) => {
+          h.sent.push(mail);
+        },
+      );
       ({ POST: register } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ GET: doorwayGet, POST: doorwayPost } =
@@ -155,6 +127,8 @@ describe.skipIf(!READY)(
         await import("../../../../packages/api/src/auth/invitation-link"));
     });
 
+    afterEach(() => mailbox.verify());
+
     afterAll(async () => {
       await f.admin.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",
@@ -165,6 +139,7 @@ describe.skipIf(!READY)(
         [f.users],
       );
       await f.teardown();
+      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     });
 
@@ -219,7 +194,7 @@ describe.skipIf(!READY)(
 
       f.trackWindowKey(address);
       f.trackLeaseAccount(email);
-      const answer = await register(request);
+      const answer = await inRequest(register)(request);
       expect(answer.status).toBe(200);
 
       while (h.tasks.length) {
@@ -281,7 +256,7 @@ describe.skipIf(!READY)(
       if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
-          await doorwayGet(
+          await inRequest(doorwayGet)(
             new Request(`${origin()}${base}/auth/link/${link.selector}`, {
               headers: names(),
             }),
@@ -292,7 +267,7 @@ describe.skipIf(!READY)(
 
       h.jar = who.jar;
 
-      const response = await doorwayPost(
+      const response = await inRequest(doorwayPost)(
         new Request(`${origin()}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {

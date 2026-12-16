@@ -1,10 +1,20 @@
-import type { JsonObject } from "@asym/database/types";
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   anon,
@@ -23,25 +33,71 @@ import {
 } from "./harness";
 import { readInteger } from "../../../fixtures/pg-results";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from(table: string) {
-      throw new Error(`Unexpected privileged table ${table}`);
-    },
-    rpc(fn: string, args: JsonObject) {
-      if (fn !== "record_export_audit") {
-        throw new Error(`Unexpected privileged call ${fn}`);
+vi.hoisted(() => {
+  const key = process.env.WP5_IDENTITY_IT_ANON_KEY;
+
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.WP5_IDENTITY_IT_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+});
+
+const privilegedRead = vi.fn(() => {
+  throw new Error("A CRM read used the service key");
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: privilegedRead },
+    run,
+  );
+});
+
+beforeEach(() => {
+  const key = service;
+
+  const send = globalThis.fetch;
+  const failures: unknown[] = [];
+
+  const guarded: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const address = new URL(req.url);
+
+      if (!url || address.origin !== new URL(url).origin) {
+        throw new Error("Unexpected CRM origin");
       }
 
-      return createClient(fixtureSetting(url), fixtureSetting(service), {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }).rpc(fn, args);
-    },
-  }),
-  getAdminClient: vi.fn(() => {
-    throw new Error("A CRM read used the service key");
-  }),
-}));
+      if (
+        req.headers.get("apikey") === key ||
+        req.headers.get("authorization") === `Bearer ${key}`
+      ) {
+        return privilegedRead();
+      }
+
+      return await send(req);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+
+  vi.stubGlobal("fetch", guarded);
+
+  return () => {
+    vi.unstubAllGlobals();
+
+    if (failures.length) {
+      throw new AggregateError(failures, "CRM requests failed");
+    }
+  };
+});
+
+afterEach(() => {
+  if (privilegedRead.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const PEOPLE = ["staff", "admin", "care", "staffB"] as const;
 
@@ -86,10 +142,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ) {
         throw new Error("A disposable local Supabase stack is required");
       }
-
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anon);
 
       for (const who of PEOPLE) {
         const credentials = {

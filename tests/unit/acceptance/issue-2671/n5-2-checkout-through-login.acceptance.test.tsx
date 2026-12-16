@@ -1,3 +1,7 @@
+import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
+import { offlineFetch } from "../../../../packages/api/tests/unit/offline-supabase";
+import { sessionCookiePolicyForRequest } from "@asym/database/session-cookie";
+import { NextRequest } from "next/server";
 import type { FunctionComponent, ReactElement } from "react";
 import { isAsyncFunction } from "node:util/types";
 import { z } from "zod";
@@ -5,12 +9,11 @@ import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isValidElement, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  host: "",
+const state = {
   user: null as null | { id: string; email: string },
   userReads: 0,
   calls: [] as string[],
-}));
+};
 
 const A_NAME = "www.hope-mission.org";
 const CORE = "give.asymmetric.al";
@@ -18,74 +21,73 @@ const SITE_A = "a1a1a1a1-0000-4000-8000-000000000001";
 const FUND = "40000000-0000-4000-8000-000000000001";
 const WORKER = "50000000-0000-4000-8000-000000000001";
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: state.host }),
-}));
+function checkoutTransport() {
+  offlineFetch(async (url, request) => {
+    expect(request.headers.get("apikey")).toBe("test-anon-key");
 
-vi.mock("next/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/server")>()),
-  connection: async () => undefined,
-}));
+    if (url.pathname === "/auth/v1/user") {
+      expect(request.method).toBe("GET");
+      state.userReads += 1;
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async (fn: string, args: { p_host?: string; p_site_id?: string }) => {
-      state.calls.push(fn);
-
-      if (fn === "resolve_verified_host") {
-        return {
-          data:
-            args.p_host === "www.hope-mission.org"
-              ? [
-                  {
-                    site_id: "a1a1a1a1-0000-4000-8000-000000000001",
-                    surfaces: ["website"],
-                    state: "active",
-                    is_home: false,
-                  },
-                ]
-              : [],
-          error: null,
-        };
+      if (!state.user) {
+        throw new Error("Unexpected session read");
       }
 
-      if (fn === "resolve_home_host") {
-        return { data: [], error: null };
+      return Response.json(state.user);
+    }
+
+    expect(request.headers.get("authorization")).toBe("Bearer test-anon-key");
+    expect(request.method).toBe("POST");
+    const fn = url.pathname.replace("/rest/v1/rpc/", "");
+
+    const args = z
+      .object({
+        p_host: z.string().nullish(),
+        p_site_id: z.string().optional(),
+      })
+      .parse(await request.json());
+
+    state.calls.push(fn);
+
+    switch (fn) {
+      case "resolve_verified_host": {
+        return Response.json(
+          args.p_host === A_NAME
+            ? [
+                {
+                  site_id: SITE_A,
+                  surfaces: ["website"],
+                  state: "active",
+                  is_home: false,
+                },
+              ]
+            : [],
+        );
       }
 
-      if (fn === "check_website_hand_off") {
-        return {
-          data:
-            args.p_site_id === "a1a1a1a1-0000-4000-8000-000000000001"
-              ? [
-                  {
-                    tenant_id: "00000000-0000-4000-8000-0000000000a1",
-                    host_admitted: args.p_host === "www.hope-mission.org",
-                  },
-                ]
-              : [],
-          error: null,
-        };
+      case "resolve_home_host": {
+        return Response.json([]);
       }
 
-      throw new Error(`unexpected call ${fn}`);
-    },
-  }),
-  createClient: async () => ({
-    auth: {
-      getUser: async () => {
-        state.userReads += 1;
+      case "check_website_hand_off": {
+        return Response.json(
+          args.p_site_id === SITE_A
+            ? [
+                {
+                  tenant_id: "00000000-0000-4000-8000-0000000000a1",
+                  host_admitted: args.p_host === A_NAME,
+                },
+              ]
+            : [],
+        );
+      }
 
-        return { data: { user: state.user } };
-      },
-    },
-  }),
-}));
-
-vi.mock("@asym/auth/tenant-server", async (original) => ({
-  ...(await original<typeof import("@asym/auth/tenant-server")>()),
-  readServerSessionSignal: async () => "session-signal",
-}));
+      default: {
+        throw new Error(`Unexpected checkout call ${fn}`);
+      }
+    }
+  });
+}
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
@@ -169,21 +171,50 @@ function isComponent(
 }
 
 async function page(host: string, params: Record<string, string>) {
-  state.host = host;
+  const incoming = new NextRequest(`https://${host}/checkout`, {
+    headers: { host, "x-forwarded-proto": "https" },
+  });
 
-  const body = readElement(
-    suspenseIn(CheckoutPage({ searchParams: Promise.resolve(params) })).props
-      .children,
-  );
+  if (state.user) {
+    const policy = sessionCookiePolicyForRequest(incoming);
 
-  if (!isComponent(body.type)) {
-    throw new TypeError("Expected the checkout request component");
+    if (!policy) {
+      throw new Error("Missing cookie policy");
+    }
+
+    const claims = Buffer.from(
+      JSON.stringify({ session_id: "checkout-session" }),
+    ).toString("base64url");
+
+    const session = {
+      access_token: `offline.${claims}.fixture`,
+      refresh_token: "offline-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: "bearer",
+      user: state.user,
+    };
+
+    incoming.cookies.set(
+      policy.name,
+      `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
+    );
   }
 
-  const request = body.type;
-  const rendered = await request(body.props);
+  return await withRequestStore(incoming, async () => {
+    const body = readElement(
+      suspenseIn(CheckoutPage({ searchParams: Promise.resolve(params) })).props
+        .children,
+    );
 
-  return readElement(rendered);
+    if (!isComponent(body.type)) {
+      throw new TypeError("Expected the checkout request component");
+    }
+
+    const request = body.type;
+    const rendered = await request(body.props);
+
+    return readElement(rendered);
+  });
 }
 
 const paramsOf = (location: string) =>
@@ -198,6 +229,7 @@ describe.each([
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${CORE}`);
+      checkoutTransport();
       state.user = null;
       state.userReads = 0;
       state.calls = [];

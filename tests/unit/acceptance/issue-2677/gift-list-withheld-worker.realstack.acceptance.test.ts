@@ -1,3 +1,7 @@
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -5,35 +9,17 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { GET } from "../../../../packages/api/src/donations";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
-import type * as SessionClientModule from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../packages/auth/context";
 import {
   readColumn,
   readRequiredRow,
   readRow,
 } from "../../../fixtures/pg-results";
-
-const donorSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof AuthModule>()),
-  getAuthContext: donorSession.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<typeof SessionClientModule>()),
-    createRequestSessionClient: donorSession.client,
-  }),
-);
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -393,21 +379,16 @@ describe.skipIf(!ADMIN_URL)(
 
               return query;
             },
-            then<R>(
-              resolve: (result: { data: unknown; error: unknown }) => R,
-              reject?: (reason: unknown) => R,
-            ) {
+            execute() {
               return asCaller(
                 ctx,
                 `SELECT ${columns.join(", ")} FROM public.field_policies WHERE ${where.join(" AND ")}`,
                 params,
-              )
-                .then((outcome) =>
-                  outcome.ok
-                    ? { data: outcome.rows, error: null }
-                    : { data: null, error: { message: outcome.message } },
-                )
-                .then(resolve, reject);
+              ).then((outcome) =>
+                outcome.ok
+                  ? { data: outcome.rows, error: null }
+                  : { data: null, error: { message: outcome.message } },
+              );
             },
           };
 
@@ -418,30 +399,45 @@ describe.skipIf(!ADMIN_URL)(
 
     async function giftListThroughRoute(who: DonorKey) {
       const ctx = ctxOf(who);
-      donorSession.client.mockReturnValue(sessionClientAs(ctx));
-      donorSession.auth.mockResolvedValue({
-        userId: ctx.userId,
-        email: null,
-        tenantId: ctx.tenantId,
-        role: "donor",
-        memberships: membershipsForRole("donor", ctx.tenantId),
-        profileId: ctx.userId,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: ctx.assignmentId,
-          userId: ctx.userId,
-          tenantId: ctx.tenantId,
-          revision: "1",
-          membershipRole: "donor",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
+      const reader = sessionClientAs(ctx);
+      callerTransport(ctx, "donor", async (address, request) => {
+        if (address.pathname === "/rest/v1/field_policies") {
+          z.literal("GET").parse(request.method);
+          const query = reader.from(address.pathname.slice("/rest/v1/".length));
+          query.select(z.string().parse(address.searchParams.get("select")));
+
+          for (const [column, filter] of address.searchParams) {
+            if (column === "select") {
+              continue;
+            }
+
+            if (filter.startsWith("eq.")) {
+              query.eq(column, filter.slice(3));
+            } else {
+              z.literal("is.null").parse(filter);
+              query.is(column, null);
+            }
+          }
+
+          return postgrestResult(await query.execute());
+        }
+
+        expect(request.method).toBe("POST");
+
+        const args = z
+          .object({ p_limit: z.number(), p_offset: z.number() })
+          .parse(await request.json());
+
+        return postgrestResult(
+          await reader.rpc(address.pathname.replace("/rest/v1/rpc/", ""), args),
+        );
       });
 
       const response = await GET(
         new NextRequest("http://localhost/api/donations?limit=200", {
           headers: {
             authorization: "Bearer fixture",
+            "x-asym-role-class": "donor",
             "x-asym-tenant": ctx.tenantId,
             "x-asym-assignment": ctx.assignmentId,
           },

@@ -1,11 +1,23 @@
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { z } from "zod";
 import type { Database, JsonObject, Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   GET as listNotes,
@@ -39,29 +51,79 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from(table: string) {
-      throw new Error(`Unexpected privileged table ${table}`);
-    },
-    rpc(fn: string, args: JsonObject) {
-      if (fn !== "record_export_audit") {
-        throw new Error(`Unexpected privileged call ${fn}`);
+vi.hoisted(() => {
+  const key = process.env.CRM_READ_IT_ANON_KEY;
+
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.CRM_READ_IT_SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", process.env.CRM_READ_IT_AUDIT_KEY);
+});
+
+const privilegedRead = vi.fn(() => {
+  throw new Error("A CRM read used the service key");
+});
+
+let exporting = false;
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: privilegedRead },
+    run,
+  );
+});
+
+beforeEach(() => {
+  const key = process.env.CRM_READ_IT_AUDIT_KEY;
+
+  const send = globalThis.fetch;
+  const failures: unknown[] = [];
+
+  const guarded: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const address = new URL(req.url);
+
+      if (!url || address.origin !== new URL(url).origin) {
+        throw new Error("Unexpected CRM origin");
       }
 
-      const auditKey = process.env.CRM_READ_IT_AUDIT_KEY;
-      assert.isDefined(url);
-      assert.isDefined(auditKey);
+      const privileged =
+        req.headers.get("apikey") === key ||
+        req.headers.get("authorization") === `Bearer ${key}`;
 
-      return createClient(url, auditKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }).rpc(fn, args);
-    },
-  }),
-  getAdminClient: vi.fn(() => {
-    throw new Error("CRM read used the service key");
-  }),
-}));
+      const allowed =
+        exporting &&
+        address.pathname === "/rest/v1/rpc/record_export_audit" &&
+        req.method === "POST";
+
+      if (privileged && !allowed) {
+        return privilegedRead();
+      }
+
+      return await send(req);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+
+  vi.stubGlobal("fetch", guarded);
+
+  return () => {
+    vi.unstubAllGlobals();
+
+    if (failures.length) {
+      throw new AggregateError(failures, "CRM requests failed");
+    }
+  };
+});
+
+afterEach(() => {
+  if (privilegedRead.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const identified = z.looseObject({ id: z.string() });
 
@@ -136,8 +198,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         );
       }
 
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
       db = new Client({ connectionString: database });
       await db.connect();
 
@@ -619,7 +679,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect((await persisted(key)).notes).toEqual([
           expect.objectContaining({ tenant_id: tenantA }),
         ]);
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
 
       it("writes in the selected tenant only, by the session's person, whatever the body names", async () => {
@@ -659,7 +719,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             resource_id: reply.note.id,
           }),
         ]);
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
 
       it("refuses a restricted note without the administrator flag and keeps request content out of the log", async () => {
@@ -688,7 +748,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(JSON.stringify(logs)).not.toContain(value);
         }
 
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
 
       it("refuses a suspended tenant before it writes", async () => {
@@ -714,7 +774,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         }
 
         expect((await post(key)).status).toBe(201);
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
 
       it("stores one note and one log row for retries of one submission", async () => {
@@ -742,7 +802,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         );
         expect((await post(key, {}, sole)).status).toBe(409);
         await expect(persisted(key)).resolves.toEqual(rows);
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
 
       it("mints a key for a request that sends none and refuses one that is not a UUID", async () => {
@@ -775,7 +835,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             ])
           ).rows,
         ).toEqual([]);
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       });
     });
 
@@ -952,7 +1012,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
         expect(settings).toMatchObject(expected[operation]);
 
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       },
     );
 
@@ -977,58 +1037,75 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       }
     });
 
-    it.each([
-      ["records", records],
-      ["tags", tags],
-    ] as const)(
-      "D-18 (AL-2678 r3, Q-r3-2: the owner is named only through the record's assignment key; the first owner's sole worker row in tenantA, which the seed gives the profile's own id, is still named, and the second owner's only worker row is in tenantB, so that row, \"Former member\" before, is not named): reads %s with the caller token",
-      async (kind, handler) => {
-        const path = `/api/admin/crm?q=${marker}`;
-        const refused = await handler(request(path, sole, tenantB));
-        expect(refused.status).toBe(401);
-        expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
-        const req = request(path, dual);
-        const list = await handler(req);
-        expect(list.status).toBe(200);
-        const body: unknown = await list.json();
+    it("D-18 (AL-2678 r3, Q-r3-2: the owner is named only through the record's assignment key; the first owner's sole worker row in tenantA, which the seed gives the profile's own id, is still named, and the second owner's only worker row is in tenantB, so that row, \"Former member\" before, is not named): reads records with the caller token", async () => {
+      const path = `/api/admin/crm?q=${marker}`;
+      const refused = await records(request(path, sole, tenantB));
+      expect(refused.status).toBe(401);
+      expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
+      const req = request(path, dual);
+      const list = await records(req);
+      expect(list.status).toBe(200);
+      const body: unknown = await list.json();
 
-        if (kind === "records") {
-          const { rows } = z.object({ rows: z.array(identified) }).parse(body);
-          expect(rows.map((r) => r.id).sort()).toEqual(
-            donorIds.slice(0, 2).sort(),
-          );
+      const { rows } = z.object({ rows: z.array(identified) }).parse(body);
+      expect(rows.map((r) => r.id).sort()).toEqual(donorIds.slice(0, 2).sort());
 
-          const named = rows.find((r) => r.id === donorIds[0]);
-          assert.isDefined(named);
+      const named = rows.find((r) => r.id === donorIds[0]);
+      assert.isDefined(named);
 
-          expect(named.assignedMissionaryName).toBeTruthy();
-          expect(named.ownerAssignmentId).toBe(otherProfile);
-          expect(rows.find((r) => r.id === donorIds[1])).toMatchObject({
-            assignedMissionaryName: null,
-            ownerAssignmentId: null,
-          });
-        } else {
-          expect(readColumn(body, "tags")).toContain(marker);
-          expect(readColumn(body, "tags")).not.toContain(`${marker}-B`);
-        }
+      expect(named.assignedMissionaryName).toBeTruthy();
+      expect(named.ownerAssignmentId).toBe(otherProfile);
+      expect(rows.find((r) => r.id === donorIds[1])).toMatchObject({
+        assignedMissionaryName: null,
+        ownerAssignmentId: null,
+      });
 
-        const scoped = await createRequestSessionClient(req, {
-          tenantId: tenantA,
-          assignmentId: dual.assignment,
-        });
+      const scoped = await createRequestSessionClient(req, {
+        tenantId: tenantA,
+        assignmentId: dual.assignment,
+      });
 
-        const direct = await scoped
-          .from("donors")
-          .select("id")
-          .in("id", donorIds);
+      const direct = await scoped
+        .from("donors")
+        .select("id")
+        .in("id", donorIds);
 
-        expect(direct.error).toBeNull();
-        expect(direct.data?.map((r) => r.id).sort()).toEqual(
-          donorIds.slice(0, 2).sort(),
-        );
-        expect(getAdminClient).not.toHaveBeenCalled();
-      },
-    );
+      expect(direct.error).toBeNull();
+      expect(direct.data?.map((r) => r.id).sort()).toEqual(
+        donorIds.slice(0, 2).sort(),
+      );
+      expect(privilegedRead).not.toHaveBeenCalled();
+    });
+
+    it("D-18 (AL-2678 r3, Q-r3-2: the owner is named only through the record's assignment key; the first owner's sole worker row in tenantA, which the seed gives the profile's own id, is still named, and the second owner's only worker row is in tenantB, so that row, \"Former member\" before, is not named): reads tags with the caller token", async () => {
+      const path = `/api/admin/crm?q=${marker}`;
+      const refused = await tags(request(path, sole, tenantB));
+      expect(refused.status).toBe(401);
+      expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
+      const req = request(path, dual);
+      const list = await tags(req);
+      expect(list.status).toBe(200);
+      const body: unknown = await list.json();
+
+      expect(readColumn(body, "tags")).toContain(marker);
+      expect(readColumn(body, "tags")).not.toContain(`${marker}-B`);
+
+      const scoped = await createRequestSessionClient(req, {
+        tenantId: tenantA,
+        assignmentId: dual.assignment,
+      });
+
+      const direct = await scoped
+        .from("donors")
+        .select("id")
+        .in("id", donorIds);
+
+      expect(direct.error).toBeNull();
+      expect(direct.data?.map((r) => r.id).sort()).toEqual(
+        donorIds.slice(0, 2).sort(),
+      );
+      expect(privilegedRead).not.toHaveBeenCalled();
+    });
 
     it("reads relationships from the selected tenant and names workers from the directory", async () => {
       const path = "/api/admin/crm/relationships?q=Riley";
@@ -1071,7 +1148,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         .in("id", workerIds);
 
       expect(care.error?.code).toBe("42501");
-      expect(getAdminClient).not.toHaveBeenCalled();
+      expect(privilegedRead).not.toHaveBeenCalled();
     });
 
     it("reads donor detail, gifts and either side of an open native duplicate candidate", async () => {
@@ -1113,10 +1190,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       expect(JSON.stringify(first.giftHistory)).toContain(giftIds[0]);
       expect(JSON.stringify(first)).toContain("Riley Okafor");
 
-      expect(getAdminClient).not.toHaveBeenCalled();
+      expect(privilegedRead).not.toHaveBeenCalled();
     });
 
-    it.each(["donors", "funds", "missionaries", "sync-failures"] as const)(
+    it.each(["donors", "funds", "missionaries"] as const)(
       "scopes the %s report to the active staff assignment",
       async (slice) => {
         const path = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`;
@@ -1140,20 +1217,46 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect(body.rows.map((row) => row.id)).toContain(ids[0]);
         expect(JSON.stringify(body)).not.toContain(ids.at(-1));
 
-        if (slice !== "sync-failures") {
-          expect(body.rows).toHaveLength(1);
-          expect(body.rows[0]).toMatchObject({
-            amountCents: 1234,
-            label: {
-              donors: marker,
-              funds: "Scope A fund",
-              missionaries: "Riley Okafor",
-            }[slice],
-          });
-          expect(readColumn(body, "completeness", "complete")).toBe(true);
-        }
+        expect(body.rows).toHaveLength(1);
+        expect(body.rows[0]).toMatchObject({
+          amountCents: 1234,
+          label: {
+            donors: marker,
+            funds: "Scope A fund",
+            missionaries: "Riley Okafor",
+          }[slice],
+        });
+        expect(readColumn(body, "completeness", "complete")).toBe(true);
 
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["sync-failures"] as const)(
+      "scopes the %s report to the active staff assignment",
+      async (slice) => {
+        const path = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`;
+        const denied = await report(request(path, sole, tenantB));
+        expect(denied.status).toBe(401);
+        expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
+        const res = await report(request(path));
+        expect(res.status).toBe(200);
+
+        const body = z
+          .looseObject({ rows: z.array(identified) })
+          .parse(await res.json());
+
+        const ids = {
+          donors: donorIds,
+          funds: fundIds,
+          missionaries: workerIds,
+          "sync-failures": syncIds,
+        }[slice];
+
+        expect(body.rows.map((row) => row.id)).toContain(ids[0]);
+        expect(JSON.stringify(body)).not.toContain(ids.at(-1));
+
+        expect(privilegedRead).not.toHaveBeenCalled();
       },
     );
 
@@ -1176,7 +1279,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const req = request(path + query, person, tenant);
         req.headers.set("user-agent", auditMarker);
 
-        return await download(req);
+        exporting = true;
+
+        try {
+          return await download(req);
+        } finally {
+          exporting = false;
+        }
       };
 
       const audit = async () =>
@@ -1284,7 +1393,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           );
         }
 
-        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(privilegedRead).not.toHaveBeenCalled();
       } finally {
         await db.query("delete from public.audit_logs where user_agent=$1", [
           auditMarker,
@@ -1745,7 +1854,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         );
       }
 
-      expect(getAdminClient).not.toHaveBeenCalled();
+      expect(privilegedRead).not.toHaveBeenCalled();
     });
   },
 );

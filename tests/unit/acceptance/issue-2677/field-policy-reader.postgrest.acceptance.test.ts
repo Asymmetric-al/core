@@ -1,9 +1,9 @@
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
-import { assert, expect, test, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../packages/api/src/field-policies/reader";
 import { resolveProjection } from "../../../../packages/api/src/projection";
@@ -13,9 +13,27 @@ import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/c
 import { reportGroupRevision } from "../../../../packages/api/src/admin/crm/reports/report-revision";
 import { GET as exportReport } from "../../../../packages/api/src/admin/crm/reports/export";
 
-vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: vi.fn() }));
+vi.hoisted(() => {
+  const key = process.env.FIELD_POLICY_IT_ANON_KEY;
 
-vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: vi.fn() }));
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.FIELD_POLICY_IT_SUPABASE_URL,
+  );
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+});
+
+const privilegedAccess = vi.fn(() => {
+  throw new Error("Unexpected privileged client");
+});
+
+afterEach(() => {
+  if (privilegedAccess.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const url = process.env.FIELD_POLICY_IT_SUPABASE_URL;
 
@@ -61,17 +79,15 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
       headers: { Authorization: `Bearer ${data.session.access_token}` },
     });
 
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
-
     try {
       const unassignedTenant = crypto.randomUUID();
       expect(assignments.map((entry) => entry.tenant_id)).not.toContain(
         unassignedTenant,
       );
 
-      const refused = await exportReport(
-        new NextRequest(new URL("/api/admin/crm/reports/export", url), {
+      const exportRequest = new NextRequest(
+        new URL("/api/admin/crm/reports/export", url),
+        {
           headers: {
             authorization: `Bearer ${data.session.access_token}`,
             "sec-fetch-site": "same-origin",
@@ -79,13 +95,20 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
             "x-asym-tenant": unassignedTenant,
             "x-asym-assignment": staff.id,
           },
-        }),
+        },
+      );
+
+      const auditFactory = vi.fn(createAuditLogger);
+
+      const refused = await runWithOperationResources(
+        { createAuditLogger: auditFactory, getAdminClient: privilegedAccess },
+        () => exportReport(exportRequest),
       );
 
       expect(refused.status).toBe(401);
       expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
-      expect(getAdminClient).not.toHaveBeenCalled();
-      expect(createAuditLogger).not.toHaveBeenCalled();
+      expect(privilegedAccess).not.toHaveBeenCalled();
+      expect(auditFactory).not.toHaveBeenCalled();
 
       const scopedReports: string[] = [];
 

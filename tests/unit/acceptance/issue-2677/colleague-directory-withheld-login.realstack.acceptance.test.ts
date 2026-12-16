@@ -1,3 +1,7 @@
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
 import { readPgFailure } from "../issue-2678/harness";
 import { z } from "zod";
 import { readRequiredRow } from "../../../fixtures/pg-results";
@@ -6,33 +10,11 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { GET } from "../../../../packages/api/src/missionaries";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
-
-import type * as SessionClientModule from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../packages/auth/context";
-
-const missionarySession = vi.hoisted(() => ({
-  auth: vi.fn(),
-  client: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof AuthModule>()),
-  getAuthContext: missionarySession.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<typeof SessionClientModule>()),
-    createRequestSessionClient: missionarySession.client,
-  }),
-);
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -378,30 +360,27 @@ describe.skipIf(!ADMIN_URL)(
     it.each(callers)(
       "for the $key caller, the missionaries route's JSON body carries a withheld colleague with no profile and no string of the body holds its login, while a publishable colleague keeps its login as the profile id",
       async (caller) => {
-        missionarySession.client.mockReturnValue(sessionClientAs(caller));
-        missionarySession.auth.mockResolvedValue({
-          userId: caller.userId,
-          email: null,
-          tenantId: caller.tenantId,
-          role: "missionary",
-          memberships: membershipsForRole("missionary", caller.tenantId),
-          profileId: caller.userId,
-          isAuthenticated: true,
-          assignment: {
-            assignmentId: caller.assignmentId,
-            userId: caller.userId,
-            tenantId: caller.tenantId,
-            revision: "1",
-            membershipRole: "missionary",
-            staffRole: null,
-            isTenantAdmin: false,
-          },
+        const reader = sessionClientAs(caller);
+        callerTransport(caller, "missionary", async (address, request) => {
+          expect(request.method).toBe("POST");
+
+          const args = z
+            .object({ p_limit: z.number(), p_offset: z.number() })
+            .parse(await request.json());
+
+          return postgrestResult(
+            await reader.rpc(
+              address.pathname.replace("/rest/v1/rpc/", ""),
+              args,
+            ),
+          );
         });
 
         const response = await GET(
           new NextRequest("http://localhost/api/missionaries?limit=200", {
             headers: {
               authorization: "Bearer fixture",
+              "x-asym-role-class": "missionary",
               "x-asym-tenant": caller.tenantId,
               "x-asym-assignment": caller.assignmentId,
             },

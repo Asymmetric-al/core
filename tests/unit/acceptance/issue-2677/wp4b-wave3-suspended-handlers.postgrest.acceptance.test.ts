@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
@@ -86,23 +85,23 @@ import {
 } from "../../../../packages/api/src/pdf-templates/answers";
 import { readRowId } from "../../../fixtures/pg-results";
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  const serviceClient = () =>
-    (client ??= createClient(
-      process.env.WP3_TENANT_IT_URL ?? "http://127.0.0.1:1",
-      process.env.WP3_TENANT_IT_SERVICE_KEY ?? "no-key",
-      {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: { fetch: (...args) => globalThis.fetch(...args) },
-      },
-    ));
-
-  return {
-    getAdminClient: () => ({ client: serviceClient(), error: null }),
-    createAdminClient: () => serviceClient(),
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP3_TENANT_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP3_TENANT_IT_ANON_KEY,
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    process.env.WP3_TENANT_IT_ANON_KEY,
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP3_TENANT_IT_SERVICE_KEY ?? "no-key",
+  );
 });
 
 const FROM = "team@example.test";
@@ -378,6 +377,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         compileSimpleAutomation({
           name,
           when: "receipt_failed",
+          // oxlint-disable-next-line unicorn/no-thenable -- AL-2728: The automation schema requires a non-callable then field naming the action for a failed receipt.
           then: "create_task",
         });
 

@@ -1,5 +1,12 @@
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import {
+  offlineCaller,
+  callerHeaders,
+} from "../../../../packages/api/tests/unit/offline-supabase";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { aroundEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as commentPATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { POST as emailAssetPOST } from "../../../../packages/api/src/email/assets";
 import { readForm } from "../../../../packages/api/src/upload/image";
@@ -15,56 +22,20 @@ import {
  * The shared JSON reader is the second line: it decides by the bytes it
  * reads, and a non-empty body whose media type is not JSON gets 415.
  */
-const h = vi.hoisted(() => ({
+const h = {
   update: vi.fn(),
-  admin: vi.fn(),
+  admin: vi.fn(() => {
+    throw new Error("Unexpected privileged client");
+  }),
   session: { rpc: vi.fn() },
-}));
-
-vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getAdminClient: h.admin,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getAuthContext: async () => ({
-    isAuthenticated: true,
-    tenantId: "tenant-1",
-    userId: "user-1",
-    role: "admin",
-    assignment: {
-      assignmentId: "assignment-1",
-      userId: "user-1",
-      tenantId: "tenant-1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin: true,
-      revision: "2026-11-19T00:00:00Z",
-    },
-  }),
-  requireTenantAdministrator: () => undefined,
-  requireCapability: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant-1",
-    assignmentId: "assignment-1",
-  }),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => h.session,
-  }),
-);
+};
 
 const url = "https://admin.example.test/api/admin/comments/c-1";
 const json = JSON.stringify({ content: "Edited" });
 
 /** A request whose body carries no type: bytes, not a string. */
 const write = (method: string, body?: string, type?: string) => {
-  const headers = new Headers({ authorization: "Bearer fixture" });
+  const headers = new Headers(callerHeaders());
 
   if (type) {
     headers.set("content-type", type);
@@ -77,7 +48,42 @@ const write = (method: string, body?: string, type?: string) => {
   });
 };
 
-beforeEach(() => vi.clearAllMocks());
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.admin },
+    run,
+  );
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  offlineCaller(
+    async (address, request) => {
+      const name = z
+        .literal("update_admin_post_comment")
+        .parse(address.pathname.replace("/rest/v1/rpc/", ""));
+
+      z.literal("POST").parse(request.method);
+
+      const args = z
+        .looseObject({ p_content: z.string() })
+        .parse(await request.json());
+
+      const result = z
+        .object({ data: z.unknown(), error: z.null() })
+        .parse(await h.session.rpc(name, args));
+
+      return Response.json(result.data);
+    },
+    { admin: true },
+  );
+
+  return () => {
+    if (h.admin.mock.calls.length) {
+      throw new Error("Unexpected privileged client");
+    }
+  };
+});
 
 describe("the shared JSON reader", () => {
   // Re-check H3: a body that is not JSON is refused on its first non-empty
@@ -156,7 +162,9 @@ describe("readers of multipart bodies need the type themselves", () => {
 
   it("the email asset upload refuses an untyped body before any storage call", async () => {
     const response = await emailAssetPOST(write("POST", form));
+
     expect(response.status).toBe(400);
+
     expect(h.admin).not.toHaveBeenCalled();
   });
 });

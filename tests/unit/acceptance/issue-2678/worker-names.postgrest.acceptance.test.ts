@@ -20,10 +20,6 @@ import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-porta
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
-
-import type { AuthContext } from "../../../../packages/auth/context";
-import type * as AuthModule from "../../../../packages/auth/context";
 import {
   fixtureSetting,
   readResponseRows,
@@ -31,36 +27,22 @@ import {
   readResponseText,
 } from "./harness";
 
-const s = vi.hoisted((): { auth: AuthModule.AuthContext | null } => ({
-  auth: null,
-}));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
 });
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+afterAll(() => vi.unstubAllEnvs());
 
 const FORBIDDEN =
   /Legal Rowan|Profile Rowan|Party Rowan|Party Xu|Profile Vale|Profile Xu|Profile Yew|Profile Zed|Profile Gone|Profile Orphan|Profile Fern|Profile Reed|Profile Fen|Profile Briar|Profile Moss|Profile Hazel|Party Hazel|Profile Fenn|Profile Linden/;
@@ -99,25 +81,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         createClient(fixtureSetting(url), fixtureSetting(service), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-
-      const asDonor = (): AuthContext => ({
-        userId: user.giver,
-        email: null,
-        tenantId: TA,
-        role: "donor",
-        memberships: membershipsForRole("donor", TA),
-        profileId: user.giver,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: ids.mGiver,
-          userId: user.giver,
-          tenantId: TA,
-          revision: "1",
-          membershipRole: "donor",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
-      });
 
       async function prepareWorkerNames() {
         process.env.NEXT_PUBLIC_SUPABASE_URL = url;
@@ -383,12 +346,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(feed.status).toBe(200);
         await expect(body(feed)).resolves.toEqual([]);
 
-        s.auth = asDonor();
-
         const rest = await getDonations(
           new NextRequest("http://localhost/api/donations", {
             method: "GET",
-            headers: { authorization: `Bearer ${token.giver}` },
+            headers: {
+              authorization: `Bearer ${token.giver}`,
+              "x-asym-role-class": "donor",
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver,
+            },
           }),
         );
 
@@ -424,12 +390,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       it("a donor's GET /api/donations carries none of a restricted worker's private columns (Q4)", async () => {
-        s.auth = asDonor();
-
         const rest = await getDonations(
           new NextRequest("http://localhost/api/donations", {
             method: "GET",
-            headers: { authorization: `Bearer ${token.giver}` },
+            headers: {
+              authorization: `Bearer ${token.giver}`,
+              "x-asym-role-class": "donor",
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver,
+            },
           }),
         );
 
@@ -476,27 +445,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           url: process.env.NEXT_PUBLIC_SUPABASE_URL,
           key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
         };
-
-        const asMember = (
-          who: string,
-          assignmentId: string,
-          role: "donor" | "missionary",
-        ): AuthContext =>
-          ({
-            userId: who,
-            email: null,
-            tenantId: TA,
-            role,
-            memberships: membershipsForRole(role, TA),
-            profileId: who,
-            isAuthenticated: true,
-            assignment: {
-              userId: who,
-              tenantId: TA,
-              membershipRole: role,
-              assignmentId,
-            },
-          }) as AuthContext;
 
         const restrictV = async () => {
           const restricted = await as(
@@ -626,11 +574,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [user.giver]: ["Donor Dee", giverAvatar],
           });
 
-          s.auth = asMember(user.giver, ids.mGiver, "donor");
-
           const route = await getComments(
             new NextRequest(`http://localhost/api/posts/${postV}/comments`, {
-              headers: { authorization: `Bearer ${token.giver}` },
+              headers: {
+                authorization: `Bearer ${token.giver}`,
+                "x-asym-role-class": "donor",
+                "x-asym-tenant": TA,
+                "x-asym-assignment": ids.mGiver,
+              },
             }),
             { params: Promise.resolve({ postId: postV }) },
           );
@@ -676,12 +627,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).toBe(false));
 
         it("r2a test 6, guard (\"use cache\" is inert under vitest, so this passes on the base; rule 2 of the contract is the red), amended by WP7 pull request 1 (AL-2680): the feed's GET, on the donor's own token, names V Party Vale and leaves out the restricted W and X, and after V is restricted through the Data API, with no handler and no revalidateTag, the next GET leaves V's update out too", async () => {
-          s.auth = asMember(user.giver, ids.mGiver, "donor");
-
           const feed = async () => {
             const response = await getFeed(
               new NextRequest("http://localhost/api/posts?limit=100", {
-                headers: { authorization: `Bearer ${token.giver}` },
+                headers: {
+                  authorization: `Bearer ${token.giver}`,
+                  "x-asym-role-class": "donor",
+                  "x-asym-tenant": TA,
+                  "x-asym-assignment": ids.mGiver,
+                },
               }),
             );
 

@@ -1,3 +1,8 @@
+import { z } from "zod";
+import {
+  openWithVerifier,
+  CORE_LINK_GENERATION,
+} from "../../../../packages/api/src/auth/link-seal";
 import type { Database } from "@asym/database/types";
 import type { WorkersRpcClient } from "../../../../packages/api/src/admin/workers/contract";
 import { randomUUID } from "node:crypto";
@@ -33,7 +38,8 @@ import {
   freshLogin,
   id,
   NOT_PERMITTED,
-  onAuth,
+  captureAuthMail,
+  selectedCaller,
   provisionWorkerRecordStack,
   REFUSAL_TEXT,
   required,
@@ -58,9 +64,6 @@ import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 
 import type { Person } from "./worker-record.postgrest-fixture";
-import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
-import type * as AuthModule from "../../../../packages/auth/context";
-import type * as EnvModule from "../../../../packages/env";
 import type pg from "pg";
 import {
   readBoolean,
@@ -72,79 +75,65 @@ import {
   readRequiredRow,
 } from "../../../fixtures/pg-results";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
+  vi.stubEnv(
+    "SUPABASE_SECRET_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
+});
 
-const mailed = vi.hoisted(
-  () =>
-    [] as {
-      email: string;
-      invitation: { selector: string; verifier: string };
-    }[],
-);
+const mailed: {
+  email: string;
+  invitation: { selector: string; verifier: string };
+}[] = [];
 
-vi.mock("../../../../packages/api/src/auth/invitation-link", async (orig) => ({
-  ...(await orig<typeof InvitationLinkModule>()),
-  readyToInvite: async () => ({
-    sender: {
-      apiKey: "re_worker_record",
-      fromEmail: "accounts@worker-record.test",
-      fromName: "Worker record",
-      replyTo: null,
+let mailbox: Awaited<ReturnType<typeof captureAuthMail>>;
+
+function receiveInvitation(mail: { to: string; text: string }) {
+  const href = /open this link: (\S+)/.exec(mail.text)?.[1];
+  const target = new URL(z.string().parse(href));
+  const selector = z.string().min(1).parse(target.pathname.split("/").at(-1));
+  const sealed = z.string().parse(mailbox.credentials.get(selector));
+
+  const payload = openWithVerifier(
+    Buffer.from(sealed.slice(2), "hex"),
+    target.hash.replace(/^#v1[.]/, ""),
+    {
+      tenantId: TA,
+      nameGeneration: CORE_LINK_GENERATION,
+      surface: "missionary",
+      kind: "invitation",
+      selector,
     },
-  }),
-  mailInvitationLink: async (delivery: (typeof mailed)[number]) => {
-    mailed.push(delivery);
+  );
 
-    return "sent";
-  },
-}));
+  if (!payload) {
+    throw new Error("Invitation mail failed verification");
+  }
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
+  const invitation = z
+    .object({
+      selector: z.string(),
+      verifier: z.string(),
+      email: z.literal(mail.to),
+    })
+    .parse(JSON.parse(payload));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
-          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, key),
-    }),
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
-
-onAuth((auth) => {
-  s.auth = auth;
-});
+  mailed.push({ email: mail.to, invitation });
+  mailbox.credentials.delete(selector);
+}
 
 function request(
   who: Person | null,
@@ -153,16 +142,28 @@ function request(
   body?: unknown,
   type = "application/json",
 ) {
-  return new NextRequest(`http://localhost${path}`, {
+  const headers = new Headers();
+
+  if (who) {
+    const caller = selectedCaller(who);
+    headers.set("authorization", `Bearer ${fixtureSetting(token[who])}`);
+    headers.set("x-asym-role-class", caller.role);
+    headers.set("x-asym-tenant", caller.tenant);
+    headers.set("x-asym-assignment", caller.assignment);
+  }
+
+  const init: Pick<RequestInit, "headers" | "method" | "body"> = {
     method,
-    headers: {
-      ...(who ? { authorization: `Bearer ${token[who]}` } : {}),
-      ...(body === undefined ? {} : { "content-type": type }),
-    },
-    ...(body === undefined
-      ? {}
-      : { body: typeof body === "string" ? body : JSON.stringify(body) }),
-  });
+    headers,
+  };
+
+  if (body !== undefined) {
+    headers.set("content-type", type);
+    const text = z.string().safeParse(body);
+    init.body = text.success ? text.data : JSON.stringify(body);
+  }
+
+  return new NextRequest(`http://localhost${path}`, init);
 }
 
 const seen: unknown[] = [];
@@ -293,13 +294,29 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     beforeAll(async () => {
       db = await provisionWorkerRecordStack();
+      mailbox = await captureAuthMail(
+        fixtureSetting(url),
+        fixtureSetting(service),
+        {
+          key: "re_worker_record",
+          email: "accounts@worker-record.test",
+          name: "Worker record",
+        },
+        receiveInvitation,
+        TA,
+      );
     }, 900_000);
-
-    afterAll(() => cleanupWorkerRecordStack());
 
     afterEach(() => {
       absent(seen);
       seen.length = 0;
+      mailbox.verify();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await cleanupWorkerRecordStack();
     });
 
     it("T3 an administrator reads the directory and the count, confirms U (Q12: badge, filter and count clear together), restricts K with an alias, lifts K, and reveals K with exactly one audit row; a second confirm of U is 409 LEVEL_CHANGED", async () => {
@@ -479,7 +496,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("T3 every refusal the routes can reach answers its status, fixed text and code with no-store, withOperation's own 401 and 403 included", async () => {
-      s.auth = { isAuthenticated: false, memberships: [] };
+      const requestId: unknown = expect.any(String);
 
       for (const response of [
         await record(null, id.wK),
@@ -488,7 +505,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const refused = await answer(response, 401);
         expect(refused).toEqual({
           error: "Unauthorized",
-          requestId: expect.any(String),
+          requestId,
         });
         seen.push(refused);
       }
@@ -499,7 +516,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(staffOnly.code).toBeUndefined();
       const who = as("A");
 
-      const cases: [Command, string, unknown, number, string, string?][] = [
+      const cases: [
+        Command,
+        string,
+        unknown,
+        number,
+        keyof typeof REFUSAL_TEXT,
+        string?,
+      ][] = [
         ["reveal", "not-a-uuid", { reason: "x" }, 404, "NOT_FOUND"],
         ["reveal", randomUUID(), { reason: "x" }, 404, "NOT_FOUND"],
         ["reveal", id.wU, { reason: "x" }, 404, "NO_IDENTITY"],
@@ -567,7 +591,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(refused, `${name} ${code}`).toEqual({
           error: REFUSAL_TEXT[code],
           code,
-          requestId: expect.any(String),
+          requestId,
         });
         seen.push(refused);
       }
@@ -612,7 +636,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(readResponse(comment.user).first_name).toMatch(/\S/);
       }
 
-      absent(commentsBefore, [user.D, user.R]);
+      absent(commentsBefore, [fixtureSetting(user.D), fixtureSetting(user.R)]);
       as("A");
 
       const restricted = await answer(
@@ -915,7 +939,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           auth: { persistSession: false, autoRefreshToken: false },
           global: {
             headers: {
-              Authorization: `Bearer ${token.A}`,
+              Authorization: `Bearer ${fixtureSetting(token.A)}`,
               "x-asym-tenant": TA,
               "x-asym-assignment": id.mA,
             },
@@ -1118,7 +1142,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       await db.query(
         "delete from private.staff_session_proofs where tenant_id=$1 and session_id in (select id from auth.sessions where user_id=$2)",
-        [TA, user.A],
+        [TA, fixtureSetting(user.A)],
       );
 
       try {
@@ -1131,7 +1155,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect.soft(refused.headers.get("cache-control")).toContain("no-store");
         await expect(issued()).resolves.toBe(0);
       } finally {
-        await proveOnlyProviderSession(db, user.A, TA);
+        await proveOnlyProviderSession(db, fixtureSetting(user.A), TA);
       }
 
       expect((await invite(w.worker, email)).status).toBe(201);
@@ -1257,14 +1281,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("W7 (fix round of 2869): D, a donor of the organization on another Party, accepts an invitation to a worker through POST /api/invitations/accept with D's real token and reads 409 LOGIN_TIED_ELSEWHERE (21000) with its sentence; nothing is written: the worker keeps no login, no link, D keeps only the donor membership, the invitation is still issued (guard: the route's mapping was proven against a mock only) (D-18, AL-2678 WP5-Expand: the worker's login is read from its Party's sole account link, not missionaries.profile_id)", async () => {
       const w = await newWorker("Worker Kiskadee");
       const { link } = await invited(w.worker, `r2b1-d-${TA}@example.test`);
-      const before = await ties(w.party, user.D);
+      const before = await ties(w.party, fixtureSetting(user.D));
       expect(before).toEqual({
         invitations: ["issued"],
         worker: [{ login: null }],
         links: [],
         memberships: ["donor"],
       });
-      const refused = await accept(token.D, link);
+      const refused = await accept(fixtureSetting(token.D), link);
       expect(refused.status).toBe(409);
       expect(refused.headers.get("cache-control")).toBe("no-store");
       await expect(refused.json()).resolves.toEqual({
@@ -1272,7 +1296,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "This account already belongs to another person in this organization. Ask your organization for help.",
         code: "LOGIN_TIED_ELSEWHERE",
       });
-      await expect(ties(w.party, user.D)).resolves.toEqual(before);
+      await expect(ties(w.party, fixtureSetting(user.D))).resolves.toEqual(
+        before,
+      );
     });
 
     it("W8 (fix round of 2869): on the local stack, connected as postgres with the hosted role's attributes (no superuser, BYPASSRLS), 090300's Down UPDATE, run as written, revokes an issued worker invitation although membership_invitations forces row security and its one policy is tenant_guard's; in a transaction rolled back", async () => {
