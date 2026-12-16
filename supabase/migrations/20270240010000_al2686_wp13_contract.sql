@@ -1819,7 +1819,7 @@ BEGIN
   END IF;
 
   v_attempt := v_batch.attempt + 1;
-  v_lease_until := v_now + INTERVAL '60 seconds';
+  v_lease_until := pg_catalog.clock_timestamp() + INTERVAL '60 seconds';
 
   UPDATE private.import_batches AS b
      SET attempt = v_attempt,
@@ -1892,6 +1892,7 @@ BEGIN
      OR p_attempt IS NULL
      OR p_offset IS NULL OR p_offset < 0
      OR p_next IS NULL OR p_next < p_offset
+     OR (NOT p_eof AND p_next = p_offset)
      OR (p_next - p_offset) > 262144
      OR p_rows IS NULL
      OR pg_catalog.jsonb_typeof(p_rows) <> 'array'
