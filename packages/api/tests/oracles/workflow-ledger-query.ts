@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   UnsupportedLedgerQueryError,
   comparable,
@@ -5,7 +7,7 @@ import {
   supported,
   tableName,
 } from "./workflow-ledger-rows";
-import type { FixtureRow, Result } from "./workflow-ledger-rows";
+import type { Fields, FixtureRow, Result } from "./workflow-ledger-rows";
 import { SupabaseQuery } from "../fixtures/supabase-query";
 import { StrictTableQuery } from "../fixtures/strict-table-client";
 
@@ -13,7 +15,40 @@ type Matcher = (row: FixtureRow) => boolean;
 
 type Execute = (matches: Matcher) => FixtureRow[] | Result;
 
-export class LedgerQuery extends SupabaseQuery<Result> {
+const nullableText = z.string().nullable();
+
+function storedRow(row: FixtureRow) {
+  if (row.context === null) {
+    throw new Error("invalid ledger context");
+  }
+
+  return {
+    ...row,
+    context: row.context,
+    last_error_code: nullableText.parse(row.last_error_code),
+    last_error_message: nullableText.parse(row.last_error_message),
+  };
+}
+
+const historyColumns =
+  "id, idempotency_key, status, dispatch_attempts, created_at";
+
+const historyRow = ({
+  id,
+  idempotency_key,
+  status,
+  dispatch_attempts,
+  created_at,
+}: FixtureRow) => ({
+  id,
+  idempotency_key,
+  status,
+  dispatch_attempts,
+  created_at,
+});
+
+export class LedgerQuery<Data = null> extends SupabaseQuery<Result<Data>> {
+  private readonly project?: (rows: FixtureRow[]) => Promise<Result<Data>>;
   private readonly execute: Execute;
   private readonly exactCount: boolean;
   private readonly filters: Matcher[] = [];
@@ -23,10 +58,13 @@ export class LedgerQuery extends SupabaseQuery<Result> {
     nullsFirst: boolean;
   }[] = [];
   private count = Infinity;
-  private projection: string | null = null;
-  private mode: "single" | "maybeSingle" | null = null;
-  constructor(execute: Execute, exactCount = false) {
+  constructor(
+    execute: Execute,
+    exactCount = false,
+    project?: (rows: FixtureRow[]) => Promise<Result<Data>>,
+  ) {
     super();
+    this.project = project;
     this.execute = execute;
     this.exactCount = exactCount;
   }
@@ -103,7 +141,17 @@ export class LedgerQuery extends SupabaseQuery<Result> {
 
     return this;
   }
-  select(selection = "*", ...options: unknown[]) {
+  private derive<Next>(project: (rows: FixtureRow[]) => Promise<Result<Next>>) {
+    const query = new LedgerQuery(this.execute, this.exactCount, project);
+    query.filters.push(...this.filters);
+    query.orders.push(...this.orders);
+    query.count = this.count;
+
+    return query;
+  }
+  select<Name extends string = "*">(value?: Name, ...options: unknown[]) {
+    const selection = value ?? "*";
+
     if (options.length) {
       throw new UnsupportedLedgerQueryError("unmodelled ledger select options");
     }
@@ -119,21 +167,60 @@ export class LedgerQuery extends SupabaseQuery<Result> {
       }
     }
 
-    this.projection = stripped.length ? stripped.join(", ") : "*";
+    const selected = <Row extends Fields>(project: (row: FixtureRow) => Row) =>
+      this.derive(async (rows) => ({ data: rows.map(project), error: null }));
 
-    return this;
-  }
-  single() {
-    this.mode = "single";
+    const choices = {
+      get [selection](): LedgerQuery<Fields[]> {
+        return selected((row) =>
+          stripped.length && stripped[0] !== "*"
+            ? Object.fromEntries(
+                stripped.map((column) => [
+                  column,
+                  row[supported(column)] ?? null,
+                ]),
+              )
+            : row,
+        );
+      },
+      get "*"() {
+        return selected(storedRow);
+      },
+      get "*, tenants!inner(status)"() {
+        return selected(storedRow);
+      },
+      get id() {
+        return selected(({ id }) => ({ id }));
+      },
+      get [historyColumns]() {
+        return selected(historyRow);
+      },
+    };
 
-    return this;
+    return choices[selection];
   }
-  maybeSingle() {
-    this.mode = "maybeSingle";
+  private one<Row extends Fields>(this: LedgerQuery<Row[]>, optional: boolean) {
+    return this.derive<Row>(async (rows) => {
+      const result = await this.project?.(rows);
 
-    return this;
+      if (!result?.data) {
+        return { data: null, error: result?.error ?? null };
+      }
+
+      const query = new StrictTableQuery(tableName, result.data).select();
+
+      const { error } = await (optional ? query.maybeSingle() : query.single());
+
+      return { data: error ? null : (result.data[0] ?? null), error };
+    });
   }
-  protected async result(): Promise<Result> {
+  single<Row extends Fields>(this: LedgerQuery<Row[]>) {
+    return this.one(false);
+  }
+  maybeSingle<Row extends Fields>(this: LedgerQuery<Row[]>) {
+    return this.one(true);
+  }
+  protected async result(): Promise<Result<Data>> {
     const response = this.execute((row) =>
       this.filters.every((filter) => filter(row)),
     );
@@ -144,7 +231,7 @@ export class LedgerQuery extends SupabaseQuery<Result> {
 
     const count = this.exactCount ? { count: response.length } : {};
 
-    if (this.projection === null) {
+    if (!this.project) {
       return { data: null, error: null, ...count };
     }
 
@@ -170,9 +257,6 @@ export class LedgerQuery extends SupabaseQuery<Result> {
       .slice(0, this.count)
       .map((row) => ({ ...structuredClone(row) }));
 
-    const query = new StrictTableQuery(tableName, rows).select(this.projection);
-    const projected = this.mode ? await query[this.mode]() : await query;
-
-    return { ...projected, ...count };
+    return { ...(await this.project(rows)), ...count };
   }
 }
