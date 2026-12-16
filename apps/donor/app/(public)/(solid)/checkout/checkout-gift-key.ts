@@ -2,6 +2,7 @@ export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
 
 export type GiftKeyInputs = {
+  monthly?: boolean;
   lines: { fundId?: string; missionaryId?: string; amountCents: number }[];
   coverFees: boolean;
   isAnonymous: boolean;
@@ -277,6 +278,7 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
       line.missionaryId ?? null,
       line.amountCents,
     ]),
+    cadence: inputs.monthly ? "monthly" : undefined,
     coverFees: inputs.coverFees,
     isAnonymous: inputs.isAnonymous,
     surface: inputs.surface,

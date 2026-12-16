@@ -5,11 +5,16 @@ import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
 import { createGuestIntakeHandler } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
+import { createRecurringIntakeHandler } from "./recurring-intake-handler";
 import type {
-  GuestActor,
-  GuestIntakeCommand,
-  GuestIntakeRpc,
-} from "./intake-handler";
+  RecurringRpc,
+  RecurringCommand,
+} from "./recurring-intake-handler";
+import type {
+  RecurringDispatchPort,
+  RecurringInvoiceReader,
+} from "../recurring-contract";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
   paymentClientSecret,
@@ -17,7 +22,7 @@ import {
   sendFirstPayment,
 } from "../../workflows/functions/money-schedule";
 
-export function serviceGivingRpc(): GuestIntakeRpc | null {
+export function serviceGivingRpc(): RecurringRpc | null {
   const { client, error } = getAdminClient();
 
   if (error || !client) {
@@ -28,7 +33,7 @@ export function serviceGivingRpc(): GuestIntakeRpc | null {
     const { data, error: rpcError } = await (
       client as unknown as {
         rpc: (
-          name: GuestIntakeCommand,
+          name: RecurringCommand,
           params: Record<string, unknown>,
         ) => Promise<{
           data: unknown;
@@ -68,7 +73,7 @@ export async function sessionGiver(): Promise<GuestActor | null> {
   };
 }
 
-export const POST = createGuestIntakeHandler({
+const admission = {
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
   testingChallengeAllowed: () =>
@@ -78,7 +83,42 @@ export const POST = createGuestIntakeHandler({
     }),
   rpc: serviceGivingRpc,
   resolveActor: sessionGiver,
+};
+
+const once = createGuestIntakeHandler({
+  ...admission,
   sendFirst: sendFirstPayment,
   clientSecret: paymentClientSecret,
   readPayment: (input) => paymentStateFor(input),
 });
+
+type MonthlyOperations = {
+  recurringDispatch?: RecurringDispatchPort;
+  recurringAdapter?: () => RecurringInvoiceReader;
+};
+
+export async function recurringPOST(request: Request) {
+  const schedule = await import("../../workflows/functions/money-schedule");
+  const operations: typeof schedule & MonthlyOperations = schedule;
+
+  if (!operations.recurringDispatch || !operations.recurringAdapter) {
+    return Response.json({ error: "giving_unavailable" }, { status: 503 });
+  }
+
+  const adapter = operations.recurringAdapter;
+
+  return createRecurringIntakeHandler({
+    ...admission,
+    dispatch: operations.recurringDispatch,
+    invoices: {
+      retrieveInvoiceClientSecret: (input) =>
+        adapter().retrieveInvoiceClientSecret(input),
+    },
+  })(request);
+}
+
+export async function POST(request: Request) {
+  return new URL(request.url).searchParams.get("cadence") === "monthly"
+    ? recurringPOST(request)
+    : once(request);
+}
