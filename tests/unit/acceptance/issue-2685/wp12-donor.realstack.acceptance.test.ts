@@ -280,9 +280,15 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       ]);
     }));
 
-  async function stoppableGift() {
+  async function stoppableGift(workerName?: string) {
     const { A } = await seedTwoTenants(db);
     const owner = await person(db, A, { link: true, donor: true });
+
+    const worker = workerName
+      ? (await person(db, A, { worker: true, partyName: workerName })).worker!
+      : null;
+
+    const fund = worker ? null : A.fund;
     const login = await donorLogin(db, A, owner);
     const group = randomUUID();
     const cohort = randomUUID();
@@ -318,14 +324,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       [A.tenant, leg, cohort, A.account],
     );
     await db.query(
-      `insert into public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
-      values($1,$2,$3,$4,1,$5,false,'active')`,
-      [A.tenant, line, group, A.entity, A.fund],
+      `insert into public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
+      values($1,$2,$3,$4,1,$5,$6,false,'active')`,
+      [A.tenant, line, group, A.entity, fund, worker],
     );
     await db.query(
-      `insert into public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
-      values($1,$2,$3,1,1,$4,false,500,current_date,'intake')`,
-      [A.tenant, group, line, A.fund],
+      `insert into public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
+      values($1,$2,$3,1,1,$4,$5,false,500,current_date,'intake')`,
+      [A.tenant, group, line, fund, worker],
     );
     await db.query(
       `insert into public.recurring_item_bindings(tenant_id,leg_id,line_id,item_id,active_cents,is_current)
@@ -395,6 +401,18 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         ),
       ).toBe("22023");
       expect(await ops()).toEqual([]);
+    }));
+
+  it("lists a gift that supports a missionary, named by the worker's public name", () =>
+    inTx(db, async () => {
+      const { group, line, portal } = await stoppableGift("Public Worker Name");
+
+      await expect(portal.list()).resolves.toMatchObject([
+        {
+          group_id: group,
+          lines: [{ line_id: line, label: "Public Worker Name" }],
+        },
+      ]);
     }));
 
   it("lets a donor read the state and revision of their own gift and the state of its invoices", () =>
