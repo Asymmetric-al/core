@@ -136,8 +136,15 @@ it("loads an older gift through the donor API and keeps existing controls availa
   expect(
     screen.getByRole("button", { name: "Stop monthly gift" }),
   ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("$35.00 a month")).toBeTruthy();
+  const retry = screen.getByRole("button", { name: "Try again" });
+  retry.focus();
+  fireEvent.click(retry);
+
+  const firstAdded = await screen.findByRole("heading", {
+    name: "$35.00 a month",
+  });
+
+  await waitFor(() => expect(document.activeElement).toBe(firstAdded));
   expect(
     screen.getAllByRole("button", { name: "Stop monthly gift" }),
   ).toHaveLength(2);
