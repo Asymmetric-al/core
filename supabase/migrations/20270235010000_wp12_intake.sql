@@ -107,6 +107,8 @@ BEGIN
   SELECT g.id,g.req_digest,g.status,g.provider_account_id,g.currency,c.id AS cohort_id,
          c.ctrl_state,l.sub_id,e.giving_tz,e.anchor_date,o.expected_cents,op.id AS op_id,
          o.status = 'paid' AS first_invoice_paid,
+         (op.request_kind='create_subscription' AND op.status='refused' AND NOT op.unknown_out
+          AND g.status='not_started' AND o.status='not_started' AND l.sub_id IS NULL) AS creation_refused,
          op.res_payload->>'latest_invoice_id' AS invoice
     INTO v_existing
     FROM public.recurring_groups g
@@ -120,7 +122,8 @@ BEGIN
     IF v_existing.req_digest <> v_digest THEN
       RAISE EXCEPTION 'idempotency_key_reused' USING ERRCODE='23505';
     END IF;
-    IF v_existing.ctrl_state <> 'managed' THEN
+    IF v_existing.ctrl_state <> 'managed'
+       AND NOT (v_existing.ctrl_state='control_lost' AND v_existing.creation_refused) THEN
       RAISE EXCEPTION 'binding_unavailable' USING ERRCODE='55000';
     END IF;
     RETURN jsonb_build_object('outcome','replayed','group_id',v_existing.id,'cohort_id',v_existing.cohort_id,

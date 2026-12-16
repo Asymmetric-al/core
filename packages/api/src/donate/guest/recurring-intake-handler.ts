@@ -387,6 +387,13 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
       }
 
       if (
+        linked.status === "not_started" &&
+        linked.cohort_id === first.cohort_id
+      ) {
+        return failure(409, "gift_closed");
+      }
+
+      if (
         linked.status !== "pending" ||
         !linked.sub_id ||
         !linked.latest_invoice_id

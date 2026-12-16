@@ -55,6 +55,7 @@ AS $$
 DECLARE
   c record;
   op public.recurring_provider_ops%ROWTYPE;
+  ts timestamptz;
 BEGIN
   SELECT x.ctrl_state, x.livemode, b.status AS binding_status
     INTO c
@@ -70,9 +71,15 @@ BEGIN
     RAISE EXCEPTION 'recurring_cancel_unsendable' USING ERRCODE='55000';
   END IF;
   IF op.status IN ('dead_letter','refused','abandoned','parked') THEN
+    ts := clock_timestamp();
+    -- A human can renew the cancellation budget. Count all earlier claims
+    -- in the private result so a late report can never match the new lease.
     UPDATE public.recurring_provider_ops
-       SET status='queued', attempts=0, next_at=clock_timestamp(), sent_at=NULL, send_deadline=NULL,
-           lease_at=NULL, parked_at=NULL, park_reason=NULL, last_error=NULL, updated_at=clock_timestamp()
+       SET status='queued', attempts=0, next_at=ts,
+           res_payload=jsonb_build_object('prior_attempts',coalesce((op.res_payload->>'prior_attempts')::integer,0)+op.attempts),
+           sent_at=CASE WHEN send_deadline>ts THEN sent_at END,
+           send_deadline=CASE WHEN send_deadline>ts THEN send_deadline END,
+           lease_at=NULL, parked_at=NULL, park_reason=NULL, last_error=NULL, updated_at=ts
      WHERE tenant_id=p_tenant AND id=op.id;
   END IF;
   RETURN op.id;
@@ -149,7 +156,7 @@ BEGIN
    WHERE tenant_id=p_tenant_id AND id=p_op FOR NO KEY UPDATE;
   ts := clock_timestamp();
   IF op.status='linked' THEN
-    RETURN op.res_payload || jsonb_build_object('outcome','already_linked','op_id',op.id,'status','linked');
+    RETURN (op.res_payload - 'prior_attempts') || jsonb_build_object('outcome','already_linked','op_id',op.id,'status','linked');
   END IF;
   IF NOT ((op.status IN ('queued','retry_wait') AND op.next_at<=ts)
        OR (op.status='sending' AND op.lease_at<=ts AND op.next_at<=ts)) THEN
@@ -232,6 +239,29 @@ BEGIN
     request := request || jsonb_build_object('sub_id',leg.sub_id);
     IF op.request_kind='update_item_amount' THEN
       rev := coalesce((request->>'term_rev')::integer,substring(op.idem_key FROM ':rev:([0-9]+):')::integer);
+      -- A change accepted on the renewal date belongs to the next cycle.
+      -- Wait for this leg's old-price invoice, even if delivery crosses midnight.
+      IF op.sent_at IS NULL AND EXISTS (
+        SELECT FROM (
+          SELECT e.anchor_date,e.anchor_day,e.giving_tz,(op.created_at AT TIME ZONE e.giving_tz)::date AS accepted
+            FROM public.recurring_schedule_epochs e
+           WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id
+           ORDER BY e.epoch_num DESC LIMIT 1
+        ) s
+          JOIN public.recurring_line_terms t ON t.tenant_id=p_tenant_id AND t.group_id=op.group_id AND t.term_rev=rev
+         WHERE s.accepted>s.anchor_date AND s.accepted<t.effective_date
+           AND s.accepted=least(date_trunc('month',s.accepted::timestamp)::date+(s.anchor_day-1),
+                                (date_trunc('month',s.accepted::timestamp)+interval '1 month')::date-1)
+           AND NOT EXISTS (
+             SELECT FROM public.recurring_invoices i
+              WHERE i.tenant_id=p_tenant_id AND i.group_id=op.group_id AND i.leg_id=leg.id
+                AND i.provider_account_id=op.provider_account_id AND i.livemode=op.livemode
+                AND i.reason='subscription_cycle' AND (i.period_start AT TIME ZONE s.giving_tz)::date=s.accepted)
+      ) THEN
+        UPDATE public.recurring_provider_ops SET next_at=ts+interval '5 minutes',updated_at=ts
+         WHERE tenant_id=p_tenant_id AND id=p_op;
+        RETURN jsonb_build_object('outcome','blocked','op_id',p_op);
+      END IF;
       SELECT jsonb_agg(jsonb_build_object('line_id',b.line_id,'item_id',b.item_id,'amount_cents',v.amount_cents) ORDER BY b.line_id)
         INTO items FROM public.recurring_item_bindings b
         JOIN public.recurring_line_terms v ON v.tenant_id=b.tenant_id AND v.line_id=b.line_id
@@ -249,7 +279,7 @@ BEGIN
          unknown_out=unknown_result, updated_at=ts
    WHERE tenant_id=p_tenant_id AND id=p_op RETURNING * INTO op;
   RETURN jsonb_build_object('outcome','claimed','op_id',p_op,'tenant_id',p_tenant_id,
-    'attempt',op.attempts,'lease_at',expiry,'send_deadline',op.send_deadline,
+    'attempt',op.attempts+coalesce((op.res_payload->>'prior_attempts')::integer,0),'lease_at',expiry,'send_deadline',op.send_deadline,
     'request_kind',op.request_kind,'idem_key',op.idem_key,'request',request,
     'req_digest',op.req_digest,'provider_account_id',op.provider_account_id,
     'livemode',op.livemode,'recurring_product_id',ctx.recurring_product_id);
@@ -273,6 +303,7 @@ DECLARE
   reason text;
   rev integer;
   touched integer;
+  claim_number integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   obj := p_res->>'providerObjectId';
@@ -286,6 +317,13 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'invalid recurring anchor' USING ERRCODE='42501';
   END IF;
+  IF result='refused' THEN
+    -- Match the group-before-cohort lock order used by subscription events.
+    PERFORM 1 FROM public.recurring_groups g
+      JOIN public.recurring_provider_ops o ON o.tenant_id=g.tenant_id AND o.group_id=g.id
+     WHERE o.tenant_id=p_tenant_id AND o.id=p_op AND o.request_kind='create_subscription'
+       FOR NO KEY UPDATE OF g;
+  END IF;
   SELECT c.* INTO STRICT cohort FROM public.recurring_cohorts c
     JOIN public.recurring_provider_ops o ON o.tenant_id=c.tenant_id AND o.cohort_id=c.id
      AND (o.group_id,o.binding_id,o.provider_account_id,o.livemode)=(c.group_id,c.binding_id,c.provider_account_id,c.livemode)
@@ -296,10 +334,11 @@ BEGIN
    WHERE tenant_id=p_tenant_id AND cohort_id=op.cohort_id AND is_current
      AND provider_account_id=op.provider_account_id AND livemode=op.livemode FOR NO KEY UPDATE;
   ts := clock_timestamp();
-  IF op.status='linked' AND op.attempts=p_attempt AND op.obj_id=obj THEN
-    RETURN op.res_payload || jsonb_build_object('outcome','already_linked','op_id',p_op,'status','linked');
+  claim_number := op.attempts+coalesce((op.res_payload->>'prior_attempts')::integer,0);
+  IF op.status='linked' AND claim_number=p_attempt AND op.obj_id=obj THEN
+    RETURN (op.res_payload - 'prior_attempts') || jsonb_build_object('outcome','already_linked','op_id',p_op,'status','linked');
   END IF;
-  IF op.status<>'sending' OR op.attempts IS DISTINCT FROM p_attempt OR (op.lease_at>ts) IS NOT TRUE THEN
+  IF op.status<>'sending' OR claim_number IS DISTINCT FROM p_attempt OR (op.lease_at>ts) IS NOT TRUE THEN
     RETURN jsonb_build_object('outcome','lease_lost','op_id',p_op,'status',op.status);
   END IF;
 
@@ -366,7 +405,16 @@ BEGIN
       RAISE EXCEPTION 'invalid recurring result' USING ERRCODE='22023';
     END IF;
     uncertain := op.unknown_out OR result='unknown';
-    IF cohort.ctrl_state<>'managed' THEN
+    IF result='refused' AND NOT uncertain AND op.request_kind='create_subscription' AND leg.sub_id IS NULL THEN
+      new_status := 'refused';
+      UPDATE public.recurring_groups
+         SET status='not_started',ended_at=ts,revision=revision+1,updated_at=ts
+       WHERE tenant_id=p_tenant_id AND id=op.group_id AND status='pending';
+      IF FOUND THEN
+        UPDATE public.recurring_occurrences SET status='not_started',updated_at=ts
+         WHERE tenant_id=p_tenant_id AND cohort_id=op.cohort_id AND leg_id=leg.id AND status='scheduled';
+      END IF;
+    ELSIF cohort.ctrl_state<>'managed' THEN
       reason := 'binding_disconnected';
     ELSIF result='refused' AND NOT uncertain THEN
       new_status := 'refused';
@@ -383,7 +431,8 @@ BEGIN
      SET status=new_status,lease_at=NULL,unknown_out=uncertain,updated_at=ts,
          park_reason=reason,parked_at=CASE WHEN reason IS NOT NULL THEN ts END,
          next_at=CASE WHEN new_status='retry_wait' THEN ts+make_interval(secs=>least(3600,30*power(2,least(attempts-1,7)))) ELSE next_at END,
-         obj_id=CASE WHEN new_status='linked' THEN obj END,res_payload=payload,
+         obj_id=CASE WHEN new_status='linked' THEN obj END,
+         res_payload=CASE WHEN op.request_kind='cancel_subscription' THEN coalesce(op.res_payload,'{}'::jsonb) ELSE payload END,
          last_error=CASE WHEN new_status<>'linked' THEN p_res->>'errorCode' END
    WHERE tenant_id=p_tenant_id AND id=p_op;
   RETURN payload || jsonb_build_object('outcome',new_status,'op_id',p_op,'status',new_status);
