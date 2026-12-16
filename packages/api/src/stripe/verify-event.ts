@@ -15,11 +15,11 @@ export type StripeWebhookVerificationReason =
   | "invalid_signature";
 
 export class StripeWebhookVerificationError extends Error {
-  constructor(
-    readonly reason: StripeWebhookVerificationReason,
-    message: string,
-  ) {
+  readonly reason: StripeWebhookVerificationReason;
+
+  constructor(reason: StripeWebhookVerificationReason, message: string) {
     super(message);
+    this.reason = reason;
     this.name = "StripeWebhookVerificationError";
   }
 }

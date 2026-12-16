@@ -25,17 +25,19 @@ const partnerSchema = z
 
 const KEY_CONFLICT_HINT = "add_partner_key";
 
-const REFUSALS: Record<string, [status: number, message: string]> = {
-  "42501": [403, "Forbidden: this assignment cannot add partners here."],
-  "22023": [400, "Check the partner's details and try again."],
-};
+const REFUSALS = new Map<string, readonly [status: number, message: string]>([
+  ["42501", [403, "Forbidden: this assignment cannot add partners here."]],
+  ["22023", [400, "Check the partner's details and try again."]],
+]);
 
-export type AddPartnerResult = {
-  donorId: string;
-  partyId: string;
-  commandLogId: string;
-  duplicate: boolean;
-};
+const addPartnerResultSchema = z.object({
+  donorId: z.string(),
+  partyId: z.string(),
+  commandLogId: z.string(),
+  duplicate: z.boolean(),
+});
+
+export type AddPartnerResult = z.infer<typeof addPartnerResultSchema>;
 
 function readSubmissionKey(request: Request): string {
   const sent = request.headers.get("idempotency-key")?.trim();
@@ -45,26 +47,6 @@ function readSubmissionKey(request: Request): string {
   }
 
   return sent.toLowerCase();
-}
-
-function readResult(data: unknown): AddPartnerResult {
-  const result = (data ?? {}) as Partial<AddPartnerResult>;
-
-  if (
-    typeof result.donorId !== "string" ||
-    typeof result.partyId !== "string" ||
-    typeof result.commandLogId !== "string" ||
-    typeof result.duplicate !== "boolean"
-  ) {
-    throw new Error("add_partner answered without the stored pair.");
-  }
-
-  return {
-    donorId: result.donorId,
-    partyId: result.partyId,
-    commandLogId: result.commandLogId,
-    duplicate: result.duplicate,
-  };
 }
 
 export const POST = withOperation(
@@ -98,7 +80,7 @@ export const POST = withOperation(
         );
       }
 
-      const refusal = error.code ? REFUSALS[error.code] : undefined;
+      const refusal = error.code ? REFUSALS.get(error.code) : undefined;
 
       if (refusal) {
         throw new ApiHttpError(refusal[0], refusal[1]);
@@ -107,7 +89,13 @@ export const POST = withOperation(
       throw new Error(error.message || "add_partner failed.");
     }
 
-    const result = readResult(data);
+    const parsed = addPartnerResultSchema.safeParse(data);
+
+    if (!parsed.success) {
+      throw new Error("add_partner answered without the stored pair.");
+    }
+
+    const result = parsed.data;
 
     return NextResponse.json(
       { ...result, requestId },

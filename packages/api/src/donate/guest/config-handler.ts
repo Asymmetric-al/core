@@ -1,4 +1,5 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { noDonorAccount } from "./intake-handler";
@@ -11,7 +12,7 @@ export type GivingConfigCommand =
 
 export type GivingConfigRpc = (
   fn: GivingConfigCommand,
-  args: Record<string, unknown>,
+  args: JsonObject,
   signal?: AbortSignal,
 ) => Promise<{
   data: unknown;
@@ -45,20 +46,28 @@ const bodySchema = z.object({
     .max(99),
   surface: z.enum(["website", "donor_account"]).default("website"),
   sourceSiteId: z.string().max(100).nullish(),
-  key: z.unknown().optional(),
-  returnHost: z.unknown().optional(),
+  key: z.json().optional(),
+  returnHost: z.json().optional(),
 });
 
-const heldKeyOf = (key: unknown) =>
-  typeof key === "string" && key.length >= 1 && key.length <= 200 ? key : null;
+const heldKeySchema = z.string().min(1).max(200);
+
+const heldKeyOf = (key: Json | undefined) => {
+  const parsed = heldKeySchema.safeParse(key);
+
+  return parsed.success ? parsed.data : null;
+};
 
 const HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-const returnHostOf = (host: unknown) =>
-  typeof host === "string" && host.length <= 253 && HOST.test(host)
-    ? host
-    : null;
+const returnHostSchema = z.string().max(253).regex(HOST);
+
+const returnHostOf = (host: Json | undefined) => {
+  const parsed = returnHostSchema.safeParse(host);
+
+  return parsed.success ? parsed.data : null;
+};
 
 const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
@@ -244,34 +253,44 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return Response.json({ error: "sign_in_required" }, { status: 401 });
     }
 
-    const first = parsed.data.targets[0]!;
+    const first = parsed.data.targets.at(0);
+
+    if (!first) {
+      return unavailable();
+    }
 
     const wrapper: GivingConfigCommand = first.fundId
       ? "signed_in_gift_for_fund"
       : "signed_in_gift_for_worker";
 
-    const anchor = first.fundId
+    const anchor: JsonObject = first.fundId
       ? { p_fund_id: first.fundId }
-      : { p_missionary_id: first.missionaryId };
+      : { p_missionary_id: first.missionaryId ?? null };
 
     const heldKey = heldKeyOf(parsed.data.key);
     const returnHost = returnHostOf(parsed.data.returnHost);
 
     const step = async (name: string) => {
       try {
+        const requestPayload: JsonObject = {
+          host,
+          actor,
+          targets,
+          source_site: sourceSite,
+        };
+
+        if (name === "config" && heldKey) {
+          requestPayload.key = heldKey;
+        }
+
+        if (name === "config" && returnHost) {
+          requestPayload.return_host = returnHost;
+        }
+
         return await open.call(wrapper, {
           ...anchor,
           p_step: name,
-          p_request: {
-            host,
-            actor,
-            targets,
-            source_site: sourceSite,
-            ...(name === "config" && heldKey ? { key: heldKey } : {}),
-            ...(name === "config" && returnHost
-              ? { return_host: returnHost }
-              : {}),
-          },
+          p_request: requestPayload,
         });
       } catch {
         return { data: null, error: { message: "rpc_failed" } };
@@ -293,19 +312,24 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
 
     const row = configRowSchema.safeParse(answer.data);
 
-    return row.success
-      ? Response.json({
-          ...configOf(open.publishableKey, row.data),
-          ...(row.data.verified_held_key
-            ? {
-                verifiedHeldKey: row.data.verified_held_key,
-                actorUserId: actor.user_id,
-              }
-            : {}),
-          ...(row.data.needs_legal_name === undefined
-            ? {}
-            : { needsLegalName: row.data.needs_legal_name }),
-        })
-      : unavailable();
+    if (!row.success) {
+      return unavailable();
+    }
+
+    const responseBody: GivingConfig & {
+      verifiedHeldKey?: string;
+      actorUserId?: string;
+    } = configOf(open.publishableKey, row.data);
+
+    if (row.data.verified_held_key) {
+      responseBody.verifiedHeldKey = row.data.verified_held_key;
+      responseBody.actorUserId = actor.user_id;
+    }
+
+    if (row.data.needs_legal_name !== undefined) {
+      responseBody.needsLegalName = row.data.needs_legal_name;
+    }
+
+    return Response.json(responseBody);
   };
 }

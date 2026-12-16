@@ -30,6 +30,18 @@ export {
 } from "./action-capabilities";
 
 /**
+ * The contribution capabilities of the one membership the request acts
+ * under, read from the code registry: the sub-role's bundle and, with the
+ * tenant-administrator flag, the tenant administrator's (plan 5.1). This
+ * module's own role-keyed table is retired (AL-2675).
+ */
+export function resolveContributionCapabilities(
+  auth: AuthenticatedContext,
+): ContributionCapability[] {
+  return contextCapabilities(auth).filter(isContributionCapability);
+}
+
+/**
  * The legacy `finance:manage_contributions` permission is the registry's
  * `contributions.apply_corrections`: both are held by finance staff and the
  * tenant administrator and by no other sub-role (AL-2675).
@@ -91,16 +103,4 @@ export function assertContributionActionPermission(
       requiresEveryCapability ? "and" : "or",
     )}`,
   );
-}
-
-/**
- * The contribution capabilities of the one membership the request acts
- * under, read from the code registry: the sub-role's bundle and, with the
- * tenant-administrator flag, the tenant administrator's (plan 5.1). This
- * module's own role-keyed table is retired (AL-2675).
- */
-export function resolveContributionCapabilities(
-  auth: AuthenticatedContext,
-): ContributionCapability[] {
-  return contextCapabilities(auth).filter(isContributionCapability);
 }

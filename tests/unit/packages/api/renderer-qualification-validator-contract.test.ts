@@ -379,4 +379,21 @@ describe("renderer qualification validator evidence contract", () => {
       RendererCharterValidationError,
     );
   });
+
+  it.each([
+    { kind: "a list", policy: [] },
+    { kind: "text", policy: "retain every warning" },
+    { kind: "a flag", policy: true },
+  ])(
+    "reports a validator-warning policy that is $kind as an incomplete charter",
+    ({ policy }) => {
+      const input = structuredClone(buildFixtureContestInput());
+      Object.assign(input.evidence_rules, { validator_warning_policy: policy });
+
+      expect(issueCodes(input)).toEqual(["charter_incomplete"]);
+      expect(() => freezeRendererQualificationCharter(input)).toThrow(
+        RendererCharterValidationError,
+      );
+    },
+  );
 });

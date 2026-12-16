@@ -40,24 +40,6 @@ export function requestCarriesSupabaseSession(request: Request): boolean {
 }
 
 /**
- * Supabase client that acts as the request's own session (anon key plus the
- * caller's JWT), so RPCs see `auth.uid()`. Resolves the session the same way
- * `getAuthContext` does: an `Authorization: Bearer` header first, otherwise
- * the request cookies.
- *
- * Its Data API requests carry `scope`, the tenant and assignment the resolver
- * selected for this request (`requestScopeOf` in `@asym/auth/context`), and
- * never the tenant headers the caller sent (plan 5.4; AL-2675).
- */
-export async function createRequestSessionClient(
-  request: Request,
-  scope: RequestScope | null,
-): Promise<RequestSessionClient> {
-  return await (createBearerSessionClient(request, scope) ??
-    createClient(scope, {}, sessionCookiePolicyForRequest(request)));
-}
-
-/**
  * The bearer half of `createRequestSessionClient`: a client acting as the
  * request's `Authorization: Bearer` token, or `null` when the request has
  * none. For a handler that keeps a cookie client of its own (the missionary
@@ -93,4 +75,22 @@ export function createBearerSessionClient(
       },
     },
   });
+}
+
+/**
+ * Supabase client that acts as the request's own session (anon key plus the
+ * caller's JWT), so RPCs see `auth.uid()`. Resolves the session the same way
+ * `getAuthContext` does: an `Authorization: Bearer` header first, otherwise
+ * the request cookies.
+ *
+ * Its Data API requests carry `scope`, the tenant and assignment the resolver
+ * selected for this request (`requestScopeOf` in `@asym/auth/context`), and
+ * never the tenant headers the caller sent (plan 5.4; AL-2675).
+ */
+export async function createRequestSessionClient(
+  request: Request,
+  scope: RequestScope | null,
+): Promise<RequestSessionClient> {
+  return await (createBearerSessionClient(request, scope) ??
+    createClient(scope, {}, sessionCookiePolicyForRequest(request)));
 }

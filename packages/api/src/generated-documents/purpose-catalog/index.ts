@@ -31,7 +31,7 @@ export {
 
 export {
   validateDocumentPurposeCatalog,
-  validateDocumentPurposeContractShape,
+  validateDocumentPurposeContract,
 } from "./validation";
 
 export * from "./types";

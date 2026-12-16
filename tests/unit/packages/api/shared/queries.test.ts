@@ -6,8 +6,13 @@ import {
   findProfileById,
   findProfileByUserId,
   linkedLoginsByParty,
+  missionariesWithLoginProfiles,
 } from "../../../../../packages/api/src/shared/queries";
 import { TENANT_MEMBER_PAGE_SIZE } from "../../../../../packages/api/src/shared/tenant-members";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
   StrictTableQuery,
   strictTableClient,
@@ -315,4 +320,264 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     expect(logins.size).toBe(151);
     expect(logins.get("party-150")).toBe("user-party-150");
   });
+});
+
+describe("api/shared/queries missionariesWithLoginProfiles", () => {
+  type Row = Record<string, string | null>;
+
+  const profile = (id: string, name: string) => ({
+    id,
+    user_id: id,
+    display_name: name,
+    full_name: `${name} Worker`,
+    first_name: name,
+    last_name: "Worker",
+    email: `${id}@example.test`,
+  });
+
+  const tables = new Map<string, Row[]>([
+    [
+      "missionaries",
+      [
+        { tenant_id: "tenant-1", id: "worker-sole", party_id: "party-sole" },
+        {
+          tenant_id: "tenant-1",
+          id: "worker-shared",
+          party_id: "party-shared",
+        },
+        { tenant_id: "tenant-1", id: "worker-unlinked", party_id: null },
+        {
+          tenant_id: "tenant-1",
+          id: "worker-nameless",
+          party_id: "party-nameless",
+        },
+        {
+          tenant_id: "tenant-2",
+          id: "worker-elsewhere",
+          party_id: "party-sole",
+        },
+      ],
+    ],
+    [
+      "account_links",
+      [
+        { tenant_id: "tenant-1", party_id: "party-shared", user_id: "user-a" },
+        { tenant_id: "tenant-1", party_id: "party-shared", user_id: "user-b" },
+        {
+          tenant_id: "tenant-2",
+          party_id: "party-sole",
+          user_id: "user-elsewhere",
+        },
+        {
+          tenant_id: "tenant-1",
+          party_id: "party-nameless",
+          user_id: "user-nameless",
+        },
+        { tenant_id: "tenant-1", party_id: "party-sole", user_id: "user-sole" },
+      ],
+    ],
+    [
+      "profiles",
+      [
+        profile("user-a", "A"),
+        profile("user-b", "B"),
+        profile("user-elsewhere", "Elsewhere"),
+        profile("user-sole", "Sole"),
+      ],
+    ],
+  ]);
+
+  const failure = {
+    code: "XX000",
+    message: "read down",
+    details: null,
+    hint: null,
+  };
+
+  function holds(row: Row, column: string, filter: string) {
+    if (filter.startsWith("eq.")) {
+      return row[column] === filter.slice("eq.".length);
+    }
+
+    return filter
+      .slice("in.(".length, -1)
+      .split(",")
+      .includes(row[column] ?? "");
+  }
+
+  function answer(url: URL, failing: string | undefined): Response {
+    const table = url.pathname.slice("/rest/v1/".length);
+    const rows = tables.get(table);
+
+    const filters = [...url.searchParams].filter(
+      ([name]) => name !== "select" && name !== "order",
+    );
+
+    if (table === failing) {
+      return Response.json(failure, { status: 400 });
+    }
+
+    if (
+      !rows ||
+      filters.some(
+        ([, filter]) =>
+          !filter.startsWith("eq.") &&
+          !(filter.startsWith("in.(") && filter.endsWith(")")),
+      )
+    ) {
+      return Response.json(
+        { ...failure, message: `unmodelled read ${url.search}` },
+        { status: 400 },
+      );
+    }
+
+    const columns = (url.searchParams.get("select") ?? "").split(",");
+
+    return Response.json(
+      rows
+        .filter((row) =>
+          filters.every(([column, filter]) => holds(row, column, filter)),
+        )
+        .map((row) =>
+          Object.fromEntries(
+            columns.map((column) => [column, row[column] ?? null]),
+          ),
+        ),
+    );
+  }
+
+  function labelsClient(failing?: string) {
+    const requests: URL[] = [];
+
+    const client = createFakeSupabaseClient((input) => {
+      const url = postgrestRequestUrl(input);
+      requests.push(url);
+
+      return Promise.resolve(answer(url, failing));
+    });
+
+    return {
+      client,
+      reads: () =>
+        requests.map((url) => ({
+          table: url.pathname.slice("/rest/v1/".length),
+          params: Object.fromEntries(url.searchParams),
+        })),
+    };
+  }
+
+  const label = (name: string, id: string) => ({
+    display_name: name,
+    full_name: `${name} Worker`,
+    first_name: name,
+    last_name: "Worker",
+    email: `${id}@example.test`,
+  });
+
+  it("labels each worker read in the organization with the profile of its Party's sole login there, in the order the workers were read; a Party with two logins, a worker with no Party, a login with no profile and another organization's worker, link and profile name no one", async () => {
+    const { client, reads } = labelsClient();
+
+    await expect(
+      missionariesWithLoginProfiles(client, "tenant-1", [
+        "worker-sole",
+        "worker-shared",
+        "worker-unlinked",
+        "worker-nameless",
+        "worker-elsewhere",
+      ]),
+    ).resolves.toEqual({
+      data: [
+        { id: "worker-sole", profile: label("Sole", "user-sole") },
+        { id: "worker-shared", profile: null },
+        { id: "worker-unlinked", profile: null },
+        { id: "worker-nameless", profile: null },
+      ],
+      error: null,
+    });
+
+    expect(reads()).toEqual([
+      {
+        table: "missionaries",
+        params: {
+          select: "id,party_id",
+          tenant_id: "eq.tenant-1",
+          id: "in.(worker-sole,worker-shared,worker-unlinked,worker-nameless,worker-elsewhere)",
+        },
+      },
+      {
+        table: "account_links",
+        params: {
+          select: "party_id,user_id",
+          tenant_id: "eq.tenant-1",
+          party_id: "in.(party-sole,party-shared,party-nameless)",
+          order: "user_id.asc",
+        },
+      },
+      {
+        table: "profiles",
+        params: {
+          select: "id,display_name,full_name,first_name,last_name,email",
+          id: "in.(user-nameless,user-sole)",
+        },
+      },
+    ]);
+  });
+
+  it("labels another organization's worker by its own login there, and reads no profile when no worker read has a sole login", async () => {
+    const elsewhere = labelsClient();
+
+    await expect(
+      missionariesWithLoginProfiles(elsewhere.client, "tenant-2", [
+        "worker-elsewhere",
+        "worker-sole",
+      ]),
+    ).resolves.toEqual({
+      data: [
+        {
+          id: "worker-elsewhere",
+          profile: label("Elsewhere", "user-elsewhere"),
+        },
+      ],
+      error: null,
+    });
+
+    const unnamed = labelsClient();
+
+    await expect(
+      missionariesWithLoginProfiles(unnamed.client, "tenant-1", [
+        "worker-shared",
+        "worker-unlinked",
+      ]),
+    ).resolves.toEqual({
+      data: [
+        { id: "worker-shared", profile: null },
+        { id: "worker-unlinked", profile: null },
+      ],
+      error: null,
+    });
+    expect(unnamed.reads().map(({ table }) => table)).toEqual([
+      "missionaries",
+      "account_links",
+    ]);
+  });
+
+  it.each([
+    ["missionaries", failure, ["missionaries"]],
+    [
+      "account_links",
+      { message: "Failed to load account links: read down" },
+      ["missionaries", "account_links"],
+    ],
+    ["profiles", failure, ["missionaries", "account_links", "profiles"]],
+  ])(
+    "answers no worker and the failure of the %s read, reading nothing after it",
+    async (failing, error, read) => {
+      const { client, reads } = labelsClient(failing);
+
+      await expect(
+        missionariesWithLoginProfiles(client, "tenant-1", ["worker-sole"]),
+      ).resolves.toEqual({ data: [], error });
+      expect(reads().map(({ table }) => table)).toEqual(read);
+    },
+  );
 });

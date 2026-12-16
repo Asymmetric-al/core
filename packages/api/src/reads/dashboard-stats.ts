@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -70,15 +72,29 @@ export interface DashboardStats {
 
 export type DashboardStatsClient = Pick<RequestSessionClient, "from" | "rpc">;
 
-type SettledGiftRow = {
-  id: string;
-  amount: number | null;
-  refund_amount: number | null;
-  currency: string | null;
-  status: string | null;
-  gift_date: string | null;
-  created_at: string;
-};
+const settledGiftSchema = z.object({
+  id: z.string().min(1),
+  amount: z.int().nullable(),
+  refund_amount: z.int().nullable(),
+  currency: z.string().nullable(),
+  status: z.string().nullable(),
+  gift_date: z.string().nullable(),
+  created_at: z.string().nullable(),
+});
+
+type SettledGiftRow = z.infer<typeof settledGiftSchema>;
+
+const giftPageSchema = z.array(settledGiftSchema);
+
+const adjustmentPageSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    donation_id: z.string().min(1),
+    status: z.string(),
+    effective_values: z.record(z.string(), z.json()),
+    created_at: z.string(),
+  }),
+);
 
 function toErrorMessage(error: QueryError, fallback: string): string {
   return error?.message || fallback;
@@ -91,11 +107,27 @@ function utcMonthStart(now: Date, offset = 0): Date {
   );
 }
 
+type NetGiftValues = {
+  netCents: number;
+  currency: string | null;
+  settled: boolean;
+};
+
+type GivingTrendBuildResult = {
+  trend: GivingTrend;
+  revenueThisMonthCents: number;
+  totalDonationsThisMonth: number;
+};
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
 /** Net of refunds, never negative: a refund can only cancel its own gift. */
 function netGiftValues(
   row: SettledGiftRow,
   adjustments: ContributionAdjustmentRecord[],
-): { netCents: number; currency: string | null; settled: boolean } {
+): NetGiftValues {
   const applied = adjustments
     .filter((adjustment) => adjustment.status === "applied")
     .sort(
@@ -106,7 +138,7 @@ function netGiftValues(
 
   const { effective } = deriveEffectiveContribution({
     original: {
-      amountCents: typeof row.amount === "number" ? row.amount : 0,
+      amountCents: row.amount ?? 0,
       fundId: null,
       missionaryId: null,
       paymentStatus: row.status ?? "pending",
@@ -122,7 +154,7 @@ function netGiftValues(
     !Number.isSafeInteger(effective.amountCents) ||
     !Number.isSafeInteger(row.refund_amount ?? 0)
   ) {
-    throw new Error("Settled giving requires safe integer cents.");
+    throw new TypeError("Settled giving requires safe integer cents.");
   }
 
   // The shared amount resolver has no currency field yet. Honor an explicit
@@ -136,7 +168,7 @@ function netGiftValues(
       continue;
     }
 
-    if (typeof values.currency !== "string" && values.currency !== null) {
+    if (!isStringOrNull(values.currency)) {
       throw new Error("A settled gift has an unreadable corrected currency.");
     }
 
@@ -182,9 +214,15 @@ async function listSettledGifts(
       throw new Error(toErrorMessage(error, "Failed to load settled giving."));
     }
 
-    rows.push(...((data ?? []) as SettledGiftRow[]));
+    const parsed = giftPageSchema.safeParse(data);
 
-    if (!data || data.length < PAGE_SIZE) {
+    if (!parsed.success) {
+      throw new Error("Failed to load settled giving.");
+    }
+
+    rows.push(...parsed.data);
+
+    if (parsed.data.length < PAGE_SIZE) {
       return rows;
     }
   }
@@ -251,13 +289,15 @@ async function listAppliedAdjustments(
         );
       }
 
-      const page = (data ?? []) as Record<string, unknown>[];
+      const parsed = adjustmentPageSchema.safeParse(data);
+
+      if (!parsed.success) {
+        throw new Error("Failed to load contribution corrections.");
+      }
+
+      const page = parsed.data;
 
       for (const row of page) {
-        if (typeof row.donation_id !== "string") {
-          continue;
-        }
-
         const adjustments = byDonationId.get(row.donation_id) ?? [];
         adjustments.push(mapContributionAdjustmentRow(row));
         byDonationId.set(row.donation_id, adjustments);
@@ -279,11 +319,7 @@ function buildGivingTrend(
   rows: SettledGiftRow[],
   adjustmentsByDonationId: Map<string, ContributionAdjustmentRecord[]>,
   now: Date,
-): {
-  trend: GivingTrend;
-  revenueThisMonthCents: number;
-  totalDonationsThisMonth: number;
-} {
+): GivingTrendBuildResult {
   const keys = Array.from(
     { length: GIVING_TREND_FULL_MONTHS + 1 },
     (_, index) =>
@@ -292,7 +328,8 @@ function buildGivingTrend(
         .slice(0, 7),
   );
 
-  const currentKey = keys.at(-1)!;
+  const currentKey =
+    keys.at(-1) ?? utcMonthStart(now, 0).toISOString().slice(0, 7);
 
   const buckets = new Map(
     keys.map((key) => [key, { giftCount: 0, netCents: 0 }]),
@@ -313,7 +350,7 @@ function buildGivingTrend(
     const giftDate = new Date(deriveSharedGiftDate(row));
 
     if (Number.isNaN(giftDate.getTime())) {
-      throw new Error("A settled gift has an unreadable gift date.");
+      throw new TypeError("A settled gift has an unreadable gift date.");
     }
 
     // Clock skew can stamp a gift after now; it still belongs to this month,
@@ -333,7 +370,7 @@ function buildGivingTrend(
     bucket.netCents += effective.netCents;
 
     if (!Number.isSafeInteger(bucket.netCents)) {
-      throw new Error("Settled giving requires safe integer cents.");
+      throw new TypeError("Settled giving requires safe integer cents.");
     }
 
     currencies.add(
@@ -342,26 +379,34 @@ function buildGivingTrend(
   }
 
   const sortedCurrencies = [...currencies].sort();
+  const firstCurrency = sortedCurrencies[0];
 
   const currency =
-    sortedCurrencies.length === 1 && sortedCurrencies[0] !== UNKNOWN_CURRENCY
-      ? sortedCurrencies[0]!
+    sortedCurrencies.length === 1 &&
+    firstCurrency !== undefined &&
+    firstCurrency !== UNKNOWN_CURRENCY
+      ? firstCurrency
       : null;
 
   // With no gifts every month is a true zero; otherwise amounts are only
   // added up when they share one known currency.
   const canTotal = sortedCurrencies.length === 0 || currency !== null;
 
+  const currentBucket = buckets.get(currentKey) ?? {
+    giftCount: 0,
+    netCents: 0,
+  };
+
   return {
-    revenueThisMonthCents: buckets.get(currentKey)!.netCents,
-    totalDonationsThisMonth: buckets.get(currentKey)!.giftCount,
+    revenueThisMonthCents: currentBucket.netCents,
+    totalDonationsThisMonth: currentBucket.giftCount,
     trend: {
       periodStart: utcMonthStart(now, -GIVING_TREND_FULL_MONTHS).toISOString(),
       asOf: now.toISOString(),
       currency,
       currencies: sortedCurrencies,
       months: keys.map((key) => {
-        const bucket = buckets.get(key)!;
+        const bucket = buckets.get(key) ?? { giftCount: 0, netCents: 0 };
 
         return {
           month: key,
@@ -445,11 +490,11 @@ export async function getDashboardStats(
     buildGivingTrend([...settledGifts, ...postedGifts], adjustments, now);
 
   return {
-    crmRecordCount: donorCountResult.count || 0,
-    totalMissionaries: missionaryCountResult.count || 0,
+    crmRecordCount: donorCountResult.count ?? 0,
+    totalMissionaries: missionaryCountResult.count ?? 0,
     totalDonationsThisMonth,
     revenueThisMonthCents,
-    activeFundsCount: activeFundsCountResult.count || 0,
+    activeFundsCount: activeFundsCountResult.count ?? 0,
     givingTrend: trend,
   };
 }

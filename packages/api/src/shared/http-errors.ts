@@ -18,6 +18,7 @@ import {
   ApiOperatorRefusal,
   ApiResponseContractError,
 } from "./api-http-error";
+import { isObjectValue, isText } from "./json-coerce";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
 const SESSION_UNAVAILABLE = "SESSION_UNAVAILABLE";
@@ -32,9 +33,17 @@ export {
   ApiResponseContractError,
 } from "./api-http-error";
 
-const DATABASE_ERROR_BY_CODE: Readonly<
-  Record<string, { status: number; message: string }>
-> = {
+interface DatabaseErrors {
+  readonly [code: string]:
+    | { status: 400 | 403 | 404 | 409; message: string }
+    | undefined;
+}
+
+interface FallbackMessages {
+  readonly [status: number]: string | undefined;
+}
+
+const DATABASE_ERROR_BY_CODE: DatabaseErrors = {
   "22P02": { status: 400, message: "Invalid request." },
   // foreign_key_violation
   "23503": { status: 409, message: "Conflict with an existing record." },
@@ -48,7 +57,7 @@ const DATABASE_ERROR_BY_CODE: Readonly<
   PGRST116: { status: 404, message: "Record not found." },
 };
 
-const SAFE_MESSAGE_BY_STATUS: Readonly<Record<number, string>> = {
+const SAFE_MESSAGE_BY_STATUS: FallbackMessages = {
   400: "Invalid request.",
   401: "Unauthorized",
   403: "You do not have permission to perform this action.",
@@ -137,16 +146,16 @@ export async function readJsonBodyOrNull(request: Request): Promise<unknown> {
   }
 }
 
+function isNumber(value: unknown): value is number {
+  return typeof value === "number";
+}
+
 function isHttpErrorStatus(status: number): boolean {
   return Number.isInteger(status) && status >= 400 && status <= 599;
 }
 
-function hasDatabaseErrorFields(error: object): boolean {
-  if (
-    "code" in error &&
-    typeof error.code === "string" &&
-    error.code.length > 0
-  ) {
+function hasDatabaseErrorFields(error: Error): boolean {
+  if ("code" in error && isText(error.code) && error.code.length > 0) {
     return true;
   }
 
@@ -161,8 +170,8 @@ function hasDatabaseErrorFields(error: object): boolean {
   return false;
 }
 
-function authRefusal(error: unknown): ApiHttpError | null {
-  if (!(error instanceof Error) || hasDatabaseErrorFields(error)) {
+function authRefusal(error: Error): ApiHttpError | null {
+  if (hasDatabaseErrorFields(error)) {
     return null;
   }
 
@@ -179,48 +188,47 @@ function authRefusal(error: unknown): ApiHttpError | null {
   return null;
 }
 
-function getDatabaseErrorFromUnknown(
-  error: unknown,
-  depth = 0,
-): { status: number; message: string } | undefined {
-  if (depth > 5 || typeof error !== "object" || error === null) {
-    return undefined;
-  }
+function* errorCauses(cause: unknown) {
+  let current = cause;
 
-  if ("code" in error && typeof error.code === "string") {
-    const mapped = DATABASE_ERROR_BY_CODE[error.code];
+  for (let depth = 0; depth <= 5 && isObjectValue(current); depth += 1) {
+    yield current;
 
-    if (mapped) {
-      return mapped;
+    if (!("cause" in current) || current.cause === current) {
+      return;
     }
-  }
 
-  if ("cause" in error && error.cause !== error) {
-    return getDatabaseErrorFromUnknown(error.cause, depth + 1);
+    current = current.cause;
+  }
+}
+
+function getDatabaseError(chain: Iterable<object>): DatabaseErrors[string] {
+  for (const error of chain) {
+    if ("code" in error && isText(error.code)) {
+      const mapped = DATABASE_ERROR_BY_CODE[error.code];
+
+      if (mapped) {
+        return mapped;
+      }
+    }
   }
 
   return undefined;
 }
 
-function getRawErrorMessage(error: unknown, depth = 0): string | null {
-  if (depth > 5 || typeof error !== "object" || error === null) {
-    return null;
-  }
+function getRawErrorMessage(chain: Iterable<object>): string | null {
+  for (const error of chain) {
+    if (error instanceof Error && error.message.length > 0) {
+      return error.message;
+    }
 
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-
-  if (
-    "message" in error &&
-    typeof error.message === "string" &&
-    error.message.length > 0
-  ) {
-    return error.message;
-  }
-
-  if ("cause" in error && error.cause !== error) {
-    return getRawErrorMessage(error.cause, depth + 1);
+    if (
+      "message" in error &&
+      isText(error.message) &&
+      error.message.length > 0
+    ) {
+      return error.message;
+    }
   }
 
   return null;
@@ -250,43 +258,41 @@ function safeFallbackMessage(
   return SAFE_MESSAGE_BY_STATUS[status] ?? "Request failed.";
 }
 
-function getStatusFromUnknown(error: unknown, depth = 0): number | undefined {
-  if (depth > 5 || typeof error !== "object" || error === null) {
-    return undefined;
-  }
+function getStatus(chain: Iterable<object>): number | undefined {
+  for (const error of chain) {
+    if (
+      "status" in error &&
+      isNumber(error.status) &&
+      isHttpErrorStatus(error.status)
+    ) {
+      return error.status;
+    }
 
-  if (
-    "status" in error &&
-    typeof error.status === "number" &&
-    isHttpErrorStatus(error.status)
-  ) {
-    return error.status;
-  }
+    if (
+      "response" in error &&
+      isObjectValue(error.response) &&
+      "status" in error.response &&
+      isNumber(error.response.status) &&
+      isHttpErrorStatus(error.response.status)
+    ) {
+      return error.response.status;
+    }
 
-  if (
-    "response" in error &&
-    typeof error.response === "object" &&
-    error.response !== null &&
-    "status" in error.response &&
-    typeof error.response.status === "number" &&
-    isHttpErrorStatus(error.response.status)
-  ) {
-    return error.response.status;
-  }
-
-  if ("code" in error && typeof error.code === "string") {
-    return DATABASE_ERROR_BY_CODE[error.code]?.status;
-  }
-
-  if ("cause" in error && error.cause !== error) {
-    const causeStatus = getStatusFromUnknown(error.cause, depth + 1);
-
-    if (causeStatus !== undefined) {
-      return causeStatus;
+    if ("code" in error && isText(error.code)) {
+      return DATABASE_ERROR_BY_CODE[error.code]?.status;
     }
   }
 
   return undefined;
+}
+
+function hasIssueMessage(issue: unknown): issue is { message: string } {
+  return (
+    typeof issue === "object" &&
+    issue !== null &&
+    "message" in issue &&
+    typeof issue.message === "string"
+  );
 }
 
 function getZodErrorMessage(error: ZodError): string {
@@ -307,10 +313,7 @@ function getZodErrorMessage(error: ZodError): string {
 
         for (const nestedIssue of branch) {
           if (
-            typeof nestedIssue === "object" &&
-            nestedIssue !== null &&
-            "message" in nestedIssue &&
-            typeof nestedIssue.message === "string" &&
+            hasIssueMessage(nestedIssue) &&
             nestedIssue.message.length > 0 &&
             nestedIssue.message !== "Invalid input"
           ) {
@@ -324,85 +327,13 @@ function getZodErrorMessage(error: ZodError): string {
   return firstIssue.message;
 }
 
-function isSessionUnavailable(error: unknown) {
+function isSessionUnavailable(
+  error: unknown,
+): error is Error & { name: "SessionUnavailableError" } {
   return error instanceof Error && error.name === "SessionUnavailableError";
 }
 
-export function toApiHttpError(
-  error: unknown,
-  fallbackMessage = "Internal error",
-): ApiHttpError {
-  if (error instanceof ApiHttpError) {
-    return error;
-  }
-
-  if (error instanceof ZodError) {
-    return new ApiHttpError(400, getZodErrorMessage(error));
-  }
-
-  // The resolver refused the tenant or assignment the request proposed
-  // (`ScopeRefusedError` from @asym/auth/context, known by name so this
-  // module stays free of the auth runtime): the same 401 as before, marked so
-  // the browser can tell it from any other (AL-2675, JB1).
-  if (error instanceof Error && error.name === "ScopeRefusedError") {
-    const reason = (error as Error & { reason?: unknown }).reason;
-
-    return new ApiHttpError(401, error.message, {
-      [SCOPE_REFUSED_HEADER]: typeof reason === "string" ? reason : "refused",
-    });
-  }
-
-  if (isSessionUnavailable(error)) {
-    return new ApiHttpError(
-      503,
-      SESSION_UNAVAILABLE_MESSAGE,
-      SESSION_CACHE_HEADERS,
-      SESSION_UNAVAILABLE,
-    );
-  }
-
-  const workspace = workspaceRefusal(error);
-
-  if (workspace) {
-    return workspace;
-  }
-
-  const refusal = authRefusal(error);
-
-  if (refusal) {
-    return refusal;
-  }
-
-  const databaseError = getDatabaseErrorFromUnknown(error);
-
-  if (databaseError) {
-    return new ApiHttpError(
-      databaseError.status,
-      databaseError.message,
-      undefined,
-      undefined,
-      { cause: error },
-    );
-  }
-
-  const status = getStatusFromUnknown(error) ?? 500;
-
-  const message = safeFallbackMessage(
-    status,
-    fallbackMessage,
-    getRawErrorMessage(error),
-  );
-
-  return new ApiHttpError(status, message, undefined, undefined, {
-    cause: error,
-  });
-}
-
-function workspaceRefusal(error: unknown): ApiHttpError | null {
-  if (typeof error !== "object" || error === null || !("hint" in error)) {
-    return null;
-  }
-
+function workspaceRefusal(error: { hint: unknown }): ApiHttpError | null {
   if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT) {
     return new ApiHttpError(
       409,
@@ -422,6 +353,77 @@ function workspaceRefusal(error: unknown): ApiHttpError | null {
   }
 
   return null;
+}
+
+export function toApiHttpError(
+  error: unknown,
+  fallbackMessage = "Internal error",
+): ApiHttpError {
+  if (error instanceof ApiHttpError) {
+    return error;
+  }
+
+  if (error instanceof ZodError) {
+    return new ApiHttpError(400, getZodErrorMessage(error));
+  }
+
+  // The resolver refused the tenant or assignment the request proposed
+  // (`ScopeRefusedError` from @asym/auth/context, known by name so this
+  // module stays free of the auth runtime): the same 401 as before, marked so
+  // the browser can tell it from any other (AL-2675, JB1).
+  if (error instanceof Error && error.name === "ScopeRefusedError") {
+    const reason = "reason" in error ? error.reason : undefined;
+
+    return new ApiHttpError(401, error.message, {
+      [SCOPE_REFUSED_HEADER]: isText(reason) ? reason : "refused",
+    });
+  }
+
+  if (isSessionUnavailable(error)) {
+    return new ApiHttpError(
+      503,
+      SESSION_UNAVAILABLE_MESSAGE,
+      SESSION_CACHE_HEADERS,
+      SESSION_UNAVAILABLE,
+    );
+  }
+
+  const workspace =
+    isObjectValue(error) && "hint" in error ? workspaceRefusal(error) : null;
+
+  if (workspace) {
+    return workspace;
+  }
+
+  const refusal = error instanceof Error ? authRefusal(error) : null;
+
+  if (refusal) {
+    return refusal;
+  }
+
+  const databaseError = getDatabaseError(errorCauses(error));
+
+  if (databaseError) {
+    return new ApiHttpError(
+      databaseError.status,
+      databaseError.message,
+      undefined,
+      undefined,
+      { cause: error },
+    );
+  }
+
+  const status = getStatus(errorCauses(error)) ?? 500;
+
+  const message = safeFallbackMessage(
+    status,
+    fallbackMessage,
+    getRawErrorMessage(errorCauses(error)),
+  );
+
+  return new ApiHttpError(status, message, undefined, undefined, {
+    cause: error,
+  });
 }
 
 export function errorResponseHeaders(
@@ -452,6 +454,12 @@ export function errorResponseHeaders(
   return result;
 }
 
+interface ErrorBody {
+  error: string;
+  requestId?: string;
+  code?: string;
+}
+
 export function toErrorResponse(
   error: unknown,
   fallbackMessage = "Internal error",
@@ -468,19 +476,22 @@ export function toErrorResponse(
       ? "Internal error"
       : normalized.message;
 
-  return NextResponse.json(
-    {
-      error: message,
-      ...(requestId ? { requestId } : {}),
-      ...(normalized.code && (normalized.status < 500 || sessionUnavailable)
-        ? { code: normalized.code }
-        : {}),
-    },
-    {
-      status: normalized.status,
-      headers: errorResponseHeaders(normalized.status, normalized.headers),
-    },
-  );
+  const body: ErrorBody = {
+    error: message,
+  };
+
+  if (requestId) {
+    body.requestId = requestId;
+  }
+
+  if (normalized.code && (normalized.status < 500 || sessionUnavailable)) {
+    body.code = normalized.code;
+  }
+
+  return NextResponse.json(body, {
+    status: normalized.status,
+    headers: errorResponseHeaders(normalized.status, normalized.headers),
+  });
 }
 
 export function respondToSessionOutage(error: unknown) {
@@ -491,25 +502,19 @@ export function respondToSessionOutage(error: unknown) {
   return toErrorResponse(error);
 }
 
-function safeErrorName(error: unknown): string {
-  return error instanceof Error && SAFE_ERROR_NAME_PATTERN.test(error.name)
+function safeErrorName(error: Error | null): string {
+  return error && SAFE_ERROR_NAME_PATTERN.test(error.name)
     ? error.name
     : "Error";
 }
 
-function safeErrorCode(error: unknown, depth = 0): string | null {
-  if (depth > 5 || !error || typeof error !== "object") {
-    return null;
-  }
+function safeErrorCode(chain: Iterable<object>): string | null {
+  for (const error of chain) {
+    const rawCode = "code" in error ? error.code : null;
 
-  const rawCode = "code" in error ? error.code : null;
-
-  if (typeof rawCode === "string" && SAFE_ERROR_CODE_PATTERN.test(rawCode)) {
-    return rawCode;
-  }
-
-  if ("cause" in error && error.cause !== error) {
-    return safeErrorCode(error.cause, depth + 1);
+    if (isText(rawCode) && SAFE_ERROR_CODE_PATTERN.test(rawCode)) {
+      return rawCode;
+    }
   }
 
   return null;
@@ -518,8 +523,8 @@ function safeErrorCode(error: unknown, depth = 0): string | null {
 export function logApiError(operation: string, error: unknown): void {
   console.error(`[${operation}] Request failed`, {
     operation,
-    name: safeErrorName(error),
-    code: safeErrorCode(error),
+    name: safeErrorName(error instanceof Error ? error : null),
+    code: safeErrorCode(errorCauses(error)),
   });
 }
 
@@ -529,8 +534,8 @@ export async function reportOperationFailure(
   requestId: string,
   status: number,
 ) {
-  const name = safeErrorName(error);
-  const code = safeErrorCode(error);
+  const name = safeErrorName(error instanceof Error ? error : null);
+  const code = safeErrorCode(errorCauses(error));
   const sanitized = new Error("Request failed");
   sanitized.name = name;
 

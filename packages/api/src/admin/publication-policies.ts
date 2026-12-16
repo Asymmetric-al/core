@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { PUBLICATION_MODES, PUBLICATION_PATHS } from "./moderation-answers";
+import {
+  PUBLICATION_MODES,
+  PUBLICATION_PATHS,
+  publicationPolicySchema,
+} from "./moderation-answers";
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
 import { provesRollback } from "../shared/command-outcome";
@@ -13,17 +17,9 @@ import type {
   PublicationPoliciesAnswer,
 } from "./moderation-answers";
 
-interface PolicyRead {
-  select(columns: string): PolicyRead;
-  eq(column: string, value: string): PolicyRead;
-  order(
-    column: string,
-    options: { ascending: boolean },
-  ): PromiseLike<{
-    data: PublicationPoliciesAnswer["policies"] | null;
-    error: { message?: string } | null;
-  }>;
-}
+const storedPoliciesSchema = z.array(
+  publicationPolicySchema.extend({ set_at: z.string() }),
+);
 
 const policyBodySchema = z.object({
   ministryAssignmentId: z.uuid(),
@@ -34,16 +30,15 @@ const policyBodySchema = z.object({
 
 export const GET = withOperation(
   async ({ auth, sessionClient }) => {
-    const table = (
-      sessionClient as unknown as { from(table: string): PolicyRead }
-    ).from("publication_policies");
-
-    const { data, error } = await table
+    const { data, error } = await sessionClient
+      .from("publication_policies")
       .select("ministry_assignment_id, path, mode, reason, set_at")
       .eq("tenant_id", auth.tenantId)
       .order("set_at", { ascending: false });
 
-    if (error) {
+    const policies = storedPoliciesSchema.safeParse(data ?? []);
+
+    if (error || !policies.success) {
       return NextResponse.json(
         { error: "Couldn’t load the publication policies." },
         { status: 500 },
@@ -51,7 +46,7 @@ export const GET = withOperation(
     }
 
     return NextResponse.json(
-      { policies: data ?? [] } satisfies PublicationPoliciesAnswer,
+      { policies: policies.data } satisfies PublicationPoliciesAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },

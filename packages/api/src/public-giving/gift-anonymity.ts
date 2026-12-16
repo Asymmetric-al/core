@@ -83,7 +83,12 @@ function nonEmpty(value: string | null | undefined): string | null {
 
 /** Whole dollars (floored) — the public-wall display convention. */
 function centsToDollars(cents: number | null | undefined): number {
-  if (cents == null || !Number.isFinite(cents) || cents <= 0) {
+  if (
+    cents === null ||
+    cents === undefined ||
+    !Number.isFinite(cents) ||
+    cents <= 0
+  ) {
     return 0;
   }
 
@@ -92,7 +97,12 @@ function centsToDollars(cents: number | null | undefined): number {
 
 /** Exact, clamped integer cents — the reconciliation/audit truth. */
 function exactCentsOrNull(cents: number | null | undefined): number | null {
-  if (cents == null || !Number.isFinite(cents) || cents < 0) {
+  if (
+    cents === null ||
+    cents === undefined ||
+    !Number.isFinite(cents) ||
+    cents < 0
+  ) {
     return null;
   }
 
@@ -104,7 +114,7 @@ function exactCentsOrNull(cents: number | null | undefined): number | null {
  * explicit `false` is treated as anonymous. A null/undefined flag (e.g. the
  * `is_anonymous` column absent or unmigrated) must redact, never leak a name.
  */
-function isGiftAnonymous(raw: RawGiftForView): boolean {
+function isGiftAnonymous(raw: { isAnonymous?: boolean | null }): boolean {
   return raw.isAnonymous !== false;
 }
 
@@ -158,7 +168,7 @@ export function projectGiftForViewer(
       donorEmail: nonEmpty(raw.donorEmail),
       isAnonymous: isGiftAnonymous(raw),
       amountCents,
-      amount: amountCents == null ? null : amountCents / CENTS_PER_DOLLAR,
+      amount: amountCents === null ? null : amountCents / CENTS_PER_DOLLAR,
       currency: raw.currency,
       designationLabel,
       createdAt: raw.createdAt,

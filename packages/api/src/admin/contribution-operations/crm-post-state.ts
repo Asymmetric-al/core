@@ -65,13 +65,17 @@ export function mergeCrmPostLinksByAuthority(input: {
     ...input.designationLinks,
   ];
 
-  return Array.from(new Map(ordered.map((link) => [link.id, link])).values());
+  return [...new Map(ordered.map((link) => [link.id, link])).values()];
 }
 
 function normalizeLinkStatus(
   linkStatus: string | null,
 ): SharedContributionCrmPostStatus | null {
   switch (linkStatus) {
+    case null: {
+      return null;
+    }
+
     case "active": {
       return "posted";
     }

@@ -7,7 +7,7 @@ export const SELECTION_NOT_FOUND =
 
 const SELECTION_LOOKUP_CHUNK = 150;
 
-const lower = (id: unknown) => String(id).toLowerCase();
+const lower = (id: string) => id.toLowerCase();
 
 async function readInChunks<Row>(
   ids: string[],
