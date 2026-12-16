@@ -147,7 +147,7 @@ function ownerIsAllowlisted(
     );
   }
 
-  // oxlint-disable-next-line typescript/no-deprecated -- This is the id-only fallback the deprecation describes; it is read only when `owners` is absent and goes with the field under #2066.
+  // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 preserves the legacy ID check from #2066 only when the role-bound owners list is absent.
   const ids = authorization?.allowedOwnerIds;
 
   return ids ? ids.includes(owner.ownerId) : null;
@@ -159,7 +159,7 @@ function hasNonEmptyAllowlist(
   return (
     (authorization?.owners?.length ?? 0) > 0 ||
     (!authorization?.owners &&
-      // oxlint-disable-next-line typescript/no-deprecated -- A go still counts the id-only fallback list as an allowlist when `owners` is absent; it goes with the field under #2066.
+      // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 counts the legacy IDs from #2066 only when no role-bound owners list was supplied.
       (authorization?.allowedOwnerIds?.length ?? 0) > 0)
   );
 }
