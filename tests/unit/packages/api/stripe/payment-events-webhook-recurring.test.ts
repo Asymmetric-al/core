@@ -1,14 +1,45 @@
+import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
 import {
+  POST,
   createInvoiceReader,
   createStripePaymentEventsWebhookHandler,
 } from "../../../../../packages/api/src/stripe/payment-events-webhook";
+import { recurringDispatch } from "../../../../../packages/api/src/workflows/functions/money-schedule";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+vi.mock("@asym/database/supabase/admin", async (original) => ({
+  ...(await original<typeof import("@asym/database/supabase/admin")>()),
+  getAdminClient: vi.fn(),
+}));
+
+vi.mock("@asym/env", async (original) => {
+  const actual = await original<typeof import("@asym/env")>();
+
+  return {
+    ...actual,
+    serverEnv: {
+      ...actual.serverEnv,
+      STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET:
+        "whsec_wp12_recurring_events_secret",
+      STRIPE_SECRET_KEY: "sk_test_dummy",
+    },
+  };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.mocked(getAdminClient).mockReset();
+});
 
 const SECRET = "whsec_wp12_recurring_events_secret";
 const TENANT = "00000000-0000-0000-0000-00000000000a";
+const OTHER = "00000000-0000-0000-0000-00000000000b";
 const OP = "99999999-9999-4999-8999-999999999999";
 const stripeHelper = createStripeClient("sk_test_dummy");
 
@@ -74,19 +105,22 @@ function fakeDatabase(
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   let stored: Record<string, unknown> | null = null;
 
+  const accounts = strictTableClient({
+    payment_provider_accounts: [
+      { tenant_id: OTHER, provider_account_id: "acct_other", livemode: false },
+      { tenant_id: OTHER, provider_account_id: "acct_alpha1", livemode: true },
+      {
+        tenant_id: TENANT,
+        provider_account_id: "acct_alpha1",
+        livemode: false,
+      },
+    ],
+  });
+
   const client = {
     from: (table: string) => {
       if (table === "payment_provider_accounts") {
-        const q = {
-          select: () => q,
-          eq: () => q,
-          maybeSingle: async () => ({
-            data: { tenant_id: TENANT },
-            error: null,
-          }),
-        };
-
-        return q;
+        return accounts.from(table);
       }
 
       return {
@@ -245,7 +279,64 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
 
     expect(res.status).toBe(200);
     expect(h.reader).not.toHaveBeenCalled();
+    expect(db.stored()).toMatchObject({ tenant_id: TENANT });
     expect(order).toEqual([`${OP}:claim_provider_event,apply_invoice`]);
+  });
+
+  it("the exported POST tries the committed disable once and acknowledges the event even when dispatch fails", async () => {
+    const db = fakeDatabase({
+      apply_invoice: { data: { outcome: "applied", disable_op_id: OP } },
+    });
+
+    vi.mocked(getAdminClient).mockReturnValue({
+      client: db.client,
+      error: null,
+    } as never);
+
+    const send = vi
+      .spyOn(recurringDispatch, "sendOperation")
+      .mockRejectedValue(new Error("unavailable"));
+
+    const res = await POST(
+      request(eventBody("invoice.payment_failed", invoiceObject())),
+    );
+
+    expect(res.status).toBe(200);
+    expect(db.stored()).toMatchObject({ tenant_id: TENANT });
+    expect(db.calls.map(({ fn }) => fn)).toEqual([
+      "claim_provider_event",
+      "apply_invoice",
+    ]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(OP);
+  });
+
+  it("never dispatches a disable from a failed apply or a malformed operation id", async () => {
+    const send = vi
+      .spyOn(recurringDispatch, "sendOperation")
+      .mockResolvedValue(null);
+
+    for (const result of [
+      { error: { code: "55000", message: "lease_lost" } },
+      { data: { outcome: "applied", disable_op_id: "invalid" } },
+    ]) {
+      const db = fakeDatabase({ apply_invoice: result });
+      vi.mocked(getAdminClient).mockReturnValue({
+        client: db.client,
+        error: null,
+      } as never);
+
+      const res = await POST(
+        request(eventBody("invoice.payment_failed", invoiceObject())),
+      );
+
+      expect(res.status).toBe("error" in result ? 503 : 200);
+      expect(db.calls.map(({ fn }) => fn)).toEqual([
+        "claim_provider_event",
+        "apply_invoice",
+      ]);
+    }
+
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("a collection stop that cannot be sent now is left to the schedule", async () => {
@@ -381,6 +472,91 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       },
     });
   });
+});
+
+describe("the inline monthly dispatch budget", () => {
+  it.each(["claim_recurring_op", "record_recurring_op_result"])(
+    "abandons a stalled %s without assuming the operation failed or sending twice",
+    async (stall) => {
+      vi.useFakeTimers();
+      const signals: AbortSignal[] = [];
+
+      const claim = {
+        outcome: "claimed",
+        op_id: OP,
+        tenant_id: TENANT,
+        attempt: 2,
+        lease_at: new Date(Date.now() + 120_000).toISOString(),
+        send_deadline: new Date(Date.now() + 300_000).toISOString(),
+        provider_account_id: "acct_alpha1",
+        livemode: false,
+        request_kind: "disable_invoice_auto_advance",
+        idem_key: "inv:acct_alpha1:false:in_alpha1:disable_auto_advance",
+        request: { invoice_id: "in_alpha1" },
+        req_digest: "a".repeat(64),
+        recurring_product_id: null,
+      };
+
+      const rpc = vi.fn((fn: string, _args: Record<string, unknown>) => {
+        const pending =
+          fn === stall
+            ? new Promise<never>(() => undefined)
+            : Promise.resolve({ data: claim, error: null });
+
+        return Object.assign(pending, {
+          abortSignal(signal: AbortSignal) {
+            signals.push(signal);
+
+            return pending;
+          },
+        });
+      });
+
+      vi.mocked(getAdminClient).mockReturnValue({
+        client: { rpc },
+        error: null,
+      } as never);
+
+      const disable = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 21_000));
+
+        return Response.json({
+          id: "in_alpha1",
+          livemode: false,
+          auto_advance: false,
+          next_payment_attempt: null,
+        });
+      });
+
+      vi.stubGlobal("fetch", disable);
+
+      const failed = vi.fn();
+      const pending = recurringDispatch.sendOperation(OP).catch(failed);
+      await vi.advanceTimersByTimeAsync(25_000);
+
+      expect(signals.at(-1)?.aborted).toBe(true);
+      expect(failed).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message: `deadline_passed ${stall}`,
+        }),
+      );
+      await pending;
+      expect(vi.getTimerCount()).toBe(0);
+
+      if (stall === "claim_recurring_op") {
+        expect(rpc).toHaveBeenCalledOnce();
+        expect(disable).not.toHaveBeenCalled();
+      } else {
+        expect(disable).toHaveBeenCalledOnce();
+        expect(rpc).toHaveBeenCalledTimes(2);
+        expect(rpc).toHaveBeenLastCalledWith("record_recurring_op_result", {
+          p_op: OP,
+          p_attempt: 2,
+          p_res: { result: "succeeded", providerObjectId: "in_alpha1" },
+        });
+      }
+    },
+  );
 });
 
 describe("AL-2685 WP12: the default invoice reader", () => {
