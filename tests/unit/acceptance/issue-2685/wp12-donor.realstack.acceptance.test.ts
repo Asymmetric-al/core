@@ -6,12 +6,48 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   attempt,
   inTx,
   person,
   role,
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
+
+type Caller = { user: string; tenant: string; assignment: string };
+
+async function donorLogin(
+  db: pg.Client,
+  side: { tenant: string },
+  login: { user: string },
+): Promise<Caller> {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    "insert into authz.memberships(tenant_id,user_id,role,is_active) values ($1,$2,'donor',true) returning id",
+    [side.tenant, login.user],
+  );
+
+  return { user: login.user, tenant: side.tenant, assignment: rows[0].id };
+}
+
+function callerRpc(db: pg.Client, who: Caller) {
+  return async (name: string, args: Record<string, unknown>) => {
+    const named = Object.keys(args).map((arg, i) => `${arg} => $${i + 1}`);
+
+    const result = await asCaller(
+      db,
+      who,
+      `select public.${name}(${named.join(",")}) as data`,
+      Object.values(args),
+    );
+
+    return {
+      data: result.rows[0]?.data,
+      error: result.ok ? null : { code: result.code, message: result.message },
+    };
+  };
+}
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -27,23 +63,24 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     await db.end();
   });
 
-  it("lets the portal pass a verified login but never lets a browser assert it", () =>
+  it("answers only the signed-in donor's own assignment, never the service role", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db);
+      const { A, B } = await seedTwoTenants(db);
       const owner = await person(db, A, { link: true, donor: true });
-      await db.query(
-        "insert into authz.memberships(tenant_id,user_id,role,is_active) values ($1,$2,'donor',true) on conflict do nothing",
-        [A.tenant, owner.user],
-      );
-
-      const sql =
-        "select public.donor_recurring_commitments($1,$2,50) as gifts";
-
-      const args = [A.tenant, owner.user];
+      const login = await donorLogin(db, A, owner);
+      const sql = "select public.donor_recurring_commitments($1,50) as gifts";
+      expect(await asCaller(db, login, sql, [A.tenant])).toMatchObject({
+        ok: true,
+        rows: [{ gifts: [] }],
+      });
+      expect(await asCaller(db, login, sql, [B.tenant])).toMatchObject({
+        code: "42501",
+      });
       await role(db, "service_role");
-      expect(await attempt(db, sql, args)).toMatchObject({ ok: true });
-      await role(db, "authenticated");
-      expect(await attempt(db, sql, args)).toMatchObject({ code: "42501" });
+      expect(await attempt(db, sql, [A.tenant])).toMatchObject({
+        code: "42501",
+      });
+      await role(db, null);
     }));
 
   it("isolates the linked donor, versions only the changed line, queues a verified card and keeps a stop pending", () =>
@@ -51,13 +88,8 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       const { A, B } = await seedTwoTenants(db);
       const owner = await person(db, A, { link: true, donor: true });
       const other = await person(db, A, { link: true, donor: true });
-
-      for (const login of [owner, other]) {
-        await db.query(
-          "insert into authz.memberships(tenant_id,user_id,role,is_active) values ($1,$2,'donor',true) on conflict do nothing",
-          [A.tenant, login.user],
-        );
-      }
+      const ownerLogin = await donorLogin(db, A, owner);
+      const otherLogin = await donorLogin(db, A, other);
 
       const group = randomUUID();
       const cohort = randomUUID();
@@ -118,32 +150,10 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         [A.tenant, group, leg, A.account],
       );
 
-      const rpc = async (name: string, args: Record<string, unknown>) => {
-        await role(db, "service_role");
-
-        const named = Object.keys(args).map((arg, i) => `${arg} => $${i + 1}`);
-
-        const result = await attempt(
-          db,
-          `select public.${name}(${named.join(",")}) as data`,
-          Object.values(args),
-        );
-
-        await role(db, null);
-
-        return {
-          data: result.rows[0]?.data,
-          error: result.ok
-            ? null
-            : { code: result.code, message: result.message },
-        };
-      };
-
-      const portal = (userId = owner.user, tenantId = A.tenant) =>
+      const portal = (who = ownerLogin, tenantId = A.tenant) =>
         donorRecurring({
-          rpc,
+          rpc: callerRpc(db, who),
           tenantId,
-          userId,
           adapter: {
             createSetupIntent: async () => ({
               setupIntentId: "seti_Example",
@@ -181,10 +191,10 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       expect(await portal().list()).toMatchObject([
         { amount_cents: 1000, invoice_status: "payment_failed" },
       ]);
-      expect(await portal(other.user).list()).toEqual([]);
-      await expect(portal(other.user).amount(group, command)).rejects.toThrow();
+      expect(await portal(otherLogin).list()).toEqual([]);
+      await expect(portal(otherLogin).amount(group, command)).rejects.toThrow();
       await expect(
-        portal(owner.user, B.tenant).cancel(group, {
+        portal(ownerLogin, B.tenant).cancel(group, {
           revision: 1,
           key: randomUUID(),
         }),

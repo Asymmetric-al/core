@@ -9,7 +9,6 @@ import {
 } from "../../../../../packages/api/src/donor-portal/recurring";
 
 const tenantId = randomUUID();
-const userId = randomUUID();
 const groupId = randomUUID();
 const setupId = randomUUID();
 const account = "acct_Example";
@@ -61,7 +60,7 @@ function fixture(answer: unknown = intent) {
   };
 
   const dispatch = { sendOperation: vi.fn(async () => undefined) };
-  const portal = donorRecurring({ tenantId, userId, rpc, adapter, dispatch });
+  const portal = donorRecurring({ tenantId, rpc, adapter, dispatch });
 
   return { portal, rpc, adapter, dispatch };
 }
@@ -83,8 +82,7 @@ it("creates and binds a setup on the commitment account without exposing the cus
     }),
   );
   expect(rpc).toHaveBeenLastCalledWith("attach_recurring_setup", {
-    p_expected_tenant_id: tenantId,
-    p_user_id: userId,
+    p_tenant: tenantId,
     p_setup: setupId,
     p_setup_intent_id: intent.id,
   });
@@ -99,17 +97,15 @@ it("uses the verified card only, even when the dispatcher is unavailable", async
   expect(adapter.retrieveSetupIntent).toHaveBeenCalledWith(
     expect.objectContaining({ account, setupIntentId: intent.id }),
   );
-  expect(rpc).toHaveBeenLastCalledWith(
-    "set_recurring_pm",
-    expect.objectContaining({
-      p_setup: setupId,
-      p_pm_id: intent.payment_method.id,
-      p_group: groupId,
-      p_rev: 2,
-      p_key: key,
-      p_card: { ...intent.payment_method.card, setup_intent_id: intent.id },
-    }),
-  );
+  expect(rpc).toHaveBeenLastCalledWith("set_recurring_pm", {
+    p_tenant: tenantId,
+    p_setup: setupId,
+    p_pm_id: intent.payment_method.id,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+    p_card: { ...intent.payment_method.card, setup_intent_id: intent.id },
+  });
   expect(dispatch.sendOperation).toHaveBeenCalledWith(key);
 });
 
