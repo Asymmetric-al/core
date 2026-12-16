@@ -688,7 +688,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         return [
           (donations.donations ?? []).find((d) => d.id === id.gD)?.missionary
             .worker_public_name,
-          post && postAuthorName(post as never),
+          post && postAuthorName(post),
         ];
       };
 

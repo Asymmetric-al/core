@@ -68,7 +68,7 @@ const { QueryProvider } =
 const { default: DonorSettingsPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
-function makeSnapshot(): DonorPortalSnapshot {
+function makeSnapshot() {
   return {
     profile: {
       id: "profile-1",
@@ -116,7 +116,7 @@ function makeSnapshot(): DonorPortalSnapshot {
       pushOrgPosts: false,
       pushMissionaryPosts: false,
     },
-  };
+  } satisfies DonorPortalSnapshot;
 }
 
 function renderSettings() {
@@ -155,6 +155,87 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+});
+
+describe("partial donor settings", () => {
+  it("keeps the loaded profile and retries missing preferences before allowing edits", async () => {
+    const snapshot = makeSnapshot();
+    transport.getBody = { portal: { profile: snapshot.profile } };
+    renderSettings();
+
+    const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "First name",
+    });
+
+    expect(firstName.value).toBe("Jane");
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+    const panel = within(
+      screen.getByRole("tabpanel", { name: "Email & privacy" }),
+    );
+
+    expect(panel.queryAllByRole("switch")).toHaveLength(0);
+    expect(panel.getByRole("alert").textContent).toBe(
+      "We couldn’t load your settings.",
+    );
+
+    transport.getBody = { portal: snapshot };
+    fireEvent.click(panel.getByRole("button", { name: "Try again" }));
+    const news = await panel.findByRole("switch", { name: "News and appeals" });
+    expect(news.getAttribute("aria-checked")).toBe("true");
+    expect(transport.getCalls).toBe(2);
+    expect(transport.patchBodies).toEqual([]);
+  });
+
+  it("submits only the cleared phone from a profile without donor preferences", async () => {
+    const { profile } = makeSnapshot();
+    transport.getBody = {
+      portal: { profile: { ...profile, phone: "555-0123" } },
+    };
+    transport.patchResponse = { saved: true, portal: { profile } };
+    renderSettings();
+
+    const phone = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Phone",
+    });
+
+    expect(phone.value).toBe("555-0123");
+    fireEvent.change(phone, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(transport.patchBodies).toEqual([{ phone: null }]),
+    );
+  });
+
+  it("keeps loaded preferences available when the profile is missing", async () => {
+    const snapshot = makeSnapshot();
+    transport.getBody = { portal: { donor: snapshot.donor } };
+    renderSettings();
+
+    const profile = within(screen.getByRole("tabpanel", { name: "Profile" }));
+    const retry = await profile.findByRole("button", { name: "Try again" });
+    expect(profile.queryByRole("textbox", { name: "First name" })).toBeNull();
+    expect(profile.queryByRole("button", { name: "Save changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+    expect(
+      screen
+        .getByRole("switch", { name: "News and appeals" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    transport.getBody = { portal: snapshot };
+    fireEvent.click(retry);
+
+    const firstName = await profile.findByRole<HTMLInputElement>("textbox", {
+      name: "First name",
+    });
+
+    expect(firstName.value).toBe("Jane");
+    expect(transport.getCalls).toBe(2);
+    expect(transport.patchBodies).toEqual([]);
+  });
 });
 
 describe("donor settings committed save when portal refresh fails", () => {

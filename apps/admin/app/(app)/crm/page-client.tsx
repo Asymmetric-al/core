@@ -56,6 +56,7 @@ import {
   getCrmSearchValue,
   withCrmSearch,
 } from "./records-grid";
+import type { CrmRecordsGridState } from "./records-grid";
 import { toCrmRecord, toCrmRecordFromDetail } from "./types";
 import { CRM_PAGE_META } from "../../../components/table-page-meta";
 import { runDetached } from "../_lib/route-guards";
@@ -67,6 +68,8 @@ import {
 } from "../contributions/freshness-indicator";
 
 import type { CrmGridRow, CrmRecord } from "./types";
+
+const NO_RECORDS: CrmGridRow[] = [];
 
 type SelectedCrmRecordSnapshot = {
   record: CrmRecord;
@@ -288,7 +291,7 @@ function CrmResultsSection({
   view,
   onOpenRecord,
 }: {
-  gridState: ReturnType<typeof useAdminCrmRecordsInfiniteGrid>;
+  gridState: CrmRecordsGridState;
   showFreshness: boolean;
   view: CrmView;
   onOpenRecord: (row: CrmGridRow) => void;
@@ -398,10 +401,21 @@ export default function MissionControlCRM() {
     });
   }, [hasInvalidGiftParam, pathname, router, searchParams]);
 
-  const gridState = useAdminCrmRecordsInfiniteGrid({
+  const records = useAdminCrmRecordsInfiniteGrid({
     initialColumnFilters: initialUrlState.columnFilters,
     initialSorting: initialUrlState.sorting,
   });
+
+  const gridState: CrmRecordsGridState = records.hasIncompleteRows
+    ? {
+        ...records,
+        rows: NO_RECORDS,
+        isError: true,
+        tableError:
+          records.tableError ??
+          new Error("The record list is incomplete. Retry to load it again."),
+      }
+    : records;
 
   const { rows } = gridState;
   const { onFiltersChange, onSortingChange } = gridState;

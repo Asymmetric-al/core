@@ -64,16 +64,16 @@ interface Post {
   workerId: string;
   workerName: string;
   workerAvatar: string;
-  time: string;
+  time?: string;
   readTime?: string;
   /** The author's update type ("Story", "Prayer request"), when set. */
   category?: string;
   title?: string;
-  content: string; // HTML allowed
+  content?: string | null; // HTML allowed
   images?: string[];
-  likes: number;
-  prayers: number;
-  commentCount: number;
+  likes?: number | null;
+  prayers?: number | null;
+  commentCount?: number | null;
   liked?: boolean;
   prayed?: boolean;
 }
@@ -213,7 +213,9 @@ function PostCard({ post }: { post: Post }) {
 
             <PostPhotos post={post} />
 
-            <PostContent value={post.content} />
+            {post.content === undefined || post.content === null ? null : (
+              <PostContent value={post.content} />
+            )}
           </div>
 
           <div className="mt-4 flex items-center">
@@ -244,7 +246,10 @@ function toFeedPost(post: DonorFeedPost): Post {
     workerId: post.ministry_assignment_id ?? ORGANIZATION,
     workerName: postAuthorName(post),
     workerAvatar: custodyImageSource(post.author?.avatar_url) ?? "",
-    time: formatPostRelativeTime(post.created_at),
+    time:
+      post.created_at === undefined || post.created_at === null
+        ? undefined
+        : formatPostRelativeTime(post.created_at),
     readTime: postReadTime(post),
     category: postCategory(post),
     title: postTitle(post),

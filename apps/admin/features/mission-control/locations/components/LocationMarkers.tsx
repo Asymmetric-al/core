@@ -18,7 +18,7 @@ import { MapPin } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
 import type { Location } from "../hooks/use-locations";
-import { getLocationTypeTone, LOCATION_TYPE_LABELS } from "../location-labels";
+import { getLocationTypeLabel, getLocationTypeTone } from "../location-labels";
 import { groupPins, locationBounds } from "../location-map";
 
 export function LocationMarkers({
@@ -182,7 +182,7 @@ export function LocationMarkers({
                   <span className="min-w-0 w-full text-left wrap-anywhere">
                     {place.title}
                     <span className="block text-xs font-normal text-muted-foreground">
-                      {LOCATION_TYPE_LABELS[place.type]}
+                      {getLocationTypeLabel(place.type)}
                     </span>
                   </span>
                 </Button>

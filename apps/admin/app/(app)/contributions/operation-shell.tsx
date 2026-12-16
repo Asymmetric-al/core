@@ -62,6 +62,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 
 import {
   contributionDetailQueryKey,
@@ -102,6 +103,12 @@ import {
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import { runDetached } from "@/lib/detached";
+
+interface OperationCopy {
+  title: string;
+  description: string;
+}
 
 /**
  * The operation's name as this gift reads it: the receipt operation is a
@@ -111,7 +118,7 @@ import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-aft
 function operationCopy(
   operation: { actionType: string; title: string; description: string },
   receiptStatus: string | undefined,
-): { title: string; description: string } {
+): OperationCopy {
   if (operation.actionType !== "resend_receipt") {
     return { title: operation.title, description: operation.description };
   }
@@ -165,27 +172,12 @@ async function submitOperation(input: {
   expectedRevision: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
   idempotencyKey: string;
-  payload: Record<string, unknown>;
+  payload: ReturnType<OperationDefinition["buildPayload"]>;
 }): Promise<ContributionActionResult> {
   const answer = await writeRouteWithRefusal(
     () =>
       ownApiFetch("/api/admin/contribution-operations/actions", {
-        body: JSON.stringify({
-          actionType: input.actionType,
-          contributionId: input.contributionId,
-          stagedGiftId: input.stagedGiftId,
-          sourceSurface: input.sourceSurface,
-          reason: input.reason,
-          confirmationToken: input.confirmationToken,
-          expectedRevision: input.expectedRevision,
-          ...(input.expectedStagedGiftUpdatedAt === undefined
-            ? {}
-            : {
-                expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
-              }),
-          idempotencyKey: input.idempotencyKey,
-          payload: input.payload,
-        }),
+        body: JSON.stringify(input),
         headers: { "content-type": "application/json" },
         method: "POST",
       }),
@@ -212,20 +204,17 @@ function ReceiptOutcomeResultItems({
   );
 }
 
-export function ContributionOperationShell(
-  props: Parameters<typeof useContributionOperationSession>[0],
-) {
-  const session = useContributionOperationSession(props);
-
-  return session ? <ContributionOperationDialog session={session} /> : null;
-}
-
 type OperationResultTone = "success" | "pending" | "warning" | "failure";
+
+interface OperationResultPresentation {
+  headline: string;
+  tone: OperationResultTone;
+}
 
 function resolveResultPresentation(
   result: ContributionActionResult,
   operation: OperationDefinition,
-): { headline: string; tone: OperationResultTone } {
+): OperationResultPresentation {
   const isRefund = operation.actionType === "refund";
   const providerOutcome = result.providerOutcome ?? null;
 
@@ -299,6 +288,136 @@ const COMPLETED_PROVIDER_STATUSES: Record<
   platform: [],
 };
 
+function resultHeadlineClassName(tone: OperationResultTone): string {
+  if (tone === "failure") {
+    return "flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm font-medium text-foreground";
+  }
+
+  if (tone === "warning") {
+    return "flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm font-medium text-foreground";
+  }
+
+  return "flex items-start gap-3 rounded-lg border bg-muted/30 p-4 text-sm font-medium text-foreground";
+}
+
+function OperationResultIcon({ tone }: { tone: OperationResultTone }) {
+  if (tone === "failure") {
+    return (
+      <CircleX
+        className="mt-0.5 size-4 shrink-0 text-destructive"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (tone === "warning") {
+    return (
+      <TriangleAlert
+        className="mt-0.5 size-4 shrink-0 text-warning"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (tone === "pending") {
+    return (
+      <Clock3 className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+    );
+  }
+
+  return (
+    <CircleCheck
+      className="mt-0.5 size-4 shrink-0 text-success"
+      aria-hidden="true"
+    />
+  );
+}
+
+function OperationResultHeadline({
+  tone,
+  headlineClassName,
+  headline,
+}: {
+  tone: OperationResultTone;
+  headlineClassName: string;
+  headline: string;
+}) {
+  return (
+    <p
+      role={tone === "failure" || tone === "warning" ? "alert" : "status"}
+      className={headlineClassName}
+    >
+      <OperationResultIcon tone={tone} />
+      {headline}
+    </p>
+  );
+}
+
+function OperationResultDetails({
+  result,
+  providerOutcome,
+  tone,
+}: {
+  result: ContributionActionResult;
+  providerOutcome: ContributionActionResult["providerOutcome"];
+  tone: OperationResultTone;
+}) {
+  return (
+    <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
+      {result.correctionRequestId && (
+        <li>Approval request: {result.correctionRequestId}</li>
+      )}
+      {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
+      {providerOutcome?.referenceId && (
+        <li
+          className={
+            // Reconciliation depends on the provider reference when the
+            // local record did not converge — keep it prominent.
+            tone === "warning"
+              ? "text-sm font-medium text-foreground"
+              : undefined
+          }
+        >
+          Provider reference: {providerOutcome.referenceId}
+        </li>
+      )}
+      {(tone === "failure" || tone === "warning") &&
+        providerOutcome?.errorCode && (
+          <li>Provider error code: {providerOutcome.errorCode}</li>
+        )}
+      {result.receiptOutcome &&
+        (result.receiptOutcome.status !== "not_required" ||
+          Boolean(result.receiptOutcome.reason)) && (
+          <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
+        )}
+      <li>Audit event: {result.auditEventId}</li>
+    </ul>
+  );
+}
+
+function OperationResultActions({
+  onOpenFullDetail,
+  donationId,
+  onClose,
+}: {
+  onOpenFullDetail: ((donationId: string) => void) | undefined;
+  donationId: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <DialogFooter>
+      {onOpenFullDetail && donationId && (
+        <Button variant="outline" onClick={() => onOpenFullDetail(donationId)}>
+          View full contribution detail
+        </Button>
+      )}
+      <Button aria-label="Close operation result" onClick={onClose}>
+        Close
+      </Button>
+    </DialogFooter>
+  );
+}
+
 /**
  * In-place result panel (ADR-CD-033). The headline stays honest about the
  * provider outcome — a failed or still-pending provider action is never
@@ -322,13 +441,7 @@ function OperationResultPanel({
 }) {
   const providerOutcome = result.providerOutcome ?? null;
   const { headline, tone } = resolveResultPresentation(result, operation);
-
-  const headlineClassName =
-    tone === "failure"
-      ? "flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm font-medium text-foreground"
-      : tone === "warning"
-        ? "flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm font-medium text-foreground"
-        : "flex items-start gap-3 rounded-lg border bg-muted/30 p-4 text-sm font-medium text-foreground";
+  const headlineClassName = resultHeadlineClassName(tone);
 
   return (
     <div className="flex flex-col gap-4" data-testid="operation-result-panel">
@@ -588,37 +701,6 @@ async function fetchOperationFunds(
   return { funds, complete: false };
 }
 
-function OperationFundField({
-  operation,
-  fundError,
-  fundId,
-  values,
-  captureDraftRevision,
-  setValues,
-  detail,
-}: {
-  operation: OperationDefinition;
-  fundError: string | null;
-  fundId: string;
-  values: OperationFieldValues;
-  captureDraftRevision: () => void;
-  setValues: React.Dispatch<React.SetStateAction<OperationFieldValues>>;
-  detail: OperationDetail;
-}) {
-  return (
-    operation.fields.includes("fundId") && (
-      <OperationFundPicker
-        fundError={fundError}
-        fundId={fundId}
-        values={values}
-        captureDraftRevision={captureDraftRevision}
-        setValues={setValues}
-        detail={detail}
-      />
-    )
-  );
-}
-
 /**
  * Destination fund chosen by name from the gift's own organization. It
  * submits the fund id the operation expects; staff never type one, and the
@@ -646,7 +728,15 @@ function OperationFundPicker({
   const fundsQuery = useQuery({
     enabled: Boolean(tenantId),
     queryKey: [...OPERATION_FUNDS_QUERY_KEY, tenantId],
-    queryFn: () => fetchOperationFunds(tenantId!),
+    queryFn: () => {
+      if (!tenantId) {
+        throw new Error(
+          "Couldn’t tell which organization this gift belongs to.",
+        );
+      }
+
+      return fetchOperationFunds(tenantId);
+    },
     retry: 1,
     staleTime: 60_000,
   });
@@ -684,7 +774,7 @@ function OperationFundPicker({
         aria-invalid={Boolean(fundError)}
         searchLabel="Search funds"
         items={fundOptions}
-        value={values.fundId ? values.fundId : null}
+        value={values.fundId || null}
         disabled={loadFailed || fundsQuery.isPending}
         placeholder={
           !loadFailed && fundsQuery.isPending
@@ -714,7 +804,7 @@ function OperationFundPicker({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void fundsQuery.refetch()}
+              onClick={() => runDetached(fundsQuery.refetch())}
             >
               <RotateCcw aria-hidden="true" data-icon="inline-start" />
               Try again
@@ -733,6 +823,37 @@ function OperationFundPicker({
         errors={fundError ? [{ message: fundError }] : []}
       />
     </Field>
+  );
+}
+
+function OperationFundField({
+  operation,
+  fundError,
+  fundId,
+  values,
+  captureDraftRevision,
+  setValues,
+  detail,
+}: {
+  operation: OperationDefinition;
+  fundError: string | null;
+  fundId: string;
+  values: OperationFieldValues;
+  captureDraftRevision: () => void;
+  setValues: React.Dispatch<React.SetStateAction<OperationFieldValues>>;
+  detail: OperationDetail;
+}) {
+  return (
+    operation.fields.includes("fundId") && (
+      <OperationFundPicker
+        fundError={fundError}
+        fundId={fundId}
+        values={values}
+        captureDraftRevision={captureDraftRevision}
+        setValues={setValues}
+        detail={detail}
+      />
+    )
   );
 }
 
@@ -840,7 +961,7 @@ function OperationConfirmationField({
             onTouched();
             setValues((prev) => ({
               ...prev,
-              confirmed: checked === true,
+              confirmed: checked,
             }));
           }}
         />
@@ -936,6 +1057,29 @@ function OperationFormActions({
   operation: OperationDefinition;
 }) {
   const submitting = phase.name === "submitting";
+  let statusText: string | null = requirementHint;
+
+  if (submitting) {
+    statusText = "Submitting…";
+  } else if (needsStaleDraftRecovery) {
+    statusText = null;
+  }
+
+  let submitLabel: ReactNode = operationCopy(
+    operation,
+    detail?.shared.receiptStatus,
+  ).title;
+
+  if (submitting) {
+    submitLabel = (
+      <>
+        <Spinner aria-hidden="true" data-icon="inline-start" />
+        Submitting…
+      </>
+    );
+  } else if (phase.name === "failure") {
+    submitLabel = "Retry";
+  }
 
   return (
     <div
@@ -946,11 +1090,7 @@ function OperationFormActions({
         aria-live="polite"
         className="text-xs text-muted-foreground sm:max-w-1/2"
       >
-        {submitting
-          ? "Submitting…"
-          : needsStaleDraftRecovery
-            ? null
-            : requirementHint}
+        {statusText}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button
@@ -967,7 +1107,7 @@ function OperationFormActions({
             disabled={detailQuery.isFetching}
             focusableWhenDisabled={detailQuery.isFetching}
             aria-labelledby={`${confirmId}-reload-label`}
-            onClick={() => void handleReloadLatestDetail()}
+            onClick={() => runDetached(handleReloadLatestDetail())}
           >
             <span id={`${confirmId}-reload-label`}>
               {detailQuery.isFetching
@@ -994,125 +1134,11 @@ function OperationFormActions({
             focusableWhenDisabled={submitting}
             aria-busy={submitting || undefined}
           >
-            {submitting ? (
-              <>
-                <Spinner aria-hidden="true" data-icon="inline-start" />
-                Submitting…
-              </>
-            ) : phase.name === "failure" ? (
-              "Retry"
-            ) : (
-              operationCopy(operation, detail?.shared.receiptStatus).title
-            )}
+            {submitLabel}
           </Button>
         )}
       </div>
     </div>
-  );
-}
-
-function OperationResultHeadline({
-  tone,
-  headlineClassName,
-  headline,
-}: {
-  tone: OperationResultTone;
-  headlineClassName: string;
-  headline: string;
-}) {
-  return (
-    <p
-      role={tone === "failure" || tone === "warning" ? "alert" : "status"}
-      className={headlineClassName}
-    >
-      {tone === "failure" ? (
-        <CircleX
-          className="mt-0.5 size-4 shrink-0 text-destructive"
-          aria-hidden="true"
-        />
-      ) : tone === "warning" ? (
-        <TriangleAlert
-          className="mt-0.5 size-4 shrink-0 text-warning"
-          aria-hidden="true"
-        />
-      ) : tone === "pending" ? (
-        <Clock3
-          className="mt-0.5 size-4 shrink-0 text-info"
-          aria-hidden="true"
-        />
-      ) : (
-        <CircleCheck
-          className="mt-0.5 size-4 shrink-0 text-success"
-          aria-hidden="true"
-        />
-      )}
-      {headline}
-    </p>
-  );
-}
-
-function OperationResultDetails({
-  result,
-  providerOutcome,
-  tone,
-}: {
-  result: ContributionActionResult;
-  providerOutcome: ContributionActionResult["providerOutcome"];
-  tone: OperationResultTone;
-}) {
-  return (
-    <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
-      {result.correctionRequestId && (
-        <li>Approval request: {result.correctionRequestId}</li>
-      )}
-      {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
-      {providerOutcome?.referenceId && (
-        <li
-          className={
-            // Reconciliation depends on the provider reference when the
-            // local record did not converge — keep it prominent.
-            tone === "warning"
-              ? "text-sm font-medium text-foreground"
-              : undefined
-          }
-        >
-          Provider reference: {providerOutcome.referenceId}
-        </li>
-      )}
-      {(tone === "failure" || tone === "warning") &&
-        providerOutcome?.errorCode && (
-          <li>Provider error code: {providerOutcome.errorCode}</li>
-        )}
-      {result.receiptOutcome &&
-        (result.receiptOutcome.status !== "not_required" ||
-          Boolean(result.receiptOutcome.reason)) && (
-          <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
-        )}
-      <li>Audit event: {result.auditEventId}</li>
-    </ul>
-  );
-}
-
-function OperationResultActions({
-  onOpenFullDetail,
-  donationId,
-  onClose,
-}: {
-  onOpenFullDetail: ((donationId: string) => void) | undefined;
-  donationId: string | null;
-  onClose: () => void;
-}) {
-  return (
-    <DialogFooter>
-      {onOpenFullDetail && donationId && (
-        <Button variant="outline" onClick={() => onOpenFullDetail(donationId)}>
-          View full contribution detail
-        </Button>
-      )}
-      <Button aria-label="Close operation result" onClick={onClose}>
-        Close
-      </Button>
-    </DialogFooter>
   );
 }
 
@@ -1380,19 +1406,8 @@ function resolveOperationLoadState(
   };
 }
 
-function operationSubmitPayload(
-  operation: OperationDefinition,
-  values: OperationFieldValues,
-  stagedGiftId: string | null,
-) {
-  return operation.buildPayload({
-    values,
-    stagedGiftId,
-  });
-}
-
 function classifyOperationRequestError(
-  error: unknown,
+  error: Error | null,
 ): Extract<ShellPhase, { name: "failure" }> {
   const message =
     error instanceof Error ? error.message : "The operation failed.";
@@ -1512,7 +1527,7 @@ function revealFocusedOperationField(dialog: HTMLElement) {
 function useKeepFocusedFieldInView(dialog: HTMLElement | null) {
   useEffect(() => {
     if (!dialog) {
-      return;
+      return () => undefined;
     }
 
     // Once the staffer scrolls the form themselves (to re-read the summary,
@@ -1559,293 +1574,6 @@ function useKeepFocusedFieldInView(dialog: HTMLElement | null) {
       observer?.disconnect();
     };
   }, [dialog]);
-}
-
-function ContributionOperationDialog({
-  session,
-}: {
-  session: NonNullable<ReturnType<typeof useContributionOperationSession>>;
-}) {
-  const {
-    open,
-    onClose,
-    operation,
-    detailLoading,
-    blocked,
-    blockedReason,
-    blockedNextStep,
-    operationBlock,
-    onOpenFullDetail,
-    donationId,
-    detailQuery,
-    phase,
-    detail,
-    isRefundOperation,
-    remainingRefundableCents,
-    pendingRefundMessage,
-    amountError,
-    amountId,
-    amountCurrencyCode,
-    values,
-    captureDraftRevision,
-    setValues,
-    fundError,
-    fundId,
-    showReceiptBoundaryNotice,
-    reasonError,
-    reasonId,
-    markReasonTouched,
-    confirmError,
-    confirmId,
-    markConfirmTouched,
-    requirementHint,
-    hasBackgroundConflict,
-    detailStale,
-    refundUnconfirmed,
-    needsStaleDraftRecovery,
-    handleReloadLatestDetail,
-    validationMessage,
-    availability,
-    handleSubmit,
-    writeHeld,
-    unconfirmed,
-  } = session;
-
-  const { formatDate } = useLocaleFormat();
-
-  const [dialogElement, setDialogElementState] =
-    useState<HTMLDivElement | null>(null);
-
-  // Base UI asks for the initial focus target after mount, before a state
-  // update from this render lands, so it reads the element from a ref.
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-
-  const setDialogElement = useCallback((element: HTMLDivElement | null) => {
-    dialogRef.current = element;
-    setDialogElementState(element);
-  }, []);
-
-  useKeepFocusedFieldInView(dialogElement);
-
-  const draftVisible = operationDraftVisible(
-    blocked,
-    detailQuery.isPending,
-    phase,
-  );
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent
-        ref={setDialogElement}
-        scrollable
-        // The close button lives in the pinned header: the dialog's own one
-        // would scroll away with the form.
-        showCloseButton={false}
-        initialFocus={() => dialogRef.current ?? true}
-        className="sm:max-w-lg"
-        data-testid="contribution-operation-shell"
-      >
-        {/* One block for the whole dialog, so the header can stay pinned
-            while the form below it scrolls. */}
-        <div className="flex min-w-0 flex-col gap-4">
-          {/* Pinned to the top of the scrolling dialog: revealing a focused
-              field on a phone never pushes the title, the gift's donor and
-              date, or the close button out of view. */}
-          <div
-            data-slot={OPERATION_DIALOG_HEADER_SLOT}
-            className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4"
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <DialogTitle>
-                {operationCopy(operation, detail?.shared.receiptStatus).title}
-              </DialogTitle>
-              {detail ? (
-                // Financial operations name the donor and gift they act on,
-                // so the dialog stands on its own when it covers the detail
-                // sheet (phones). The amount is in the current values below.
-                <p
-                  data-testid="operation-gift-identity"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {detail.shared.donorName ?? "Unknown donor"}
-                  {" · "}
-                  {formatDate(detail.shared.giftDate, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </p>
-              ) : null}
-              <DialogDescription>
-                {
-                  operationCopy(operation, detail?.shared.receiptStatus)
-                    .description
-                }
-              </DialogDescription>
-            </div>
-            <DialogClose
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Close"
-                  className="-me-3 -mt-3 shrink-0"
-                />
-              }
-            >
-              <X aria-hidden="true" />
-            </DialogClose>
-          </div>
-          {unconfirmed.write ? (
-            <UnconfirmedWriteAlert
-              title={heldWriteTitle(unconfirmed.write.thing)}
-              write={unconfirmed.write}
-              readFailed={unconfirmed.readFailed}
-              onReadAgain={unconfirmed.readAgain}
-            />
-          ) : null}
-          <OperationLoadingSection
-            detailLoading={detailLoading}
-            onClose={onClose}
-          />
-
-          <OperationBlockedSection
-            blocked={blocked}
-            detailLoading={detailLoading}
-            blockedReason={blockedReason}
-            blockedNextStep={blockedNextStep}
-            operationBlock={operationBlock}
-            onOpenFullDetail={onOpenFullDetail}
-            donationId={donationId}
-          />
-
-          {draftVisible && (
-            // Everything above the pinned form-actions row keeps a bottom
-            // scroll margin of the row's height, so a field scrolled into view
-            // stops above the row instead of under it (WCAG 2.4.11). The row
-            // stacks on phones, so it needs more room. The dialog re-reveals
-            // the focused field after focus moves and on every resize.
-            <form
-              className="flex min-w-0 flex-col gap-5 [&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48 sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28"
-              onSubmit={(event) => {
-                event.preventDefault();
-
-                // Enter in the amount field submits even while Reload
-                // replaces the submit; a stale draft is never resent.
-                if (needsStaleDraftRecovery || detailQuery.isPending) {
-                  return;
-                }
-
-                void handleSubmit();
-              }}
-            >
-              {/* Fields only: the pinned actions row stays outside, so the
-                focused submit is not disabled and blurred with them. */}
-              <fieldset
-                disabled={phase.name === "submitting"}
-                className="flex min-w-0 flex-col gap-5"
-              >
-                <legend className="sr-only">Gift operation details</legend>
-                <OperationEffectiveSummary
-                  detail={detail}
-                  isRefundOperation={isRefundOperation}
-                  remainingRefundableCents={remainingRefundableCents}
-                  refundUnconfirmed={refundUnconfirmed}
-                  stale={detailStale}
-                />
-
-                <OperationRiskNotices
-                  pendingRefundMessage={pendingRefundMessage}
-                  operation={operation}
-                />
-
-                <OperationAmountField
-                  operation={operation}
-                  amountError={amountError}
-                  amountId={amountId}
-                  amountCurrencyCode={amountCurrencyCode}
-                  values={values}
-                  captureDraftRevision={captureDraftRevision}
-                  setValues={setValues}
-                  isRefundOperation={isRefundOperation}
-                />
-
-                <OperationFundField
-                  operation={operation}
-                  fundError={fundError}
-                  fundId={fundId}
-                  values={values}
-                  captureDraftRevision={captureDraftRevision}
-                  setValues={setValues}
-                  detail={detail}
-                />
-
-                <OperationReceiptField
-                  showReceiptBoundaryNotice={showReceiptBoundaryNotice}
-                  operation={operation}
-                />
-
-                <OperationReasonField
-                  operation={operation}
-                  reasonError={reasonError}
-                  reasonId={reasonId}
-                  values={values}
-                  captureDraftRevision={captureDraftRevision}
-                  setValues={setValues}
-                  onBlur={markReasonTouched}
-                />
-
-                <OperationConfirmationField
-                  operation={operation}
-                  confirmError={confirmError}
-                  confirmId={confirmId}
-                  values={values}
-                  captureDraftRevision={captureDraftRevision}
-                  setValues={setValues}
-                  onTouched={markConfirmTouched}
-                  submitting={phase.name === "submitting"}
-                />
-
-                <OperationDraftErrors
-                  phase={phase}
-                  hasBackgroundConflict={hasBackgroundConflict}
-                  detailStale={detailStale}
-                />
-              </fieldset>
-
-              <OperationFormActions
-                onClose={onClose}
-                needsStaleDraftRecovery={needsStaleDraftRecovery}
-                detailQuery={detailQuery}
-                confirmId={confirmId}
-                handleReloadLatestDetail={handleReloadLatestDetail}
-                validationMessage={validationMessage}
-                pendingRefundMessage={pendingRefundMessage}
-                detail={detail}
-                availability={availability}
-                hasBackgroundConflict={hasBackgroundConflict}
-                phase={phase}
-                operation={operation}
-                requirementHint={requirementHint}
-                writeHeld={writeHeld}
-              />
-            </form>
-          )}
-
-          {phase.name === "success" && (
-            <OperationResultPanel
-              result={phase.result}
-              operation={operation}
-              donationId={donationId}
-              refreshFailed={phase.refreshFailed}
-              onOpenFullDetail={onOpenFullDetail}
-              onClose={onClose}
-            />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 function useContributionOperationSession({
@@ -2051,9 +1779,14 @@ function useContributionOperationSession({
       Promise.resolve().then(() => onRowRefresh?.()),
     ]);
 
-    const refreshErrors = refreshResults.flatMap((refreshResult) =>
-      refreshResult.status === "rejected" ? [refreshResult.reason] : [],
-    );
+    const refreshErrors: unknown[] = [];
+
+    for (const refreshResult of refreshResults) {
+      if (refreshResult.status === "rejected") {
+        const reason: unknown = refreshResult.reason;
+        refreshErrors.push(reason);
+      }
+    }
 
     if (refreshErrors.length === 0) {
       return;
@@ -2086,55 +1819,51 @@ function useContributionOperationSession({
       return;
     }
 
-    const payload = operationSubmitPayload(
-      operation,
-      values,
-      detail.stagedGift?.id ?? null,
-    );
-
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
 
     try {
+      const stagedGiftId = detail.stagedGift?.id ?? null;
+      const updatedAt = detail.stagedGift?.updatedAt;
+      let expectedStagedGiftUpdatedAt: string | null | undefined;
+
+      if (draftStagedGiftUpdatedAt || updatedAt) {
+        expectedStagedGiftUpdatedAt = draftStagedGiftUpdatedAt ?? updatedAt;
+      }
+
       result = await submitOperation({
         actionType: operation.actionType,
         contributionId: donationId,
-        stagedGiftId: detail.stagedGift?.id ?? null,
+        stagedGiftId,
         sourceSurface,
         reason: values.reason.trim() || null,
         confirmationToken: operation.requiresConfirmation
           ? idempotencyKey
           : null,
         expectedRevision: draftRevision ?? detail.revision,
-        ...(draftStagedGiftUpdatedAt || detail.stagedGift?.updatedAt
-          ? {
-              expectedStagedGiftUpdatedAt:
-                draftStagedGiftUpdatedAt ??
-                detail.stagedGift?.updatedAt ??
-                null,
-            }
-          : {}),
+        expectedStagedGiftUpdatedAt,
         idempotencyKey,
-        payload,
+        payload: operation.buildPayload({ values, stagedGiftId }),
       });
     } catch (error) {
       // Failure preserves the entered form state for recovery (ADR-CD-033).
-      const failure = classifyOperationRequestError(error);
+      const requestError = error instanceof Error ? error : null;
+      const failure = classifyOperationRequestError(requestError);
       setPhase(failure);
 
-      if (isUnknownOutcome(error)) {
+      if (isUnknownOutcome(requestError)) {
         detailReread.afterWriteError(
-          error,
+          requestError,
           operation.actionType,
           (read) => read?.id === donationId,
         );
-        void invalidateContributionOperationQueries(queryClient);
+        runDetached(invalidateContributionOperationQueries(queryClient));
 
         return;
       }
 
       if (failure.staleSave) {
-        void invalidateContributionOperationQueries(queryClient);
+        runDetached(invalidateContributionOperationQueries(queryClient));
       }
 
       return;
@@ -2145,7 +1874,7 @@ function useContributionOperationSession({
       result,
       refreshFailed: false,
     });
-    void refreshAfterOperation(result);
+    runDetached(refreshAfterOperation(result));
   };
 
   const handleReloadLatestDetail = async () => {
@@ -2234,4 +1963,306 @@ function useContributionOperationSession({
       readAgain: detailReread.readAgain,
     },
   };
+}
+
+function ContributionOperationDialog({
+  session,
+}: {
+  session: NonNullable<ReturnType<typeof useContributionOperationSession>>;
+}) {
+  const {
+    open,
+    onClose,
+    operation,
+    detailLoading,
+    blocked,
+    blockedReason,
+    blockedNextStep,
+    operationBlock,
+    onOpenFullDetail,
+    donationId,
+    detailQuery,
+    phase,
+    detail,
+    isRefundOperation,
+    remainingRefundableCents,
+    pendingRefundMessage,
+    amountError,
+    amountId,
+    amountCurrencyCode,
+    values,
+    captureDraftRevision,
+    setValues,
+    fundError,
+    fundId,
+    showReceiptBoundaryNotice,
+    reasonError,
+    reasonId,
+    markReasonTouched,
+    confirmError,
+    confirmId,
+    markConfirmTouched,
+    requirementHint,
+    hasBackgroundConflict,
+    detailStale,
+    refundUnconfirmed,
+    needsStaleDraftRecovery,
+    handleReloadLatestDetail,
+    validationMessage,
+    availability,
+    handleSubmit,
+    writeHeld,
+    unconfirmed,
+  } = session;
+
+  const { formatDate } = useLocaleFormat();
+
+  const [dialogElement, setDialogElementState] =
+    useState<HTMLDivElement | null>(null);
+
+  // Base UI asks for the initial focus target after mount, before a state
+  // update from this render lands, so it reads the element from a ref.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const setDialogElement = useCallback((element: HTMLDivElement | null) => {
+    dialogRef.current = element;
+    setDialogElementState(element);
+  }, []);
+
+  useKeepFocusedFieldInView(dialogElement);
+
+  const draftVisible = operationDraftVisible(
+    blocked,
+    detailQuery.isPending,
+    phase,
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        ref={setDialogElement}
+        scrollable
+        // The close button lives in the pinned header: the dialog's own one
+        // would scroll away with the form.
+        showCloseButton={false}
+        initialFocus={() => dialogRef.current ?? true}
+        className="sm:max-w-lg"
+        data-testid="contribution-operation-shell"
+      >
+        {/* One block for the whole dialog, so the header can stay pinned
+            while the form below it scrolls. */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Pinned to the top of the scrolling dialog: revealing a focused
+              field on a phone never pushes the title, the gift's donor and
+              date, or the close button out of view. */}
+          <div
+            data-slot={OPERATION_DIALOG_HEADER_SLOT}
+            className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <DialogTitle>
+                {operationCopy(operation, detail?.shared.receiptStatus).title}
+              </DialogTitle>
+              {detail ? (
+                // Financial operations name the donor and gift they act on,
+                // so the dialog stands on its own when it covers the detail
+                // sheet (phones). The amount is in the current values below.
+                <p
+                  data-testid="operation-gift-identity"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {detail.shared.donorName ?? "Unknown donor"}
+                  {" · "}
+                  {formatDate(detail.shared.giftDate, {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </p>
+              ) : null}
+              <DialogDescription>
+                {
+                  operationCopy(operation, detail?.shared.receiptStatus)
+                    .description
+                }
+              </DialogDescription>
+            </div>
+            <DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Close"
+                  className="-me-3 -mt-3 shrink-0"
+                />
+              }
+            >
+              <X aria-hidden="true" />
+            </DialogClose>
+          </div>
+          {unconfirmed.write ? (
+            <UnconfirmedWriteAlert
+              title={heldWriteTitle(unconfirmed.write.thing)}
+              write={unconfirmed.write}
+              readFailed={unconfirmed.readFailed}
+              onReadAgain={unconfirmed.readAgain}
+            />
+          ) : null}
+          <OperationLoadingSection
+            detailLoading={detailLoading}
+            onClose={onClose}
+          />
+
+          <OperationBlockedSection
+            blocked={blocked}
+            detailLoading={detailLoading}
+            blockedReason={blockedReason}
+            blockedNextStep={blockedNextStep}
+            operationBlock={operationBlock}
+            onOpenFullDetail={onOpenFullDetail}
+            donationId={donationId}
+          />
+
+          {draftVisible && (
+            // Everything above the pinned form-actions row keeps a bottom
+            // scroll margin of the row's height, so a field scrolled into view
+            // stops above the row instead of under it (WCAG 2.4.11). The row
+            // stacks on phones, so it needs more room. The dialog re-reveals
+            // the focused field after focus moves and on every resize.
+            <form
+              className="flex min-w-0 flex-col gap-5 [&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48 sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28"
+              onSubmit={(event) => {
+                event.preventDefault();
+
+                // Enter in the amount field submits even while Reload
+                // replaces the submit; a stale draft is never resent.
+                if (needsStaleDraftRecovery || detailQuery.isPending) {
+                  return;
+                }
+
+                runDetached(handleSubmit());
+              }}
+            >
+              {/* Fields only: the pinned actions row stays outside, so the
+                focused submit is not disabled and blurred with them. */}
+              <fieldset
+                disabled={phase.name === "submitting"}
+                className="flex min-w-0 flex-col gap-5"
+              >
+                <legend className="sr-only">Gift operation details</legend>
+                <OperationEffectiveSummary
+                  detail={detail}
+                  isRefundOperation={isRefundOperation}
+                  remainingRefundableCents={remainingRefundableCents}
+                  refundUnconfirmed={refundUnconfirmed}
+                  stale={detailStale}
+                />
+
+                <OperationRiskNotices
+                  pendingRefundMessage={pendingRefundMessage}
+                  operation={operation}
+                />
+
+                <OperationAmountField
+                  operation={operation}
+                  amountError={amountError}
+                  amountId={amountId}
+                  amountCurrencyCode={amountCurrencyCode}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  isRefundOperation={isRefundOperation}
+                />
+
+                <OperationFundField
+                  operation={operation}
+                  fundError={fundError}
+                  fundId={fundId}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  detail={detail}
+                />
+
+                <OperationReceiptField
+                  showReceiptBoundaryNotice={showReceiptBoundaryNotice}
+                  operation={operation}
+                />
+
+                <OperationReasonField
+                  operation={operation}
+                  reasonError={reasonError}
+                  reasonId={reasonId}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  onBlur={markReasonTouched}
+                />
+
+                <OperationConfirmationField
+                  operation={operation}
+                  confirmError={confirmError}
+                  confirmId={confirmId}
+                  values={values}
+                  captureDraftRevision={captureDraftRevision}
+                  setValues={setValues}
+                  onTouched={markConfirmTouched}
+                  submitting={phase.name === "submitting"}
+                />
+
+                <OperationDraftErrors
+                  phase={phase}
+                  hasBackgroundConflict={hasBackgroundConflict}
+                  detailStale={detailStale}
+                />
+              </fieldset>
+
+              <OperationFormActions
+                onClose={onClose}
+                needsStaleDraftRecovery={needsStaleDraftRecovery}
+                detailQuery={detailQuery}
+                confirmId={confirmId}
+                handleReloadLatestDetail={handleReloadLatestDetail}
+                validationMessage={validationMessage}
+                pendingRefundMessage={pendingRefundMessage}
+                detail={detail}
+                availability={availability}
+                hasBackgroundConflict={hasBackgroundConflict}
+                phase={phase}
+                operation={operation}
+                requirementHint={requirementHint}
+                writeHeld={writeHeld}
+              />
+            </form>
+          )}
+
+          {phase.name === "success" && (
+            <OperationResultPanel
+              result={phase.result}
+              operation={operation}
+              donationId={donationId}
+              refreshFailed={phase.refreshFailed}
+              onOpenFullDetail={onOpenFullDetail}
+              onClose={onClose}
+            />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ContributionOperationShell(
+  props: Parameters<typeof useContributionOperationSession>[0],
+) {
+  const session = useContributionOperationSession(props);
+
+  return session ? <ContributionOperationDialog session={session} /> : null;
 }

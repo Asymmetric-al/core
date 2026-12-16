@@ -2283,4 +2283,135 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "checks each policy the database and Admin repairs retired, in its workspace (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "unicorn/prefer-logical-operator-over-ternary",
+          file: "apps/admin/has-selection.ts",
+          fail: "export function show(active: boolean, pinned: boolean) { return active ? active : pinned; }\n",
+          clean:
+            "export function show(active: boolean, pinned: boolean) { return active || pinned; }\n",
+        },
+        {
+          rule: "anti-slop/no-conditional-empty-object-spread",
+          file: "apps/admin/anti-slop-no-conditional-empty-object-spread.ts",
+          fail: "export function options(dense: boolean) { return { size: 1, ...(dense ? { gap: 0 } : {}) }; }\n",
+          clean:
+            "export function options(dense: boolean) { return dense ? { gap: 0, size: 1 } : { size: 1 }; }\n",
+        },
+        {
+          rule: "anti-slop/no-known-value-widening",
+          file: "apps/admin/anti-slop-no-known-value-widening.ts",
+          fail: "export const counts: Record<string, number> = { today: 1 };\n",
+          clean: "export const counts = { today: 1 };\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "apps/admin/anti-slop-no-unknown-parameters.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
+          rule: "anti-slop/no-unsafe-dictionary-type",
+          file: "apps/admin/anti-slop-no-unsafe-dictionary-type.ts",
+          fail: "export type Labels = Record<string, unknown>;\n",
+          clean: "export type Labels = Record<string, string>;\n",
+        },
+        {
+          rule: "eslint/no-eq-null",
+          file: "apps/admin/eslint-no-eq-null.ts",
+          fail: "export function missing(value: string | null) { return value == null; }\n",
+          clean:
+            "export function missing(value: string | null) { return value === null; }\n",
+        },
+        {
+          rule: "eslint/no-nested-ternary",
+          file: "apps/admin/eslint-no-nested-ternary.ts",
+          fail: "export function tier(amount: number) { return amount > 100 ? 'high' : amount > 10 ? 'mid' : 'low'; }\n",
+          clean:
+            "export function tier(amount: number) {\n  if (amount > 100) {\n    return 'high';\n  }\n\n  return amount > 10 ? 'mid' : 'low';\n}\n",
+        },
+        {
+          rule: "eslint/no-use-before-define",
+          file: "apps/admin/eslint-no-use-before-define.ts",
+          fail: "export const total = base() + 1;\n\nfunction base() { return 1; }\n",
+          clean:
+            "function base() { return 1; }\n\nexport const total = base() + 1;\n",
+        },
+        {
+          rule: "eslint/no-void",
+          file: "apps/admin/eslint-no-void.ts",
+          fail: "export function start(run: () => number) { return void run(); }\n",
+          clean: "export function start(run: () => number) { run(); }\n",
+        },
+        {
+          rule: "typescript/no-floating-promises",
+          file: "apps/admin/typescript-no-floating-promises.ts",
+          typed: true,
+          fail: "export function start(run: () => Promise<void>) { run(); }\n",
+          clean:
+            "export async function start(run: () => Promise<void>) { await run(); }\n",
+        },
+        {
+          rule: "typescript/no-non-null-assertion",
+          file: "apps/admin/typescript-no-non-null-assertion.ts",
+          fail: "export function first(values: readonly string[]) { return values[0]!; }\n",
+          clean:
+            "export function first(values: readonly string[]) { return values.at(0); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-return",
+          file: "apps/admin/typescript-no-unsafe-return.ts",
+          typed: true,
+          fail: "export function read(text: string): number { return JSON.parse(text); }\n",
+          clean:
+            "export function read(text: string): number { return Number(text); }\n",
+        },
+        {
+          rule: "typescript/strict-boolean-expressions",
+          file: "apps/admin/typescript-strict-boolean-expressions.ts",
+          typed: true,
+          fail: "export function label(count: number | null) { return count ? 'Some' : 'None'; }\n",
+          clean:
+            "export function label(count: number | null) { return count === null || count === 0 ? 'None' : 'Some'; }\n",
+        },
+        {
+          rule: "typescript/strict-void-return",
+          file: "apps/admin/typescript-strict-void-return.ts",
+          typed: true,
+          fail: "export const tap: () => void = () => 1;\n",
+          clean:
+            "export const tap: () => void = () => globalThis.clearTimeout(1);\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/database/display-label.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
+          rule: "anti-slop/no-unsafe-dictionary-type",
+          file: "packages/database/labels.ts",
+          fail: "export type Labels = Record<string, unknown>;\n",
+          clean: "export type Labels = Record<string, string>;\n",
+        },
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/database/grant.ts",
+          typed: true,
+          fail: "export function grant(input: string | null) { return input as string; }\n",
+          clean:
+            "export function grant(input: string | null) { return input?.trim(); }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
 });
