@@ -217,6 +217,7 @@ test("survives HTML folder removal and a hard kill during report finalization wi
   const report = path.join(directory, "report");
   const statusFile = path.join(directory, "report-run-status.json");
   const marker = path.join(directory, "report-finalization-started");
+  const pendingMarker = path.join(directory, "report-finalization-pending");
   const configFile = path.join(directory, "playwright.config.ts");
   const barrier = path.join(directory, "finalization-barrier.ts");
   writeFileSync(
@@ -230,7 +231,7 @@ test("survives HTML folder removal and a hard kill during report finalization wi
   writeFileSync(
     barrier,
     [
-      'import {existsSync, rmSync, writeFileSync} from "node:fs";',
+      'import {existsSync, renameSync, rmSync, writeFileSync} from "node:fs";',
       "export default class FinalizationBarrier {",
       "  async onEnd() {",
       '    if(process.env.REPORTER_FINALIZATION_HANG !== "1") return;',
@@ -244,8 +245,9 @@ test("survives HTML folder removal and a hard kill during report finalization wi
       "    };",
       `    rmSync(${JSON.stringify(report)}, {recursive:true, force:true});`,
       `    writeFileSync(${JSON.stringify(
-        marker,
+        pendingMarker,
       )}, JSON.stringify(generated));`,
+      `    renameSync(${JSON.stringify(pendingMarker)}, ${JSON.stringify(marker)});`,
       "    await new Promise(()=>setInterval(()=>{},1000));",
       "  }",
       "}",
