@@ -1981,8 +1981,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             }),
         );
         await open(page, MISSIONARY_APP, "/donors");
-        const partner = page.getByRole("button", { name: /^Avery Brooks/ });
-        await hydrated(page, partner);
+
+        const partnerButton = page.getByRole("button", {
+          name: /^Avery Brooks/,
+        });
+
+        await hydrated(page, partnerButton);
         await page.evaluate(() => document.fonts.ready);
 
         for (const label of ["Sort partners", "Filter partners"]) {
@@ -1995,7 +1999,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
         const roster = page
           .locator('[data-slot="card"]')
-          .filter({ has: partner });
+          .filter({ has: partnerButton });
 
         const bounds = await roster.evaluate(
           (node) => node.getBoundingClientRect().right,
@@ -2025,7 +2029,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         expect
           .soft(await page.evaluate(() => document.documentElement.scrollWidth))
           .toBe(width);
-        await partner.tap();
+        await partnerButton.tap();
 
         const tabs = page.getByRole("tablist", {
           name: "Avery Brooks details",
