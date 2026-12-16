@@ -125,6 +125,59 @@ beforeEach(() => {
 });
 
 describe("staff monthly commitments", () => {
+  it("returns only the verified fee allocation or review state for each invoice and accepts older rows", async () => {
+    h.auth.mockResolvedValue(staff("finance"));
+    const fee = { line_id: crypto.randomUUID(), amount_cents: 180 };
+
+    const invoice = {
+      case_id: CASE,
+      kind: "amount_mismatch",
+      expected_cents: 5180,
+      paid_cents: 5080,
+      currency: "usd",
+    };
+
+    const cases = [
+      { ...invoice, fee_cover: fee },
+      { ...invoice, case_id: crypto.randomUUID(), fee_cover: "unverified" },
+      { ...invoice, case_id: crypto.randomUUID() },
+    ];
+
+    const row = {
+      ...COMMITMENT,
+      amount_cents: 5210,
+      lines: [
+        ...COMMITMENT.lines,
+        { ...fee, amount_cents: 210, label: "Fee cover", is_fee_cover: true },
+      ],
+      cases,
+    };
+
+    h.rpc.mockResolvedValue({
+      data: [
+        {
+          ...row,
+          cases: [
+            {
+              ...invoice,
+              fee_cover: {
+                ...fee,
+                item_id: "si_internal",
+                fund_id: crypto.randomUUID(),
+              },
+            },
+            ...cases.slice(1),
+          ],
+        },
+      ],
+      error: null,
+    });
+    const response = await recurringCommitmentsGET(get());
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).commitments).toEqual([row]);
+  });
+
   it("reads on the caller's session with one lookahead row and says which actions the caller holds", async () => {
     h.auth.mockResolvedValue(staff("finance"));
     h.rpc.mockResolvedValue({ data: [COMMITMENT], error: null });

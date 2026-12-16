@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { adoptInvoiceCase } from "../../../../packages/api/src/admin/recurring/service";
+import {
+  adoptInvoiceCase,
+  staffCommitmentsArgs,
+} from "../../../../packages/api/src/admin/recurring/service";
 import {
   claimArgs,
   reportArgs,
@@ -20,6 +23,7 @@ import {
   attempt,
   claimEvent,
   existingDonor,
+  feeFund,
   giftOf,
   holdsOf,
   inTx,
@@ -134,10 +138,12 @@ describe.skipIf(!ADMIN_URL)(
       options: {
         status?: string;
         amounts?: number[];
+        fee?: number;
         contact?: Contact;
       } = {},
     ): Promise<Commitment> {
-      const amounts = options.amounts ?? [4000, 3000];
+      const gifts = options.amounts ?? [4000, 3000];
+      const amounts = options.fee ? [...gifts, options.fee] : gifts;
       const contact = options.contact ?? {};
       const group = randomUUID();
       const cohort = randomUUID();
@@ -150,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.recurring_groups
            (id, tenant_id, legal_entity_id, binding_id, provider_account_id, livemode, currency, cadence,
             cover_fees, pm_class, is_anonymous, surface, key_digest, req_digest, needs_proof, commitment_status, commitment_revision)
-         VALUES ($1, $2, $3, $4, $5, false, 'usd', 'monthly', false, 'card', false, 'donor_account',
+         VALUES ($1, $2, $3, $4, $5, false, 'usd', 'monthly', $9, 'card', false, 'donor_account',
                  $6, $7, false, $8, 1)`,
         [
           group,
@@ -161,6 +167,7 @@ describe.skipIf(!ADMIN_URL)(
           randomUUID(),
           randomUUID(),
           options.status ?? "pending",
+          Boolean(options.fee),
         ],
       );
       await rows(
@@ -184,19 +191,20 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const [i, amount] of amounts.entries()) {
         const id = randomUUID();
-        const fund = funds[i % funds.length]!;
+        const fee = i === gifts.length;
+        const fund = fee ? await feeFund(db, side) : funds[i % funds.length]!;
         await rows(
           `INSERT INTO public.recurring_lines
              (id, tenant_id, group_id, legal_entity_id, line_num, fund_id, is_fee_cover, status)
-           VALUES ($1, $2, $3, $4, $5, $6, false, 'active')`,
-          [id, side.tenant, group, side.entity, i + 1, fund],
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')`,
+          [id, side.tenant, group, side.entity, i + 1, fund, fee],
         );
         await rows(
           `INSERT INTO public.recurring_line_terms
              (tenant_id, group_id, line_id, term_rev, version_num, fund_id, is_fee_cover, amount_cents,
               effective_date, by_kind, created_at)
-           VALUES ($1, $2, $3, 1, 1, $4, false, $5, '2026-12-01', 'intake', '2026-12-01T00:00:00Z')`,
-          [side.tenant, group, id, fund, amount],
+           VALUES ($1, $2, $3, 1, 1, $4, $6, $5, '2026-12-01', 'intake', '2026-12-01T00:00:00Z')`,
+          [side.tenant, group, id, fund, amount, fee],
         );
         lines.push({ id, si: sid("si"), fund, amount });
       }
@@ -266,7 +274,8 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.recurring_line_terms
            (tenant_id, group_id, line_id, term_rev, version_num, fund_id, is_fee_cover, amount_cents,
             effective_date, by_kind, created_at)
-         VALUES ($1, $2, $3, 2, 2, $4, false, $5, $6::date, 'donor', to_timestamp($7))`,
+         SELECT $1, $2, $3, 2, 2, $4, is_fee_cover, $5, $6::date, 'donor', to_timestamp($7)
+           FROM public.recurring_lines WHERE tenant_id = $1 AND group_id = $2 AND id = $3`,
         [c.side.tenant, c.group, line.id, line.fund, amount, effective, at],
       );
     }
@@ -1178,6 +1187,274 @@ describe.skipIf(!ADMIN_URL)(
           { allocations: allocations(c, [1234, 4567]) },
         ]);
       }));
+
+    async function staffCommitments(admin: Staff) {
+      const args = staffCommitmentsArgs(admin.tenant, {});
+
+      const read = await asCaller(
+        db,
+        admin,
+        "SELECT public.staff_recurring_commitments($1, $2, $3, $4) AS r",
+        [args.p_tenant, args.p_donor, args.p_status, args.p_limit],
+      );
+
+      expect(read.ok, read.message).toBe(true);
+
+      return read.rows[0]?.r;
+    }
+
+    function adoptSplit(
+      admin: Staff,
+      held: Outcome,
+      lines: { line_id: string; amount_cents: number }[],
+    ) {
+      return asCaller(
+        db,
+        admin,
+        "SELECT public.adopt_recurring_invoice_case($1, $2, $3, $4) AS r",
+        [admin.tenant, held.case_id, JSON.stringify(lines), "Checked invoice"],
+      );
+    }
+
+    it("keeps each paid invoice's bound fee cover through a change of terms, adoption and replay", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const c = await commitment(A, { amounts: [5000], fee: 180 });
+        const ordinary = c.lines[0]!;
+        const fee = c.lines[1]!;
+        const draft = invoiceObject(c);
+        await invoiceEvent(A, "invoice.created", draft);
+        await addRevision(c, fee, 210, T0 + 1, "2027-01-16");
+        await rows(
+          "UPDATE public.recurring_item_bindings SET active_cents = 210 WHERE tenant_id = $1 AND line_id = $2",
+          [A.tenant, fee.id],
+        );
+
+        const first = await paid(c, {
+          id: draft.id,
+          lines: [fee, { si: ordinary.si, amount: 4900 }],
+        });
+
+        const next = await paid(c, {
+          cycle: 1,
+          lines: [
+            { si: ordinary.si, amount: 4870 },
+            { si: fee.si, amount: 210 },
+          ],
+        });
+
+        expect(first.outcome).toBe("reconciliation");
+        expect(next.outcome).toBe("reconciliation");
+        expect(await invoiceRow(A, first.invoice)).toMatchObject({
+          paid_cents: "5080",
+          term_rev: 1,
+        });
+        expect(await invoiceRow(A, next.invoice)).toMatchObject({
+          paid_cents: "5080",
+          term_rev: 2,
+        });
+
+        const split = [
+          { line_id: ordinary.id, amount_cents: 4900 },
+          { line_id: fee.id, amount_cents: 180 },
+        ];
+
+        expect.soft(await staffCommitments(admin)).toMatchObject([
+          {
+            lines: [
+              { is_fee_cover: false },
+              { is_fee_cover: true, amount_cents: 210 },
+            ],
+            cases: expect.arrayContaining([
+              expect.objectContaining({
+                case_id: first.case_id,
+                fee_cover: split[1],
+              }),
+              expect.objectContaining({
+                case_id: next.case_id,
+                fee_cover: { line_id: fee.id, amount_cents: 210 },
+              }),
+            ]),
+          },
+        ]);
+        const accepted = outcomeOf(await adoptSplit(admin, first, split));
+        expect(accepted.outcome).toBe("adopted");
+
+        const expected = [
+          { fund_id: ordinary.fund, is_fee_cover: false, amount: "4900" },
+          { fund_id: fee.fund, is_fee_cover: true, amount: "180" },
+        ];
+
+        expect(
+          await rows(
+            "SELECT fund_id, is_fee_cover, amount FROM public.donation_intake_lines WHERE tenant_id = $1 AND donation_id = $2 ORDER BY line_number",
+            [A.tenant, accepted.donation_id],
+          ),
+        ).toEqual(expected);
+        expect(
+          await rows(
+            "SELECT fund_id, is_fee_cover, amount FROM public.staged_gift_allocations WHERE tenant_id = $1 AND staged_gift_id = $2 ORDER BY line_number",
+            [A.tenant, accepted.staged_gift_id],
+          ),
+        ).toEqual(expected);
+        expect(
+          outcomeOf(await adoptSplit(admin, first, [...split].reverse())),
+        ).toMatchObject({
+          ...accepted,
+          outcome: "already_adopted",
+        });
+        expect(
+          outcomeOf(
+            await adoptSplit(admin, first, [
+              { line_id: ordinary.id, amount_cents: 5080 },
+            ]),
+          ),
+        ).toMatchObject({
+          ...accepted,
+          outcome: "allocation_conflict",
+          recorded_lines: split,
+        });
+        expect(await giftsOf(A)).toHaveLength(1);
+        expect(await adoptSplit(admin, next, split)).toMatchObject({
+          ok: false,
+          code: "22023",
+        });
+        expect(
+          outcomeOf(
+            await adoptSplit(admin, next, [
+              { line_id: ordinary.id, amount_cents: 4870 },
+              { line_id: fee.id, amount_cents: 210 },
+            ]),
+          ).outcome,
+        ).toBe("adopted");
+      }));
+
+    it("refuses to shift or omit fee cover but allows a different ordinary split", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const c = await commitment(A, { amounts: [3000, 2000], fee: 180 });
+
+        const held = await paid(c, {
+          lines: [{ si: c.lines[0]!.si, amount: 2900 }, ...c.lines.slice(1)],
+        });
+
+        const fee = { line_id: c.lines[2]!.id, amount_cents: 180 };
+        const ordinary = { line_id: c.lines[1]!.id, amount_cents: 4900 };
+
+        expect(
+          await adoptSplit(admin, held, [
+            { ...ordinary, amount_cents: 4901 },
+            { ...fee, amount_cents: 179 },
+          ]),
+        ).toMatchObject({ ok: false, code: "22023" });
+        expect(
+          await adoptSplit(admin, held, [{ ...ordinary, amount_cents: 5080 }]),
+        ).toMatchObject({ ok: false, code: "22023" });
+        expect(await giftsOf(A)).toEqual([]);
+        expect(
+          outcomeOf(await adoptSplit(admin, held, [ordinary, fee])).outcome,
+        ).toBe("adopted");
+      }));
+
+    it("applies a fully collected covered invoice and holds a partial payment even when its lines match the terms", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { amounts: [5000], fee: 180 });
+        expect((await paid(c)).outcome).toBe("applied");
+
+        const held = await paid(c, { cycle: 1, due: 5280, paid: 5180 });
+        expect(held.outcome).toBe("reconciliation");
+        expect(await giftsOf(A)).toHaveLength(1);
+        expect(
+          await staffCommitments(await staff(db, A, "admin")),
+        ).toMatchObject([
+          { cases: [{ case_id: held.case_id, fee_cover: "unverified" }] },
+        ]);
+      }));
+
+    it.each([
+      "changed",
+      "missing",
+      "duplicate",
+      "paginated",
+      "wrong currency",
+      "wrong item",
+      "unbalanced",
+      "no terms",
+      "non-numeric",
+      "prorated",
+    ] as const)(
+      "leaves a paid invoice with %s fee cover evidence in review",
+      (problem) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const admin = await staff(db, A, "admin");
+          const c = await commitment(A, { amounts: [5000], fee: 180 });
+          const invoice = invoiceObject(c, { paid: 5080, due: 5080 });
+          const [ordinary, fee] = invoice.lines.data;
+          ordinary!.amount = 4900;
+
+          if (problem === "changed") {
+            fee!.amount = 181;
+            ordinary!.amount = 4899;
+          } else if (problem === "missing") {
+            invoice.lines.data.pop();
+            ordinary!.amount = 5080;
+          } else if (problem === "duplicate") {
+            invoice.lines.data.push({ ...fee!, id: sid("il") });
+            ordinary!.amount = 4720;
+          } else if (problem === "paginated") {
+            invoice.lines.has_more = true;
+          } else if (problem === "wrong currency") {
+            fee!.currency = "eur";
+          } else if (problem === "wrong item") {
+            fee!.parent.subscription_item_details.subscription_item = sid("si");
+          } else if (problem === "unbalanced") {
+            ordinary!.amount = 5000;
+          } else if (problem === "non-numeric") {
+            Object.assign(fee!, { amount: "180" });
+          } else if (problem === "prorated") {
+            Object.assign(fee!.parent.subscription_item_details, {
+              proration: true,
+            });
+          } else {
+            invoice.billing_reason = "manual";
+          }
+
+          const held = await invoiceEvent(
+            A,
+            "invoice.paid",
+            invoice,
+            paymentsOf(invoice.id, sid("pi")),
+          );
+
+          expect(held.outcome).toBe("reconciliation");
+          expect
+            .soft(await staffCommitments(admin))
+            .toMatchObject([
+              { cases: [{ case_id: held.case_id, fee_cover: "unverified" }] },
+            ]);
+          const ordinaryLine = { line_id: c.lines[0]!.id, amount_cents: 4900 };
+          expect(
+            await adoptSplit(admin, held, [
+              ordinaryLine,
+              { line_id: c.lines[1]!.id, amount_cents: 180 },
+            ]),
+          ).toMatchObject({ ok: false, code: "22023" });
+          expect(
+            await adoptSplit(admin, held, [
+              { ...ordinaryLine, amount_cents: 5080 },
+            ]),
+          ).toMatchObject({
+            ok: false,
+            code: "22023",
+          });
+          expect(await casesOf(A)).toMatchObject([{ res_outcome: null }]);
+          expect(await giftsOf(A)).toEqual([]);
+        }),
+    );
 
     it.each(["closed", "hidden", "duplicate UUID"] as const)(
       "refuses a %s allocation during adoption and keeps the collected amount available for an eligible line",
