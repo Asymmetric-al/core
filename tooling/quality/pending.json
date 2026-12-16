@@ -756,11 +756,6 @@
     "count": 8
   },
   {
-    "rule": "unicorn/prefer-logical-operator-over-ternary",
-    "task": "RS-unicorn",
-    "count": 10
-  },
-  {
     "rule": "unicorn/prefer-module",
     "task": "RS-unicorn",
     "count": 34

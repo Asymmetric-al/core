@@ -2457,6 +2457,13 @@ describe("lint scopes through the real root config", () => {
     () => {
       const seeds: readonly Seed[] = [
         {
+          rule: "unicorn/prefer-logical-operator-over-ternary",
+          file: "apps/admin/has-selection.ts",
+          fail: "export function show(active: boolean, pinned: boolean) { return active ? active : pinned; }\n",
+          clean:
+            "export function show(active: boolean, pinned: boolean) { return active || pinned; }\n",
+        },
+        {
           rule: "anti-slop/no-conditional-empty-object-spread",
           file: "apps/admin/anti-slop-no-conditional-empty-object-spread.ts",
           fail: "export function options(dense: boolean) { return { size: 1, ...(dense ? { gap: 0 } : {}) }; }\n",
