@@ -29,8 +29,10 @@ import { formatMoney } from "../money";
 import {
   correctedReceiptFileUnavailable,
   needsCorrectedReceiptFile,
+  pinnedReceiptPayload,
   receiptMailPayload,
 } from "../receipt-files/mail-attachment";
+import type { ReceiptTargetPins } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 import { linkedLoginsByParty } from "../shared/queries";
@@ -402,6 +404,9 @@ function formatPostedGiftDate(value: string) {
   });
 }
 
+const RECEIPT_REPLACES_PRIOR =
+  "This receipt replaces any earlier receipt for this gift.";
+
 function buildPostedReceiptEmail(input: {
   tenantId: string;
   donationId: string;
@@ -421,12 +426,14 @@ function buildPostedReceiptEmail(input: {
     input.facts.factsVersion > 1 ? ` (v${input.facts.factsVersion})` : "";
 
   const receiptRef = `Receipt #${input.facts.receiptNumber}${versionSuffix}`;
+  const replaces = input.facts.replacesPrior ? [RECEIPT_REPLACES_PRIOR] : [];
 
   return {
     html: [
       `<p>Hello ${safeName},</p>`,
       `<p>Thank you for your gift of <strong>${formattedAmount}</strong> on ${giftDate}.</p>`,
       `<p>${escapeHtml(receiptRef)} · Donation ID: <code>${escapeHtml(input.donationId)}</code></p>`,
+      ...replaces.map((line) => `<p>${line}</p>`),
     ].join("\n"),
     idempotencyKey: ordinaryReceiptKey(
       input.tenantId,
@@ -438,6 +445,7 @@ function buildPostedReceiptEmail(input: {
       `Hello ${input.facts.donorName},`,
       `Thank you for your gift of ${formattedAmount} on ${giftDate}.`,
       `${receiptRef} · Donation ID: ${input.donationId}`,
+      ...replaces,
     ].join("\n\n"),
   };
 }
@@ -566,6 +574,32 @@ export async function prepareStagedGiftReceipt(input: {
   reviewedUnknown?: boolean;
 }): Promise<MailSubmission> {
   return (await prepareReceipt(input)).submission;
+}
+
+export async function prepareReceiptTarget(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  pins: ReceiptTargetPins;
+}): Promise<MailSubmission> {
+  const { gift, submission } = await prepareReceipt(input);
+
+  return {
+    ...submission,
+    submissionKey: `receipt-reissue/${input.pins.factsId}`,
+    followUp: false,
+    metadata: {
+      ...submission.metadata,
+      receipt_target: input.pins.factsId,
+      receipt_facts_id: input.pins.factsId,
+      receipt_facts_version: String(input.pins.factsVersion),
+      receipt_file_id: input.pins.fileId,
+      receipt_template_version: String(input.pins.templateVersion),
+      receipt_sha256: input.pins.sha256,
+    },
+    receiptPayload: () =>
+      pinnedReceiptPayload(input.supabaseAdmin, gift, input.pins),
+  };
 }
 
 export interface LinkedReceiptAuthorization {

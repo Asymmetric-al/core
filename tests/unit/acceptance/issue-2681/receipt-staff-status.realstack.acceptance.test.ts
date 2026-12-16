@@ -238,6 +238,22 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function holdBeforeAutomaticDelivery(s: Stage, factsId: string) {
+      await role(db, null);
+
+      const held = await db.query(
+        `update private.receipt_reissues set mail_disposition='held'
+          where tenant_id=$1 and successor_facts_id=$2 and previous_facts_id is null
+            and primary_delivery_id is null and mail_disposition is null`,
+        [s.side.tenant, factsId],
+      );
+
+      expect(
+        held.rowCount,
+        "An older receipt was held before automatic delivery started",
+      ).toBe(1);
+    }
+
     const release = (factsId: string) =>
       db.query(
         "update private.receipt_reissues set mail_disposition=null where successor_facts_id=$1 and previous_facts_id is null",
@@ -337,7 +353,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function sendV1(s: Stage) {
       const [v1] = await facts(s);
-      const id = await plainLog(s, v1!.id);
+      await markFileReady(v1!.id);
+      const { id } = await openTarget(s, v1!.id);
       const claimed = await claim(s, id);
       expect(claimed).toMatchObject({ claimed: true });
       await settleSent(s, id, claimed.claimed_at as string);
@@ -403,7 +420,11 @@ describe.skipIf(!ADMIN_URL)(
         const [, v2] = await facts(s);
         expect(v2).toMatchObject({ v: 2, num: v1!.num });
         expect(await stageStatus(s)).toBe("sent");
+        expect(await read(s.finance, [s.donation])).toEqual([
+          expect.objectContaining({ state: "queued", facts_version: 2 }),
+        ]);
 
+        await holdBeforeAutomaticDelivery(s, v2!.id);
         expect(await read(s.finance, [s.donation])).toEqual([
           expect.objectContaining({
             state: "held",
@@ -491,6 +512,7 @@ describe.skipIf(!ADMIN_URL)(
         const part = await stage(A, "Refused");
         await refund(part, 2000);
         const [, v2] = await facts(part);
+        await holdBeforeAutomaticDelivery(part, v2!.id);
         const blocked = await plainLog(part, v2!.id);
         await db.query(
           "update public.email_send_logs set status='suppressed', error_code='do_not_email' where id=$1",

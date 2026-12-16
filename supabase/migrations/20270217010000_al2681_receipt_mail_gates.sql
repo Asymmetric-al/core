@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: The revokes restate default exclusions on five functions this file creates. PUBLIC, anon, authenticated, service_role and tenant_guard lack EXECUTE on the three private functions; the two authz functions are granted to service_role and tenant_guard in the same transaction. The seven replaced functions keep their signatures, owners and grants, so the running release keeps working. issue=AL-2681
+-- EXPAND-EXCEPTION: The revokes restate default exclusions on six functions this file creates. PUBLIC, anon, authenticated, service_role and tenant_guard lack EXECUTE on the three private functions; the three authz functions are granted to service_role and tenant_guard in the same transaction. The eight replaced functions keep their signatures, owners and grants, so the running release keeps working. issue=AL-2681
 -- AL-2681 / AL-2671: open, claim and dispose of a queued receipt mail against
 -- its exact current version. The release hold stays closed: the producers
 -- still write every new target as held, and nothing here releases one.
@@ -20,7 +20,18 @@
 -- waiting label request is left alone (neither listed nor marked), so the next
 -- label reissue still inherits its unsent first or money reason, also when that
 -- request commits after the page is read. A finished label row whose successor
--- a newer fact overtook is closed as ineligible.
+-- a newer fact overtook is closed as ineligible. A label row that carries a
+-- first or money reason follows the target rules instead of the gift's
+-- history: it is listed while its successor is the current head with an
+-- admitted ready file, and otherwise left for a later sweep. A money receipt
+-- stays owed after an earlier delivery; a first receipt does not, so a first
+-- reason still parks for staff once a receipt went out and waits while one is
+-- in flight.
+--
+-- private.register_reissued_receipt_delivery opens such a row under the gift
+-- lock only while that holds, the recipient is the gift's donor and, for a
+-- first reason, no receipt went out or is in flight; a label row
+-- with the label or source_correction reason keeps every earlier check.
 --
 -- A log with metadata receipt_target opens a target (trigger open_receipt_target,
 -- private.register_receipt_target_delivery): under the gift lock it refuses
@@ -41,7 +52,13 @@
 -- reissue overtook it, receipt_not_due when the head is a void or the version
 -- is no longer current. It then reads the clock again: a log past its 23 hours
 -- by then is not claimed, and claimed_at takes that later time.
--- An unpinned log keeps every check it had, so the legacy drain is unchanged.
+-- An unpinned log keeps every check it had, so the legacy drain is unchanged,
+-- except one: a label reissue log whose opened row carries a first or money
+-- reason and whose version is the current head with an admitted file, and, for
+-- a first reason, no other receipt went out or is in flight
+-- (authz.reissued_receipt_owed, under the gift lock and the file share lock)
+-- skips the earlier-delivery and refund history vetoes, because it carries the
+-- receipt owed after money went back.
 -- public.receipt_attempt_can_project lets a target log show on the gift only
 -- while its version is the current head (authz.receipt_target_log_current).
 --
@@ -50,7 +67,11 @@
 -- import batch). A correction that keeps the total carries an unsent first or
 -- money reason instead of source_correction. private.process_receipt_reissues
 -- finds the predecessor's target within the task's tenant and gift, and also
--- carries an unsent source_correction reason.
+-- carries an unsent source_correction reason. A first or money reason moves
+-- only from a released row: a held row keeps it, so nothing held becomes
+-- mailable through a label row. It also moves from an opened row whose
+-- receipt-reissue/<facts> log was never claimed (pending, or not_sent before
+-- any claim): that log can no longer be sent once the label reissue commits.
 --
 -- private.book_gift_effect keeps locking the gift's receipt logs FOR NO KEY
 -- UPDATE NOWAIT: an unpinned log has no fencing yet.
@@ -653,6 +674,49 @@
 --   END IF;
 --   RETURN NEW;
 -- END $function$;
+-- CREATE OR REPLACE FUNCTION private.register_reissued_receipt_delivery() RETURNS trigger
+-- LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+-- DECLARE
+--   target private.receipt_reissues%ROWTYPE;
+-- BEGIN
+--   IF NEW.status = 'not_sent' AND NEW.error_code = 'sender_missing' THEN
+--     RAISE EXCEPTION 'Sender is not connected for receipt reissue.' USING ERRCODE = '40001';
+--   END IF;
+--   SELECT q.*
+--     INTO target
+--     FROM private.receipt_reissues q
+--     JOIN public.posted_gifts g ON (g.tenant_id, g.id) = (q.tenant_id, q.posted_gift_id)
+--    WHERE q.tenant_id = NEW.tenant_id
+--      AND q.successor_facts_id::text = NEW.metadata->>'restriction_reissue'
+--      AND g.staged_gift_id = NEW.staged_gift_id
+--      FOR UPDATE OF q;
+--   IF NOT FOUND
+--      OR target.previous_facts_id IS NULL
+--      OR target.mail_disposition IS NOT DISTINCT FROM 'held'
+--      OR NEW.idempotency_key IS DISTINCT FROM 'receipt-reissue/' || target.successor_facts_id::text
+--      OR (NEW.status IN ('pending', 'submitting') AND NEW.metadata->>'receipt_facts_id' IS DISTINCT FROM target.successor_facts_id::text)
+--      OR authz.receipt_version_obsolete(NEW.tenant_id, NEW.staged_gift_id, target.successor_facts_id::text)
+--      OR EXISTS (
+--        SELECT 1
+--          FROM public.gift_receipt_facts f
+--         WHERE (f.tenant_id, f.posted_gift_id) = (target.tenant_id, target.posted_gift_id)
+--           AND f.facts_version > (
+--             SELECT a.facts_version
+--               FROM public.gift_receipt_facts a
+--              WHERE a.id = target.successor_facts_id
+--           )
+--      )
+--      OR private.reissue_delivery_disposition(NEW.tenant_id, NEW.staged_gift_id, NEW.recipient_id) IS DISTINCT FROM 'automatic' THEN
+--     RAISE EXCEPTION 'Receipt reissue is no longer due.' USING ERRCODE = '40001';
+--   END IF;
+--   UPDATE private.receipt_reissues
+--      SET mail_disposition = 'opened'
+--    WHERE id = target.id;
+--   RETURN NEW;
+-- END $$;
+-- ALTER FUNCTION private.register_reissued_receipt_delivery() OWNER TO postgres;
+-- REVOKE ALL ON FUNCTION private.register_reissued_receipt_delivery() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+-- DROP FUNCTION IF EXISTS authz.reissued_receipt_owed(uuid, uuid);
 -- DROP FUNCTION IF EXISTS authz.receipt_target_withhold(uuid, uuid);
 -- DROP FUNCTION IF EXISTS authz.receipt_target_log_current(uuid, uuid);
 -- DROP FUNCTION IF EXISTS private.register_receipt_target_delivery();
@@ -899,10 +963,25 @@ BEGIN
     )
     RETURNING id INTO next_id;
     IF owed.id IS NOT NULL
-       AND owed.mail_reason IN ('first', 'money', 'source_correction')
-       AND owed.primary_delivery_id IS NULL
-       AND (owed.mail_disposition IS NULL
-            OR owed.mail_disposition IN ('held', 'automatic', 'uncertain', 'staff', 'review')) THEN
+       AND ((owed.mail_reason = 'source_correction'
+             AND owed.primary_delivery_id IS NULL
+             AND (owed.mail_disposition IS NULL
+                  OR owed.mail_disposition IN ('held', 'automatic', 'uncertain', 'staff', 'review')))
+            OR (owed.mail_reason IN ('first', 'money')
+                AND owed.primary_delivery_id IS NULL
+                AND (owed.mail_disposition IS NULL
+                     OR owed.mail_disposition IN ('automatic', 'uncertain', 'staff', 'review')))
+            OR (owed.mail_reason IN ('first', 'money')
+                AND owed.mail_disposition = 'opened'
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM public.email_send_logs l
+                   WHERE l.tenant_id = owed.tenant_id
+                     AND l.idempotency_key = 'receipt-reissue/' || owed.successor_facts_id::text
+                     AND (l.status NOT IN ('pending', 'not_sent')
+                          OR l.claimed_at IS NOT NULL
+                          OR l.sent_at IS NOT NULL)
+                ))) THEN
       UPDATE private.receipt_reissues
          SET successor_facts_id = next_id,
              completed_at = pg_catalog.clock_timestamp(),
@@ -925,6 +1004,7 @@ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' 
 DECLARE
   task record;
   decision text;
+  admission record;
   due jsonb := '[]'::jsonb;
 BEGIN
   UPDATE private.receipt_reissues q
@@ -956,7 +1036,7 @@ BEGIN
         FOR UPDATE SKIP LOCKED
    );
   FOR task IN
-    SELECT q.id, q.tenant_id, q.posted_gift_id, q.successor_facts_id, g.staged_gift_id, f.donor_id
+    SELECT q.id, q.tenant_id, q.posted_gift_id, q.successor_facts_id, q.mail_reason, g.staged_gift_id, f.donor_id
       FROM private.receipt_reissues q
       JOIN public.posted_gifts g ON (g.tenant_id, g.id) = (q.tenant_id, q.posted_gift_id)
       JOIN public.gift_receipt_facts f ON (f.tenant_id, f.id) = (q.tenant_id, q.successor_facts_id)
@@ -990,6 +1070,24 @@ BEGIN
         CONTINUE;
       END IF;
       decision := 'ineligible';
+    ELSIF task.mail_reason IN ('first', 'money') THEN
+      decision := NULL;
+      IF task.mail_reason = 'first' THEN
+        decision := private.reissue_delivery_disposition(task.tenant_id, task.staged_gift_id, task.donor_id);
+        IF decision NOT IN ('staff', 'uncertain') THEN
+          decision := NULL;
+        END IF;
+      END IF;
+      IF decision IS NULL THEN
+        SELECT a.* INTO admission
+          FROM private.receipt_target_admission(task.tenant_id, task.successor_facts_id) a;
+        IF admission.is_current IS NOT TRUE
+           OR admission.file_id IS NULL
+           OR admission.staged_gift_id IS DISTINCT FROM task.staged_gift_id THEN
+          CONTINUE;
+        END IF;
+        decision := 'automatic';
+      END IF;
     ELSE
       decision := private.reissue_delivery_disposition(task.tenant_id, task.staged_gift_id, task.donor_id);
     END IF;
@@ -1377,6 +1475,119 @@ ALTER FUNCTION authz.receipt_target_withhold(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.receipt_target_withhold(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION authz.receipt_target_withhold(uuid, uuid) TO service_role, tenant_guard;
 
+CREATE FUNCTION authz.reissued_receipt_owed(p_tenant uuid, p_log uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  mail public.email_send_logs%ROWTYPE;
+  target private.receipt_reissues%ROWTYPE;
+  admission record;
+BEGIN
+  SELECT l.* INTO mail
+    FROM public.email_send_logs l
+   WHERE (l.tenant_id, l.id) = (p_tenant, p_log);
+  IF mail.id IS NULL OR mail.purpose IS DISTINCT FROM 'receipt' OR NOT (mail.metadata ? 'restriction_reissue') THEN
+    RETURN false;
+  END IF;
+  SELECT q.* INTO target
+    FROM private.receipt_reissues q
+    JOIN public.posted_gifts g ON (g.tenant_id, g.id) = (q.tenant_id, q.posted_gift_id)
+   WHERE q.tenant_id = p_tenant
+     AND q.previous_facts_id IS NOT NULL
+     AND q.successor_facts_id::text = mail.metadata->>'restriction_reissue'
+     AND g.staged_gift_id = mail.staged_gift_id;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(target.posted_gift_id::text, 2681)
+  );
+  SELECT q.* INTO target
+    FROM private.receipt_reissues q
+   WHERE q.id = target.id;
+  IF target.mail_reason NOT IN ('first', 'money')
+     OR target.mail_disposition IS DISTINCT FROM 'opened'
+     OR mail.idempotency_key IS DISTINCT FROM 'receipt-reissue/' || target.successor_facts_id::text
+     OR mail.metadata->>'receipt_facts_id' IS DISTINCT FROM target.successor_facts_id::text
+     OR (target.mail_reason = 'first' AND NOT authz.reissued_receipt_still_due(p_tenant, p_log)) THEN
+    RETURN false;
+  END IF;
+  PERFORM r.id
+     FROM public.gift_receipt_files r
+    WHERE (r.tenant_id, r.facts_id) = (p_tenant, target.successor_facts_id)
+    ORDER BY r.id
+      FOR SHARE;
+  SELECT a.* INTO admission
+    FROM private.receipt_target_admission(p_tenant, target.successor_facts_id) a;
+  RETURN admission.is_current IS TRUE
+     AND admission.file_id IS NOT NULL
+     AND admission.staged_gift_id IS NOT DISTINCT FROM mail.staged_gift_id
+     AND mail.recipient_kind IS NOT DISTINCT FROM 'donor'
+     AND mail.recipient_id IS NOT DISTINCT FROM admission.donor_id;
+END $$;
+ALTER FUNCTION authz.reissued_receipt_owed(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION authz.reissued_receipt_owed(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION authz.reissued_receipt_owed(uuid, uuid) TO service_role, tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.register_reissued_receipt_delivery() RETURNS trigger
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  target private.receipt_reissues%ROWTYPE;
+  admission record;
+BEGIN
+  IF NEW.status = 'not_sent' AND NEW.error_code = 'sender_missing' THEN
+    RAISE EXCEPTION 'Sender is not connected for receipt reissue.' USING ERRCODE = '40001';
+  END IF;
+  SELECT q.*
+    INTO target
+    FROM private.receipt_reissues q
+    JOIN public.posted_gifts g ON (g.tenant_id, g.id) = (q.tenant_id, q.posted_gift_id)
+   WHERE q.tenant_id = NEW.tenant_id
+     AND q.successor_facts_id::text = NEW.metadata->>'restriction_reissue'
+     AND g.staged_gift_id = NEW.staged_gift_id
+     FOR UPDATE OF q;
+  IF NOT FOUND
+     OR target.previous_facts_id IS NULL
+     OR target.mail_disposition IS NOT DISTINCT FROM 'held'
+     OR NEW.idempotency_key IS DISTINCT FROM 'receipt-reissue/' || target.successor_facts_id::text
+     OR (NEW.status IN ('pending', 'submitting') AND NEW.metadata->>'receipt_facts_id' IS DISTINCT FROM target.successor_facts_id::text) THEN
+    RAISE EXCEPTION 'Receipt reissue is no longer due.' USING ERRCODE = '40001';
+  END IF;
+  IF target.mail_reason IN ('first', 'money') THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(target.posted_gift_id::text, 2681)
+    );
+    SELECT a.* INTO admission
+      FROM private.receipt_target_admission(NEW.tenant_id, target.successor_facts_id) a;
+    IF NEW.recipient_kind IS DISTINCT FROM 'donor'
+       OR NEW.recipient_id IS DISTINCT FROM admission.donor_id
+       OR admission.is_current IS NOT TRUE
+       OR admission.file_id IS NULL
+       OR (target.mail_reason = 'first'
+           AND private.reissue_delivery_disposition(NEW.tenant_id, NEW.staged_gift_id, NEW.recipient_id) IN ('staff', 'uncertain')) THEN
+      RAISE EXCEPTION 'Receipt reissue is no longer due.' USING ERRCODE = '40001';
+    END IF;
+  ELSIF authz.receipt_version_obsolete(NEW.tenant_id, NEW.staged_gift_id, target.successor_facts_id::text)
+     OR EXISTS (
+       SELECT 1
+         FROM public.gift_receipt_facts f
+        WHERE (f.tenant_id, f.posted_gift_id) = (target.tenant_id, target.posted_gift_id)
+          AND f.facts_version > (
+            SELECT a.facts_version
+              FROM public.gift_receipt_facts a
+             WHERE a.id = target.successor_facts_id
+          )
+     )
+     OR private.reissue_delivery_disposition(NEW.tenant_id, NEW.staged_gift_id, NEW.recipient_id) IS DISTINCT FROM 'automatic' THEN
+    RAISE EXCEPTION 'Receipt reissue is no longer due.' USING ERRCODE = '40001';
+  END IF;
+  UPDATE private.receipt_reissues
+     SET mail_disposition = 'opened'
+   WHERE id = target.id;
+  RETURN NEW;
+END $$;
+ALTER FUNCTION private.register_reissued_receipt_delivery() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.register_reissued_receipt_delivery() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE OR REPLACE FUNCTION public.mail_delivery_claim(p_tenant_id uuid, p_id uuid, p_request_digest text, p_consent jsonb DEFAULT NULL::jsonb, p_refusal_message text DEFAULT NULL::text, p_withhold text DEFAULT NULL::text, p_take_up boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -1394,6 +1605,7 @@ DECLARE
   v_donor uuid;
   v_fully_refunded boolean;
   v_corrected_payment TEXT;
+  v_owed boolean := false;
 BEGIN
   IF (p_consent IS NOT NULL AND (
     pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
@@ -1492,7 +1704,18 @@ BEGIN
       v_withhold := 'gift_refunded';
     END IF;
 
-    IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT authz.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
+    IF v_withhold IS NULL AND v_row.purpose = 'receipt' AND v_row.metadata ? 'restriction_reissue' THEN
+      v_owed := authz.reissued_receipt_owed(p_tenant_id, v_row.id);
+      v_now := pg_catalog.clock_timestamp();
+      IF v_row.requested_at <= v_now - INTERVAL '23 hours' THEN
+        RETURN pg_catalog.jsonb_build_object(
+          'id', v_row.id, 'claimed', false, 'status', v_row.status,
+          'error_code', v_row.error_code, 'message_id', v_row.resend_message_id
+        );
+      END IF;
+    END IF;
+
+    IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT v_owed AND NOT authz.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
       v_withhold:='receipt_delivery_requires_review';
     END IF;
     IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete(p_tenant_id,v_row.staged_gift_id,
@@ -1529,7 +1752,7 @@ BEGIN
       v_withhold := 'receipt_superseded';
     END IF;
 
-    IF v_row.purpose='receipt' AND v_donation IS NOT NULL
+    IF v_row.purpose='receipt' AND v_donation IS NOT NULL AND NOT v_owed
        AND (v_withhold IS NULL OR v_withhold='gift_refunded') AND EXISTS (
          SELECT 1 FROM public.posted_gifts g JOIN public.gift_receipt_facts f
            ON f.tenant_id=g.tenant_id AND f.posted_gift_id=g.id

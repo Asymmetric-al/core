@@ -55,7 +55,7 @@ const target = (
   version: number,
   fact: string,
   reason: string,
-  disposition = "held",
+  disposition: string | null = null,
 ): QueueRow => ({
   label_row: false,
   version,
@@ -66,7 +66,7 @@ const target = (
 });
 
 describe.skipIf(!ADMIN_URL)(
-  "receipt owed by every money fact is recorded and held from mail (real stack, two organizations)",
+  "receipt owed by every money fact is recorded and released to mail (real stack, two organizations; D-18, AL-2681 RC1-9: new targets are no longer held)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -275,6 +275,13 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
     }
 
+    async function holdAsHistorical(tenant: string, gift: string) {
+      await db.query(
+        "update private.receipt_reissues set mail_disposition='held' where tenant_id=$1 and posted_gift_id=$2 and previous_facts_id is null and mail_disposition is null",
+        [tenant, gift],
+      );
+    }
+
     async function tenantQueue(tenant: string) {
       return (
         await db.query(
@@ -344,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
         ["one_approver", "Finance policy"],
       );
 
-    it("records one held first target for an eligible gift posted automatically or by staff, replays both identically, and none for an ineligible gift", () =>
+    it("records one released first target for an eligible gift posted automatically or by staff, replays both identically, and none for an ineligible gift (D-18, AL-2681 RC1-9: a new target is released to mail, not held)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -482,7 +489,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records a held money target for each provider refund that leaves money, closes older targets, records none for a full refund, and never touches the other organization", () =>
+    it("records a released money target for each provider refund that leaves money, closes older targets, records none for a full refund, and never touches the other organization (D-18, AL-2681 RC1-9: a new target is released to mail, not held)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -526,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records a held money target when a staff refund's provider result is read later", () =>
+    it("records a released money target when a staff refund's provider result is read later (D-18, AL-2681 RC1-9: a new target is released to mail, not held)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -594,7 +601,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records held money targets for partial and full dispute losses and for money won back", () =>
+    it("records released money targets for partial and full dispute losses and for money won back (D-18, AL-2681 RC1-9: a new target is released to mail, not held)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -833,13 +840,14 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("holds every target from mail: the sweep lists none, an open forged against a held row is refused, and no email log is written", () =>
+    it("holds every target written before the hold lifted from mail: the sweep lists none, an open forged against a held row is refused, and no email log is written (D-18, AL-2681 RC1-9: new targets are released, so this gift's targets are held as historical rows)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
         const s = await stage(A, "Held");
         const gift = await posted(s);
         await change(s, "refund", 2000, "succeeded");
+        await holdAsHistorical(A.tenant, gift);
         const [v1, v2] = await factsOf(A.tenant, gift);
         await markFileReady(v1!.id);
         await markFileReady(v2!.id);
@@ -851,6 +859,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(swept.rows[0].r.reissues).not.toContainEqual(
+          expect.objectContaining({ staged_gift_id: s.stageId }),
+        );
+        expect(swept.rows[0].r.targets).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: s.stageId }),
         );
         expect(
@@ -925,7 +936,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("keeps an ordinary staff first send and the file state people see as they are without the new rows", () =>
+    it("keeps an ordinary staff first send and the file state people see as they are for a gift whose first target is held (D-18, AL-2681 RC1-9: a released first target owns the receipt, so this gift's target is held as a historical row)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -935,6 +946,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await queueOf(A.tenant, gift)).toEqual([
           target(1, "initial", "first"),
         ]);
+        await holdAsHistorical(A.tenant, gift);
 
         const pending = await asRole("service_role", () =>
           db.query(

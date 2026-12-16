@@ -51,7 +51,7 @@ export function receiptFiles(db: pg.Client) {
   async function readyFile(tenantId: string, stagedGiftId: string) {
     const file = (
       await db.query(
-        `SELECT r.id,r.storage_key,f.donor_id FROM public.gift_receipt_files r
+        `SELECT r.id,r.storage_key,r.facts_id,f.donor_id FROM public.gift_receipt_files r
         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
         JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id)
         WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
@@ -74,7 +74,13 @@ export function receiptFiles(db: pg.Client) {
     return file;
   }
 
-  async function posted(side: Side, email?: string) {
+  async function posted(
+    side: Side,
+    {
+      email,
+      holdFirstReceipt,
+    }: { email?: string; holdFirstReceipt?: boolean } = {},
+  ) {
     await db.query("BEGIN");
 
     try {
@@ -117,6 +123,21 @@ export function receiptFiles(db: pg.Client) {
       expect(approved.message).toBeUndefined();
       expect(approved.ok).toBe(true);
       const file = await readyFile(side.tenant, String(staged.id));
+
+      if (holdFirstReceipt) {
+        const held = await db.query(
+          `UPDATE private.receipt_reissues SET mail_disposition='held'
+             WHERE tenant_id=$1 AND successor_facts_id=$2 AND previous_facts_id IS NULL
+               AND mail_reason='first' AND primary_delivery_id IS NULL AND mail_disposition IS NULL`,
+          [side.tenant, file.facts_id],
+        );
+
+        expect(
+          held.rowCount,
+          "The staff sender owns a receipt posted before automatic delivery started",
+        ).toBe(1);
+      }
+
       await db.query("COMMIT");
 
       return {
@@ -149,7 +170,7 @@ export function receiptFiles(db: pg.Client) {
 
     const email = `p5b-${label.toLowerCase()}-${randomUUID()}@example.test`;
 
-    const result = await posted(org, email);
+    const result = await posted(org, { email, holdFirstReceipt: true });
 
     return {
       tenant: org.tenant,
@@ -171,7 +192,11 @@ export function receiptFiles(db: pg.Client) {
       throw new Error("Missing receipt fixture organization.");
     }
 
-    const result = await posted(org, first.email);
+    const result = await posted(org, {
+      email: first.email,
+      holdFirstReceipt: true,
+    });
+
     expect(result.donorId).toBe(first.donor);
 
     return { gift: result.stagedGiftId, donation: result.donationId };

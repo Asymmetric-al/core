@@ -62,7 +62,7 @@ const mailOnly = (
   succ: number,
   fact: string,
   reason: string,
-  disposition: string,
+  disposition: string | null,
 ): QueueRow => ({
   label_row: false,
   prev: null,
@@ -250,7 +250,7 @@ async function catalogOf(client: pg.Client) {
 }
 
 describe.skipIf(!ADMIN_URL)(
-  "a label reissue takes over the receipt owed for its predecessor, and money writes stop filling the old corrections table (real stack, two organizations)",
+  "a label reissue takes over the receipt owed for its predecessor, and money writes stop filling the old corrections table (real stack, two organizations; D-18, AL-2681 RC1-9: new mail-only targets are released, not held)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -601,6 +601,7 @@ describe.skipIf(!ADMIN_URL)(
       successor: string,
       inherited: string,
       path: { due: number; code?: string; disposition: string },
+      basePath = path,
     ) {
       await markFileReady(successor);
 
@@ -654,7 +655,20 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         { status: "not_sent", error_code: "receipt_delivery_requires_review" },
       ]);
-      expect(withReason).toEqual(base);
+
+      if (basePath === path) {
+        expect(withReason).toEqual(base);
+      } else {
+        expect(base.due).toHaveLength(basePath.due);
+        expect(base.opened.open).toEqual({
+          ok: basePath.code === undefined,
+          code: basePath.code,
+        });
+        expect(base.opened.row).toEqual([
+          { mail_disposition: basePath.disposition },
+        ]);
+        expect(base.refusals).toEqual(withReason.refusals);
+      }
     }
 
     it("hands an unsent first receipt to the label reissue and leaves the label mail path as it is", () =>
@@ -665,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(party);
 
         expect(await queueOf(s)).toEqual([
-          mailOnly(1, "initial", "first", "held"),
+          mailOnly(1, "initial", "first", null),
           labelRow(1, null, "label", false),
         ]);
 
@@ -686,7 +700,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await logsOf(A.tenant, B.tenant)).toBe(0);
       }));
 
-    it("hands an unsent money receipt to the label reissue, keeps the label mail path as it is, and writes no old correction row for an earlier sent receipt", () =>
+    it("hands an unsent money receipt to the label reissue, which mails it automatically even after an earlier sent receipt, while a plain label row there still parks for staff, and writes no old correction row (D-18, AL-2681 RC1-9 design scenario 12: the safe last version inherits the money debt after earlier acceptance, where this case used to park the inherited money receipt for staff)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const { missionary, party } = await missionaryParty(A);
@@ -703,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await queueOf(s)).toEqual([
           mailOnly(1, "initial", "first", "superseded"),
-          mailOnly(2, "refund", "money", "held"),
+          mailOnly(2, "refund", "money", null),
         ]);
 
         await restrict(party);
@@ -717,11 +731,14 @@ describe.skipIf(!ADMIN_URL)(
           labelRow(2, 3, "money"),
         ]);
 
-        await expectBaseLabelOutcome(s, v2!.id, v3!.id, "money", {
-          due: 0,
-          code: "40001",
-          disposition: "staff",
-        });
+        await expectBaseLabelOutcome(
+          s,
+          v2!.id,
+          v3!.id,
+          "money",
+          { due: 1, disposition: "opened" },
+          { due: 0, code: "40001", disposition: "staff" },
+        );
         expect(await corrections(A.tenant, B.tenant)).toBe(0);
         expect(await logsOf(A.tenant, B.tenant)).toBe(1);
       }));
@@ -736,7 +753,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await queueOf(s)).toEqual([
           mailOnly(1, "initial", "first", "superseded"),
-          mailOnly(2, "refund", "money", "held"),
+          mailOnly(2, "refund", "money", null),
           labelRow(1, null, "label", false),
           labelRow(2, null, "label", false),
         ]);
@@ -809,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await factsOf(s)).toHaveLength(1);
         expect(await queueOf(s)).toEqual([
-          mailOnly(1, "initial", "first", "held"),
+          mailOnly(1, "initial", "first", null),
           labelRow(1, null, "label", false),
         ]);
 
@@ -924,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(await queueOf(s)).toEqual([
               mailOnly(1, "initial", "first", "superseded"),
-              mailOnly(3, "refund", "money", "held"),
+              mailOnly(3, "refund", "money", null),
               labelRow(1, 2, "first"),
             ]);
           } else {
@@ -970,7 +987,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it.each(["log holder first", "money write first"] as const)(
-      "keeps the lock on the gift's receipt logs: a money write fails with 55P03 while another session holds them, waits for nobody, and records no old correction row (%s)",
+      "keeps the lock on the gift's receipt logs: a money write fails with 55P03 while another session holds them, waits for nobody, and records no old correction row (%s; D-18, AL-2681 RC1-9: the gift's first target is held as one posted before the hold lifted, so another suite's mail sweep never locks it)",
       async (order) => {
         let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
         const s1 = new pg.Client({ connectionString: ADMIN_URL });
@@ -984,6 +1001,10 @@ describe.skipIf(!ADMIN_URL)(
           fx = pair.fx;
           const { s, other } = pair;
           const [v1] = await factsOf(s);
+          await db.query(
+            "update private.receipt_reissues set mail_disposition='held' where successor_facts_id=$1 and previous_facts_id is null and mail_disposition is null",
+            [v1!.id],
+          );
           const log = await receiptLog(db, s, v1!.id);
 
           await db.query(
@@ -1043,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ status: "sent" }]);
           expect(await queueOf(s)).toEqual([
             mailOnly(1, "initial", "first", "superseded"),
-            mailOnly(2, "refund", "money", "held"),
+            mailOnly(2, "refund", "money", null),
           ]);
           expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
           expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(1);

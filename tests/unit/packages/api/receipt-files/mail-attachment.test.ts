@@ -227,3 +227,116 @@ describe("receiptMailPayload gift_date Date handling", () => {
     });
   });
 });
+
+function refundedGiftClient(prior: string | null, headReason = "refund") {
+  const tenantId = gift.tenantId;
+  const pdf = new TextEncoder().encode("%PDF-1.7 net receipt");
+  const key = `${tenantId}/file-2.pdf`;
+
+  const fact = {
+    tenant_id: tenantId,
+    posted_gift_id: "posted-1",
+    donor_id: "donor-1",
+    receipt_number: 42,
+    donor_legal_name: "Ada Lovelace",
+    currency: "usd",
+    gift_date: "2026-06-01",
+    lines_snapshot: [{ line_number: 1 }],
+  };
+
+  const tables = strictTableClient({
+    email_send_logs: [],
+    posted_gifts: [
+      {
+        tenant_id: tenantId,
+        id: "posted-1",
+        donation_id: "donation-1",
+        staged_gift_id: "staged-1",
+      },
+    ],
+    gift_receipt_facts: [
+      {
+        ...fact,
+        id: "facts-1",
+        facts_version: 1,
+        fact_reason: "initial",
+        total_amount_cents: 2500,
+      },
+      {
+        ...fact,
+        id: "facts-2",
+        facts_version: 2,
+        fact_reason: headReason,
+        total_amount_cents: 1500,
+      },
+    ],
+    gift_receipt_files: [
+      {
+        tenant_id: tenantId,
+        id: "file-2",
+        facts_id: "facts-2",
+        status: "ready",
+        storage_key: key,
+        template_version: 2,
+        sha256: createHash("sha256").update(pdf).digest("hex"),
+        byte_size: pdf.length,
+        prior_delivery_event_id: prior,
+        prior_delivery_checked_at: "2026-06-02T00:00:00.000Z",
+      },
+    ],
+  });
+
+  return {
+    from: tables.from,
+    storage: {
+      from: () => ({
+        info: async (object: string) => ({
+          data: object === key ? { metadata: {} } : null,
+          error: null,
+        }),
+        download: async (object: string) => ({
+          data: object === key ? new Blob([pdf]) : null,
+          error: null,
+        }),
+      }),
+    },
+  } as unknown as AdminSupabaseClient;
+}
+
+describe("AL-2681 RC1-9: a receipt after money goes back", () => {
+  it("attaches the current net version's file instead of answering superseded, and marks it a replacement only with the file's frozen proof of an earlier delivery", async () => {
+    const proven = await receiptMailPayload(
+      refundedGiftClient("evt-1"),
+      gift,
+      submission,
+    );
+
+    expect(proven).not.toHaveProperty("superseded");
+    expect(proven).toMatchObject({
+      factsId: "facts-2",
+      facts: {
+        factsId: "facts-2",
+        factsVersion: 2,
+        amountCents: 1500,
+        replacesPrior: true,
+      },
+      attachment: { filename: "receipt-42-v2.pdf" },
+    });
+
+    const unproven = await receiptMailPayload(
+      refundedGiftClient(null),
+      gift,
+      submission,
+    );
+
+    expect(unproven).toMatchObject({
+      facts: { factsVersion: 2, replacesPrior: false },
+    });
+  });
+
+  it("answers superseded for a fresh send when the current version is a void, which owes no receipt", async () => {
+    await expect(
+      receiptMailPayload(refundedGiftClient("evt-1", "void"), gift, submission),
+    ).resolves.toEqual({ superseded: true });
+  });
+});

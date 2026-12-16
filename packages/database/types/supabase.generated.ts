@@ -16766,30 +16766,30 @@ export type Database = {
       donor_own_receipt_file_download: {
         Args: { p_posted_gift_id: string };
         Returns: {
-          byte_size: number | null;
+          byte_size: number;
           expected_projection_digests: string[];
-          facts_id: string | null;
-          facts_version: number | null;
+          facts_id: string;
+          facts_version: number;
           file_state: string;
-          pending_reason: string | null;
-          receipt_number: number | null;
+          pending_reason: string;
+          receipt_number: number;
           requires_projection_check: boolean;
-          sha256: string | null;
-          storage_key: string | null;
+          sha256: string;
+          storage_key: string;
         }[];
       };
       donor_own_receipt_file_projections: {
         Args: { p_posted_gift_ids: string[] };
         Returns: {
-          claimed_at: string | null;
-          facts_id: string | null;
-          facts_version: number | null;
+          claimed_at: string;
+          facts_id: string;
+          facts_version: number;
           file_state: string;
-          file_status: string | null;
-          pending_reason: string | null;
+          file_status: string;
+          pending_reason: string;
           posted_gift_id: string;
           receipt_file_reissue_pending: boolean;
-          template_version: number | null;
+          template_version: number;
         }[];
       };
       donor_own_receipt_file_states: {
@@ -17429,6 +17429,15 @@ export type Database = {
           p_source_id: string;
           p_take_up: boolean;
           p_withhold: string;
+        };
+        Returns: Json;
+      };
+      mail_delivery_defer_target_anchored: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_facts_id: string;
+          p_reason: string;
+          p_source_id: string;
         };
         Returns: Json;
       };
@@ -19738,39 +19747,39 @@ export type Database = {
       };
       staff_filtered_contributions: {
         Args: {
-          p_fund_ids?: string[] | null;
-          p_missionary_ids?: string[] | null;
-          p_receipt_statuses?: string[] | null;
+          p_fund_ids?: string[];
+          p_missionary_ids?: string[];
+          p_receipt_statuses?: string[];
         };
         Returns: {
           amount: number;
-          campaign_id: string | null;
-          completed_at: string | null;
+          campaign_id: string;
+          completed_at: string;
           created_at: string;
           currency: string;
-          donation_type: string | null;
-          donor_id: string | null;
-          error_code: string | null;
-          error_message: string | null;
-          failed_at: string | null;
-          fund_id: string | null;
+          donation_type: string;
+          donor_id: string;
+          error_code: string;
+          error_message: string;
+          failed_at: string;
+          fund_id: string;
           gift_date: string;
           id: string;
           intake_format: string;
-          is_recurring: boolean | null;
-          missionary_id: string | null;
-          notes: string | null;
-          payment_method: string | null;
-          pledge_id: string | null;
-          processed_at: string | null;
-          recurring_interval: string | null;
+          is_recurring: boolean;
+          missionary_id: string;
+          notes: string;
+          payment_method: string;
+          pledge_id: string;
+          processed_at: string;
+          recurring_interval: string;
           refund_amount: number;
-          refunded_at: string | null;
-          source: string | null;
-          status: string | null;
-          stripe_charge_id: string | null;
-          stripe_payment_intent_id: string | null;
-          tenant_id: string | null;
+          refunded_at: string;
+          source: string;
+          status: string;
+          stripe_charge_id: string;
+          stripe_payment_intent_id: string;
+          tenant_id: string;
           updated_at: string;
         }[];
       };
@@ -19856,30 +19865,30 @@ export type Database = {
       staff_receipt_delivery_states: {
         Args: { p_contribution_ids: string[] };
         Returns: {
-          attempted_at: string | null;
+          attempted_at: string;
           contribution_id: string;
-          facts_version: number | null;
-          next_attempt_at: string | null;
-          reason: string | null;
-          receipt_number: number | null;
+          facts_version: number;
+          next_attempt_at: string;
+          reason: string;
+          receipt_number: number;
           receipt_status: string;
-          state: string | null;
+          state: string;
         }[];
       };
       staff_receipt_file_projection: {
         Args: { p_contribution_id: string };
         Returns: {
-          byte_size: number | null;
+          byte_size: number;
           expected_projection_digests: string[];
-          facts_id: string | null;
-          facts_version: number | null;
+          facts_id: string;
+          facts_version: number;
           file_state: string;
-          file_status: string | null;
-          pending_reason: string | null;
-          receipt_number: number | null;
+          file_status: string;
+          pending_reason: string;
+          receipt_number: number;
           requires_projection_check: boolean;
-          sha256: string | null;
-          storage_key: string | null;
+          sha256: string;
+          storage_key: string;
         }[];
       };
       staff_resolve_metrics_worker: {

@@ -100,7 +100,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     storage: files.storage,
   });
 
-  const posted = (side: Side) => files.posted(side);
+  const posted = (side: Side) => files.posted(side, { holdFirstReceipt: true });
 
   async function registerStoredPdf(key: string) {
     const bytes = files.objects.get(`gift-files/${key}`)!;
@@ -567,7 +567,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
   it("keeps a publishable worker’s frozen PDF available after a public rename, without a reissue", async () => {
     const { side, fund, party } = await workerFundForDelivery();
-    const gift = await files.posted({ ...side, fund });
+    const gift = await posted({ ...side, fund });
 
     const projection = sha(
       new TextEncoder().encode('[[1,"Current public worker"]]'),
@@ -600,7 +600,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     "restriction and the first PDF claim, restriction first %s",
     async (restrictionFirst) => {
       const { side, fund, party } = await workerFundForDelivery();
-      const gift = await files.posted({ ...side, fund });
+      const gift = await posted({ ...side, fund });
       files.projections.set(
         gift.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
@@ -694,7 +694,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ).toBe(1);
       }
 
-      const delivered = await files.posted({ ...side, fund });
+      const delivered = await posted({ ...side, fund });
       files.projections.set(
         delivered.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),

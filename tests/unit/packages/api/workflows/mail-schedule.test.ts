@@ -277,6 +277,10 @@ function recordingClient(
 
       const data = answers[fn];
 
+      if (typeof data === "object" && data && "refusedWith" in data) {
+        return { data: null, error: data.refusedWith };
+      }
+
       return data
         ? { data, error: null }
         : { data: null, error: { message: "unexpected" } };
@@ -666,7 +670,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party)", async () => {
+  it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party; D-18, AL-2681 RC1-9: the file read also takes the file's facts, template and frozen proof of an earlier delivery, which decides the replacement sentence)", async () => {
     const { client, result } = await allowedRun("ready");
     expect(result).toMatchObject({ sent: 1, failures: 0 });
     expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
@@ -709,7 +713,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         [
           "select",
           [
-            "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+            "id, facts_id, template_version, status, storage_key, sha256, byte_size, receipt_file_reissue_pending, prior_delivery_event_id, prior_delivery_checked_at",
           ],
         ],
         ["eq", ["facts_id", "facts"]],
@@ -856,6 +860,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       (await allowedRun()).client,
       (await allowedRun("ready")).client,
       (await refusedRun()).client,
+      (await targetRun()).client,
+      (await targetRun({ sender: false })).client,
+      (await takeoverRun()).client,
     ];
 
     const names = unique([
@@ -878,6 +885,8 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         entry.file === "packages/api/src/workflows/functions/mail-schedule.ts",
     )?.reason;
 
+    expect(names).toContain("public.mail_delivery_defer_target_anchored");
+    expect(names).toContain("gift_receipt_files");
     expect(names).toContain("public.record_mail_suppression_audit");
     expect(names).toContain("public.mail_read_tenant_sender");
 
@@ -1144,5 +1153,335 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_receipt_clock",
       "mail_delivery_open_anchored",
     ]);
+  });
+});
+
+const FACTS = "f1000000-0000-4000-8000-000000000001";
+const TARGET_KEY = `receipt-reissue/${FACTS}`;
+const REPLACES = "This receipt replaces any earlier receipt for this gift.";
+const CLOCK = "2026-12-03T10:00:00.000Z";
+
+const PINS = {
+  receipt_target: FACTS,
+  receipt_facts_id: FACTS,
+  receipt_facts_version: "2",
+  receipt_file_id: FILE_ID,
+  receipt_template_version: "2",
+  receipt_sha256: digest(PDF),
+};
+
+function dueTarget(overrides: Record<string, unknown> = {}) {
+  return {
+    tenant_id: TENANT,
+    staged_gift_id: GIFT,
+    posted_gift_id: "posted",
+    donor_id: DONOR,
+    mail_reason: "money",
+    facts_id: FACTS,
+    facts_version: 2,
+    file_id: FILE_ID,
+    template_version: 2,
+    sha256: digest(PDF),
+    ...overrides,
+  };
+}
+
+function targetClient(
+  input: {
+    rows?: unknown[];
+    targets?: unknown[];
+    sender?: boolean;
+    prior?: boolean;
+    fileSha?: string;
+    log?: Record<string, unknown> | null;
+    answers?: Record<string, Record<string, unknown>>;
+  } = {},
+) {
+  return recordingClient(input.rows ?? [], {
+    file: "ready",
+    tables: {
+      ...(input.sender === false ? { tenant_email_settings: null } : {}),
+      email_send_logs: input.log ?? null,
+      gift_receipt_facts: {
+        id: FACTS,
+        donor_id: DONOR,
+        receipt_number: 7,
+        facts_version: 2,
+        fact_reason: "refund",
+        donor_legal_name: "Giver",
+        currency: "usd",
+        gift_date: "2026-12-03",
+        total_amount_cents: 1500,
+        lines_snapshot: [{ line_number: 1, fund_id: FUND }],
+      },
+      gift_receipt_files: {
+        id: FILE_ID,
+        facts_id: FACTS,
+        template_version: 2,
+        status: "ready",
+        receipt_file_frozen_projection: null,
+        sha256: input.fileSha ?? digest(PDF),
+        byte_size: PDF.length,
+        storage_key: FILE_KEY,
+        prior_delivery_event_id: input.prior === false ? null : "evt-1",
+        prior_delivery_checked_at: "2026-12-03T09:00:00.000Z",
+      },
+    },
+    answers: {
+      mail_delivery_sweep: {
+        expired: 0,
+        rows: input.rows ?? [],
+        targets: input.targets ?? [dueTarget()],
+      },
+      mail_receipt_clock: CLOCK as never,
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: true,
+        requested_at: CLOCK,
+      },
+      mail_delivery_claim_anchored: {
+        id: RECORD,
+        claimed: true,
+        status: "submitting",
+        submission_key: TARGET_KEY,
+      },
+      mail_delivery_defer_target_anchored: { deferred: true },
+      ...input.answers,
+    },
+  });
+}
+
+async function targetRun(input: Parameters<typeof targetClient>[0] = {}) {
+  const client = targetClient(input);
+
+  sendEmailMock.mockReset();
+  sendEmailMock.mockResolvedValueOnce({
+    success: true,
+    messageId: "msg_1",
+    correlationId: "c",
+    recipientCount: 1,
+  });
+
+  return { client, result: await underAdmin(client) };
+}
+
+async function takeoverRun() {
+  return await targetRun({
+    rows: [sweepRow({ submission_key: TARGET_KEY })],
+    targets: [],
+    log: {
+      id: RECORD,
+      status: "pending",
+      idempotency_key: TARGET_KEY,
+      metadata: { ...PINS, receipt_attachment_version: 1 },
+    },
+    answers: {
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: false,
+        requested_at: CLOCK,
+      },
+    },
+  });
+}
+
+const callsOn = (client: Recording, table: string) =>
+  client.reads.filter((r) => r.table === table).flatMap((r) => r.calls);
+
+const deferArgs = (reason: string) => [
+  "mail_delivery_defer_target_anchored",
+  {
+    p_expected_tenant_id: TENANT,
+    p_source_id: GIFT,
+    p_facts_id: FACTS,
+    p_reason: reason,
+  },
+];
+
+describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under its own key and exact pins", () => {
+  it("W8-R42a pin: mails a released target under receipt-reissue/<facts> with every pin and the pinned file read by id, adds the replacement sentence only with frozen proof of an earlier delivery, and calls only the sweep, clock, sender, address key, open, claim and settle", async () => {
+    const { client, result } = await targetRun();
+
+    expect(client.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+      "mail_read_tenant_sender",
+      "mail_suppression_key",
+      "mail_delivery_open_anchored",
+      "mail_delivery_claim_anchored",
+      "mail_delivery_settle_anchored",
+    ]);
+
+    const request = client.rpcs[4]![1].p_request as Record<string, unknown>;
+
+    expect(client.rpcs[4]![1]).toMatchObject({
+      p_expected_tenant_id: TENANT,
+      p_source_id: GIFT,
+    });
+    expect(request).toMatchObject({
+      submission_key: TARGET_KEY,
+      follow_up: false,
+      resend_of: null,
+      recipient_kind: "donor",
+      recipient_id: DONOR,
+      staged_gift_id: GIFT,
+    });
+    expect(request.metadata).toMatchObject({
+      ...PINS,
+      receipt_facts_version: 2,
+      receipt_attachment_version: 1,
+    });
+    expect(request.metadata).not.toHaveProperty("restriction_reissue");
+    expect(callsOn(client, "gift_receipt_files")).toEqual(
+      expect.arrayContaining([
+        ["eq", ["tenant_id", TENANT]],
+        ["eq", ["id", FILE_ID]],
+      ]),
+    );
+    expect(callsOn(client, "gift_receipt_facts")).toEqual(
+      expect.arrayContaining([
+        ["eq", ["tenant_id", TENANT]],
+        ["eq", ["id", FACTS]],
+      ]),
+    );
+    expect(callsOn(client, "gift_receipt_facts").map(([m]) => m)).not.toContain(
+      "order",
+    );
+    expect(writesOf(client)).toEqual([]);
+    expect(client.objectReads).toEqual([
+      ["info", "gift-files", FILE_KEY],
+      ["download", "gift-files", FILE_KEY],
+    ]);
+
+    const sent = sendEmailMock.mock.calls[0]![1];
+
+    expect(sent).toMatchObject({ idempotencyKey: TARGET_KEY });
+    expect(sent.attachments[0].content).toEqual(PDF);
+    expect(sent.text).toContain(REPLACES);
+    expect(sent.html).toContain(REPLACES);
+    expect(result).toMatchObject({
+      listed: 1,
+      called: 1,
+      sent: 1,
+      deferred: 0,
+      failures: 0,
+    });
+
+    const plain = await targetRun({ prior: false });
+
+    expect(plain.result).toMatchObject({ called: 1, sent: 1 });
+    expect(sendEmailMock.mock.calls[0]![1].text).not.toContain(REPLACES);
+    expect(sendEmailMock.mock.calls[0]![1].html).not.toContain(REPLACES);
+  });
+
+  it("records a target with no connected sender through the anchored defer command and opens nothing", async () => {
+    const { client, result } = await targetRun({ sender: false });
+
+    expect(client.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+      "mail_read_tenant_sender",
+      "mail_suppression_key",
+      "mail_delivery_defer_target_anchored",
+    ]);
+    expect(client.rpcs[4]).toEqual(deferArgs("sender_missing"));
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      listed: 1,
+      called: 0,
+      deferred: 1,
+      failures: 0,
+    });
+  });
+
+  it("records a target whose stored file no longer matches its pinned digest as receipt_file_not_ready and opens nothing", async () => {
+    const { client, result } = await targetRun({ fileSha: "0".repeat(64) });
+
+    expect(client.rpcs.map(([fn]) => fn)).not.toContain(
+      "mail_delivery_open_anchored",
+    );
+    expect(client.rpcs.at(-1)).toEqual(deferArgs("receipt_file_not_ready"));
+    expect(client.objectReads).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ called: 0, deferred: 1, failures: 0 });
+  });
+
+  it("records a target whose gift now names another donor as recipient_changed before reading the sender, and opens nothing", async () => {
+    const { client, result } = await targetRun({
+      targets: [dueTarget({ donor_id: OTHER_DONOR })],
+    });
+
+    expect(client.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+      "mail_delivery_defer_target_anchored",
+    ]);
+    expect(client.rpcs[2]).toEqual(deferArgs("recipient_changed"));
+    expect(result).toMatchObject({ called: 0, deferred: 1, failures: 0 });
+  });
+
+  it("counts an open the database refuses as no longer due (40001) as skipped and records no failure", async () => {
+    const { client, result } = await targetRun({
+      answers: {
+        mail_delivery_open_anchored: {
+          refusedWith: {
+            code: "40001",
+            message: "Receipt mail is no longer due.",
+          },
+        },
+      },
+    });
+
+    expect(client.rpcs.map(([fn]) => fn)).not.toContain(
+      "mail_delivery_defer_target_anchored",
+    );
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      listed: 1,
+      called: 0,
+      skipped: 1,
+      deferred: 0,
+      failures: 0,
+    });
+  });
+
+  it("takes over a stalled target delivery from its stored key and pins, never from the gift's latest version", async () => {
+    const { client, result } = await takeoverRun();
+
+    expect(client.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+      "mail_read_tenant_sender",
+      "mail_suppression_key",
+      "mail_delivery_open_anchored",
+      "mail_delivery_claim_anchored",
+      "mail_delivery_settle_anchored",
+    ]);
+    expect(client.rpcs[4]![1].p_request).toMatchObject({
+      submission_key: TARGET_KEY,
+      follow_up: false,
+      metadata: { ...PINS, receipt_facts_version: 2 },
+    });
+    expect(client.rpcs[5]![1]).toMatchObject({ p_take_up: true });
+    expect(callsOn(client, "email_send_logs")).toEqual(
+      expect.arrayContaining([["eq", ["idempotency_key", TARGET_KEY]]]),
+    );
+    expect(callsOn(client, "gift_receipt_files")).toEqual(
+      expect.arrayContaining([["eq", ["id", FILE_ID]]]),
+    );
+    expect(callsOn(client, "gift_receipt_facts").map(([m]) => m)).not.toContain(
+      "order",
+    );
+    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+      idempotencyKey: TARGET_KEY,
+    });
+    expect(result).toMatchObject({
+      listed: 1,
+      called: 1,
+      sent: 1,
+      failures: 0,
+    });
   });
 });

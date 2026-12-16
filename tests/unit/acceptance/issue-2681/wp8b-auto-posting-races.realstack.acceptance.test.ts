@@ -446,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe.each(["direct", "fund"] as const)("%s", (form) => {
       describe.each(["approve", "restrict"] as const)("%s", (first) => {
-        it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
+        it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first (D-18, AL-2681 RC1-9: the first target is released, not held)`, () =>
           withTwoSessions(async (a, b, fx) => {
             const admin = await staff(db, fx.A, "admin");
             const manager = await staff(db, fx.A, "finance");
@@ -518,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
               expect(
                 (
                   await db.query(
-                    "SELECT count(*) FILTER (WHERE q.previous_facts_id IS NOT NULL)::int AS label, count(*) FILTER (WHERE q.previous_facts_id IS NULL AND q.mail_reason='first' AND q.mail_disposition='held')::int AS first, count(*)::int AS total FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
+                    "SELECT count(*) FILTER (WHERE q.previous_facts_id IS NOT NULL)::int AS label, count(*) FILTER (WHERE q.previous_facts_id IS NULL AND q.mail_reason='first' AND q.mail_disposition IS NULL)::int AS first, count(*)::int AS total FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
                     [fx.A.tenant, gift.id],
                   )
                 ).rows[0],

@@ -116,6 +116,7 @@ export interface PostedReceiptFacts {
   amountCents: number;
   currency: string;
   giftDate: string;
+  replacesPrior?: boolean;
 }
 
 export interface MailContent {
@@ -443,6 +444,15 @@ type MailRpcCall =
         p_purpose: MailPurpose;
         p_source_id: string;
       };
+    }
+  | {
+      fn: "mail_delivery_defer_target_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_source_id: string;
+        p_facts_id: string;
+        p_reason: ReceiptTargetFailure;
+      };
     };
 
 async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
@@ -496,6 +506,10 @@ async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
 
     case "mail_delivery_repair_anchored": {
       return await client.rpc("mail_delivery_repair_anchored", rpc.args);
+    }
+
+    case "mail_delivery_defer_target_anchored": {
+      return await client.rpc("mail_delivery_defer_target_anchored", rpc.args);
     }
 
     default: {
@@ -727,7 +741,10 @@ export async function deliverMail(
   if (
     sender === null &&
     consent.allowed &&
-    Boolean(submission.metadata?.restriction_reissue)
+    Boolean(
+      submission.metadata?.restriction_reissue ??
+      submission.metadata?.receipt_target,
+    )
   ) {
     return {
       recordId: "",
@@ -1149,6 +1166,35 @@ export async function withholdMail(
     withheld: row.withheld === true,
     status: parseMailRecordStatus(row.status),
   };
+}
+
+export type ReceiptTargetFailure =
+  | "sender_missing"
+  | "recipient_invalid"
+  | "recipient_changed"
+  | "receipt_file_not_ready"
+  | "receipt_preparation_failed";
+
+export async function deferMailTarget(
+  client: MailClient,
+  input: {
+    tenantId: string;
+    stagedGiftId: string;
+    factsId: string;
+    reason: ReceiptTargetFailure;
+  },
+) {
+  const row = await call(client, {
+    fn: "mail_delivery_defer_target_anchored",
+    args: {
+      p_expected_tenant_id: input.tenantId,
+      p_source_id: input.stagedGiftId,
+      p_facts_id: input.factsId,
+      p_reason: input.reason,
+    },
+  });
+
+  return { deferred: row.deferred === true };
 }
 
 export async function repairMailGift(

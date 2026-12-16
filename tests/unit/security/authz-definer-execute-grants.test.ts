@@ -106,7 +106,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current and receipt_target_withhold)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -135,6 +135,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "receipt_target_withhold",
         "receipt_version_obsolete",
         "reconciled_receipt_parent_accepted",
+        "reissued_receipt_owed",
         "reissued_receipt_still_due",
       ].sort(),
     );
@@ -163,6 +164,11 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     ],
     [
       "receipt_target_withhold",
+      "uuid, uuid",
+      "20270217010000_al2681_receipt_mail_gates.sql",
+    ],
+    [
+      "reissued_receipt_owed",
       "uuid, uuid",
       "20270217010000_al2681_receipt_mail_gates.sql",
     ],
