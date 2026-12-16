@@ -56,12 +56,14 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: mocks.getAuthContext,
 }));
 
 vi.mock("@asym/api/shared/request-session-client", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<
+    typeof import("@asym/api/shared/request-session-client")
+  >()),
   createRequestSessionClient: mocks.createRequestSessionClient,
   requestCarriesSupabaseSession: () => true,
 }));
@@ -78,18 +80,13 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
 }));
 
 function makeQuery(result: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() => Promise.resolve(result)),
-    order: vi.fn(() => query),
-    or: vi.fn(() => query),
-    select: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+  const query = Object.assign(Promise.resolve(result), {
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn(async () => result),
+    order: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
+    select: vi.fn().mockReturnThis(),
+  });
 
   return query;
 }
@@ -267,7 +264,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
       screen.getByRole("search", { name: /filter tickets/i }),
     ).toBeTruthy();
     expect(
-      (screen.getByLabelText(/search tickets/i) as HTMLInputElement).value,
+      screen.getByLabelText<HTMLInputElement>(/search tickets/i).value,
     ).toBe(oversizedSearch);
     expect(
       screen.getByRole("link", { name: /reset filters/i }).getAttribute("href"),

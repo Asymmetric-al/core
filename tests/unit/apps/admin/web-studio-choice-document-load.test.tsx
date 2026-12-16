@@ -6,9 +6,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type { ReactElement } from "react";
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -137,15 +145,11 @@ function onName(js: boolean) {
 }
 
 async function openChooserPage(params: Record<string, string>) {
-  const page = WebStudioOrganizationPage({
-    searchParams: Promise.resolve(params),
-  }) as ReactElement<{ children: ReactElement }>;
-
-  const choices = page.props.children as ReactElement<object> & {
-    type: (props: object) => Promise<ReactElement>;
-  };
-
-  return await choices.type(choices.props);
+  return await resolveAsyncElement(
+    WebStudioOrganizationPage({
+      searchParams: Promise.resolve(params),
+    }),
+  );
 }
 
 beforeEach(() => {
@@ -246,7 +250,15 @@ describe("on: the chooser loads Web Studio as a document", () => {
   it("loads the answered address after a choice (base: the redirect is soft)", async () => {
     onName(true);
     render(await openChooserPage({ next: "/web-studio/collections/pages" }));
-    fireEvent.click(screen.getByRole("button", { name: /Finance/ }));
+    const finance = screen.getByRole("button", { name: /Finance/ });
+    const choice = finance.closest("form");
+    assert.isNotNull(choice);
+    expect(Object.fromEntries(new FormData(choice))).toMatchObject({
+      assignment: A_FIN,
+      tenant: TA,
+      next: "/web-studio/collections/pages",
+    });
+    fireEvent.click(finance);
     await waitFor(() =>
       expect(loadDocument).toHaveBeenCalledWith(
         "/admin/web-studio/collections/pages",
@@ -261,7 +273,15 @@ describe("off: today's chooser and action (guard)", () => {
   it("posts the choice to today's action and loads nothing itself", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     render(await openChooserPage({ next: "/web-studio/collections/pages" }));
-    fireEvent.click(screen.getByRole("button", { name: /Finance/ }));
+    const finance = screen.getByRole("button", { name: /Finance/ });
+    const choice = finance.closest("form");
+    assert.isNotNull(choice);
+    expect(Object.fromEntries(new FormData(choice))).toMatchObject({
+      assignment: A_FIN,
+      tenant: TA,
+      next: "/web-studio/collections/pages",
+    });
+    fireEvent.click(finance);
     await waitFor(() => expect(actions.choose).toHaveBeenCalledOnce());
     expect(actions.chooseToLoad).not.toHaveBeenCalled();
     expect(loadDocument).not.toHaveBeenCalled();

@@ -27,12 +27,14 @@ const auth = {
   isAuthenticated: true,
 } satisfies AuthenticatedContext;
 
+const auditId: unknown = expect.any(String);
+
 const operatorIdentity = {
   p_actor_id: auth.userId,
   p_actor_profile_id: auth.profileId,
   p_actor_role: "super_admin",
   p_tenant_id: null,
-  p_audit_id: expect.any(String),
+  p_audit_id: auditId,
 };
 
 describe("Eve model-policy control", () => {
@@ -64,11 +66,12 @@ describe("Eve model-policy control", () => {
     expect(assertPermissionMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: "draft", platformOperator: true }),
     );
+    const policyHash: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
     expect(rpc).toHaveBeenCalledWith(
       "create_eve_model_policy_draft",
       expect.objectContaining({
         ...operatorIdentity,
-        p_policy_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        p_policy_hash: policyHash,
       }),
     );
   });
@@ -105,13 +108,14 @@ describe("Eve model-policy control", () => {
       }),
     ).resolves.toBeUndefined();
 
+    const evaluation: unknown = expect.objectContaining({ status: "passed" });
     expect(rpc).toHaveBeenCalledWith(
       "evaluate_eve_model_policy_draft",
       expect.objectContaining({
         p_policy_hash: policyHash,
         ...operatorIdentity,
         p_eval_status: "passed",
-        p_eval_summary: expect.objectContaining({ status: "passed" }),
+        p_eval_summary: evaluation,
       }),
     );
   });

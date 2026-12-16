@@ -1,3 +1,8 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -18,47 +23,36 @@ const database = vi.hoisted(() => ({
   error: null as { message: string; code: string } | null,
 }));
 
-const observed = vi.fn();
+const sessionClient = createFakeSupabaseClient(async (input) => {
+  const { pathname, searchParams } = postgrestRequestUrl(input);
+  const table = pathname.slice("/rest/v1/".length);
 
-function fakeClient() {
-  return {
-    from: (table: string) => {
-      observed(table);
-      const predicates: ((row: DatabaseRow) => boolean)[] = [];
+  if (database.error) {
+    return Response.json(database.error, { status: 400 });
+  }
 
-      const query = Object.assign(
-        Promise.resolve().then(() => ({
-          data: database.error
-            ? null
-            : database.rows.filter((candidate) =>
-                predicates.every((predicate) => predicate(candidate)),
-              ),
-          error: database.error,
-        })),
-        {
-          select: () => query,
-          eq: (key: keyof DatabaseRow, value: unknown) => {
-            predicates.push((candidate) => candidate[key] === value);
+  const query = strictTableClient({ field_policies: database.rows }).from(
+    table,
+  );
 
-            return query;
-          },
-          is: (key: keyof DatabaseRow, value: null) => {
-            predicates.push((candidate) => candidate[key] === value);
+  for (const [column, term] of searchParams) {
+    if (column === "select") {
+      query.select(term);
+    } else if (term.startsWith("eq.")) {
+      query.eq(column, term.slice(3));
+    } else if (term === "is.null") {
+      query.is(column, null);
+    } else {
+      throw new Error(`Unsupported field policy filter ${column}`);
+    }
+  }
 
-            return query;
-          },
-          order: () => query,
-        },
-      );
+  const { data } = await query;
 
-      return query;
-    },
-  };
-}
+  return Response.json(data);
+});
 
-const sessionClient = fakeClient() as unknown as Parameters<
-  typeof loadFieldPolicies
->[0]["sessionClient"];
+const observed = vi.spyOn(sessionClient, "from");
 
 function row(overrides: Partial<DatabaseRow> = {}): DatabaseRow {
   return {

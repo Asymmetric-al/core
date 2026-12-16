@@ -45,7 +45,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       "https://challenges.cloudflare.com/turnstile/v0/siteverify",
     );
     expect(init.method).toBe("POST");
-    const form = new URLSearchParams(String(init.body));
+    assert.instanceOf(init.body, URLSearchParams);
+    const form = new URLSearchParams(init.body.toString());
     expect(Object.fromEntries(form)).toEqual({
       secret: SECRET,
       response: "token-1",

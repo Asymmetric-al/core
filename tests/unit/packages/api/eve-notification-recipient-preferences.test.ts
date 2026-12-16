@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
@@ -90,8 +96,67 @@ describe("Eve notification recipients read every preference row (WP2c)", () => {
   it("finds an administrator's preference after more rows than one response holds", async () => {
     const client = tenantWithManyPreferenceRows();
 
+    const admin = createFakeSupabaseClient(async (request, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(request);
+
+      if (pathname === "/rest/v1/rpc/tenant_member_profiles") {
+        const args = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const answer = await client.rpc("tenant_member_profiles", args);
+
+        return Response.json(answer.data);
+      }
+
+      const table = pathname.replace("/rest/v1/", "");
+
+      const query = client
+        .from(table)
+        .select(z.string().parse(searchParams.get("select")));
+
+      if (table === "profiles") {
+        const ids = z
+          .string()
+          .startsWith("in.(")
+          .endsWith(")")
+          .parse(searchParams.get("id"))
+          .slice(4, -1);
+
+        z.literal("not.is.null").parse(searchParams.get("email"));
+        query.in("id", ids.split(",")).not("email", "is", null);
+      } else {
+        const tenant = z
+          .string()
+          .startsWith("eq.")
+          .parse(searchParams.get("tenant_id"))
+          .slice(3);
+
+        const offset = z.coerce
+          .number()
+          .int()
+          .nonnegative()
+          .parse(searchParams.get("offset"));
+
+        const size = z.coerce
+          .number()
+          .int()
+          .positive()
+          .parse(searchParams.get("limit"));
+
+        z.literal("profile_id.asc").parse(searchParams.get("order"));
+        query
+          .eq("tenant_id", tenant)
+          .order("profile_id")
+          .range(offset, offset + size - 1);
+      }
+
+      return Response.json((await query).data);
+    });
+
     const recipients = await listEveNotificationRecipients({
-      supabaseAdmin: client as never,
+      supabaseAdmin: admin,
       tenantId: TENANT,
     });
 

@@ -10,7 +10,15 @@ import {
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -28,16 +36,6 @@ import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
 
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -101,7 +99,11 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   let detailReads = 0;
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input).includes("/actions")) {
+    if (
+      (input instanceof Request ? input.url : String(input)).includes(
+        "/actions",
+      )
+    ) {
       return await answerAction();
     }
 
@@ -155,8 +157,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     ["a 2xx of the wrong shape", async () => Response.json({ ok: true })],
     [
       "a 2xx whose approval status the screen does not know",
-      async () =>
-        Response.json(actionAnswer({ approvalStatus: "queued" as never })),
+      async () => {
+        const answer = actionAnswer();
+
+        return Response.json({
+          ...answer,
+          result: { ...answer.result, approvalStatus: "queued" },
+        });
+      },
     ],
     [
       "a 5xx",
@@ -241,7 +249,11 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -279,7 +291,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
   it("while an approval's outcome is unknown, the gift's status says Not confirmed instead of its old status, until the gift is read again (red: the old status shown as current)", async () => {
     const routes = stubRoutes(async () => Response.json({ ok: true }));
     const view = renderOverlay();
-    const statusRow = () => within(view.getByText("Amount").parentElement!);
+
+    const statusRow = () => {
+      const row = view.getByText("Amount").parentElement;
+      assert.isNotNull(row);
+
+      return within(row);
+    };
+
     await view.findByText("Amount");
     expect(
       statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
@@ -312,7 +331,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = input instanceof Request ? input.url : String(input);
 
         if (url.includes("/actions")) {
           await approval.opened;
@@ -337,7 +356,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       }),
     );
     const view = renderOverlay();
-    const statusRow = () => within(view.getByText("Amount").parentElement!);
+
+    const statusRow = () => {
+      const row = view.getByText("Amount").parentElement;
+      assert.isNotNull(row);
+
+      return within(row);
+    };
+
     fireEvent.click(
       await view.findByRole("button", { name: /approve and post/i }),
     );
@@ -537,7 +563,9 @@ describe("Posted changes in the contribution detail", () => {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) =>
-          String(input).includes("posted-changes")
+          (input instanceof Request ? input.url : String(input)).includes(
+            "posted-changes",
+          )
             ? readPosted()
             : Response.json({
                 ...detail,
@@ -552,16 +580,15 @@ describe("Posted changes in the contribution detail", () => {
       const view = renderOverlay();
       await view.findByRole("button", { name: /send receipt/i });
 
-      if (allowed) {
-        await expect(
-          view.findByText("No change requests."),
-        ).resolves.toBeTruthy();
-      } else {
-        expect(
-          view.queryByRole("region", { name: "Posted gift requests" }),
-        ).toBeNull();
-        expect(readPosted).not.toHaveBeenCalled();
-      }
+      const empty = allowed
+        ? await view.findByText("No change requests.")
+        : view.queryByText("No change requests.");
+
+      expect(empty !== null).toBe(allowed === true);
+      expect(
+        view.queryByRole("region", { name: "Posted gift requests" }) !== null,
+      ).toBe(allowed === true);
+      expect(readPosted).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
 });

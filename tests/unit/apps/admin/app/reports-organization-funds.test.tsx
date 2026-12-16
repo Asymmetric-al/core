@@ -49,21 +49,6 @@ vi.mock("@asym/database/hooks", async () => ({
   useOrganizationFundsSummary: mocks.useOrganizationFundsSummary,
 }));
 
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 function renderWithUrl(
   ui: ReactElement,
   searchParams = "",

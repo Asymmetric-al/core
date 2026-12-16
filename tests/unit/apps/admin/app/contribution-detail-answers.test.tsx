@@ -9,16 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { useContributionDetail } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000d1";
 const fetchMock = vi.fn<typeof fetch>();
 

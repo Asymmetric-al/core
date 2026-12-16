@@ -336,9 +336,9 @@ describe("support hub UI structure", () => {
   it("uses three support tracks and no legacy care or timing-risk language in Support Hub UI", () => {
     const timingRiskPattern = new RegExp(
       [
-        String.fromCharCode(83, 76, 65),
-        `${String.fromCharCode(83, 76, 65)} risk`,
-        `${String.fromCharCode(77, 101, 109, 98, 101, 114)} Care`,
+        String.fromCodePoint(83, 76, 65),
+        `${String.fromCodePoint(83, 76, 65)} risk`,
+        `${String.fromCodePoint(77, 101, 109, 98, 101, 114)} Care`,
       ].join("|"),
     );
 

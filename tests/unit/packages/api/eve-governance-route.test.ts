@@ -232,27 +232,38 @@ describe("Eve governance admin route", () => {
     expect(response.status).toBe(200);
     expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     expect(requireRoleMock).toHaveBeenCalledOnce();
+    const from: unknown = expect.any(Function);
+    const sessionClient: unknown = expect.objectContaining({ from });
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      sessionClient,
       tenantId: "tenant_1",
     });
+
+    const expectedAuth: unknown = expect.objectContaining({
+      userId: "user_1",
+      tenantId: "tenant_1",
+      profileId: "profile_1",
+    });
+
     expect(loadRecentEveAuditEventsMock).toHaveBeenCalledWith({
-      auth: expect.objectContaining({
-        userId: "user_1",
-        tenantId: "tenant_1",
-        profileId: "profile_1",
-      }),
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      auth: expectedAuth,
+      sessionClient,
       tenantId: "tenant_1",
     });
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(traceEveAuditEventMock).not.toHaveBeenCalled();
+
+    const expectedSystem: unknown = expect.objectContaining({
+      releaseEnabled: false,
+    });
+
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         auditHistory: [],
-        system: expect.objectContaining({ releaseEnabled: false }),
+        system: expectedSystem,
         recentRuns: [],
-        requestId: expect.any(String),
+        requestId,
       }),
     );
   });
@@ -319,11 +330,11 @@ describe("Eve governance admin route", () => {
       return {
         from: vi.fn((table: string) => {
           expect(table).toBe("eve_audit_events");
-          let rows: Record<string, unknown>[] = [...ROWS];
+          let rows = [...ROWS];
 
           const builder = {
             select: () => builder,
-            eq: (column: string, value: unknown) => {
+            eq: (column: keyof ReturnType<typeof auditRow>, value: unknown) => {
               rows = rows.filter((row) => row[column] === value);
 
               return builder;
@@ -505,25 +516,31 @@ describe("Eve governance admin route", () => {
     const response = await POST(createRequest("POST"));
 
     expect(response.status).toBe(201);
+    const from: unknown = expect.any(Function);
+    const sessionClient: unknown = expect.objectContaining({ from });
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      sessionClient,
       tenantId: "tenant_1",
     });
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile_1" }),
     );
+
+    const expectedEvent: unknown = expect.objectContaining({
+      action: "audit.tracer.verify",
+      identity: { verified: true, tenantId: "tenant_1" },
+      result: "succeeded",
+    });
+
     expect(traceEveAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        event: expect.objectContaining({
-          action: "audit.tracer.verify",
-          identity: { verified: true, tenantId: "tenant_1" },
-          result: "succeeded",
-        }),
+        event: expectedEvent,
       }),
     );
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual({
       auditEvent: {},
-      requestId: expect.any(String),
+      requestId,
     });
   });
 
@@ -589,13 +606,17 @@ describe("Eve governance admin route", () => {
         identity: { verified: true, tenantId: "tenant_1" },
       }),
     );
+
+    const expectedMutation: unknown = expect.objectContaining({
+      switchKey: "github_actions",
+      enabled: true,
+    });
+
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
-        mutation: expect.objectContaining({
-          switchKey: "github_actions",
-          enabled: true,
-        }),
-        requestId: expect.any(String),
+        mutation: expectedMutation,
+        requestId,
       }),
     );
   });

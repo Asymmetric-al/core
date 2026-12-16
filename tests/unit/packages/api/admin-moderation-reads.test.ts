@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -46,14 +47,21 @@ function query(result: {
   error: { message: string } | null;
   count?: number | null;
 }) {
-  const q = {
-    select: vi.fn<(columns: string) => PromiseLike<typeof result>>(),
-    eq: vi.fn(),
-    in: vi.fn(),
-    order: vi.fn(),
-    range: vi.fn(),
-    then: Promise.resolve(result).then.bind(Promise.resolve(result)),
-  };
+  const settled = Promise.resolve(result);
+
+  class ModerationQuery extends SupabaseQuery<typeof result> {
+    select = vi.fn<(columns: string) => PromiseLike<typeof result>>();
+    eq = vi.fn();
+    in = vi.fn();
+    order = vi.fn();
+    range = vi.fn();
+
+    protected result() {
+      return settled;
+    }
+  }
+
+  const q = new ModerationQuery();
 
   for (const fn of [q.select, q.eq, q.in, q.order, q.range]) {
     fn.mockReturnValue(q);
@@ -129,9 +137,11 @@ test.each([
     ]);
     await expect(list("?missionaryId=login-1")).resolves.toEqual(all);
 
-    if (read === feed) {
-      expect(all[0]).not.toHaveProperty("missionary_id");
+    if (read !== feed) {
+      return;
     }
+
+    expect(all[0]).not.toHaveProperty("missionary_id");
   },
 );
 
@@ -416,8 +426,8 @@ test("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its
 
 test("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
   const order: string[] = [];
-  const row = query({ data: null, error: null });
-  Object.assign(row, {
+
+  const row = Object.assign(query({ data: null, error: null }), {
     single: vi.fn(async () => {
       order.push("token read");
 

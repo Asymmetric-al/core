@@ -1,3 +1,8 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -9,101 +14,65 @@ import {
   updatePdfTemplate,
 } from "../../../../packages/api/src/pdf-templates/store";
 import type { PdfTemplateRow } from "../../../../packages/api/src/pdf-templates/store";
-import type { Json } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 
 type QueryResponse = {
   data?: unknown;
   error?: { code?: string; message?: string } | null;
 };
 
-type QueryRecord = {
-  table: string;
-  action?: string;
-  payload?: unknown;
-  filters: [string, unknown][];
-  selected?: string;
-};
-
-class FakeQuery {
-  readonly filters: [string, unknown][] = [];
-  action?: string;
-  payload?: unknown;
-  selected?: string;
-
-  constructor(
-    readonly table: string,
-    private readonly responses: QueryResponse[],
-    private readonly records: QueryRecord[],
-  ) {
-    this.records.push(this);
-  }
-
-  select(columns: string) {
-    this.selected = columns;
-
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    this.filters.push([column, value]);
-
-    return this;
-  }
-
-  neq(column: string, value: unknown) {
-    this.filters.push([`${column}:neq`, value]);
-
-    return this;
-  }
-
-  order() {
-    return this.resolve();
-  }
-
-  single() {
-    return this.resolve();
-  }
-
-  maybeSingle() {
-    return this.resolve();
-  }
-
-  private resolve() {
-    const next = this.responses.shift();
-
-    if (!next) {
-      throw new Error(`No fake Supabase response for ${this.table}`);
-    }
-
-    return Promise.resolve({
-      data: next.data ?? null,
-      error: next.error ?? null,
-    });
-  }
-}
-
 function createFakeSupabase(
   responses: QueryResponse[],
   commandResponse: QueryResponse = {},
 ) {
-  const records: QueryRecord[] = [];
-  const commands: [string, Record<string, Json>][] = [];
+  const records: { table: string; filters: [string, string][] }[] = [];
+  const commands: [string, JsonObject][] = [];
 
-  const client = {
-    from(table: string) {
-      return new FakeQuery(table, responses, records);
-    },
-    rpc(name: string, args: Record<string, Json>) {
-      commands.push([name, args]);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
 
-      return Promise.resolve({
-        data: commandResponse.data ?? null,
-        error: commandResponse.error ?? null,
-      });
-    },
-  };
+    if (table.startsWith("rpc/")) {
+      commands.push([
+        table.slice(4),
+        await parsePostgrestJsonBody(init, jsonObjectSchema),
+      ]);
 
-  return { client: client as never, records, commands };
+      return commandResponse.error
+        ? Response.json(commandResponse.error, { status: 400 })
+        : Response.json(commandResponse.data ?? null);
+    }
+
+    const filters: [string, string][] = [];
+
+    for (const [column, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        filters.push([column, value.slice(3)]);
+      } else if (value.startsWith("neq.")) {
+        filters.push([`${column}:neq`, value.slice(4)]);
+      }
+    }
+
+    records.push({ table, filters });
+    const next = responses.shift();
+
+    if (!next) {
+      throw new Error(`No fake Supabase response for ${table}`);
+    }
+
+    if (next.error) {
+      return Response.json(next.error, { status: 400 });
+    }
+
+    if (next.data === null || next.data === undefined) {
+      return Response.json([]);
+    }
+
+    return Response.json(Array.isArray(next.data) ? next.data : [next.data]);
+  });
+
+  return { client, records, commands };
 }
 
 function templateRow(overrides: Partial<PdfTemplateRow> = {}): PdfTemplateRow {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import {
   cleanup,
@@ -17,7 +17,7 @@ import { LocationTable } from "../../../../../../../apps/admin/features/mission-
 import type { Location } from "../../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
 // Vitest runs from the repository root.
-const SOURCE = join(
+const SOURCE = path.join(
   process.cwd(),
   "apps/admin/features/mission-control/locations/components/LocationTable.tsx",
 );
@@ -26,6 +26,10 @@ function location(overrides: Partial<Location>): Location {
   return {
     id: "loc-1",
     title: "Amazon Medical Center",
+    tenant_id: "tenant-1",
+    image_public_id: null,
+    sort_key: 0,
+    created_at: "2026-10-01T12:00:00.000Z",
     summary: "",
     type: "project",
     linked_id: null,
@@ -34,7 +38,7 @@ function location(overrides: Partial<Location>): Location {
     lng: -60.02,
     updated_at: "2026-10-01T12:00:00.000Z",
     ...overrides,
-  } as Location;
+  };
 }
 
 const LOCATIONS = [

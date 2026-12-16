@@ -133,7 +133,20 @@ function buildAdmin(options?: {
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
 
-  const { tables: receiptTables, storage } = readyMailFile(gift, logs);
+  const { tables: receiptTables, storage: files } = readyMailFile(gift, logs);
+
+  type StoredFile = ReturnType<typeof files.from>;
+
+  type FileInfo =
+    | Awaited<ReturnType<StoredFile["info"]>>
+    | { data: null; error: { statusCode: string } };
+
+  const storage: {
+    from: (bucket: string) => {
+      download: StoredFile["download"];
+      info: (object: string) => Promise<FileInfo>;
+    };
+  } = files;
 
   const from = vi.fn((table: string) => {
     if (table === "donors") {
@@ -261,17 +274,20 @@ describe("sendStagedGiftReceipt consent gate", () => {
         recipient_id: "donor-1",
       }),
     ]);
+
+    const details: unknown = expect.objectContaining({
+      source: "receipt",
+      channel: "email",
+      reason: "do_not_contact",
+      recipientKind: "donor",
+      recipientId: "donor-1",
+      stagedGiftId: "staged-gift-1",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          source: "receipt",
-          channel: "email",
-          reason: "do_not_contact",
-          recipientKind: "donor",
-          recipientId: "donor-1",
-          stagedGiftId: "staged-gift-1",
-        }),
+        p_details: details,
       }),
     );
     expect(JSON.stringify(suppressionAuditMock.mock.calls)).not.toContain(
@@ -301,13 +317,16 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
 
     expect(sendEmailMock).not.toHaveBeenCalled();
+
+    const details: unknown = expect.objectContaining({
+      reason: "suppressed",
+      suppressionType: "bounce",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          reason: "suppressed",
-          suppressionType: "bounce",
-        }),
+        p_details: details,
       }),
     );
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
@@ -342,7 +361,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(sendEmailMock).toHaveBeenCalledOnce();
   });
 
-  it.each([404, 503])(
+  it.each([404, 503] as const)(
     "distinguishes storage metadata error %i from a withdrawn name",
     async (status) => {
       loadStagedGiftByIdMock.mockResolvedValue(gift);
@@ -355,7 +374,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
           data: null,
           error: { statusCode: String(status) },
         }),
-      } as never);
+      });
 
       const send = sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
@@ -363,14 +382,19 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: gift.id,
       });
 
-      if (status === 404) {
-        await expect(send).rejects.toMatchObject({
-          status: 409,
-          code: "receipt_file_not_ready",
-        });
-      } else {
-        await expect(send).rejects.toThrow(/storage metadata/i);
-      }
+      const checkRefusal = {
+        404: async () => {
+          await expect(send).rejects.toMatchObject({
+            status: 409,
+            code: "receipt_file_not_ready",
+          });
+        },
+        503: async () => {
+          await expect(send).rejects.toThrow(/storage metadata/i);
+        },
+      };
+
+      await checkRefusal[status]();
 
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
@@ -583,13 +607,16 @@ describe("sendStagedGiftReceipt consent gate", () => {
       last_error_message:
         "Recipient has opted out of all outbound contact (do_not_contact).",
     });
+
+    const details: unknown = expect.objectContaining({
+      reason: "do_not_contact",
+      recordId: "mail-1",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          reason: "do_not_contact",
-          recordId: "mail-1",
-        }),
+        p_details: details,
       }),
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");

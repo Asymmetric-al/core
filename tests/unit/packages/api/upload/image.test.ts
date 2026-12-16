@@ -1,6 +1,7 @@
 /**
  * #2308 spec r1 §4 C13 (signature sniffer) and C14 (key and extension helpers).
  */
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +16,7 @@ import type { ProfileImageType } from "../../../../../packages/api/src/upload/im
 const bytes = (...values: (number | string)[]) =>
   new Uint8Array(
     values.flatMap((value) =>
-      typeof value === "string" ? [...Buffer.from(value, "latin1")] : [value],
+      isText(value) ? [...Buffer.from(value, "latin1")] : [value],
     ),
   );
 
@@ -33,7 +34,12 @@ const INVALID: Record<ProfileImageType, Uint8Array[]> = {
   "image/webp": [bytes("RIFF", 0, 0, 0, 0, "WAVE"), bytes("RIFX0000WEBP")],
 };
 
-const TYPES = Object.keys(VALID) as ProfileImageType[];
+const TYPES: ProfileImageType[] = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+];
 
 describe("#2308 C13 image signature sniffer (B)", () => {
   it.each(TYPES)("accepts the %s signature", (type) => {

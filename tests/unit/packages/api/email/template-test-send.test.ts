@@ -201,7 +201,7 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 const RECIPIENT_KEY = "recipient@example.com";
 
 function consentTables() {
-  const row = (fields: TableRow): TableRow => ({
+  const row = (fields: TableRow) => ({
     profile_id: null,
     party_id: null,
     email_normalized: RECIPIENT_KEY,

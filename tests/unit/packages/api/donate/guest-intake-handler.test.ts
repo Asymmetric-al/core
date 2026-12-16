@@ -1,3 +1,4 @@
+import { isString } from "../../../helpers/workflow-values";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
@@ -29,7 +30,7 @@ const STEP_AS = new Map([
 ]);
 
 function logical(fn: string, args: RpcArgs): string {
-  return fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
+  return fn.startsWith("signed_in_gift_for_") && isString(args.p_step)
     ? (STEP_AS.get(args.p_step) ?? fn)
     : fn;
 }
@@ -83,7 +84,7 @@ function request(payload: unknown, headers: Record<string, string> = {}) {
       "x-forwarded-for": "198.51.100.4",
       ...headers,
     },
-    body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    body: isString(payload) ? payload : JSON.stringify(payload),
   });
 }
 
@@ -150,9 +151,9 @@ function setup(
     handler: createGuestIntakeHandler(deps),
     calls,
     rpc,
-    verifyChallenge: deps.verifyChallenge as typeof verifyChallenge,
-    sendFirst: deps.sendFirst as typeof sendFirst,
-    clientSecret: deps.clientSecret as typeof clientSecret,
+    verifyChallenge: deps.verifyChallenge,
+    sendFirst: deps.sendFirst,
+    clientSecret: deps.clientSecret,
   };
 }
 

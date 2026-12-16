@@ -1,70 +1,16 @@
 // @vitest-environment jsdom
+import { supportConversation } from "../support-conversation";
+import { supportQueries } from "../support-fixture";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  render as renderBase,
+  screen,
+  within,
+} from "@testing-library/react";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationHeader } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader";
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu",
-  () => ({
-    ConversationAssigneeMenu: () => <span>Assignee menu</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationContactSidecar",
-  () => ({
-    ConversationContactSidecar: () => <span>Donor card</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationLabelMenu",
-  () => ({
-    ConversationLabelMenu: () => <span>Label menu</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationMacrosMenu",
-  () => ({
-    ConversationMacrosMenu: () => <span>Macros</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationPriorityMenu",
-  () => ({
-    ConversationPriorityMenu: () => <span>Priority menu</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSlaChip",
-  () => ({
-    ConversationSlaChip: () => <span>SLA</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSnoozeMenu",
-  () => ({
-    ConversationSnoozeMenu: () => <span>Snooze</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationStatusMenu",
-  () => ({
-    ConversationStatusMenu: () => <span>Status menu</span>,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({ useSetSupportConversationStatus: () => ({ mutate: vi.fn() }) }),
-);
 
 const inboxSettingsState = vi.hoisted(() => ({
   byInbox: {} as Record<string, { showContactSidecar: boolean }>,
@@ -88,24 +34,42 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-11-09T12:00:00.000Z",
-}));
+function render(ui: React.ReactElement) {
+  vi.setSystemTime(new Date("2026-11-09T12:00:00.000Z"));
+
+  const { staffWrapper, fetchSupport } = supportQueries();
+
+  fetchSupport.mockImplementation(async (path) => {
+    if (path === "/api/admin/support/agents") {
+      return Response.json({ agents: [] });
+    }
+
+    if (path === "/api/admin/support/labels") {
+      return Response.json({ labels: [] });
+    }
+
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  return renderBase(ui, { wrapper: staffWrapper });
+}
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   inboxSettingsState.byInbox = {};
   inboxSettingsState.requested = [];
 });
 
-const conversation = {
+const conversation: typeof supportConversation = {
+  ...supportConversation,
   id: "c-1",
   subject: "Receipt for my March gift is missing the employer match",
   inboxId: "inbox-donor-care",
   status: "open",
   lastMessageAt: "2026-11-09T10:00:00.000Z",
   labels: [],
-} as never;
+};
 
 describe("ConversationHeader", () => {
   it("names the status in sentence case in the crumb", () => {
@@ -147,8 +111,12 @@ describe("ConversationHeader", () => {
     const header = container.querySelector("header");
     assert.isNotNull(header);
     expect(header.className).toContain("@container");
-    const card = screen.getByText("Donor card").parentElement;
-    assert.isNotNull(card);
+
+    const card =
+      screen.getByText("Anita Gonzalez").parentElement?.parentElement
+        ?.parentElement;
+
+    assert.exists(card);
     const row = card.parentElement;
     assert.isNotNull(row);
     expect(row.className.split(" ")).toContain("@md:flex-row");
@@ -166,7 +134,7 @@ describe("ConversationHeader", () => {
       />,
     );
     expect(inboxSettingsState.requested).toContain("inbox-donor-care");
-    expect(screen.queryByText("Donor card")).toBeNull();
+    expect(screen.queryByText("Anita Gonzalez")).toBeNull();
     // The menus keep their row.
     expect(
       screen.getByRole("group", { name: "Conversation settings" }),
@@ -183,7 +151,7 @@ describe("ConversationHeader", () => {
         onClose={vi.fn<() => void>()}
       />,
     );
-    expect(screen.getByText("Donor card")).toBeTruthy();
+    expect(screen.getByText("Anita Gonzalez")).toBeTruthy();
   });
 
   it("shows the donor panel when the inbox has no saved settings (the stored default)", () => {
@@ -193,34 +161,39 @@ describe("ConversationHeader", () => {
         onClose={vi.fn<() => void>()}
       />,
     );
-    expect(screen.getByText("Donor card")).toBeTruthy();
+    expect(screen.getByText("Anita Gonzalez")).toBeTruthy();
   });
 
   it("keeps status, owner, priority and labels on one wrapping row", () => {
     // Two stacked rows took height from the thread in the desktop pane.
     render(
       <ConversationHeader
-        conversation={
-          {
-            ...(conversation as object),
-            labels: [{ id: "l-1", name: "Receipts", tone: "info" }],
-          } as never
-        }
+        conversation={{
+          ...conversation,
+          labels: [
+            {
+              id: "l-1",
+              tenantId: "tenant-1",
+              slug: "receipts",
+              description: null,
+              name: "Receipts",
+              tone: "blue",
+            },
+          ],
+        }}
         onClose={vi.fn<() => void>()}
       />,
     );
     const group = screen.getByRole("group", { name: "Conversation settings" });
 
-    for (const text of [
-      "Status menu",
-      "Assignee menu",
-      "Priority menu",
-      "Receipts",
-      "Label menu",
-    ]) {
-      expect(group.textContent).toContain(text);
+    for (const name of ["Open", "Unassigned", "Priority: Normal"]) {
+      expect(within(group).getByRole("button", { name })).toBeTruthy();
     }
 
+    expect(
+      within(group).getByRole("combobox", { name: "Edit labels, 1 applied" }),
+    ).toBeTruthy();
+    expect(within(group).getByText("Receipts")).toBeTruthy();
     expect(group.className.split(" ")).toContain("flex-wrap");
   });
 });

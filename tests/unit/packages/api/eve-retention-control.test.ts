@@ -1,3 +1,12 @@
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import type { JsonObject } from "@asym/database/types";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { eveRpcClient } from "./eve-rpc-client";
@@ -10,7 +19,6 @@ import { eveRetentionIncompleteRunAnswerSchema } from "../../../../packages/api/
 import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
-import type { CommandClient } from "../../../../packages/api/src/posts/command-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -28,6 +36,50 @@ const superAdminAuth = {
   ...auth,
   role: "super_admin",
 } satisfies AuthenticatedContext;
+
+type StorageReply = { error: { message: string } | null };
+
+function replayClient(
+  upload: (path: string, content: string) => Promise<StorageReply>,
+  remove?: (paths: string[]) => Promise<StorageReply>,
+  storageFrom?: (bucket: string) => void,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    const [bucket, ...path] = pathname
+      .slice("/storage/v1/object/".length)
+      .split("/");
+
+    if (!bucket || !pathname.startsWith("/storage/v1/object/")) {
+      throw new Error(`Unexpected storage request ${pathname}`);
+    }
+
+    storageFrom?.(bucket);
+
+    if (init?.method === "DELETE" && remove) {
+      const { prefixes } = await parsePostgrestJsonBody(
+        init,
+        z.object({ prefixes: z.array(z.string()) }),
+      );
+
+      const { error } = await remove(prefixes);
+
+      return error ? Response.json(error, { status: 400 }) : Response.json([]);
+    }
+
+    if (init?.method !== "POST") {
+      throw new Error(`Unexpected storage method ${init?.method}`);
+    }
+
+    const key = path.join("/");
+    const { error } = await upload(key, await new Response(init.body).text());
+
+    return error
+      ? Response.json(error, { status: 400 })
+      : Response.json({ Key: key });
+  });
+}
 
 describe("Eve retention controls", () => {
   const ARTIFACT = "00000000-0000-4000-8000-0000000000a1";
@@ -55,10 +107,17 @@ describe("Eve retention controls", () => {
   };
 
   it("redacts content before uploading it to the private path the database chose, and names no organization or actor", async () => {
-    const rpc = vi
-      .fn<CommandClient["rpc"]>()
-      .mockResolvedValueOnce(prepared())
-      .mockResolvedValueOnce(completed);
+    const rpc = vi.fn((name: string, _args: JsonObject) =>
+      name === "prepare_eve_replay_artifact" ? prepared() : completed,
+    );
+
+    const sessionClient = createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+      const args = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      const reply = rpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+      return Response.json(reply.data);
+    });
 
     const upload = vi.fn(async (_path: string, _content: string) => ({
       data: {},
@@ -66,7 +125,7 @@ describe("Eve retention controls", () => {
     }));
 
     const remove = vi.fn();
-    const storageFrom = vi.fn(() => ({ upload, remove }));
+    const storageFrom = vi.fn((_bucket: string) => undefined);
 
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
@@ -86,10 +145,8 @@ describe("Eve retention controls", () => {
         ],
       }),
       redactedSummary: "Failure for admin@example.com with Bearer secret",
-      sessionClient: { rpc } as never,
-      supabaseAdmin: {
-        storage: { from: storageFrom },
-      } as unknown as AdminSupabaseClient,
+      sessionClient,
+      supabaseAdmin: replayClient(upload, remove, storageFrom),
     });
 
     expect(rpc.mock.calls[0]?.[0]).toBe("prepare_eve_replay_artifact");
@@ -156,9 +213,7 @@ describe("Eve retention controls", () => {
       ].join("\n"),
       redactedSummary: "Safe debug artifact",
       sessionClient,
-      supabaseAdmin: {
-        storage: { from: () => ({ upload }) },
-      } as unknown as AdminSupabaseClient,
+      supabaseAdmin: replayClient(upload),
     });
 
     const uploadedBody = entryAt(upload.mock.calls, 0)[1];
@@ -190,9 +245,7 @@ describe("Eve retention controls", () => {
         content: JSON.stringify({ prompt: "private prompt" }),
         redactedSummary: "Gateway telemetry",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(rpc).not.toHaveBeenCalled();
@@ -217,9 +270,7 @@ describe("Eve retention controls", () => {
         redactedSummary: "Safe replay artifact",
         runId: "00000000-0000-4000-8000-000000000003",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(rpc).toHaveBeenCalledWith("prepare_eve_replay_artifact", {
@@ -243,9 +294,7 @@ describe("Eve retention controls", () => {
         content: "é".repeat(2_500_001),
         redactedSummary: "Oversized debug artifact",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(rpc).not.toHaveBeenCalled();
@@ -284,9 +333,7 @@ describe("Eve retention controls", () => {
           content: JSON.stringify({ status: "failed" }),
           redactedSummary: "Replay artifact",
           sessionClient,
-          supabaseAdmin: {
-            storage: { from: () => ({ upload }) },
-          } as unknown as AdminSupabaseClient,
+          supabaseAdmin: replayClient(upload),
         }),
       ).rejects.toThrow("eve_retention_mutation_failed");
       expect(upload).not.toHaveBeenCalled();
@@ -343,9 +390,7 @@ describe("Eve retention controls", () => {
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Replay artifact",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toThrow("storage unavailable");
     expect(rpc).toHaveBeenCalledTimes(2);
@@ -426,9 +471,7 @@ describe("Eve retention controls", () => {
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload, remove }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload, remove),
       }),
     ).rejects.toThrow("eve_replay_artifact_storage_cleanup_failed");
 
@@ -455,9 +498,7 @@ describe("Eve retention controls", () => {
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
         sessionClient,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload, remove }) },
-        } as unknown as AdminSupabaseClient,
+        supabaseAdmin: replayClient(upload, remove),
       }),
     ).rejects.toMatchObject({ status: 400 });
 
@@ -531,20 +572,24 @@ describe("Eve retention controls", () => {
         targetId: "audit_record",
       }).catch((error: unknown) => error);
 
-      expect(refusal).toMatchObject({ status });
+      const proofChallenge: unknown = expect.objectContaining({
+        "x-asym-fresh-proof": "required",
+      });
+
+      type RefusalDetails = { code?: string; headers?: unknown };
+
+      const expected: RefusalDetails = {};
 
       if (hint) {
-        expect(refusal).toMatchObject({ code: hint });
+        expected.code = hint;
       }
 
       if (hint === "FRESH_PROOF_REQUIRED") {
-        expect(refusal).toMatchObject({
-          headers: expect.objectContaining({
-            "x-asym-fresh-proof": "required",
-          }),
-        });
+        expected.headers = proofChallenge;
       }
 
+      expect(refusal).toMatchObject({ status });
+      expect(refusal).toMatchObject(expected);
       expect(rpc).toHaveBeenCalledOnce();
     },
   );
@@ -575,7 +620,6 @@ describe("Eve retention controls", () => {
     "@asym/auth/context",
     "@asym/database/supabase/admin",
     "@asym/database/supabase/server",
-    "@asym/lib/audit/logger",
   ] as const;
 
   async function retentionRoute(input: {
@@ -623,18 +667,6 @@ describe("Eve retention controls", () => {
         createClient: createClient as unknown as typeof actual.createClient,
       } satisfies typeof actual;
     });
-    vi.doMock("@asym/lib/audit/logger", async () => {
-      const actual = await vi.importActual<
-        typeof import("@asym/lib/audit/logger")
-      >("@asym/lib/audit/logger");
-
-      return {
-        ...actual,
-        createAuditLogger: vi.fn(
-          () => ({}) as ReturnType<typeof actual.createAuditLogger>,
-        ),
-      } satisfies typeof actual;
-    });
 
     const { POST } =
       await import("../../../../packages/api/src/eve/retention/route");
@@ -657,11 +689,11 @@ describe("Eve retention controls", () => {
       headers.set("cookie", "sb-127-auth-token=session");
     }
 
-    return new Request("http://localhost/api/admin/eve/retention", {
+    return new NextRequest("http://localhost/api/admin/eve/retention", {
       method: "POST",
       headers,
       body: JSON.stringify(body),
-    }) as never;
+    });
   }
 
   const administrator = {
@@ -675,8 +707,16 @@ describe("Eve retention controls", () => {
         isTenantAdmin: true,
       },
     ],
-    assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
-  } as unknown as AuthenticatedContext;
+    assignment: {
+      tenantId: auth.tenantId,
+      assignmentId: "asg-1",
+      userId: auth.userId,
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+      revision: "1",
+    },
+  } satisfies AuthenticatedContext;
 
   const untouchableServiceKey = new Proxy(
     {},
@@ -1607,6 +1647,11 @@ describe("Eve retention controls", () => {
     );
   });
 
+  const failedNotification: unknown = expect.objectContaining({
+    listed: 1,
+    failed: 1,
+  });
+
   it.each([
     {
       label: "its list fails",
@@ -1618,7 +1663,7 @@ describe("Eve retention controls", () => {
       label: "one record fails twice",
       list: () => [{ id: "n1", tenant_id: T }],
       record: () => new Error("connection reset"),
-      notificationRecords: expect.objectContaining({ listed: 1, failed: 1 }),
+      notificationRecords: failedNotification,
     },
   ])(
     "item 2: when the notification step fails ($label), the launch manifests still expire, and the result names the step that failed",
@@ -1832,13 +1877,58 @@ describe("Eve retention controls", () => {
   }
 
   async function loadView(rows: Parameters<typeof strictTableClient>[0]) {
-    const { from } = strictTableClient(rows);
+    const tables = strictTableClient(rows);
+
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const query = tables.from(pathname.slice("/rest/v1/".length));
+
+      const counted = new Headers(init?.headers)
+        .get("prefer")
+        ?.includes("count=exact");
+
+      for (const [column, value] of searchParams) {
+        if (column === "select") {
+          query.select(value, counted ? { count: "exact" } : undefined);
+        } else if (column === "order") {
+          const [key, direction] = value.split(".");
+
+          if (!key) {
+            throw new Error("Missing retention order column");
+          }
+
+          query.order(key, { ascending: direction !== "desc" });
+        } else if (column === "limit") {
+          query.limit(Number(value));
+        } else if (value.startsWith("eq.")) {
+          query.eq(column, value.slice(3));
+        } else if (value.startsWith("neq.")) {
+          query.neq(column, value.slice(4));
+        } else {
+          throw new Error(`Unexpected retention filter ${column}`);
+        }
+      }
+
+      const { data, error, count } = await query;
+
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
+
+      const headers = new Headers();
+
+      if (count !== undefined) {
+        headers.set("content-range", `0-0/${count}`);
+      }
+
+      return Response.json(data, { headers });
+    });
 
     const { loadEveRetentionAdminView } =
       await import("../../../../packages/api/src/eve/retention/store");
 
     return await loadEveRetentionAdminView({
-      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
+      supabaseAdmin,
       tenantId: T,
       ownerProfileId: auth.profileId,
     });
@@ -2024,10 +2114,16 @@ describe("Eve retention controls", () => {
       );
       expect(response.status).toBe(500);
       const body: unknown = await response.json();
+
+      const notificationError: unknown =
+        expect.stringContaining("notification");
+
+      const requestId: unknown = expect.any(String);
+
       expect(body).toMatchObject({
-        error: expect.stringContaining("notification"),
+        error: notificationError,
         result: { launchManifests: 4, failedSteps: ["notification_records"] },
-        requestId: expect.any(String),
+        requestId,
       });
       expect(
         eveRetentionIncompleteRunAnswerSchema.safeParse(body).success,

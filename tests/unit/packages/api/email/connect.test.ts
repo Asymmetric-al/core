@@ -176,32 +176,40 @@ describe("api/email/connect", () => {
     expect(body.success).toBe(true);
     expect(body.sendReady).toBe(true);
     expect(body.validatedAt).toBe(FIXED_RESEND_VALIDATED_AT);
+    const keyHint: unknown = expect.any(String);
+
     expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       encryptedApiKey: "encrypted-key",
-      apiKeyHint: expect.any(String),
+      apiKeyHint: keyHint,
       defaultFromEmail: "from@example.com",
       defaultFromName: "From Team",
       replyToEmail: undefined,
     });
+    const validationTime: unknown = expect.any(String);
+
+    const snapshot: unknown = expect.objectContaining({
+      validatedAt: validationTime,
+      domainAuthenticated: true,
+      dkimVerified: true,
+      spfVerified: true,
+      deliverabilityScore: 100,
+    });
+
+    const verifiedFacts: unknown = expect.objectContaining({
+      domainAuthenticated: true,
+      dkimVerified: true,
+      spfVerified: true,
+      deliverabilityScore: 100,
+      validationSnapshot: snapshot,
+    });
+
     expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith({
       membershipId: "assignment_1",
       actorUserId: "user_1",
       connectionVerifiedAt: FIXED_RESEND_VALIDATED_AT,
-      facts: expect.objectContaining({
-        domainAuthenticated: true,
-        dkimVerified: true,
-        spfVerified: true,
-        deliverabilityScore: 100,
-        validationSnapshot: expect.objectContaining({
-          validatedAt: expect.any(String),
-          domainAuthenticated: true,
-          dkimVerified: true,
-          spfVerified: true,
-          deliverabilityScore: 100,
-        }),
-      }),
+      facts: verifiedFacts,
     });
   });
 
@@ -266,12 +274,19 @@ describe("api/email/connect", () => {
         }),
       );
 
+      const anyProof: unknown = expect.anything();
+
       expect(upsertTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith(
-        expect.not.objectContaining({ inboundDomainProven: expect.anything() }),
+        expect.not.objectContaining({ inboundDomainProven: anyProof }),
       );
+
+      const inboundFacts: unknown = expect.objectContaining({
+        inboundDomainProven: proven,
+      });
+
       expect(recordVerifiedProviderFactsMock).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          facts: expect.objectContaining({ inboundDomainProven: proven }),
+          facts: inboundFacts,
         }),
       );
       expect(response.status).toBeLessThan(500);

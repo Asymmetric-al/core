@@ -1,10 +1,8 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
-const createAuditLoggerMock = vi.fn();
 const canManageMock = vi.fn();
 
 const loadPoliciesMock =
@@ -34,10 +32,6 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ rpc: operatorRpcMock }),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
@@ -47,10 +41,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireCapability: requireRoleMock,
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
 }));
 
 vi.mock("../../../../packages/api/src/eve/model-policy/permissions", () => ({
@@ -95,10 +85,6 @@ function request(method = "GET", body?: unknown): NextRequest {
 describe("Eve model-policy admin route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
-    });
     getAuthContextMock.mockResolvedValue({
       userId: "user_1",
       email: "admin@example.com",
@@ -117,7 +103,6 @@ describe("Eve model-policy admin route", () => {
       profileId: "profile_1",
       isAuthenticated: true,
     });
-    createAuditLoggerMock.mockReturnValue({});
     operatorRpcMock.mockResolvedValue({
       data: { operator_id: "user_1" },
       error: null,
@@ -139,11 +124,13 @@ describe("Eve model-policy admin route", () => {
     expect(canManageMock).toHaveBeenCalledWith(
       expect.objectContaining({ platformOperator: true }),
     );
+    const requestId: unknown = expect.any(String);
+
     await expect(response.json()).resolves.toEqual({
       canManage: true,
       policies: [],
       budgetOverrides: [],
-      requestId: expect.any(String),
+      requestId,
     });
   });
 
@@ -161,10 +148,19 @@ describe("Eve model-policy admin route", () => {
     );
 
     expect(response.status).toBe(201);
+
+    const draftAuthor: unknown = expect.objectContaining({
+      profileId: "profile_1",
+    });
+
+    const platformPolicy: unknown = expect.objectContaining({
+      scope: "platform",
+    });
+
     expect(createDraftMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        auth: expect.objectContaining({ profileId: "profile_1" }),
-        policy: expect.objectContaining({ scope: "platform" }),
+        auth: draftAuthor,
+        policy: platformPolicy,
       }),
     );
     await expect(response.json()).resolves.toEqual(

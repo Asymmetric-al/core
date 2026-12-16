@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import {
   afterEach,
   assert,
@@ -19,14 +20,13 @@ const CODE = "492039";
 const VISITOR = "198.51.100.7";
 const HOUR = 60 * 60 * 1000;
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined> & { created_at?: string };
 
-const h = vi.hoisted(() => ({
-  rows: [] as Record<string, unknown>[],
-  readFails: false,
-  challengeAndVerify: vi.fn(),
-  take: vi.fn(),
-}));
+const h = vi.hoisted(() => {
+  const rows: Row[] = [];
+
+  return { rows, readFails: false, challengeAndVerify: vi.fn(), take: vi.fn() };
+});
 
 vi.mock("@asym/database/supabase/admin", () => {
   function query(table: string) {
@@ -57,7 +57,7 @@ vi.mock("@asym/database/supabase/admin", () => {
 
           return builder;
         },
-        gte: (column: string, value: string) => {
+        gte: (column: "created_at", value: string) => {
           filters.push((row) => String(row[column]) >= value);
 
           return builder;
@@ -184,10 +184,12 @@ beforeEach(() => {
   }));
   logged = [];
 
+  const capture = (...args: unknown[]) => {
+    logged.push(args);
+  };
+
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, level).mockImplementation((...args) => {
-      logged.push(args);
-    });
+    vi.spyOn(console, level).mockImplementation(capture);
   }
 });
 

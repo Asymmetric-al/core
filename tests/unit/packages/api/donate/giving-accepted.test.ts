@@ -296,7 +296,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
 describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of reads, each within the public read deadline", () => {
   function funds(rows: unknown[] | (() => Promise<never>)) {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () =>
-      typeof rows === "function" ? await rows() : { data: rows, error: null },
+      Array.isArray(rows) ? { data: rows, error: null } : await rows(),
     );
 
     return { rpc, get: () => rpc };

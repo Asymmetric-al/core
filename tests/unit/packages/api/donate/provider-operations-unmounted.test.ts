@@ -1,3 +1,4 @@
+import { isObjectValue, isText } from "../../../../../packages/auth/guards";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -136,7 +137,7 @@ function forbiddenSpecifiers(file: string, text: string): string[] {
 }
 
 function targetStrings(target: unknown): string[] {
-  if (typeof target === "string") {
+  if (isText(target)) {
     return [target];
   }
 
@@ -144,7 +145,7 @@ function targetStrings(target: unknown): string[] {
     return target.flatMap(targetStrings);
   }
 
-  if (target !== null && typeof target === "object") {
+  if (isObjectValue(target)) {
     return Object.values(target).flatMap(targetStrings);
   }
 
@@ -152,10 +153,9 @@ function targetStrings(target: unknown): string[] {
 }
 
 function exportsProblems(exportsField: unknown): string[] {
-  const entries =
-    exportsField !== null && typeof exportsField === "object"
-      ? Object.entries(exportsField)
-      : [[".", exportsField] as const];
+  const entries = isObjectValue(exportsField)
+    ? Object.entries(exportsField)
+    : [[".", exportsField] as const];
 
   const problems: string[] = [];
 
@@ -420,12 +420,14 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
       exportsProblems({
         "./lib/*": "./src/donate/*.ts",
         "./kit/*": { import: { default: "./src/*" } },
+        "./fallback/*": ["./src/crm/*.ts", { default: "./src/donate/*.ts" }],
         "./crm/*": "./src/crm/*.ts",
         "./donate": "./src/donate/index.ts",
       }),
     ).toEqual([
       "a wildcard target reaches the module: ./lib/*",
       "a wildcard target reaches the module: ./kit/*",
+      "a wildcard target reaches the module: ./fallback/*",
     ]);
   });
 

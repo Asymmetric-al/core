@@ -16,6 +16,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -87,7 +88,7 @@ describe("Eve model-policy scope control", () => {
       "eve-eval-health",
       "eve-subagents",
     ]) {
-      expect(document.getElementById(section)).not.toBeNull();
+      expect(document.querySelector(`[id="${section}"]`)).not.toBeNull();
     }
   });
 
@@ -110,7 +111,7 @@ describe("Eve model-policy scope control", () => {
       "eve-eval-health",
       "eve-subagents",
     ]) {
-      expect(document.getElementById(section)).not.toBeNull();
+      expect(document.querySelector(`[id="${section}"]`)).not.toBeNull();
     }
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -158,7 +159,9 @@ describe("Eve model-policy scope control", () => {
         ([, init]) => init?.method === "PATCH",
       );
 
-      expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({
+      const body = patch?.[1]?.body;
+
+      expect(JSON.parse(z.string().parse(body))).toMatchObject({
         action: "override_budget",
         policyId: "policy-1",
         scopeType: "subagent",
@@ -213,8 +216,9 @@ describe("Eve emergency override form", () => {
     ] as const) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
       expect(
-        document.getElementById(field.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${field.getAttribute("aria-describedby") ?? ""}"]`,
+        )?.textContent,
       ).toBe(message);
     }
   });

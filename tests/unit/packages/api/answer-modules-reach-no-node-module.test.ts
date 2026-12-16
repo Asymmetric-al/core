@@ -1,3 +1,4 @@
+import { isText } from "../../../../packages/auth/guards";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -63,7 +64,10 @@ function specifiersIn(file: string, text: string): string[] {
     );
 
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
+    if (
+      ts.isImportDeclaration(node) &&
+      node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
+    ) {
       named(node.moduleSpecifier);
     } else if (
       ts.isExportDeclaration(node) &&
@@ -160,7 +164,7 @@ const workspacePackages = new Map(
 );
 
 function exportTarget(value: unknown): string | null {
-  if (typeof value === "string") {
+  if (isText(value)) {
     return value;
   }
 

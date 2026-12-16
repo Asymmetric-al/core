@@ -137,7 +137,7 @@ describe("static ceiling and immutable floors", () => {
         ).toEqual({ kind: "allowed", projection: {} });
       });
 
-      it.each(["internal", "care", "security"])(
+      it.each(["internal", "care", "security"] as const)(
         `${surface} denies category %s despite positive flags`,
         (sensitivityCategory) => {
           const x = fixture(surface);
@@ -147,7 +147,7 @@ describe("static ceiling and immutable floors", () => {
               policies: policies(surface, x.recordType, [
                 {
                   fieldKey: "amount",
-                  sensitivityCategory: sensitivityCategory as "internal",
+                  sensitivityCategory,
                 },
               ]),
             }),
@@ -245,10 +245,8 @@ describe("value and authority preservation", () => {
   it("never exposes inherited row or policy properties", () => {
     const x = fixture();
 
-    const row = Object.assign(
-      Object.create({ inherited_secret: "hidden" }),
-      x.row,
-    );
+    const row = { ...x.row };
+    Object.setPrototypeOf(row, { inherited_secret: "hidden" });
 
     const positive = x.policies.get("amount");
     assert.exists(positive);
@@ -382,10 +380,8 @@ test("refuses inherited policy-set bindings rather than treating prototype metad
 test("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
   const x = fixture();
 
-  const address = Object.assign(
-    Object.create({ toJSON: () => ({ secret: "inherited" }) }),
-    { city: "London" },
-  );
+  const address = { city: "London" };
+  Object.setPrototypeOf(address, { toJSON: () => ({ secret: "inherited" }) });
 
   expect(
     resolveProjection({

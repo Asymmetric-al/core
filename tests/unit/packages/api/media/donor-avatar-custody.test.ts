@@ -1,6 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -13,7 +16,7 @@ import {
 } from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
-import type { Database, Json } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
@@ -404,35 +407,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const { readMediaCustody } =
       await import("../../../../../apps/admin/src/cms/tenancy/core-session");
 
-    const calls: { method: string; args: unknown[] }[] = [];
+    const requests: URL[] = [];
 
-    const chain = {
-      select: (...args: unknown[]) => {
-        calls.push({ method: "select", args });
+    const client = createFakeSupabaseClient(async (request) => {
+      requests.push(postgrestRequestUrl(request));
 
-        return chain;
-      },
-      is: (...args: unknown[]) => {
-        calls.push({ method: "is", args });
-
-        return chain;
-      },
-      eq: (...args: unknown[]) => {
-        calls.push({ method: "eq", args });
-
-        return chain;
-      },
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-
-    const client = createClient<Database>(ORIGIN, "test-anon-key", {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
+      return Response.json([]);
     });
-
-    vi.spyOn(client, "from").mockReturnValue(chain as never);
 
     const res = await readMediaCustody(
       {
@@ -443,17 +424,16 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     );
 
     expect(res).toEqual({ kind: "missing" });
-    expect(
-      String(calls.find((c) => c.method === "select")?.args[0] ?? ""),
-    ).toContain("donor_avatar_uploads()");
-    expect(
-      calls.some(
-        (c) =>
-          c.method === "is" &&
-          c.args[0] === "donor_avatar_uploads" &&
-          c.args[1] === null,
-      ),
-    ).toBe(true);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    assert.isDefined(request);
+    expect(request.pathname).toBe("/rest/v1/media_assets");
+    expect(request.searchParams.get("select")).toContain(
+      "donor_avatar_uploads()",
+    );
+    expect(request.searchParams.get("donor_avatar_uploads")).toBe("is.null");
+    expect(request.searchParams.get("tenant_id")).toBe(`eq.${TENANT_A}`);
+    expect(request.searchParams.get("id")).toBe(`eq.${ASSET_A}`);
   });
 
   it("suppresses custody donor avatar URLs on other-reader surfaces so they fall back to initials", async () => {
@@ -1166,15 +1146,33 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     expect(readCurrentDonorAvatarState).toBeTypeOf("function");
 
-    const stateA = await readCurrentDonorAvatarState(
-      makeSessionClientForTenant(TENANT_A) as never,
-      { tenantId: TENANT_A, donorId: DONOR_A, loginId: USER_DONOR_A },
-    );
+    const avatarClient = (tenantId: string) => {
+      const session = makeSessionClientForTenant(tenantId);
 
-    const stateB = await readCurrentDonorAvatarState(
-      makeSessionClientForTenant(TENANT_B) as never,
-      { tenantId: TENANT_B, donorId: DONOR_A, loginId: USER_DONOR_A },
-    );
+      return createFakeSupabaseClient(async (input) => {
+        const { pathname } = postgrestRequestUrl(input);
+
+        if (pathname !== "/rest/v1/rpc/donor_own_avatar_state") {
+          throw new Error(`Unexpected avatar request ${pathname}`);
+        }
+
+        const result = await session.rpc("donor_own_avatar_state");
+
+        return Response.json(result.data);
+      });
+    };
+
+    const stateA = await readCurrentDonorAvatarState(avatarClient(TENANT_A), {
+      tenantId: TENANT_A,
+      donorId: DONOR_A,
+      loginId: USER_DONOR_A,
+    });
+
+    const stateB = await readCurrentDonorAvatarState(avatarClient(TENANT_B), {
+      tenantId: TENANT_B,
+      donorId: DONOR_A,
+      loginId: USER_DONOR_A,
+    });
 
     expect(stateA).toEqual({ state: "cleared", url: null });
     expect(stateB).toEqual({ state: "none", url: null });

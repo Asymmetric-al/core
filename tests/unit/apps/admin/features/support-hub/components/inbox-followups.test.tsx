@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { pendingSupportResponse, supportQueries } from "../support-fixture";
 import { ConfirmProvider } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
 import { LabelsSettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
@@ -17,7 +18,6 @@ import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../../../../../../../apps/adm
 const mocks = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("label"),
   remove: vi.fn(),
-  loading: true,
 }));
 
 vi.mock(
@@ -35,32 +35,11 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [], isLoading: mocks.loading }),
-    useSupportTeams: () => ({ data: [], isLoading: mocks.loading }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [], isLoading: mocks.loading }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({
-    useSupportCannedResponses: () => ({ data: [], isLoading: mocks.loading }),
-  }),
-);
-
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  mocks.loading = true;
 });
 
 test("reports label draft changes and saves a non-Latin label with a nonempty slug", async () => {
@@ -99,7 +78,34 @@ test("reports label draft changes and saves a non-Latin label with a nonempty sl
   );
 });
 
-test("does not call loading macro targets unavailable", () => {
+test("does not call loading macro targets unavailable", async () => {
+  const { wrapper, fetchSupport } = supportQueries();
+  const agents = pendingSupportResponse();
+
+  fetchSupport.mockImplementation(async (path) => {
+    switch (path) {
+      case "/api/admin/support/agents": {
+        return await agents.promise;
+      }
+
+      case "/api/admin/support/teams": {
+        return Response.json({ teams: [] });
+      }
+
+      case "/api/admin/support/labels": {
+        return Response.json({ labels: [] });
+      }
+
+      case "/api/admin/support/canned-responses": {
+        return Response.json({ cannedResponses: [] });
+      }
+
+      default: {
+        throw new Error(`Unexpected support request: ${path}`);
+      }
+    }
+  });
+
   const { rerender } = render(
     <MacroPreviewLine
       actions={[
@@ -108,17 +114,20 @@ test("does not call loading macro targets unavailable", () => {
         { kind: "send_canned_response", cannedResponseId: "response-1" },
       ]}
     />,
+    { wrapper },
   );
 
   expect(screen.queryByText(/unavailable/)).toBeNull();
   expect(screen.getByText("Assign agent")).toBeTruthy();
-  mocks.loading = false;
+  agents.resolve(Response.json({ agents: [] }));
   rerender(
     <MacroPreviewLine
       actions={[{ kind: "assign_agent", agentId: "agent-1" }]}
     />,
   );
-  expect(screen.getByText("Assign agent: Agent unavailable")).toBeTruthy();
+  await expect(
+    screen.findByText("Assign agent: Agent unavailable"),
+  ).resolves.toBeTruthy();
 });
 
 test("keeps failed view deletion open, blocks duplicate deletion, and permits retry", async () => {
@@ -157,13 +166,17 @@ test("keeps failed view deletion open, blocks duplicate deletion, and permits re
 });
 
 test("asks before discarding a changed label from settings", async () => {
-  mocks.loading = false;
+  const { wrapper, fetchSupport } = supportQueries();
+  fetchSupport.mockResolvedValue(Response.json({ labels: [] }));
   render(
     <ConfirmProvider>
       <LabelsSettingsPanel />
     </ConfirmProvider>,
+    { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: "New label" }));
+  const add = await screen.findByRole("button", { name: "New label" });
+  await waitFor(() => expect(add).toHaveProperty("disabled", false));
+  fireEvent.click(add);
   fireEvent.change(await screen.findByLabelText("Name"), {
     target: { value: "Unfinished" },
   });

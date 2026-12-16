@@ -2,7 +2,7 @@
 // @vitest-environment-options {"url": "http://localhost/"}
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import {
   cleanup,
@@ -11,7 +11,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 // nuqs is installed in the admin workspace, not hoisted to the repo root.
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
@@ -46,6 +55,7 @@ vi.mock("@asym/database/hooks", async () => ({
 }));
 
 const repoRoot = process.cwd();
+const dateString: unknown = expect.any(String);
 
 type ReportsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/reports/page-client").default;
@@ -91,8 +101,8 @@ function renderWithUrl(
   });
 }
 
-function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf-8");
+function readRepoFile(file: string) {
+  return readFileSync(path.join(repoRoot, file), "utf-8");
 }
 
 function createReport(
@@ -155,8 +165,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     // Vitest owns the jsdom Window; its document getter cannot be replaced.
     document.body.replaceChildren();
 
-    globalThis.requestAnimationFrame = (callback) =>
-      window.setTimeout(callback, 0);
+    globalThis.requestAnimationFrame = (frame) => window.setTimeout(frame, 0);
     globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
     Object.defineProperty(globalThis.window, "matchMedia", {
       configurable: true,
@@ -177,27 +186,18 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       disconnect() {}
     };
 
-    if (
-      !ReportsPage ||
-      !ReportsPageView ||
-      !deriveReportKpis ||
-      !describeReportPeriod ||
-      !deriveGivingByFund ||
-      !deriveDonorsByFund
-    ) {
-      const pageClient =
-        await import("../../../../../apps/admin/app/(app)/reports/page-client");
+    const pageClient =
+      await import("../../../../../apps/admin/app/(app)/reports/page-client");
 
-      const reportModel =
-        await import("../../../../../apps/admin/app/(app)/reports/report-model");
+    const reportModel =
+      await import("../../../../../apps/admin/app/(app)/reports/report-model");
 
-      ReportsPage = pageClient.default;
-      ReportsPageView = pageClient.ReportsPageView;
-      deriveReportKpis = reportModel.deriveReportKpis;
-      describeReportPeriod = reportModel.describeReportPeriod;
-      deriveGivingByFund = reportModel.deriveGivingByFund;
-      deriveDonorsByFund = reportModel.deriveDonorsByFund;
-    }
+    ReportsPage = pageClient.default;
+    ReportsPageView = pageClient.ReportsPageView;
+    deriveReportKpis = reportModel.deriveReportKpis;
+    describeReportPeriod = reportModel.describeReportPeriod;
+    deriveGivingByFund = reportModel.deriveGivingByFund;
+    deriveDonorsByFund = reportModel.deriveDonorsByFund;
   });
 
   afterEach(() => {
@@ -235,13 +235,13 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   it("keeps the page up when a response has no completeness, and says it can't confirm the totals", () => {
     const { completeness: _omitted, ...withoutCompleteness } = createReport();
 
-    const view = render(
-      <ReportsPageView
-        isLoading={false}
-        isError={false}
-        report={withoutCompleteness as AdminCrmReportResponse}
-      />,
-    );
+    useAdminCrmReportMock.mockReturnValue({
+      report: withoutCompleteness,
+      isLoading: false,
+      isError: false,
+      isUpdating: false,
+    });
+    const view = renderWithUrl(<ReportsPage />);
 
     expect(view.getByRole("note").textContent).toContain(
       "Couldn’t confirm that these totals include every gift in this period.",
@@ -275,7 +275,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     });
     const view = renderWithUrl(<ReportsPage />, "?group=donors&period=30d");
     expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("donors", {
-      dateFrom: expect.any(String),
+      dateFrom: dateString,
       dateTo: null,
     });
     expect(
@@ -376,7 +376,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
     await waitFor(() =>
       expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("missionaries", {
-        dateFrom: expect.any(String),
+        dateFrom: dateString,
         dateTo: null,
       }),
     );
@@ -397,8 +397,9 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     const button = view.getByRole("button", { name: "Export CSV" });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(
-      document.getElementById(button.getAttribute("aria-describedby")!)
-        ?.textContent,
+      document.querySelector(
+        `[id="${button.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
     ).toContain("Wait for the report to finish updating");
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
@@ -478,7 +479,9 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 
     const water = within(funds)
       .getByText("Clean Water Initiative")
-      .closest("tr")!;
+      .closest("tr");
+
+    assert.isNotNull(water);
 
     expect(within(water).getByText("$5,000.00")).toBeTruthy();
     expect(within(water).getByText("62.5%")).toBeTruthy();

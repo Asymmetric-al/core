@@ -31,8 +31,6 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock("server-only", () => ({}));
-
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));

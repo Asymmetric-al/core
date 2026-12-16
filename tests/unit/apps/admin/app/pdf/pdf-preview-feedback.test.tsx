@@ -35,13 +35,12 @@ describe("native authoring preview", () => {
 
     if (status === "loading") {
       fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
-      expect(onPreview).not.toHaveBeenCalled();
     }
 
-    if (status === "error") {
-      expect(screen.getByRole("alert").textContent).toContain(
-        "Invalid document",
-      );
-    }
+    expect(onPreview).not.toHaveBeenCalled();
+    const invalid: unknown = expect.stringContaining("Invalid document");
+    expect(screen.queryByRole("alert")?.textContent).toEqual(
+      status === "error" ? invalid : undefined,
+    );
   });
 });

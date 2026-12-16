@@ -125,13 +125,6 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
-}));
-
 const { GET } =
   await import("../../../../packages/api/src/missionaries/metrics");
 

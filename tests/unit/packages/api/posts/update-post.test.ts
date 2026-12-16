@@ -11,8 +11,9 @@ interface PatchPayload {
   [field: string]: Json | undefined;
 }
 
+let actor: Omit<AuthModule.AuthContext, "email"> | null = null;
+
 const s = vi.hoisted(() => ({
-  auth: null as unknown,
   rpc: vi.fn(),
   reads: [] as [string, ...unknown[]][],
   row: null as Record<string, Json> | null,
@@ -21,7 +22,7 @@ const s = vi.hoisted(() => ({
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
+  getAuthContext: async () => actor,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -94,7 +95,7 @@ beforeEach(() => {
     id: postId,
     updated_at: "2026-11-11T12:00:01.000Z",
   };
-  s.auth = {
+  actor = {
     userId: "user-1",
     profileId: "profile-1",
     tenantId: TENANT,

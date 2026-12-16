@@ -15,7 +15,12 @@ import {
 } from "../../../../packages/api/src/eve/session-ownership/store";
 
 import type { AuthContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PROFILE_ID = "00000000-0000-4000-8000-000000000002";
@@ -70,17 +75,46 @@ function ownershipRow(overrides?: {
 }
 
 function readClient(row: ReturnType<typeof ownershipRow> | null) {
-  const maybeSingle = vi.fn().mockResolvedValue({ data: row, error: null });
   const eq = vi.fn();
-  eq.mockReturnValue({ eq, maybeSingle });
-  const select = vi.fn().mockReturnValue({ eq });
 
-  return {
-    client: {
-      from: vi.fn().mockReturnValue({ select }),
-    } as unknown as AdminSupabaseClient,
-    eq,
-  };
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname !== "/rest/v1/eve_session_ownership") {
+      throw new Error(`Unexpected ownership read ${pathname}`);
+    }
+
+    for (const [key, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        eq(key, value.slice(3));
+      }
+    }
+
+    return Response.json(row ? [row] : []);
+  });
+
+  return { client, eq };
+}
+
+function ownershipWriter() {
+  const insert = vi.fn();
+
+  const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (
+      pathname !== "/rest/v1/eve_session_ownership" ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected ownership write ${pathname}`);
+    }
+
+    insert(await parsePostgrestJsonBody(init, jsonObjectSchema));
+
+    return new Response(null, { status: 201 });
+  });
+
+  return { supabaseAdmin, insert };
 }
 
 describe("Eve admin auth and session ownership", () => {
@@ -97,14 +131,16 @@ describe("Eve admin auth and session ownership", () => {
       getVerifiedAuthContext: vi.fn().mockResolvedValue(verifiedAdmin),
     });
 
+    const verifiedIdentity: unknown = expect.objectContaining({
+      actorId: "verified-user",
+      actorProfileId: PROFILE_ID,
+      actorRole: "admin",
+      tenantId: TENANT_ID,
+    });
+
     expect(result).toEqual({
       ok: true,
-      identity: expect.objectContaining({
-        actorId: "verified-user",
-        actorProfileId: PROFILE_ID,
-        actorRole: "admin",
-        tenantId: TENANT_ID,
-      }),
+      identity: verifiedIdentity,
     });
 
     assert(result.ok);
@@ -172,14 +208,12 @@ describe("Eve admin auth and session ownership", () => {
       tenantId: TENANT_ID,
     });
 
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const { supabaseAdmin, insert } = ownershipWriter();
 
     await claimEveSessionOwnership({
       identity,
       sessionId: "service-session",
-      supabaseAdmin: {
-        from: vi.fn().mockReturnValue({ insert }),
-      } as unknown as AdminSupabaseClient,
+      supabaseAdmin,
     });
 
     expect(insert).toHaveBeenCalledWith(
@@ -368,11 +402,7 @@ describe("Eve admin auth and session ownership", () => {
   });
 
   it("records a new session under the verified owner", async () => {
-    const insert = vi.fn().mockResolvedValue({ error: null });
-
-    const supabaseAdmin = {
-      from: vi.fn().mockReturnValue({ insert }),
-    } as unknown as AdminSupabaseClient;
+    const { supabaseAdmin, insert } = ownershipWriter();
 
     await claimEveSessionOwnership({
       identity: adminIdentity(),

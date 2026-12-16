@@ -1,21 +1,28 @@
-import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import type { AuthContext } from "@asym/auth/context";
 
-const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
-  vi.hoisted(() => ({
-    checkBearer: vi.fn(),
-    getAuthContextMock:
-      vi.fn<
-        (
-          request: Request,
-          options: Parameters<
-            typeof import("@asym/auth/context").getAuthContext
-          >[1],
-        ) => Promise<AuthContext>
-      >(),
-    getSupabasePublicConfigMock: vi.fn(),
-  }));
+const { getAuthContextMock, checkBearer } = vi.hoisted(() => ({
+  checkBearer: vi.fn(),
+  getAuthContextMock:
+    vi.fn<
+      (
+        request: Request,
+        options: Parameters<
+          typeof import("@asym/auth/context").getAuthContext
+        >[1],
+      ) => Promise<AuthContext>
+    >(),
+}));
 
 vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: checkBearer,
@@ -25,9 +32,9 @@ vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: getSupabasePublicConfigMock,
-}));
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PROFILE_ID = "00000000-0000-4000-8000-000000000002";
@@ -60,11 +67,9 @@ describe("Eve admin cookie authentication", () => {
       proof: null,
     });
     getAuthContextMock.mockReset();
-    getSupabasePublicConfigMock.mockReset();
-    getSupabasePublicConfigMock.mockReturnValue({
-      url: "https://project.supabase.co",
-      key: "public-key",
-    });
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "public-key");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   });
 
   it('authenticates Request cookies without a Next request scope (D-18, N2 part 1: the unproxied assistant also passes nameTenant: "ignore"; AL-2671 N6 PR 1: over HTTPS the session cookie carries __Host-)', async () => {
@@ -106,13 +111,15 @@ describe("Eve admin cookie authentication", () => {
 
     const result = await resolveAdminEveSessionIdentity(request);
 
+    const verifiedIdentity: unknown = expect.objectContaining({
+      actorId: "verified-user",
+      actorProfileId: PROFILE_ID,
+      tenantId: TENANT_ID,
+    });
+
     expect(result).toEqual({
       ok: true,
-      identity: expect.objectContaining({
-        actorId: "verified-user",
-        actorProfileId: PROFILE_ID,
-        tenantId: TENANT_ID,
-      }),
+      identity: verifiedIdentity,
     });
 
     const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0];

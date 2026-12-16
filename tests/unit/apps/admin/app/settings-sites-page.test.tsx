@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
   act,
   cleanup,
@@ -31,14 +33,6 @@ const h = vi.hoisted(() => ({
       (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
     >(),
   toastSuccess: vi.fn(),
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "admin", capabilities: h.capabilities }),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
 }));
 
 vi.mock("sonner", () => ({
@@ -112,17 +106,9 @@ const server = {
 const NOT_JSON = Symbol("a body that is not JSON");
 
 function respond(reply: Reply) {
-  return {
-    ok: reply.status >= 200 && reply.status < 300,
-    status: reply.status,
-    json: async () => {
-      if (reply.body === NOT_JSON) {
-        throw new SyntaxError("Unexpected token <");
-      }
-
-      return reply.body;
-    },
-  };
+  return reply.body === NOT_JSON
+    ? new Response("<html>", { status: reply.status })
+    : Response.json(reply.body, { status: reply.status });
 }
 
 function posts(path?: string) {
@@ -150,9 +136,15 @@ function postBody(index = 0, path?: string) {
   return payload;
 }
 
+const staff = { id: "staff-user", email: "staff@example.test" };
 let client: QueryClient;
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: staff }))
+      : h.fetch(url, init),
+  );
   h.capabilities = ["sites.manage"];
   h.toastSuccess.mockReset();
   server.reads = [];
@@ -220,7 +212,17 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <SitesPage />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: "tenant-1",
+          role: "admin",
+          capabilities: h.capabilities,
+        })}
+      >
+        <SitesPage />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }

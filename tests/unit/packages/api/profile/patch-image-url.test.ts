@@ -1,3 +1,5 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -5,14 +7,29 @@ import { PATCH } from "../../../../../packages/api/src/profile";
 import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
 import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined>;
 
-const m = vi.hoisted(() => ({
-  ctx: {} as Row,
-  rows: {} as Record<string, Row | null>,
-  writes: [] as { table: string; values: Row }[],
-  sessionRpc: vi.fn(),
-}));
+const m = vi.hoisted(() => {
+  const ctx: Partial<ReturnType<typeof profileContext>> = {};
+
+  const rows: Record<string, Row | null> = {};
+  const writes: { table: string; values: Row }[] = [];
+
+  return {
+    ctx,
+    rows,
+    writes,
+    sessionRpc: vi.fn<
+      (
+        name: string,
+        args: {
+          p_profile_patch?: Row | null;
+          p_missionary_patch?: Row | null;
+        },
+      ) => Promise<{ data: { avatar_url: string }; error: null }>
+    >(),
+  };
+});
 
 /** Reads return m.rows[table]; updates are recorded in m.writes. */
 function fakeSession() {
@@ -121,17 +138,30 @@ function fakeSession() {
         return { data: values ? null : (m.rows[table] ?? null), error: null };
       };
 
-      const q: Row = {
-        select: () => q,
-        eq: () => q,
-        update: (v: Row) => ((values = v), q),
-        single: async () => result(),
-        maybeSingle: async () => result(),
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve(result()).then(ok),
-      };
+      class ProfileQuery extends SupabaseQuery<ReturnType<typeof result>> {
+        select() {
+          return this;
+        }
+        eq() {
+          return this;
+        }
+        update(changes: Row) {
+          values = changes;
 
-      return q;
+          return this;
+        }
+        async single() {
+          return result();
+        }
+        async maybeSingle() {
+          return result();
+        }
+        protected result() {
+          return Promise.resolve(result());
+        }
+      }
+
+      return new ProfileQuery();
     },
   };
 }
@@ -176,9 +206,9 @@ const own = (purpose: string) =>
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
 const STORED_COVER = `${ORIGIN}/storage/v1/object/public/profiles/covers/${U}-1.webp`;
 
-async function patch(body: Row, role = "missionary") {
+function profileContext(role: string) {
   // AL-2675: the class is read from the membership the request acts under.
-  m.ctx = {
+  return {
     userId: U,
     tenantId: T,
     profileId: "p-1",
@@ -193,6 +223,10 @@ async function patch(body: Row, role = "missionary") {
     isAuthenticated: true,
     memberships: membershipsForRole(role, T),
   };
+}
+
+async function patch(body: Row, role = "missionary") {
+  m.ctx = profileContext(role);
 
   const res = await PATCH(
     // Typed as the browser sends it: the shared JSON reader refuses an

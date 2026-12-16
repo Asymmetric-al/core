@@ -1,6 +1,6 @@
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
 import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
@@ -13,41 +13,13 @@ const m = vi.hoisted(() => ({
   writes: [] as { table: string; values: Row }[],
   writeErrors: {} as Record<string, { message: string } | null>,
   sessionRpc: vi.fn(),
+  getAdminClient: vi.fn(() => {
+    throw new Error("Avatar changes must use the caller's session");
+  }),
 }));
 
-type WriteAnswer = { data: null; error: { message: string } | null };
-
-type UpdateQuery = {
-  eq: () => UpdateQuery;
-  update: (values: Row) => UpdateQuery;
-  then: <T>(ok: (answer: WriteAnswer) => T) => Promise<T>;
-};
-
-/** Only updates reach the admin client; reads go through the mocked service. */
-function fakeAdmin() {
-  return {
-    from(table: string) {
-      const q: UpdateQuery = {
-        eq: () => q,
-        update: (values) => {
-          m.writes.push({ table, values });
-
-          return q;
-        },
-        then: (ok) =>
-          Promise.resolve({
-            data: null,
-            error: m.writeErrors[table] ?? null,
-          }).then(ok),
-      };
-
-      return q;
-    },
-  };
-}
-
 vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
+  getAdminClient: m.getAdminClient,
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -120,6 +92,7 @@ async function patch(body: Row) {
   );
 
   const payload: unknown = await res.json();
+  expect(m.getAdminClient).not.toHaveBeenCalled();
 
   return { status: res.status, body: payload };
 }
@@ -178,6 +151,10 @@ beforeEach(() => {
   m.writes = [];
   m.writeErrors = {};
   m.stored = { profile: `${P}/avatars/${U}-123.webp`, donor: null };
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {

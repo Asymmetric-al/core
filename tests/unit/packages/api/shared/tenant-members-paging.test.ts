@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { listEveNotificationRecipients } from "../../../../../packages/api/src/eve/notifications/store";
@@ -147,8 +153,42 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
   });
 
   it("lists the administrator as an Eve notification recipient", async () => {
+    const tenant = largeTenant();
+
+    const admin = createFakeSupabaseClient(async (request, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(request);
+
+      if (pathname === "/rest/v1/rpc/tenant_member_profiles") {
+        const args = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const page = await tenant.rpc("tenant_member_profiles", args);
+
+        return Response.json(page.data);
+      }
+
+      const table = pathname.replace("/rest/v1/", "");
+
+      const query = tenant
+        .from(table)
+        .select(z.string().parse(searchParams.get("select")));
+
+      if (table === "profiles") {
+        z.literal(`in.(${ADMIN.profile})`).parse(searchParams.get("id"));
+        z.literal("not.is.null").parse(searchParams.get("email"));
+        query.in("id", [ADMIN.profile]).not("email", "is", null);
+      } else {
+        z.literal(`eq.${TENANT}`).parse(searchParams.get("tenant_id"));
+        query.eq("tenant_id", TENANT);
+      }
+
+      return Response.json((await query).data);
+    });
+
     const recipients = await listEveNotificationRecipients({
-      supabaseAdmin: largeTenant() as never,
+      supabaseAdmin: admin,
       tenantId: TENANT,
     });
 

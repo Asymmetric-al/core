@@ -13,41 +13,52 @@ import type * as ServiceModule from "../../../../../packages/api/src/donor-porta
 import type { Json } from "@asym/database/types";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
-const seams = vi.hoisted(() => ({
-  ctx: {} as Record<string, unknown>,
-  sessionRpc: vi.fn<
-    (
-      name: string,
-      args: { p_profile_patch?: object },
-    ) => Promise<{
-      data:
-        | boolean
-        | { tenant_id: string; donor_id: string; profile_id: string }
-        | null;
-      error: { code: string; hint: string; message: string } | null;
-    }>
-  >(),
-  profile: {
-    id: "profile-1",
-    first_name: "Mary Ann",
-    last_name: "Lee",
-    full_name: "Mary Ann Lee",
-    display_name: null as string | null,
-    email: "maryann@example.test",
-    phone: "+1-555-0100",
-    avatar_url: null as string | null,
-  },
-  donor: {
-    id: "donor-1",
-    tenant_id: "11111111-1111-4111-8111-111111111111",
-    name: "The Lee Household",
-    avatar_url: null as string | null,
-  },
-}));
+type DonorContext = {
+  userId: string;
+  tenantId: string;
+  profileId: string;
+  role: "donor";
+};
+
+const seams = vi.hoisted(() => {
+  const ctx: Partial<DonorContext> = {};
+
+  return {
+    ctx,
+    sessionRpc: vi.fn<
+      (
+        name: string,
+        args: { p_profile_patch?: object },
+      ) => Promise<{
+        data:
+          | boolean
+          | { tenant_id: string; donor_id: string; profile_id: string }
+          | null;
+        error: { code: string; hint: string; message: string } | null;
+      }>
+    >(),
+    profile: {
+      id: "profile-1",
+      first_name: "Mary Ann",
+      last_name: "Lee",
+      full_name: "Mary Ann Lee",
+      display_name: null,
+      email: "maryann@example.test",
+      phone: "+1-555-0100",
+      avatar_url: null,
+    },
+    donor: {
+      id: "donor-1",
+      tenant_id: "11111111-1111-4111-8111-111111111111",
+      name: "The Lee Household",
+      avatar_url: null,
+    },
+  };
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => seams.ctx,
-  requestScopeOf: (ctx: Record<string, unknown>) => ({
+  requestScopeOf: (ctx: DonorContext) => ({
     tenantId: ctx.tenantId,
     userId: ctx.userId,
   }),
@@ -129,8 +140,19 @@ const baseDonor = {
   has_active_pledge: false,
 };
 
+function savedPortalSnapshot() {
+  return buildDonorPortalSnapshot({
+    profile: baseProfile,
+    donor: baseDonor,
+    donations: [],
+    pledges: [],
+    feedPreferences: null,
+  });
+}
+
 describe("Audit 3 H3 + M5: donor structured name separation and atomic settings save", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -160,7 +182,6 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
 
       return { data: null, error: null };
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it("exposes structured personal firstName/lastName separately from tenant donor.name and prefills settings without splitting donor label", () => {
@@ -351,15 +372,17 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
       ([fn]) => fn === "update_donor_portal_profile",
     );
 
+    const expectedPatch: unknown = expect.objectContaining({
+      first_name: "Marianne",
+      phone: "+1-555-0777",
+    });
+
     expect(saves).toEqual([
       [
         "update_donor_portal_profile",
         {
           p_tenant_id: TENANT,
-          p_profile_patch: expect.objectContaining({
-            first_name: "Marianne",
-            phone: "+1-555-0777",
-          }),
+          p_profile_patch: expectedPatch,
           p_donor_patch: { phone: "+1-555-0777", avatar_asset_id: ASSET },
         },
       ],
@@ -380,6 +403,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
   };
 
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -391,7 +415,6 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it("prefills the settings form from the personal full name, never from the donor label, and builds no patch until a field changes", () => {
@@ -478,6 +501,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
 
 describe("Audit C1 G3: a display label is never written to the personal full name", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -489,7 +513,6 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   async function save(body: Record<string, Json>) {
@@ -565,6 +588,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
 
 describe("Audit C1 G4: the route sends only the name parts the donor changed", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -576,7 +600,6 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it.each([

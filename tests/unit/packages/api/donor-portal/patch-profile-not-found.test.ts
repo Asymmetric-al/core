@@ -94,18 +94,24 @@ describe("a donor profile save for a login whose profile row is gone (AL-2671 la
       message: "Profile not found for this account",
     };
     const r = await patch({ firstName: "Ada" });
+
+    const expectedPatch: unknown = expect.objectContaining({
+      first_name: "Ada",
+    });
+
     expect(m.calls).toEqual([
       expect.objectContaining({
         p_tenant_id: T,
-        p_profile_patch: expect.objectContaining({ first_name: "Ada" }),
+        p_profile_patch: expectedPatch,
       }),
     ]);
+    const requestId: unknown = expect.any(String);
     expect(r).toEqual({
       status: 404,
       body: {
         error: "Your account profile was not found. Nothing was saved.",
         code: "profile_not_found",
-        requestId: expect.any(String),
+        requestId,
       },
     });
     expect(m.refresh).not.toHaveBeenCalled();
@@ -115,9 +121,10 @@ describe("a donor profile save for a login whose profile row is gone (AL-2671 la
   it("keeps the donor-record answer for a not-found refusal without that hint", async () => {
     m.updateError = { code: "P0002", message: "Donor profile not found" };
     const r = await patch({ doNotEmail: true });
+    const requestId: unknown = expect.any(String);
     expect(r).toEqual({
       status: 404,
-      body: { error: "Donor profile not found", requestId: expect.any(String) },
+      body: { error: "Donor profile not found", requestId },
     });
     expect(m.refresh).not.toHaveBeenCalled();
   });

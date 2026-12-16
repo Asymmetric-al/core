@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
   act,
   cleanup,
@@ -32,34 +34,8 @@ const state = vi.hoisted(() => ({ search: "", caps: [] as string[] }));
 
 const ORGANIZATION = "00000000-0000-4000-8000-0000000000f1";
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({
-    capabilities: state.caps,
-    tenant: {
-      id: "00000000-0000-4000-8000-0000000000f1",
-      name: "Give Hope",
-      slug: "give-hope",
-    },
-  }),
-}));
-
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.search),
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...rest
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
 }));
 
 function worker(id: string, overrides: Partial<Worker> = {}): Worker {
@@ -97,6 +73,7 @@ type WorkerReply = ReturnType<typeof reply>;
 const fetchMock =
   vi.fn<(url: string, init?: RequestInit) => Promise<WorkerReply>>();
 
+const staff = { id: "staff-user", email: "staff@example.test" };
 let client: QueryClient;
 
 function reply(status: number, body: unknown) {
@@ -107,7 +84,11 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   state.search = "";
   state.caps = [];
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: staff }))
+      : fetchMock(url, init),
+  );
   fetchMock.mockReset();
   vi.stubGlobal(
     "ResizeObserver",
@@ -137,7 +118,18 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <WorkersDirectory />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: ORGANIZATION,
+          role: "staff",
+          capabilities: state.caps,
+          tenant: { id: ORGANIZATION, name: "Give Hope", slug: "give-hope" },
+        })}
+      >
+        <WorkersDirectory />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }

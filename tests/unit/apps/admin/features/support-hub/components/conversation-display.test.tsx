@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
 
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -29,10 +30,6 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({ useSupportInboxes: () => inboxes }),
 );
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
@@ -90,7 +87,16 @@ beforeEach(() => {
   showError.mockReset();
 });
 
-afterEach(cleanup);
+function render(ui: React.ReactElement) {
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
+
+  return renderBase(ui, { wrapper: SupportNowProvider });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 describe("conversation display", () => {
   it("names inboxes without exposing their database identifiers", () => {

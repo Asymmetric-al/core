@@ -295,23 +295,25 @@ beforeEach(() => {
   fake.filters.length = 0;
   fake.rpc.mockImplementation((fn: string) => {
     if (COMMANDS.has(fn)) {
-      return query(
-        fn,
-        fake.placed
-          ? fn === "save_ministry_update"
-            ? { id: ID, revision: "2026-11-11T12:00:01.000Z" }
-            : fn === "add_partner"
-              ? {
-                  donorId: ID,
-                  partyId: ID,
-                  commandLogId: ID,
-                  duplicate: false,
-                }
-              : ID
-          : null,
-        fake.placed ? null : COMMAND_NOT_SET_UP,
-        true,
-      );
+      if (!fake.placed) {
+        return query(fn, null, COMMAND_NOT_SET_UP, true);
+      }
+
+      if (fn === "save_ministry_update") {
+        return query(
+          fn,
+          { id: ID, revision: "2026-11-11T12:00:01.000Z" },
+          null,
+          true,
+        );
+      }
+
+      const result =
+        fn === "add_partner"
+          ? { donorId: ID, partyId: ID, commandLogId: ID, duplicate: false }
+          : ID;
+
+      return query(fn, result, null, true);
     }
 
     if (!WORKER_RPCS.has(fn)) {
@@ -409,9 +411,9 @@ function request(method: string, path = "/api/resource", body?: unknown) {
       authorization: "Bearer caller-token",
       "sec-fetch-site": "same-origin",
       "idempotency-key": "88888888-8888-4888-8888-888888888888",
-      ...(body ? { "content-type": "application/json" } : {}),
+      ...(Boolean(body) && { "content-type": "application/json" }),
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(Boolean(body) && { body: JSON.stringify(body) }),
   });
 }
 
@@ -541,7 +543,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     const by = (table: string) =>
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
-        .map(([, , column, value]) => [column, value]);
+        .map((filter) => [filter[2], filter[3]]);
 
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
@@ -578,7 +580,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     const by = (table: string) =>
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
-        .map(([, , column, value]) => [column, value]);
+        .map((filter) => [filter[2], filter[3]]);
 
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
@@ -725,6 +727,20 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     });
   };
 
+  const compareFilters = (
+    left: readonly unknown[],
+    right: readonly unknown[],
+  ) => {
+    const a = left.join(",");
+    const b = right.join(",");
+
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  };
+
   const missionaryFilters = () =>
     fake.filters
       .filter(([t]) => t === "missionaries")
@@ -733,11 +749,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   it("staff read a worker's gift history by the worker's id, and never in one read by worker or profile id (C9; red: one .or read, which answers 500 when the id is one worker's id and another person's profile id)", async () => {
     staffReads({ id: OTHER, tenant_id: TENANT, profile_id: PROFILE }, null);
     expect((await metricsFor(OTHER)).status).toBe(200);
-    expect(missionaryFilters().sort()).toEqual(
+    expect(missionaryFilters().sort(compareFilters)).toEqual(
       [
         ["eq", "id", OTHER],
         ["eq", "tenant_id", TENANT],
-      ].sort(),
+      ].sort(compareFilters),
     );
     expect(fake.filters).toContainEqual([
       "donations",
@@ -758,11 +774,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   it("staff asking by a profile id does not fall back to missionaries.profile_id (AL-2677 WP5 unblocker)", async () => {
     staffReads(null, { id: WORKER, tenant_id: TENANT, profile_id: OTHER });
     expect((await metricsFor(OTHER)).status).toBe(404);
-    expect(missionaryFilters().sort()).toEqual(
+    expect(missionaryFilters().sort(compareFilters)).toEqual(
       [
         ["eq", "id", OTHER],
         ["eq", "tenant_id", TENANT],
-      ].sort(),
+      ].sort(compareFilters),
     );
     expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
   });
@@ -865,7 +881,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
     const by = fake.filters
       .filter(([t, kind]) => t === "posts" && kind === "eq")
-      .map(([, , column, value]) => [column, value]);
+      .map((filter) => [filter[2], filter[3]]);
 
     expect(by).toEqual(
       expect.arrayContaining([

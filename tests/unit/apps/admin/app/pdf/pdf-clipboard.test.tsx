@@ -29,7 +29,7 @@ vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
     LegacyUnlayerDocumentEditor: forwardRef<
       { exportHtml: () => Promise<{ html: string }> },
       LegacyUnlayerDocumentEditorProps
-    >(function MockDocumentEditor({ onReady }, ref) {
+    >(({ onReady }, ref) => {
       useImperativeHandle(
         ref,
         () => ({
@@ -126,7 +126,7 @@ describe("PDF Studio clipboard feedback", () => {
       expect(toast.success).not.toHaveBeenCalled();
       expect(toast.error).not.toHaveBeenCalled();
 
-      act(() => vi.advanceTimersByTime(3000));
+      await act(() => vi.advanceTimersByTime(3000));
       expect(toast.success).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -141,9 +141,9 @@ describe("PDF Studio clipboard feedback", () => {
       );
       expect(toast.error).not.toHaveBeenCalled();
 
-      act(() => vi.advanceTimersByTime(1999));
+      await act(() => vi.advanceTimersByTime(1999));
       expect(result.current.copiedHtml).toBe(true);
-      act(() => vi.advanceTimersByTime(1));
+      await act(() => vi.advanceTimersByTime(1));
       expect(result.current.copiedHtml).toBe(false);
     },
   );
@@ -240,9 +240,10 @@ describe("PDF Studio clipboard feedback", () => {
     const { result } = renderClipboardController();
     let copyResult: Promise<void>;
 
+    let repeated: Promise<void>;
     act(() => {
       copyResult = result.current.handleCopyHtml();
-      void result.current.handleCopyHtml();
+      repeated = result.current.handleCopyHtml();
     });
 
     expect(result.current.isCopyingHtml).toBe(true);
@@ -252,7 +253,7 @@ describe("PDF Studio clipboard feedback", () => {
 
     await act(async () => {
       finishWrite();
-      await copyResult;
+      await Promise.all([copyResult, repeated]);
     });
 
     expect(result.current.isCopyingHtml).toBe(false);
@@ -277,7 +278,7 @@ describe("PDF Studio clipboard feedback", () => {
     const { result } = renderClipboardController();
     await act(() => result.current.handleCopyHtml());
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     let copyResult: Promise<void>;
 
     act(() => {
@@ -291,9 +292,9 @@ describe("PDF Studio clipboard feedback", () => {
       finishWrite();
       await copyResult;
     });
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     expect(result.current.copiedHtml).toBe(false);
   });
 
@@ -303,14 +304,14 @@ describe("PDF Studio clipboard feedback", () => {
     });
     const { result } = renderClipboardController();
     await act(() => result.current.handleCopyHtml());
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
 
     await act(() => result.current.handleCopyHtml());
 
     expect(toast.success).toHaveBeenCalledTimes(2);
-    act(() => vi.advanceTimersByTime(1999));
+    await act(() => vi.advanceTimersByTime(1999));
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
+    await act(() => vi.advanceTimersByTime(1));
     expect(result.current.copiedHtml).toBe(false);
   });
 
@@ -386,27 +387,26 @@ describe("PDF Studio clipboard feedback", () => {
       );
       expect(screen.queryByRole("button", { name: "Copying…" })).toBeNull();
 
-      if (outcome === "success") {
-        expect(screen.getAllByRole("button", { name: "Copied!" })).toHaveLength(
-          2,
-        );
-        expect(toast.success).toHaveBeenCalledExactlyOnceWith(
-          "HTML copied to clipboard",
-        );
-        expect(toast.error).not.toHaveBeenCalled();
-      } else {
-        expect(
-          screen
-            .getByRole("button", { name: "Copy HTML" })
-            .hasAttribute("disabled"),
-        ).toBe(false);
-        expect(screen.queryByRole("button", { name: "Copied!" })).toBeNull();
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
-          "Copy failed",
-          expect.any(Object),
-        );
-      }
+      const copied = outcome === "success";
+      expect(screen.queryAllByRole("button", { name: "Copied!" })).toHaveLength(
+        copied ? 2 : 0,
+      );
+      expect(vi.mocked(toast.success).mock.calls).toEqual(
+        copied ? [["HTML copied to clipboard"]] : [],
+      );
+
+      const copyError: unknown = expect.arrayContaining([
+        ["Copy failed", expect.any(Object)],
+      ]);
+
+      expect(vi.mocked(toast.error).mock.calls).toEqual(
+        copied ? [] : copyError,
+      );
+      expect(
+        screen
+          .queryByRole("button", { name: "Copy HTML" })
+          ?.hasAttribute("disabled") === false,
+      ).toBe(!copied);
     },
   );
 });

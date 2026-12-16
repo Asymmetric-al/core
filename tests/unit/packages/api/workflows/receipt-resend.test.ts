@@ -1,3 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
@@ -89,38 +95,80 @@ function fakeClient(
   const rpcs: [string, DispatchArgs][] = [];
   const reads: string[] = [];
 
-  return {
-    rpcs,
-    reads,
-    rpc: vi.fn(async (fn: string, args: DispatchArgs) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table.startsWith("rpc/")) {
+      const fn = table.slice(4);
+      const args = await parsePostgrestJsonBody(init, jsonObjectSchema);
       rpcs.push([fn, args]);
 
       if (fn === "record_workflow_dispatch_outcome") {
-        return recordOutcome(tables.workflow_dispatch_requests ?? [], args);
+        const result = recordOutcome(
+          tables.workflow_dispatch_requests ?? [],
+          args,
+        );
+
+        return result.error
+          ? Response.json(result.error, { status: 400 })
+          : Response.json(result.data);
       }
 
       if (fn in answers) {
-        return { data: answers[fn], error: null };
+        return Response.json(answers[fn]);
       }
 
-      return { data: null, error: { message: `unexpected ${fn}` } };
-    }),
-    from: vi.fn((table: string) => {
-      reads.push(table);
-      const query = strict.from(table);
+      return Response.json({ message: `unexpected ${fn}` }, { status: 400 });
+    }
 
-      const refuseWrite = () => {
-        throw new Error(`unexpected write to ${table}`);
-      };
+    reads.push(table);
 
-      return Object.assign(query, {
-        insert: refuseWrite,
-        update: refuseWrite,
-        upsert: refuseWrite,
-        delete: refuseWrite,
-      });
-    }),
-  };
+    if (init?.method !== "GET") {
+      throw new Error(`unexpected write to ${table}`);
+    }
+
+    const query = strict.from(table);
+
+    for (const [column, value] of searchParams) {
+      if (column === "select") {
+        query.select(value);
+      } else if (column === "order") {
+        for (const sort of value.split(",")) {
+          const [key, direction] = sort.split(".");
+
+          if (!key) {
+            throw new Error("Missing receipt order column");
+          }
+
+          query.order(key, { ascending: direction !== "desc" });
+        }
+      } else if (column === "limit") {
+        query.limit(Number(value));
+      } else if (value.startsWith("eq.")) {
+        query.eq(column, value.slice(3));
+      } else if (value.startsWith("in.(")) {
+        query.in(column, value.slice(4, -1).split(","));
+      } else if (value === "is.null") {
+        query.is(column, null);
+      } else {
+        throw new Error(`Unexpected receipt filter ${column}`);
+      }
+    }
+
+    if (
+      new Headers(init.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      query.single();
+    }
+
+    const { data, error } = await query;
+
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
+
+  return { client, rpcs, reads };
 }
 
 type Fake = ReturnType<typeof fakeClient>;
@@ -313,9 +361,9 @@ async function run(
   deps: MailDependencies = mail(),
 ) {
   return await processReceiptResend(data, id, {
-    client,
+    client: client.client,
     mail: deps,
-  } as never);
+  });
 }
 
 const providerCalls = () => sendEmailMock.mock.calls.length;
@@ -349,7 +397,7 @@ describe("the receipt resend worker", () => {
       const client = world();
 
       await expect(
-        processReceiptResend(data, id, { client, mail: mail() } as never),
+        processReceiptResend(data, id, { client: client.client, mail: mail() }),
       ).rejects.toMatchObject({
         name: "NonRetriableError",
       });
@@ -688,17 +736,19 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
       ).toEqual([]);
       expect(providerCalls()).toBe(0);
 
-      if (outcome === "suppressed") {
-        const opens = client.rpcs.filter(
-          ([fn]) => fn === "mail_delivery_open_anchored",
-        );
-
-        expect(opens).toHaveLength(1);
-        expect(opens[0]?.[1]).toMatchObject({
-          p_expected_tenant_id: TENANT,
-          p_request: { consent: SUPPRESSED_CONSENT },
-        });
+      if (outcome !== "suppressed") {
+        return;
       }
+
+      const opens = client.rpcs.filter(
+        ([fn]) => fn === "mail_delivery_open_anchored",
+      );
+
+      expect(opens).toHaveLength(1);
+      expect(opens[0]?.[1]).toMatchObject({
+        p_expected_tenant_id: TENANT,
+        p_request: { consent: SUPPRESSED_CONSENT },
+      });
     },
   );
 });

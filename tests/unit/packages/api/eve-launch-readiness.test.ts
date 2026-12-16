@@ -1,4 +1,9 @@
 import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOK_IDS,
@@ -23,8 +28,6 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "@asym/api/eve/launch-readiness";
-import type { RequestSessionClient } from "@asym/api/shared/request-session-client";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const target: EveLaunchTarget = {
   deploymentId: "dpl_verified",
@@ -89,33 +92,93 @@ function validManifest(): EveLaunchManifestDocument {
 }
 
 function launchAdminSupabase(input: {
-  manifestRows: unknown[];
-}): AdminSupabaseClient {
-  const listsByTable = new Map<string, unknown[]>([
-    ["eve_launch_manifests", input.manifestRows],
-    ["eve_launch_permission_grants", []],
-    ["eve_launch_records", []],
-    ["eve_launch_reviews", []],
-  ]);
+  manifestRows: {
+    id: string;
+    tenant_id: string;
+    document: EveLaunchManifestDocument;
+  }[];
+}) {
+  const tables = strictTableClient({
+    eve_launch_manifests: input.manifestRows.map((row) =>
+      z.record(z.string(), z.json()).parse(row),
+    ),
+    eve_launch_permission_grants: [],
+    eve_launch_records: [],
+    eve_launch_reviews: [],
+  });
 
-  return {
-    from(table: string) {
-      const query = Object.assign(
-        Promise.resolve({ data: listsByTable.get(table) ?? [], error: null }),
-        {
-          eq: vi.fn(() => query),
-          limit: vi.fn(() => query),
-          order: vi.fn(() => query),
-          select: vi.fn(() => query),
-          maybeSingle: vi.fn(() =>
-            Promise.resolve({ data: null, error: null }),
-          ),
-        },
-      );
+  return createFakeSupabaseClient(async (request) => {
+    const { pathname, searchParams } = postgrestRequestUrl(request);
+    const table = pathname.replace("/rest/v1/", "");
+    const select = z.string().parse(searchParams.get("select"));
 
-      return query;
-    },
-  } as unknown as AdminSupabaseClient;
+    const tenant = z
+      .string()
+      .startsWith("eq.")
+      .parse(searchParams.get("tenant_id"))
+      .slice(3);
+
+    const query = tables.from(table).select(select).eq("tenant_id", tenant);
+
+    if (table === "eve_launch_permission_grants") {
+      query
+        .eq(
+          "profile_id",
+          z
+            .string()
+            .startsWith("eq.")
+            .parse(searchParams.get("profile_id"))
+            .slice(3),
+        )
+        .eq(
+          "permission",
+          z
+            .string()
+            .startsWith("eq.")
+            .parse(searchParams.get("permission"))
+            .slice(3),
+        )
+        .eq(
+          "is_active",
+          z
+            .enum(["eq.true", "eq.false"])
+            .parse(searchParams.get("is_active")) === "eq.true",
+        );
+    } else {
+      const order = z
+        .string()
+        .endsWith(".desc")
+        .parse(searchParams.get("order"));
+
+      query
+        .order(order.slice(0, -5), { ascending: false })
+        .limit(
+          z.coerce.number().int().positive().parse(searchParams.get("limit")),
+        );
+    }
+
+    return Response.json((await query).data);
+  });
+}
+
+function launchRpcClient(
+  rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: null }>,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const name = postgrestRequestUrl(input).pathname.replace(
+      "/rest/v1/rpc/",
+      "",
+    );
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    const result = await rpc(name, args);
+
+    return Response.json(result.data);
+  });
 }
 
 describe("Eve final launch readiness", () => {
@@ -236,7 +299,7 @@ describe("Eve final launch readiness", () => {
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
 
-    const rpc = vi.fn().mockResolvedValue({
+    const rpc = vi.fn(async (_name: string, _args: unknown) => ({
       data: {
         audit_id: "43700000-0000-4000-8000-000000000010",
         content_hash: "c".repeat(64),
@@ -249,18 +312,19 @@ describe("Eve final launch readiness", () => {
         tenant_id: "43700000-0000-4000-8000-000000000001",
       },
       error: null,
-    });
+    }));
 
     await createEveLaunchManifestRecord({
       contentHash: "c".repeat(64),
       document,
-      sessionClient: { rpc } as unknown as RequestSessionClient,
+      sessionClient: launchRpcClient(rpc),
     });
 
+    const manifestId: unknown = expect.any(String);
     expect(rpc).toHaveBeenCalledExactlyOnceWith("create_eve_launch_manifest", {
       p_content_hash: "c".repeat(64),
       p_document: document,
-      p_manifest_id: expect.any(String),
+      p_manifest_id: manifestId,
     });
     const firstCall = rpc.mock.calls[0];
     assert.isDefined(firstCall);
@@ -317,7 +381,7 @@ describe("Eve final launch readiness", () => {
 
     await expect(
       expireEveLaunchCanaries({
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: launchRpcClient(rpc),
       }),
     ).resolves.toBe(1);
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
@@ -356,7 +420,7 @@ describe("Eve final launch readiness", () => {
 
     await expect(
       expireEveLaunchCanaries({
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: launchRpcClient(rpc),
       }),
     ).rejects.toThrow("another organization");
   });
@@ -431,8 +495,8 @@ describe("Eve final launch readiness", () => {
 
     const view = await loadEveLaunchAdminView({
       profileId: "43700000-0000-4000-8000-000000000002",
-      supabaseAdmin: strictTableClient({
-        eve_launch_manifests: [
+      supabaseAdmin: launchAdminSupabase({
+        manifestRows: [
           {
             ...row("43700000-0000-4000-8000-000000000008", valid),
             tenant_id: "43700000-0000-4000-8000-000000000099",
@@ -440,10 +504,7 @@ describe("Eve final launch readiness", () => {
           row("43700000-0000-4000-8000-000000000006", legacy),
           row("43700000-0000-4000-8000-000000000007", valid),
         ],
-        eve_launch_permission_grants: [],
-        eve_launch_records: [],
-        eve_launch_reviews: [],
-      }) as unknown as AdminSupabaseClient,
+      }),
       tenantId: "43700000-0000-4000-8000-000000000001",
     });
 

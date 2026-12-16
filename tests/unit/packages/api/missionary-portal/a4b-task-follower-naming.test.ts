@@ -47,15 +47,16 @@ function chain(name: string, result: () => { data: unknown; error: null }) {
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: (name: string) =>
-      chain(name, () => ({
-        data:
-          name === "missionary_own_workspace_record"
-            ? { id: caller }
-            : name === "decide_follower_request"
-              ? fake.row
-              : fake.rows,
-        error: null,
-      })),
+      chain(name, () => {
+        if (name === "missionary_own_workspace_record") {
+          return { data: { id: caller }, error: null };
+        }
+
+        return {
+          data: name === "decide_follower_request" ? fake.row : fake.rows,
+          error: null,
+        };
+      }),
   }),
 }));
 

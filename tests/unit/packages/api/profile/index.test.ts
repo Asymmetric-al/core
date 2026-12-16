@@ -8,14 +8,38 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import type * as AuthContext from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
 
+type MissionaryPatch = {
+  phone?: string | null;
+  location?: string | null;
+  mission_field?: string | null;
+  social_links?: object;
+};
+
+type ProfileCommand = {
+  p_profile_patch?: {
+    first_name?: string | null;
+    last_name?: string | null;
+  };
+  p_missionary_patch?: MissionaryPatch;
+};
+
+let missionaryPatches: MissionaryPatch[] = [];
+
 const state = vi.hoisted(() => ({
   auth: null as AuthContext.AuthContext | null,
   submit: vi.fn(),
   readRevision: vi.fn(),
-  sessionRpc: vi.fn(),
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args?: ProfileCommand,
+    ) => Promise<{
+      data: null;
+      error: { code: string; message: string; hint?: string } | null;
+    }>
+  >(),
   profileSelects: [] as string[],
   missionarySelects: [] as string[],
-  missionaryPatches: [] as Record<string, unknown>[],
   profileRow: {} as Record<string, Json>,
   missionaryRow: null as Record<string, Json> | null,
 }));
@@ -93,21 +117,7 @@ vi.mock("@supabase/ssr", () => ({
         },
       };
     },
-    rpc: (
-      name: string,
-      args?: {
-        p_profile_patch?: {
-          first_name?: string | null;
-          last_name?: string | null;
-        };
-        p_missionary_patch?: {
-          phone?: string | null;
-          location?: string | null;
-          mission_field?: string | null;
-          social_links?: object;
-        };
-      },
-    ) => {
+    rpc: (name: string, args?: ProfileCommand) => {
       if (name === "missionary_own_workspace_record") {
         return {
           select: (columns: string) => {
@@ -140,7 +150,7 @@ vi.mock("@supabase/ssr", () => ({
         }
 
         if (Object.keys(missionaryPatch).length > 0) {
-          state.missionaryPatches.push(missionaryPatch);
+          missionaryPatches.push(missionaryPatch);
 
           if (state.missionaryRow) {
             Object.assign(state.missionaryRow, missionaryPatch);
@@ -209,7 +219,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     });
     state.profileSelects = [];
     state.missionarySelects = [];
-    state.missionaryPatches = [];
+    missionaryPatches = [];
     setActor("missionary");
     state.profileRow = {
       id: PROFILE_ID,
@@ -383,7 +393,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     );
 
     expect(response.status).toBe(200);
-    expect(state.missionaryPatches).toEqual([
+    expect(missionaryPatches).toEqual([
       {
         mission_field: "Central Asia",
         social_links: {
@@ -585,8 +595,12 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       });
       const failed = await POST(withdrawRequest({ revisionId: REVISION_ID }));
       expect(failed.status, code).toBe(500);
+
+      const unchangedError: unknown =
+        expect.stringMatching(/Nothing was changed/i);
+
       await expect(failed.json()).resolves.toMatchObject({
-        error: expect.stringMatching(/Nothing was changed/i),
+        error: unchangedError,
       });
     }
   });

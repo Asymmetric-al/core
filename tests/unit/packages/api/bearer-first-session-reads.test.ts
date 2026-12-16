@@ -40,17 +40,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-  },
-}));
-
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -78,7 +67,9 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     // Every read answers nothing; the handler's own outcome is not under test.
     const answer = { data: null, error: null, count: 0 };
 
-    const query: unknown = new Proxy(() => query, {
+    type EmptyQuery = () => EmptyQuery;
+
+    const query: EmptyQuery = new Proxy(() => query, {
       get: (_target, key) =>
         key === "then"
           ? (resolve: (value: typeof answer) => void) => resolve(answer)

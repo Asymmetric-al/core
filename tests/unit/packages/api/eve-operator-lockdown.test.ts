@@ -28,7 +28,7 @@ const h = vi.hoisted((): RouteState => ({
 function recordingClient() {
   const rows = Promise.resolve({ data: [], error: null, count: 0 });
 
-  const chain: object = new Proxy(
+  const chain = new Proxy(
     {},
     {
       get: (_target, prop) => {
@@ -311,9 +311,11 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       expect(response.status).toBe(expected.status);
       expect(h.calls[0] ?? null).toBe(expected.firstCall);
 
-      if (expected.error !== null) {
-        await expect(errorOf(response)).resolves.toBe(expected.error);
+      if (expected.error === null) {
+        return;
       }
+
+      await expect(errorOf(response)).resolves.toBe(expected.error);
     },
   );
 

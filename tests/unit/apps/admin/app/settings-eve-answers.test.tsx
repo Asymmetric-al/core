@@ -45,7 +45,7 @@ function answering(path: string, load: Answer, change?: Answer) {
       const { status = 200, body } =
         method === "GET" || !change ? load : change;
 
-      return new Response(JSON.stringify(body), {
+      return Response.json(body, {
         status,
         headers: { "content-type": "application/json" },
       });

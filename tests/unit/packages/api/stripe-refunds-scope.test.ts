@@ -1,3 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -89,72 +95,61 @@ const ROWS: Row[] = [
   }),
 ];
 
+const refundPatch = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.array(z.string()), z.null()]),
+);
+
 function donationsDb(rows: Row[] = ROWS) {
   const reads: Row[] = [];
   const updates: { values: Row; filters: Row }[] = [];
 
-  const client = {
-    from(table: string) {
-      if (table !== "donations") {
-        throw new Error(`The refund write must not touch ${table}`);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname !== "/rest/v1/donations") {
+      throw new Error(`The refund write must not touch ${pathname}`);
+    }
+
+    const filters: Row = {};
+
+    for (const [column, value] of searchParams) {
+      if (column === "select") {
+        continue;
       }
 
-      return {
-        select: () => {
-          const filters: Row = {};
+      if (!value.startsWith("eq.")) {
+        throw new Error(`Unexpected refund filter ${column}`);
+      }
 
-          const q = {
-            eq: (column: string, value: Row[string]) => {
-              filters[column] = value;
+      filters[column] = value.slice(3);
+    }
 
-              return q;
-            },
-            maybeSingle: async () => {
-              reads.push({ ...filters });
+    if (init?.method === "PATCH") {
+      const values = await parsePostgrestJsonBody(init, refundPatch);
+      updates.push({ values, filters });
 
-              const hits = rows.filter((row) =>
-                Object.entries(filters).every(([c, v]) => row[c] === v),
-              );
+      return new Response(null, { status: 204 });
+    }
 
-              if (hits.length > 1) {
-                return {
-                  data: null,
-                  error: {
-                    code: "PGRST116",
-                    message: "JSON object requested, multiple rows returned",
-                  },
-                };
-              }
+    reads.push({ ...filters });
 
-              return { data: hits[0] ?? null, error: null };
-            },
-          };
+    const hits = rows.filter((row) =>
+      Object.entries(filters).every(([c, v]) => row[c] === v),
+    );
 
-          return q;
-        },
-        update: (values: Row) => {
-          const filters: Row = {};
+    return hits.length > 1
+      ? Response.json(
+          {
+            code: "PGRST116",
+            message: "JSON object requested, multiple rows returned",
+          },
+          { status: 406 },
+        )
+      : Response.json(hits);
+  });
 
-          const q = {
-            eq: (column: string, value: Row[string]) => {
-              filters[column] = value;
-
-              return q;
-            },
-            then: (resolve: (value: unknown) => unknown) => {
-              updates.push({ values, filters });
-
-              return resolve({ error: null });
-            },
-          };
-
-          return q;
-        },
-      };
-    },
-  };
-
-  return { client: client as never, reads, updates };
+  return { client, reads, updates };
 }
 
 type ChargeOverrides = {
@@ -260,9 +255,11 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
     });
     const update2 = db.updates[0];
     assert.isDefined(update2);
+    const refundTime: unknown = expect.any(String);
+
     expect(update2.values).toMatchObject({
       refund_amount: 5000,
-      refunded_at: expect.any(String),
+      refunded_at: refundTime,
       status: "refunded",
       stripe_charge_id: "ch_1",
       stripe_refund_ids: ["re_1"],
@@ -371,20 +368,18 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         },
       };
 
-      if (kind === "pending") {
-        await reconcileStripeRefundLifecycle({
-          supabaseAdmin: db.client,
-          tenantId: TENANT_B,
-          stripe,
-          refund,
-        });
-      } else {
-        await reconcileAgedClaimedContributionRefundAttempt({
-          supabaseAdmin: db.client,
-          attempt,
-          stripe,
-        });
-      }
+      await (kind === "pending"
+        ? reconcileStripeRefundLifecycle({
+            supabaseAdmin: db.client,
+            tenantId: TENANT_B,
+            stripe,
+            refund,
+          })
+        : reconcileAgedClaimedContributionRefundAttempt({
+            supabaseAdmin: db.client,
+            attempt,
+            stripe,
+          }));
 
       expect(stripe.refunds.list).toHaveBeenCalledOnce();
       expect(db.updates).toMatchObject([
@@ -477,12 +472,15 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       donationId: "don_a",
     });
     expect(db.updates).toEqual([]);
+
+    const unmatchedRefund: unknown = expect.objectContaining({
+      status: "local_update_failed",
+      referenceId: "re_1",
+    });
+
     expect(h.converge).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        providerOutcome: expect.objectContaining({
-          status: "local_update_failed",
-          referenceId: "re_1",
-        }),
+        providerOutcome: unmatchedRefund,
       }),
     );
   });
@@ -502,8 +500,14 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
   it("converges a failed provider refund through the pending correction lifecycle", async () => {
     h.loadAttempt.mockResolvedValue(pending);
 
+    const unexpectedRead = vi.fn(async () => {
+      throw new Error("A failed refund must not read or write a gift");
+    });
+
+    const supabaseAdmin = createFakeSupabaseClient(unexpectedRead);
+
     const outcome = await reconcileStripeRefundLifecycle({
-      supabaseAdmin: {} as never,
+      supabaseAdmin,
       tenantId: TENANT_B,
       refund: {
         id: "re_1",
@@ -514,18 +518,23 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     });
 
     expect(h.loadAttempt).toHaveBeenCalledWith({
-      supabaseAdmin: {},
+      supabaseAdmin,
       tenantId: TENANT_B,
       providerReferenceId: "re_1",
     });
+
+    expect(unexpectedRead).not.toHaveBeenCalled();
+
+    const failedRefund: unknown = expect.objectContaining({
+      provider: "stripe",
+      referenceId: "re_1",
+      status: "failed",
+      errorCode: "lost_or_stolen_card",
+    });
+
     expect(h.converge).toHaveBeenCalledWith(
       expect.objectContaining({
-        providerOutcome: expect.objectContaining({
-          provider: "stripe",
-          referenceId: "re_1",
-          status: "failed",
-          errorCode: "lost_or_stolen_card",
-        }),
+        providerOutcome: failedRefund,
       }),
     );
     expect(outcome).toMatchObject({
@@ -548,8 +557,14 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
     h.loadAttempt.mockResolvedValue(requiresActionAttempt);
 
+    const unexpectedRead = vi.fn(async () => {
+      throw new Error("A failed refund must not read or write a gift");
+    });
+
+    const supabaseAdmin = createFakeSupabaseClient(unexpectedRead);
+
     const outcome = await reconcileStripeRefundLifecycle({
-      supabaseAdmin: {} as never,
+      supabaseAdmin,
       tenantId: TENANT_B,
       refund: {
         id: "re_action_1",
@@ -558,14 +573,18 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       } as never,
     });
 
+    expect(unexpectedRead).not.toHaveBeenCalled();
+
+    const canceledRefund: unknown = expect.objectContaining({
+      provider: "stripe",
+      referenceId: "re_action_1",
+      status: "canceled",
+    });
+
     expect(h.converge).toHaveBeenCalledWith(
       expect.objectContaining({
         attempt: requiresActionAttempt,
-        providerOutcome: expect.objectContaining({
-          provider: "stripe",
-          referenceId: "re_action_1",
-          status: "canceled",
-        }),
+        providerOutcome: canceledRefund,
       }),
     );
     expect(outcome).toMatchObject({
@@ -758,6 +777,8 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       id: "ch_frozen",
       amount_refunded: 2000,
     });
+    const amountReason: unknown = expect.stringMatching(/refunded amount/i);
+
     await expect(
       reconcileAgedClaimedContributionRefundAttempt({
         supabaseAdmin: db.client,
@@ -766,9 +787,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       }),
     ).resolves.toMatchObject({
       action: "refund_claim_needs_review",
-      reason: expect.stringMatching(/refunded amount/i),
+      reason: amountReason,
     });
     h.standing.mockResolvedValueOnce(false);
+    const decisionReason: unknown = expect.stringMatching(/decision/i);
+
     await expect(
       reconcileAgedClaimedContributionRefundAttempt({
         supabaseAdmin: db.client,
@@ -777,7 +800,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       }),
     ).resolves.toMatchObject({
       action: "refund_claim_needs_review",
-      reason: expect.stringMatching(/decision/i),
+      reason: decisionReason,
     });
     expect(create).toHaveBeenCalledOnce();
 
@@ -811,13 +834,16 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         stripe,
       }),
     ).resolves.toMatchObject({ action: "refund_failed" });
+
+    const declinedPayment: unknown = expect.objectContaining({
+      status: "failed",
+      errorCode: "expired_or_canceled_card",
+    });
+
     expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
       expect.objectContaining({
         recovered: true,
-        providerOutcome: expect.objectContaining({
-          status: "failed",
-          errorCode: "expired_or_canceled_card",
-        }),
+        providerOutcome: declinedPayment,
       }),
     );
     h.markStagedGiftRefunded.mockRejectedValueOnce(
@@ -846,13 +872,16 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         stripe,
       }),
     ).resolves.toMatchObject({ action: "refund_local_update_failed" });
+
+    const pendingReconciliation: unknown = expect.objectContaining({
+      status: "local_update_failed",
+      referenceId: "re_confirmed",
+    });
+
     expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
       expect.objectContaining({
         recovered: true,
-        providerOutcome: expect.objectContaining({
-          status: "local_update_failed",
-          referenceId: "re_confirmed",
-        }),
+        providerOutcome: pendingReconciliation,
       }),
     );
     const createsBeforeOutage = create.mock.calls.length;
@@ -862,10 +891,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: expired,
       stripe,
     });
+    const providerReason: unknown = expect.stringMatching(/check again/i);
+
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({
         needsPerson: false,
-        reason: expect.stringMatching(/check again/i),
+        reason: providerReason,
       }),
     );
     list.mockResolvedValueOnce({
@@ -888,12 +919,15 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       action: "refund_pending",
       providerRefundId: "re_after_outage",
     });
+
+    const confirmedRefund: unknown = expect.objectContaining({
+      referenceId: "re_after_outage",
+    });
+
     expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
       expect.objectContaining({
         attempt: expired,
-        providerOutcome: expect.objectContaining({
-          referenceId: "re_after_outage",
-        }),
+        providerOutcome: confirmedRefund,
       }),
     );
     expect(create).toHaveBeenCalledTimes(createsBeforeOutage);
@@ -961,13 +995,16 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       action: "refund_pending",
       providerRefundId: "re_found_1",
     });
+
+    const recoveredRefund: unknown = expect.objectContaining({
+      status: "pending",
+      referenceId: "re_found_1",
+    });
+
     expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
       expect.objectContaining({
         attempt,
-        providerOutcome: expect.objectContaining({
-          status: "pending",
-          referenceId: "re_found_1",
-        }),
+        providerOutcome: recoveredRefund,
       }),
     );
   });

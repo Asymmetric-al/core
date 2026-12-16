@@ -88,14 +88,52 @@ function opRequest(
 describe("N5 PR 1 operator domain onboarding routes", () => {
   let probeKey = "";
   let ports: DomainOnboardingPorts;
-  let dnsResolveTxt: ReturnType<typeof vi.fn>;
-  let dnsResolveAddress: ReturnType<typeof vi.fn>;
-  let readAttachment: ReturnType<typeof vi.fn>;
-  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+
+  let dnsResolveTxt: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>
+  >;
+
+  let dnsResolveAddress: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>
+  >;
+
+  let readAttachment: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["projectReadback"]["readAttachment"]>
+  >;
+
+  let fetchSignedProbe: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]>
+  >;
 
   let probeRefusal: ReturnType<
     typeof vi.fn<DomainOnboardingPorts["probeTransport"]["probeRefusal"]>
   >;
+
+  async function signedProbe({
+    url,
+    host,
+    probeHeader,
+  }: Parameters<
+    DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]
+  >[0]) {
+    expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+    const target = "front";
+
+    const verified = await verifyDomainProbe({
+      host,
+      target,
+      header: probeHeader,
+      keys: { key: probeKey },
+    });
+
+    return {
+      ok: true as const,
+      status: verified.ok ? 200 : 404,
+      digest: verified.ok ? verified.digest : null,
+      tlsHostMatched: true,
+      tlsValid: true,
+    };
+  }
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -106,46 +144,24 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     h.workerIssueStart.mockReset();
     h.workerIssueStart.mockResolvedValue("2026-12-02T00:00:00.654321+00:00");
 
-    dnsResolveTxt = vi.fn(async () => []);
-    dnsResolveAddress = vi.fn(async () => ({
-      a: ["76.76.21.21"],
-      aaaa: [],
-      cname: [],
-    }));
-    readAttachment = vi.fn(async () => ({
+    dnsResolveTxt = vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>(
+      async () => [],
+    );
+    dnsResolveAddress = vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
+      async () => ({
+        a: ["76.76.21.21"],
+        aaaa: [],
+        cname: [],
+      }),
+    );
+    readAttachment = vi.fn<
+      DomainOnboardingPorts["projectReadback"]["readAttachment"]
+    >(async () => ({
       kind: "attached" as const,
       projectId: EXPECTED_PROJECT_IDS.donor,
       verificationTxt: null,
     }));
-    fetchSignedProbe = vi.fn(
-      async ({
-        url,
-        host,
-        probeHeader,
-      }: {
-        url: string;
-        host: string;
-        probeHeader: string;
-      }) => {
-        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
-        const target = "front";
-
-        const verified = await verifyDomainProbe({
-          host,
-          target,
-          header: probeHeader,
-          keys: { key: probeKey },
-        });
-
-        return {
-          ok: true as const,
-          status: verified.ok ? 200 : 404,
-          digest: verified.ok ? verified.digest : null,
-          tlsHostMatched: true,
-          tlsValid: true,
-        };
-      },
-    );
+    fetchSignedProbe = vi.fn(signedProbe);
     probeRefusal = vi.fn<
       DomainOnboardingPorts["probeTransport"]["probeRefusal"]
     >(async () => ({

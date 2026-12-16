@@ -307,7 +307,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     await expect(scopeRes.json()).resolves.toEqual({ error: "Unauthorized" });
 
     const parsed = z
-      .object({ email: z.string().email("Enter a valid email address.") })
+      .object({ email: z.email("Enter a valid email address.") })
       .safeParse({ email: "bad" });
 
     expect(parsed.success).toBe(false);

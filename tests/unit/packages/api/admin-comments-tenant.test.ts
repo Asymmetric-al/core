@@ -4,14 +4,16 @@ import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { GET } from "../../../../packages/api/src/admin/comments/index";
 
 const { getAuthContextMock, session } = vi.hoisted(() => {
-  const requestSession: {
+  type RequestSession = {
     client: {
       from?: () => ReturnType<typeof commentsQuery>;
       rpc: (
         name: string,
       ) => Promise<{ data: unknown; error: unknown }> | undefined;
     } | null;
-  } = { client: null };
+  };
+
+  const requestSession: RequestSession = { client: null };
 
   return { getAuthContextMock: vi.fn(), session: requestSession };
 });
@@ -68,23 +70,15 @@ function authorRow(
 }
 
 function commentsQuery(rows: unknown[]) {
-  const then: PromiseLike<{
-    data: unknown[];
-    error: null;
-    count: number;
-  }>["then"] = (onFulfilled, onRejected) =>
-    Promise.resolve({ data: rows, error: null, count: rows.length }).then(
-      onFulfilled,
-      onRejected,
-    );
-
-  const query = {
-    select: vi.fn((_columns: string) => query),
-    eq: vi.fn(() => query),
-    order: vi.fn(() => query),
-    range: vi.fn(() => query),
-    then,
-  };
+  const query = Object.assign(
+    Promise.resolve({ data: rows, error: null, count: rows.length }),
+    {
+      select: vi.fn((_columns: string) => query),
+      eq: vi.fn(() => query),
+      order: vi.fn(() => query),
+      range: vi.fn(() => query),
+    },
+  );
 
   return query;
 }

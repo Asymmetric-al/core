@@ -29,10 +29,6 @@ vi.mock("@supabase/ssr", async (original) => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  readSessionSignal: async () => null,
-}));
-
 vi.mock("next/server", async (original) => ({
   ...(await original()),
   connection: async () => undefined,

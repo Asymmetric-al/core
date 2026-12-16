@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../packages/api/src/auth/cleanup-demo-users";
 
 const h = vi.hoisted(() => ({
@@ -7,9 +7,13 @@ const h = vi.hoisted(() => ({
   rpc: vi.fn(),
 }));
 
-vi.mock("@asym/env", () => ({
-  serverEnv: { CRON_SECRET: "cron-secret" },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("CRON_SECRET", "cron-secret");
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock("@asym/database/supabase/admin", () => {
   const LINKED_ID = "00000000-0000-4000-8000-0000000000c1";

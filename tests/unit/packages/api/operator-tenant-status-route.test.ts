@@ -255,15 +255,25 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
   });
 
   it.each([
-    ["42501", "platform: the caller is not a platform operator", 403],
-    ["P0002", "platform: organization not found", 404],
-    ["22023", "platform: invalid tenant status", 400],
-    ["40001", "tenant_has_active_obligations", 409],
-    ["40001", "tenant_closed_is_terminal", 409],
-    ["XX000", "unexpected database error", 500],
+    [
+      "42501",
+      "platform: the caller is not a platform operator",
+      403,
+      "FORBIDDEN",
+    ],
+    ["P0002", "platform: organization not found", 404, "NOT_FOUND"],
+    ["22023", "platform: invalid tenant status", 400, "INVALID_INPUT"],
+    [
+      "40001",
+      "tenant_has_active_obligations",
+      409,
+      "TENANT_HAS_ACTIVE_OBLIGATIONS",
+    ],
+    ["40001", "tenant_closed_is_terminal", 409, "TENANT_CLOSED_IS_TERMINAL"],
+    ["XX000", "unexpected database error", 500, "INTERNAL_ERROR"],
   ])(
     "maps SQL error %s (%s) to HTTP %i",
-    async (code, message, expectedStatus) => {
+    async (code, message, expectedStatus, expectedCode) => {
       mockSessionClient({
         setTenantStatus: { data: null, error: { code, message } },
       });
@@ -282,13 +292,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       expect(body.requestId).toBeTruthy();
       expect(body.code).toBeTruthy();
 
-      if (message === "tenant_has_active_obligations") {
-        expect(body.code).toBe("TENANT_HAS_ACTIVE_OBLIGATIONS");
-      }
-
-      if (message === "tenant_closed_is_terminal") {
-        expect(body.code).toBe("TENANT_CLOSED_IS_TERMINAL");
-      }
+      expect(body.code).toBe(expectedCode);
     },
   );
 });

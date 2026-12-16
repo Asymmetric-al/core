@@ -11,7 +11,7 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -78,7 +78,7 @@ const releaseA = randomUUID();
 
 const currentCapabilities = new Set<string>();
 
-function makeStaffAuth(): AuthenticatedContext {
+function makeStaffAuth() {
   return {
     userId: userA,
     email: "staff@example.test",
@@ -98,7 +98,11 @@ function makeStaffAuth(): AuthenticatedContext {
         isTenantAdmin: false,
       },
     ],
-  } as AuthenticatedContext;
+  } satisfies AuthContext & {
+    staffRole: string;
+    isTenantAdmin: boolean;
+    memberships: (AuthContext["memberships"][number] & { id: string })[];
+  };
 }
 
 function jsonReq(

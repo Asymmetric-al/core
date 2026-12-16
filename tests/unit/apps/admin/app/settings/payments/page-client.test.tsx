@@ -20,17 +20,14 @@ import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/setti
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
+  fetch: vi.fn(),
   loadDocument: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: mocks.ownApiFetch,
-}));
-
-vi.mock("@asym/database/document-reload", () => ({
+vi.mock("@asym/database/document-reload", async (original) => ({
+  ...(await original<typeof import("@asym/database/document-reload")>()),
   loadDocument: mocks.loadDocument,
 }));
 
@@ -55,8 +52,9 @@ const entityA = {
 };
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", mocks.fetch);
   vi.clearAllMocks();
-  mocks.ownApiFetch.mockReset();
+  mocks.fetch.mockReset();
   window.history.replaceState({}, "", "/settings/payments");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -74,13 +72,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   forgetUnconfirmedWrites();
 });
 
 describe("Mission Control payment accounts screen", () => {
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
           {
@@ -132,7 +131,7 @@ describe("Mission Control payment accounts screen", () => {
       "Reason required",
       expect.anything(),
     );
-    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
 
     const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
@@ -147,7 +146,7 @@ describe("Mission Control payment accounts screen", () => {
         "https://connect.stripe.com/setup/test-link",
       );
     });
-    expect(mocks.ownApiFetch).toHaveBeenLastCalledWith(
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
       "/api/admin/payment-accounts",
       expect.objectContaining({
         method: "POST",
@@ -173,7 +172,7 @@ describe("Mission Control payment accounts screen", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
 
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(accounts())
       .mockResolvedValueOnce(
         Response.json(
@@ -217,12 +216,12 @@ describe("Mission Control payment accounts screen", () => {
       ),
     );
     expect(mocks.loadDocument).not.toHaveBeenCalled();
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
   });
 
   it("displays onboarding return notice and active binding summary without an onboarding button", async () => {
     window.history.replaceState({}, "", "/settings/payments?onboarding=return");
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       Response.json(
         {
           tenantId: "00000000-0000-0000-0000-000000000001",
@@ -261,7 +260,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       Response.json(
         {
           tenantId: "00000000-0000-0000-0000-000000000001",
@@ -284,7 +283,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       Response.json(
         {
           tenantId: "00000000-0000-0000-0000-000000000001",
@@ -306,7 +305,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
           {
@@ -368,7 +367,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter a tax identifier before saving/i),
     ).toBeTruthy();
-    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
@@ -376,7 +375,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter an audit reason of at least 3 characters/i),
     ).toBeTruthy();
-    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxReasonInput, {
       target: { value: "Updated IRS EIN from determination letter" },
@@ -384,7 +383,7 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.click(saveButton);
 
     await waitFor(() => {
-      expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+      expect(mocks.fetch).toHaveBeenCalledWith(
         "/api/admin/payment-accounts/tax-id",
         expect.objectContaining({
           method: "PATCH",
@@ -407,7 +406,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(
         Response.json(
           {

@@ -2,17 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const made = vi.hoisted(() => ({ anonymous: 0, admin: 0 }));
 
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    GUEST_GIVING_ENABLED: true,
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
-  },
-  clientEnv: {
-    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51abc",
-    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
-  },
-}));
-
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },
@@ -44,24 +33,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     };
   },
 }));
-
-vi.mock("@asym/auth/verified-name", () => ({
-  lookUpVerifiedNameSurfaces: async () => ({ kind: "unavailable" }),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/workflows/functions/money-schedule",
-  () => ({
-    sendFirstPayment: vi.fn(async () => null),
-    paymentClientSecret: vi.fn(async () => null),
-  }),
-);
-
-const { POST: configRead } =
-  await import("../../../../../packages/api/src/donate/guest/config-route");
-
-const { POST: intake } =
-  await import("../../../../../packages/api/src/donate/guest/intake-route");
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
@@ -96,7 +67,18 @@ const gift = {
   challengeToken: "token-1",
 };
 
+async function routes() {
+  const { POST: configRead } =
+    await import("../../../../../packages/api/src/donate/guest/config-route");
+
+  const { POST: intake } =
+    await import("../../../../../packages/api/src/donate/guest/intake-route");
+
+  return { configRead, intake };
+}
+
 beforeEach(() => {
+  vi.resetModules();
   made.anonymous = 0;
   made.admin = 0;
 
@@ -128,6 +110,8 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
   ])(
     "without %s, the config read and the intake answer 503 giving_unavailable before any client is made",
     async (_control, missing) => {
+      const { configRead, intake } = await routes();
+
       for (const [name, value] of Object.entries(missing)) {
         vi.stubEnv(name, value);
       }
@@ -150,6 +134,8 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
   );
 
   it("with every control set, the config read makes its client and answers", async () => {
+    const { configRead } = await routes();
+
     const read = await configRead(
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );

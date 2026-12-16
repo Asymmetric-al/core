@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
+import { z } from "zod";
 import {
   ShellNavigationProvider,
   useShellNavigation,
@@ -93,12 +94,16 @@ describe("shell editor navigation", () => {
     );
 
     history.pushState({}, "", "/email");
+    const state = z.record(z.string(), z.unknown()).parse(history.state);
     fireEvent.popState(window, {
-      state: { ...history.state, coreShellIndex: 0 },
+      state: { ...state, coreShellIndex: 0 },
     });
     expect(go).toHaveBeenCalledWith(1);
     fireEvent.popState(window, {
-      state: { ...history.state, coreShellIndex: 1 },
+      state: {
+        ...z.record(z.string(), z.unknown()).parse(history.state),
+        coreShellIndex: 1,
+      },
     });
     expect(view.getByRole("alertdialog")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
@@ -117,7 +122,12 @@ describe("shell editor navigation", () => {
 
       const wrappedPush = history.pushState;
 
-      const frameworkPush: History["pushState"] = function (data, unused, url) {
+      const frameworkPush: History["pushState"] = function frameworkPush(
+        this: History,
+        data,
+        unused,
+        url,
+      ) {
         wrappedPush.call(this, data, unused, url);
       };
 
@@ -125,7 +135,9 @@ describe("shell editor navigation", () => {
       view.unmount();
       expect(history.pushState).toBe(frameworkPush);
       history.pushState({}, "", "/crm");
-      expect(history.state.coreShellIndex).toBeUndefined();
+      expect(
+        z.record(z.string(), z.unknown()).parse(history.state).coreShellIndex,
+      ).toBeUndefined();
     } finally {
       history.pushState = originalPush;
     }

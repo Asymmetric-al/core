@@ -534,6 +534,8 @@ describe("feed preferences route", () => {
     );
 
     expect(response.status).toBe(200);
+    const updateTime: unknown = expect.any(String);
+
     expect(
       preferencesQuery.upsert,
       "POST donor_feed_preferences must enforce tenant scoping",
@@ -546,7 +548,7 @@ describe("feed preferences route", () => {
         follow_org: true,
         email_org_posts: true,
         email_missionary_posts: false,
-        updated_at: expect.any(String),
+        updated_at: updateTime,
       }),
       { onConflict: "donor_id,tenant_id" },
     );

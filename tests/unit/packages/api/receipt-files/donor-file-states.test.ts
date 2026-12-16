@@ -1,3 +1,4 @@
+import { portalClient } from "../donor-portal/portal-admin-fake";
 import { assert, describe, expect, it, test } from "vitest";
 
 import { loadDonorReceiptFiles } from "../../../../../packages/api/src/receipt-files/donor-file-states";
@@ -180,12 +181,18 @@ function fakeClient(tables: Record<string, Row[]>) {
 async function load(tables: Record<string, Row[]>, postedGiftIds: string[]) {
   const client = fakeClient(tables);
 
-  const files = await loadDonorReceiptFiles(client as never, {
-    tenantId: TENANT,
-    donorId: DONOR,
-    postedGiftIds,
-    now: NOW,
-  });
+  const files = await loadDonorReceiptFiles(
+    portalClient(
+      (name, args) => client.rpc(name, args),
+      () => client.from(),
+    ),
+    {
+      tenantId: TENANT,
+      donorId: DONOR,
+      postedGiftIds,
+      now: NOW,
+    },
+  );
 
   return { files, client };
 }
@@ -446,5 +453,5 @@ test("fails closed when the current file's reissue marker is malformed", async (
       },
       [gift(1)],
     ),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/receipt_file_reissue_pending/);
 });

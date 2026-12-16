@@ -112,7 +112,7 @@ describe("renderer qualification budget contract", () => {
   });
 
   it("fails closed when runtime input omits the required budget register", () => {
-    const input = buildFixtureContestInput({ budgets: undefined as never });
+    const input = buildFixtureContestInput({ budgets: undefined });
 
     expect(input.budgets).toEqual([]);
     expect(issueCodes(input, "budgets")).toContain("budget_unbounded");

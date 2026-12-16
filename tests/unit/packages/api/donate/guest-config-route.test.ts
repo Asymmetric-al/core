@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "../../../../../packages/api/src/donate/guest/config-route";
 
 const doubles = vi.hoisted(() => ({
   cookieBound: vi.fn(async () => ({
@@ -12,11 +11,6 @@ const doubles = vi.hoisted(() => ({
     data: [{ connected_account_id: "acct_alpha1", way_back_host: null }],
     error: null,
   })),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: { GUEST_GIVING_ENABLED: true },
-  clientEnv: { NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51abc" },
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
@@ -44,6 +38,7 @@ function request(cookie?: string) {
 }
 
 beforeEach(() => {
+  vi.resetModules();
   vi.stubEnv("GUEST_GIVING_ENABLED", "true");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
   vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
@@ -58,6 +53,9 @@ afterEach(() => {
 
 describe("AL-2681 part 2a fix round F4: the config read is anonymous", () => {
   it("a request carrying an expired session cookie gets the answer a request with none gets; no cookie is read or written", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/donate/guest/config-route");
+
     const withCookie = await POST(
       request("sb-127-auth-token=base64-expired-session; theme=dark"),
     );

@@ -25,24 +25,25 @@ function lastReport(lines: string[]) {
 const newKey = () => randomBytes(32).toString("base64url");
 const newApiKey = () => `re_${randomBytes(12).toString("hex")}`;
 
-const NAMES = [
-  "RESEND_ENCRYPTION_KEY",
-  "RESEND_ENCRYPTION_KEY_PREVIOUS",
-] as const;
-
 function hold(config: Config): () => void {
-  const before = NAMES.map((name) => process.env[name]);
+  const current = process.env.RESEND_ENCRYPTION_KEY;
+  const previous = process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
   process.env.RESEND_ENCRYPTION_KEY = config.current;
   process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = config.previous ?? "";
 
-  return () =>
-    NAMES.forEach((name, index) => {
-      if (before[index] === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = before[index];
-      }
-    });
+  return () => {
+    if (current === undefined) {
+      delete process.env.RESEND_ENCRYPTION_KEY;
+    } else {
+      process.env.RESEND_ENCRYPTION_KEY = current;
+    }
+
+    if (previous === undefined) {
+      delete process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
+    } else {
+      process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = previous;
+    }
+  };
 }
 
 function as<T>(config: Config, fn: () => T): T {
@@ -229,9 +230,8 @@ function documentedSteps() {
 
 describe("issue 2760: tenant email keys read with a current and a previous key", () => {
   afterEach(() => {
-    for (const name of NAMES) {
-      delete process.env[name];
-    }
+    delete process.env.RESEND_ENCRYPTION_KEY;
+    delete process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
   });
 
   it("writes the v2 format with a key ID and never the key, and reads it back", () => {

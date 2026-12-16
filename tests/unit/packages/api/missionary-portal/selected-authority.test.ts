@@ -1,3 +1,4 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -17,7 +18,9 @@ import {
 } from "../../../../../packages/api/src/missionary-portal/donor";
 
 const fake = vi.hoisted(() => ({
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (name: string, args?: unknown) => Promise<{ data: unknown; error: unknown }>
+  >(),
   from: vi.fn(),
   role: "missionary",
   assigned: true,
@@ -181,9 +184,9 @@ function request(method: string, body?: unknown) {
     method,
     headers: {
       authorization: "Bearer test-token",
-      ...(body ? { "content-type": "application/json" } : {}),
+      ...(Boolean(body) && { "content-type": "application/json" }),
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(Boolean(body) && { body: JSON.stringify(body) }),
   });
 }
 
@@ -281,8 +284,8 @@ const careFields = [
   "last_check_in",
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function isRecord(value: unknown): value is object {
+  return isObjectValue(value) && !Array.isArray(value);
 }
 
 function expectProjectedProfile(
@@ -300,7 +303,11 @@ function expectProjectedProfile(
 
   expect(payload).toStrictEqual({ profile: expected });
 
-  if (!isRecord(payload) || !isRecord(payload.profile)) {
+  if (
+    !isRecord(payload) ||
+    !("profile" in payload) ||
+    !isRecord(payload.profile)
+  ) {
     throw new Error("expected profile object");
   }
 
@@ -312,18 +319,23 @@ function expectProjectedProfile(
     expect(payload.profile).not.toHaveProperty(field);
   }
 
-  if (withMissionary) {
-    if (!isRecord(payload.profile.missionary)) {
-      throw new Error("expected missionary object");
-    }
+  if (!withMissionary) {
+    return;
+  }
 
-    expect(Object.keys(payload.profile.missionary).sort()).toEqual(
-      Object.keys(expectedMissionary).sort(),
-    );
+  if (
+    !("missionary" in payload.profile) ||
+    !isRecord(payload.profile.missionary)
+  ) {
+    throw new Error("expected missionary object");
+  }
 
-    for (const field of careFields) {
-      expect(payload.profile.missionary).not.toHaveProperty(field);
-    }
+  expect(Object.keys(payload.profile.missionary).sort()).toEqual(
+    Object.keys(expectedMissionary).sort(),
+  );
+
+  for (const field of careFields) {
+    expect(payload.profile.missionary).not.toHaveProperty(field);
   }
 }
 
@@ -337,11 +349,11 @@ beforeEach(() => {
     }
 
     if (table === "donors") {
-      const donors = query([
+      const donorRows = query([
         { id, missionary_id: id, ministry_assignment_id: id },
       ]);
 
-      donors.maybeSingle = async () => ({
+      donorRows.maybeSingle = async () => ({
         data: {
           id,
           missionary_id: id,
@@ -351,7 +363,7 @@ beforeEach(() => {
         error: null,
       });
 
-      return donors;
+      return donorRows;
     }
 
     if (table === "donor_pledges") {
@@ -372,23 +384,33 @@ beforeEach(() => {
 
     return query({ id, ...expectedProfile });
   });
-  fake.rpc.mockImplementation((fn: string) =>
-    query(
-      fn === "missionary_own_workspace_record"
-        ? { id }
-        : fn === "missionary_own_partners"
-          ? [{ id, ministry_assignment_id: id }]
-          : fn === "donor_own_avatar_state"
-            ? [{ state: "none", asset_id: null }]
-            : fn === "missionary_own_tasks" ||
-                fn === "missionary_own_follower_requests" ||
-                fn === "missionary_own_donor_activities" ||
-                fn === "missionary_tenant_directory" ||
-                fn === "missionary_posted_effective_lines"
-              ? []
-              : null,
-    ),
-  );
+  fake.rpc.mockImplementation((fn: string) => {
+    switch (fn) {
+      case "missionary_own_workspace_record": {
+        return query({ id });
+      }
+
+      case "missionary_own_partners": {
+        return query([{ id, ministry_assignment_id: id }]);
+      }
+
+      case "donor_own_avatar_state": {
+        return query([{ state: "none", asset_id: null }]);
+      }
+
+      case "missionary_own_tasks":
+      case "missionary_own_follower_requests":
+      case "missionary_own_donor_activities":
+      case "missionary_tenant_directory":
+      case "missionary_posted_effective_lines": {
+        return query([]);
+      }
+
+      default: {
+        return query(null);
+      }
+    }
+  });
 });
 
 describe("missionary handler delegation", () => {
@@ -407,11 +429,12 @@ describe("missionary handler delegation", () => {
           : await task.PATCH(request(method, body), args);
 
       expect(response.status).toBe(status);
+      const expectedPatch: unknown = expect.objectContaining(body);
       expect(fake.rpc).toHaveBeenCalledWith("write_missionary_task", {
         p_tenant_id: tenant,
         p_operation: operation,
         p_task_id: method === "POST" ? null : id,
-        p_patch: expect.objectContaining(body),
+        p_patch: expectedPatch,
       });
     },
   );
@@ -424,13 +447,15 @@ describe("missionary handler delegation", () => {
       expect(matching.length).toBeGreaterThan(0);
 
       for (const [, callArgs] of fake.rpc.mock.calls) {
-        if (callArgs && typeof callArgs === "object") {
-          expect(callArgs).not.toHaveProperty("p_profile_id");
-          expect(callArgs).not.toHaveProperty("p_assignment_id");
+        if (!isObjectValue(callArgs)) {
+          continue;
         }
+
+        expect(callArgs).not.toHaveProperty("p_profile_id");
+        expect(callArgs).not.toHaveProperty("p_assignment_id");
       }
 
-      const bodies: Record<string, unknown> = {
+      const bodies = {
         directory: { missionaries: [] },
         donors: { donors: [{ id }], hasMore: false },
         "task list": { tasks: [] },
@@ -455,9 +480,13 @@ describe("missionary handler delegation", () => {
       };
 
       const payload: unknown = await response.json();
-      expect(payload).toMatchObject(
-        bodies[_name] ?? { error: expect.any(String) },
-      );
+      const error: unknown = expect.any(String);
+
+      const expectedBody = Object.entries(bodies).find(
+        ([name]) => name === _name,
+      )?.[1] ?? { error };
+
+      expect(payload).toMatchObject(expectedBody);
 
       if (_name === "missionary profile") {
         expectProjectedProfile(payload, true);
@@ -487,17 +516,20 @@ describe("missionary handler delegation", () => {
         const response = await invoke();
         expect(response.status).toBe(name === "missionary profile" ? 200 : 403);
         const payload: unknown = await response.json();
-        expect(payload).toMatchObject(
+        const error: unknown = expect.any(String);
+
+        const expectedBody =
           name === "missionary profile"
             ? { profile: expectedProfile }
-            : { error: expect.any(String) },
-        );
+            : { error };
+
+        expect(payload).toMatchObject(expectedBody);
 
         if (name === "missionary profile") {
           expectProjectedProfile(payload, false);
         }
 
-        const calledFns = fake.rpc.mock.calls.map(([called]) => String(called));
+        const calledFns = fake.rpc.mock.calls.map(([called]) => called);
         expect(
           calledFns.filter(
             (called) =>
@@ -518,12 +550,15 @@ describe("missionary handler delegation", () => {
           )
         ).status,
       ).toBe(200);
+
+      const expectedProfilePatch: unknown = expect.objectContaining({
+        first_name: "Jo",
+        phone: "123",
+      });
+
       expect(fake.rpc).toHaveBeenCalledWith("update_own_profile", {
         p_tenant_id: tenant,
-        p_profile_patch: expect.objectContaining({
-          first_name: "Jo",
-          phone: "123",
-        }),
+        p_profile_patch: expectedProfilePatch,
         p_missionary_patch: {},
       });
     });
@@ -533,17 +568,20 @@ describe("missionary handler delegation", () => {
     "preserves staff read refusal on %s",
     async (table) => {
       fake.role = "staff";
-      fake.from.mockImplementation((name: string) =>
-        name === table
-          ? query(null, { code: "42501", message: "Insufficient privilege" })
-          : query(
-              name === "donors"
-                ? { id }
-                : name === "contribution_approval_policies"
-                  ? null
-                  : [],
-            ),
-      );
+      fake.from.mockImplementation((name: string) => {
+        if (name === table) {
+          return query(null, {
+            code: "42501",
+            message: "Insufficient privilege",
+          });
+        }
+
+        if (name === "donors") {
+          return query({ id });
+        }
+
+        return query(name === "contribution_approval_policies" ? null : []);
+      });
 
       if (table === "missionaries") {
         fake.rpc.mockResolvedValue({
@@ -561,14 +599,14 @@ describe("missionary handler delegation", () => {
             )
           : await crm.GET(crmRequest(id));
 
-      if (table === "missionaries") {
-        expect(fake.rpc).toHaveBeenCalledWith(
-          "admin_missionary_directory_rows",
-          { p_limit: 50, p_offset: 0 },
-        );
-      } else {
-        expect(fake.from).toHaveBeenCalledWith(table);
-      }
+      const read = table === "missionaries" ? fake.rpc : fake.from;
+
+      const expectedArgs =
+        table === "missionaries"
+          ? ["admin_missionary_directory_rows", { p_limit: 50, p_offset: 0 }]
+          : [table];
+
+      expect(read).toHaveBeenCalledWith(...expectedArgs);
 
       expect(response.status).toBe(403);
       const body: unknown = await response.json();
@@ -699,7 +737,7 @@ describe("missionary handler delegation", () => {
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);
 
-    const bodies: Record<string, unknown> = {
+    const bodies = {
       "task create": { task: { id } },
       "task update": { task: { id } },
       "task delete": { success: true },
@@ -717,7 +755,11 @@ describe("missionary handler delegation", () => {
     };
 
     const payload: unknown = await response.json();
-    const expectedBody = bodies[name];
+
+    const expectedBody = Object.entries(bodies).find(
+      ([key]) => key === name,
+    )?.[1];
+
     assert(isRecord(expectedBody));
     expect(payload).toMatchObject(expectedBody);
 
@@ -761,10 +803,15 @@ describe("missionary handler delegation", () => {
         method === "POST" ? await tasks.POST(req) : await task.PATCH(req, args);
 
       expect(response.status).toBe(method === "POST" ? 201 : 200);
+
+      const expectedPatch: unknown = expect.objectContaining({
+        sort_key: 15.5,
+      });
+
       expect(fake.rpc).toHaveBeenCalledWith(
         "write_missionary_task",
         expect.objectContaining({
-          p_patch: expect.objectContaining({ sort_key: 15.5 }),
+          p_patch: expectedPatch,
         }),
       );
     },
@@ -778,13 +825,14 @@ describe("missionary handler delegation", () => {
     await expect(response.json()).resolves.toMatchObject({
       task: { id, ...patch, donor: null },
     });
+    const expectedPatch: unknown = expect.objectContaining(patch);
     expect(fake.rpc).toHaveBeenCalledWith(
       "write_missionary_task",
       expect.objectContaining({
         p_operation: "update",
         p_task_id: id,
         p_tenant_id: tenant,
-        p_patch: expect.objectContaining(patch),
+        p_patch: expectedPatch,
       }),
     );
   });

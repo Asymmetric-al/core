@@ -128,10 +128,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => state.auth,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";
 const USER = "44444444-4444-4444-8444-444444444444";
@@ -413,6 +409,10 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       error: { code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" },
     });
 
+    const proofChallenge: unknown = expect.objectContaining({
+      "x-asym-fresh-proof": "required",
+    });
+
     await expect(
       updateEveNotificationChannel({
         channel: "email",
@@ -422,7 +422,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       }),
     ).rejects.toMatchObject({
       status: 403,
-      headers: expect.objectContaining({ "x-asym-fresh-proof": "required" }),
+      headers: proofChallenge,
     });
   });
 

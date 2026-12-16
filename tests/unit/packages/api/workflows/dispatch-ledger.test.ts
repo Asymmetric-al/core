@@ -1,3 +1,11 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
+import type { JsonObject } from "@asym/database/types";
+import { isNumber, isString } from "../../../helpers/workflow-values";
 import { readFileSync } from "node:fs";
 
 import { assert, describe, expect, it, vi } from "vitest";
@@ -143,34 +151,6 @@ function heldSend() {
   return { dispatcher, started, answer };
 }
 
-function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
-  const inner = table.client() as unknown as {
-    from(name: string): unknown;
-    rpc(name: string, args: unknown): unknown;
-  };
-
-  const calls: string[] = [];
-
-  const client = {
-    from: (name: string) => {
-      if (sent()) {
-        calls.push(`from:${name}`);
-      }
-
-      return inner.from(name);
-    },
-    rpc: (name: string, args: unknown) => {
-      if (sent()) {
-        calls.push(`rpc:${name}`);
-      }
-
-      return inner.rpc(name, args);
-    },
-  } as never;
-
-  return { client, calls };
-}
-
 interface LedgerClientMockOptions {
   upsertData?: WorkflowDispatchRequestRow | null;
   existingData?: WorkflowDispatchRequestRow | null;
@@ -179,27 +159,10 @@ interface LedgerClientMockOptions {
 }
 
 function createLedgerClientMock(options: LedgerClientMockOptions) {
-  const upsert = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({
-      maybeSingle: vi
-        .fn()
-        .mockResolvedValue({ data: options.upsertData ?? null, error: null }),
-    }),
-  });
+  const upsert = vi.fn();
+  const from = vi.fn();
 
-  const existingSingle = vi
-    .fn()
-    .mockResolvedValue({ data: options.existingData ?? null, error: null });
-
-  const select = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({ single: existingSingle }),
-    }),
-  });
-
-  const from = vi.fn().mockReturnValue({ upsert, select });
-
-  const rpc = vi.fn().mockResolvedValue({
+  const rpc = vi.fn(async (_name: string, _args: JsonObject) => ({
     data: options.outcomeRow
       ? {
           outcome: options.outcome ?? "recorded",
@@ -208,9 +171,36 @@ function createLedgerClientMock(options: LedgerClientMockOptions) {
         }
       : null,
     error: null,
+  }));
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const body = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      const result = await rpc(pathname.slice(13), body);
+
+      return Response.json(result.data);
+    }
+
+    from(pathname.slice(9));
+
+    if (init?.method === "POST") {
+      const body = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      upsert(body, {
+        onConflict: searchParams.get("on_conflict"),
+        ignoreDuplicates: new Headers(init.headers)
+          .get("prefer")
+          ?.includes("resolution=ignore-duplicates"),
+      });
+
+      return Response.json(options.upsertData ? [options.upsertData] : []);
+    }
+
+    return Response.json(options.existingData ?? null);
   });
 
-  return { client: { from, rpc } as never, from, upsert, select, rpc };
+  return { client, from, upsert, rpc };
 }
 
 describe("workflow event envelope context safety (#288)", () => {
@@ -428,14 +418,17 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(result.outcome).toBe("dispatched");
+
+    const expectedEnvelope: unknown = expect.objectContaining({
+      tenantId: TENANT_ID,
+      dispatchRequestId: REQUEST_ID,
+    });
+
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "donations/saga.recovery.requested",
         dedupeId: `donations/saga.recovery.requested:${REQUEST_ID}`,
-        envelope: expect.objectContaining({
-          tenantId: TENANT_ID,
-          dispatchRequestId: REQUEST_ID,
-        }),
+        envelope: expectedEnvelope,
       }),
     );
     expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
@@ -786,12 +779,13 @@ describe("workflow dispatch ledger (#288)", () => {
   ])(
     "records a send that was %s with one storage call and no read",
     async (_own, answer) => {
-      const { table } = ledgerTable();
-      let sent = false;
-      const { client, calls } = storageCallsAfter(table, () => sent);
+      const { client } = ledgerTable();
+      const from = vi.spyOn(client, "from");
+      const rpc = vi.spyOn(client, "rpc");
 
       const dispatcher = vi.fn(async () => {
-        sent = true;
+        from.mockClear();
+        rpc.mockClear();
 
         return answer;
       });
@@ -799,7 +793,11 @@ describe("workflow dispatch ledger (#288)", () => {
       await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
 
       expect(dispatcher).toHaveBeenCalledOnce();
-      expect(calls).toEqual([`rpc:${OUTCOME_COMMAND}`]);
+      expect(from).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        OUTCOME_COMMAND,
+        expect.anything(),
+      );
     },
   );
 
@@ -1042,9 +1040,14 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
+
+    const longestEnvelope: unknown = expect.objectContaining({
+      dispatchRequestId: longest.id,
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        envelope: expect.objectContaining({ dispatchRequestId: longest.id }),
+        envelope: longestEnvelope,
       }),
     );
     expect(longest.status).toBe("dispatched");
@@ -1186,17 +1189,15 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 ...currentRow,
                 status: "failed",
                 dispatch_attempts: attempts,
-                last_error_code:
-                  typeof args.p_error_code === "string"
-                    ? args.p_error_code
-                    : null,
-                last_error_message:
-                  typeof args.p_error_message === "string"
-                    ? args.p_error_message
-                    : null,
+                last_error_code: isString(args.p_error_code)
+                  ? args.p_error_code
+                  : null,
+                last_error_message: isString(args.p_error_message)
+                  ? args.p_error_message
+                  : null,
                 next_attempt_at: new Date(
                   Date.now() +
-                    (typeof args.p_retry_backoff_seconds === "number"
+                    (isNumber(args.p_retry_backoff_seconds)
                       ? args.p_retry_backoff_seconds
                       : 0) *
                       1000 *
@@ -1363,16 +1364,19 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(result.request.eventIds).toEqual(["evt-invite-1"]);
     expect(fake.getRow().last_error_code).toBeNull();
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
+
+    const invitationEnvelope: unknown = expect.objectContaining({
+      tenantId: TENANT_ID,
+      workflowName: MEMBER_INVITATION_EVENT,
+      dispatchRequestId: REQUEST_ID,
+      subject: { type: "membership_invitation", id: INVITATION_ID },
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         name: MEMBER_INVITATION_EVENT,
         dedupeId: `${MEMBER_INVITATION_EVENT}:${REQUEST_ID}`,
-        envelope: expect.objectContaining({
-          tenantId: TENANT_ID,
-          workflowName: MEMBER_INVITATION_EVENT,
-          dispatchRequestId: REQUEST_ID,
-          subject: { type: "membership_invitation", id: INVITATION_ID },
-        }),
+        envelope: invitationEnvelope,
       }),
     );
   });

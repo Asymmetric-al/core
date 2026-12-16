@@ -112,10 +112,15 @@ describe("connected refund dispatch", () => {
 
   it("holds an ambiguous answer for the original operation", async () => {
     const { rpc } = await run({}, { payment_intent: "pi_other" });
+
+    const unknownResult: unknown = expect.objectContaining({
+      result: "unknown",
+    });
+
     expect(rpc).toHaveBeenLastCalledWith(
       "record_provider_operation_result",
       expect.objectContaining({
-        p_result: expect.objectContaining({ result: "unknown" }),
+        p_result: unknownResult,
       }),
     );
   });
@@ -161,7 +166,9 @@ describe("reading a connected payment's refunds", () => {
     assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
       adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      /Inconsistent refund list|Incomplete refund list|Invalid input|Invalid option|Too small|Unrecognized key|Invalid string/iu,
+    );
     expect(fake.requests()).toHaveLength(1);
   });
 
@@ -215,7 +222,7 @@ describe("reading a connected payment's refunds", () => {
     assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
       adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Unexpected refund list response.");
   });
 
   it("times out a stalled second page without returning a partial answer", async () => {

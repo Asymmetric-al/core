@@ -416,16 +416,19 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       expect(conversations).toHaveLength(1);
+
+      const expectedContact: unknown = expect.objectContaining({
+        donorId: "donor-1",
+        contactId: null,
+        giftId: null,
+      });
+
       expect(conversations[0]).toEqual(
         expect.objectContaining({
           id: "conv-adapter-1",
           subject: "(no subject)",
           externalContactEmail: "a@b",
-          contact: expect.objectContaining({
-            donorId: "donor-1",
-            contactId: null,
-            giftId: null,
-          }),
+          contact: expectedContact,
         }),
       );
       vi.stubGlobal(

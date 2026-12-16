@@ -1,23 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { supportQueries } from "./features/support-hub/support-fixture";
 import { AutomationRuleForm } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
 
 import type { SupportAutomationRule } from "../../../../apps/admin/features/support-hub/types";
-
-vi.mock("@asym/database/hooks", () => ({
-  SUPPORT_AUTOMATION_TRIGGERS: ["conversation_created"],
-}));
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportAutomationRule: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
 
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview",
@@ -92,12 +79,15 @@ describe("editable automation row identity", () => {
   ])(
     "retains the existing %s control when the earlier row is removed",
     (retained, removed) => {
+      const { wrapper } = supportQueries();
+
       const view = render(
         <AutomationRuleForm
           rule={rule}
           onSaved={() => {}}
           onCancel={() => {}}
         />,
+        { wrapper },
       );
 
       const input = view.getByRole("textbox", { name: retained });

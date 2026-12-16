@@ -2,6 +2,7 @@
 
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   pressGrant,
@@ -36,7 +37,7 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => {
   };
 
   return {
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
     getDocumentScope: () => documentScope.current,
     useDocumentScope: () => documentScope.current,
     useFixedDocumentScope: () =>
@@ -105,10 +106,9 @@ function storedGrants() {
     .filter((key) => key.startsWith("asym.admin.unresolved-grants"))
     .flatMap((key) =>
       Object.values(
-        JSON.parse(window.localStorage.getItem(key) ?? "{}") as Record<
-          string,
-          unknown
-        >,
+        z
+          .record(z.string(), z.unknown())
+          .parse(JSON.parse(window.localStorage.getItem(key) ?? "{}")),
       ),
     );
 }

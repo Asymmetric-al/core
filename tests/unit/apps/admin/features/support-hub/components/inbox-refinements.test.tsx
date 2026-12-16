@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { supportQueries } from "../support-fixture";
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
+import {
+  cleanup,
+  fireEvent,
+  render as renderBase,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RelativeTime } from "../../../../../../../apps/admin/features/support-hub/components/RelativeTime";
@@ -24,31 +31,34 @@ vi.mock(
   () => ({ useSupportInboxState: () => mocks }),
 );
 
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-11-11T12:00:00.000Z",
-}));
+function render(ui: React.ReactElement) {
+  vi.setSystemTime(new Date("2026-11-11T12:00:00.000Z"));
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/AssigneeFilter",
-  () => ({ AssigneeFilter: () => null }),
-);
+  const { wrapper: Queries, fetchSupport } = supportQueries();
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter",
-  () => ({ LabelFilter: () => null }),
-);
+  fetchSupport.mockImplementation(async (path) => {
+    if (path === "/api/admin/support/agents") {
+      return Response.json({ agents: [] });
+    }
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/StatusFilter",
-  () => ({ StatusFilter: () => null }),
-);
+    if (path === "/api/admin/support/labels") {
+      return Response.json({ labels: [] });
+    }
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle",
-  () => ({ LayoutToggle: () => null }),
-);
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <SupportNowProvider>{children}</SupportNowProvider>
+      </Queries>
+    ),
+  });
+}
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
   mocks.state = initialState;

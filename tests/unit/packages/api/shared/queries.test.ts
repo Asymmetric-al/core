@@ -1,3 +1,8 @@
+import type { JsonObject } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,6 +21,43 @@ import {
   memberPages,
   memberRow,
 } from "../../../../fixtures/fake-service-client";
+
+function donorReader<Row extends JsonObject>(
+  tables: ReturnType<typeof strictTableClient<Row>>,
+) {
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const query = tables.from(pathname.slice("/rest/v1/".length));
+
+    for (const [column, term] of searchParams) {
+      if (column === "select") {
+        query.select(term);
+      } else if (column === "order") {
+        const [field, direction] = term.split(".");
+
+        if (!field) {
+          throw new Error("Missing donor order column");
+        }
+
+        query.order(field, { ascending: direction !== "desc" });
+      } else if (column === "limit") {
+        query.limit(Number(term));
+      } else if (term.startsWith("eq.")) {
+        query.eq(column, term.slice(3));
+      } else if (term.startsWith("in.(")) {
+        query.in(column, term.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected donor filter ${column}`);
+      }
+    }
+
+    const { data, error } = await query;
+
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
+
+  return { client, calls: tables.calls };
+}
 
 function createSingleChainMock(result: {
   data: { id: string } | null;
@@ -122,13 +164,15 @@ describe("api/shared/queries", () => {
     links: ReturnType<typeof link>[],
     donors: ReturnType<typeof donorRow>[],
   ) =>
-    strictTableClient<LookupRow>({
-      account_links: [...elsewhere.links, ...links],
-      donors: [...elsewhere.donors, ...donors],
-    });
+    donorReader(
+      strictTableClient<LookupRow>({
+        account_links: [...elsewhere.links, ...links],
+        donors: [...elsewhere.donors, ...donors],
+      }),
+    );
 
   it("finds the signed-in person's own donor through their own account link and its Party in the tenant: another login's donor there, a donor naming the login by the retired profile_id, and the login's link in another organization never answer", async () => {
-    const client = world(
+    const reader = world(
       [
         link("tenant-1", "user-1", "party-1"),
         link("tenant-1", "user-2", "party-2"),
@@ -141,26 +185,26 @@ describe("api/shared/queries", () => {
     );
 
     await expect(
-      findOwnDonor(client as never, person, "id, name"),
+      findOwnDonor(reader.client, person, "id, name"),
     ).resolves.toEqual({
       status: "found",
       donor: { id: "donor-1", name: "name of donor-1" },
     });
     await expect(
-      findOwnDonor(client as never, { ...person, userId: "user-2" }),
+      findOwnDonor(reader.client, { ...person, userId: "user-2" }),
     ).resolves.toEqual({ status: "found", donor: { id: "donor-2" } });
   });
 
   it("answers none, reading no donor, for a login with no account link in the tenant, although another login's lone link there names a donor and the login's own link in another organization names one", async () => {
-    const client = world(
+    const reader = world(
       [link("tenant-1", "user-2", "party-2")],
       [donorRow("donor-2", "tenant-1", "party-2")],
     );
 
-    await expect(findOwnDonor(client as never, person)).resolves.toEqual({
+    await expect(findOwnDonor(reader.client, person)).resolves.toEqual({
       status: "none",
     });
-    expect(client.calls).toEqual(["from:account_links"]);
+    expect(reader.calls).toEqual(["from:account_links"]);
   });
 
   it("answers none for a link whose Party has a donor only in another organization, and multiple, naming neither, for two donors on one Party, while another login is linked in the tenant", async () => {
@@ -171,7 +215,7 @@ describe("api/shared/queries", () => {
         world(
           [link("tenant-1", "user-1", "party-elsewhere"), otherLogin],
           [otherDonor],
-        ) as never,
+        ).client,
         person,
       ),
     ).resolves.toEqual({ status: "none" });
@@ -184,14 +228,14 @@ describe("api/shared/queries", () => {
             donorRow("donor-1b", "tenant-1", "party-1"),
             otherDonor,
           ],
-        ) as never,
+        ).client,
         person,
       ),
     ).resolves.toEqual({ status: "multiple" });
   });
 
   it("answers none for a relinked login whose new Party has no donor, although the old Party's donor still names the login by its legacy profile reference and another login now owns it", async () => {
-    const client = world(
+    const reader = world(
       [
         link("tenant-1", "user-1", "party-new"),
         link("tenant-1", "user-2", "party-old"),
@@ -203,11 +247,11 @@ describe("api/shared/queries", () => {
       ],
     );
 
-    await expect(findOwnDonor(client as never, person)).resolves.toEqual({
+    await expect(findOwnDonor(reader.client, person)).resolves.toEqual({
       status: "none",
     });
     await expect(
-      findOwnDonor(client as never, { ...person, userId: "user-2" }),
+      findOwnDonor(reader.client, { ...person, userId: "user-2" }),
     ).resolves.toEqual({ status: "found", donor: { id: "donor-old" } });
   });
 
@@ -219,17 +263,21 @@ describe("api/shared/queries", () => {
 
     await expect(
       findOwnDonor(
-        strictTableClient<LookupRow>(tables, {
-          failures: { account_links: { message: "link down" } },
-        }) as never,
+        donorReader(
+          strictTableClient<LookupRow>(tables, {
+            failures: { account_links: { message: "link down" } },
+          }),
+        ).client,
         person,
       ),
     ).rejects.toThrow("link down");
     await expect(
       findOwnDonor(
-        strictTableClient<LookupRow>(tables, {
-          failures: { donors: { message: "donors down" } },
-        }) as never,
+        donorReader(
+          strictTableClient<LookupRow>(tables, {
+            failures: { donors: { message: "donors down" } },
+          }),
+        ).client,
         person,
       ),
     ).rejects.toThrow("donors down");
@@ -261,7 +309,7 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     const chunks = vi.spyOn(StrictTableQuery.prototype, "in");
 
     return {
-      client: strictTableClient({ account_links: rows }),
+      ...donorReader(strictTableClient({ account_links: rows })),
       chunks: () => chunks.mock.calls.map(([, ids]) => [...ids]),
     };
   }
@@ -280,7 +328,7 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
       link("tenant-2", "party-none", "user-foreign"),
     ]);
 
-    const logins = await linkedLoginsByParty(mock.client as never, "tenant-1", [
+    const logins = await linkedLoginsByParty(mock.client, "tenant-1", [
       "party-sole",
       "party-shared",
       "party-none",
@@ -289,7 +337,7 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     ]);
 
     expect([...logins]).toEqual([["party-sole", "user-sole"]]);
-    expect(mock.client.calls).toEqual(["from:account_links"]);
+    expect(mock.calls).toEqual(["from:account_links"]);
     expect(mock.chunks()).toEqual([
       ["party-sole", "party-shared", "party-none", "party-foreign"],
     ]);
@@ -303,17 +351,10 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
       link("tenant-2", "party-150", "user-elsewhere"),
     ]);
 
-    const logins = await linkedLoginsByParty(
-      mock.client as never,
-      "tenant-1",
-      parties,
-    );
+    const logins = await linkedLoginsByParty(mock.client, "tenant-1", parties);
 
     expect(mock.chunks().map((ids) => ids.length)).toEqual([150, 1]);
-    expect(mock.client.calls).toEqual([
-      "from:account_links",
-      "from:account_links",
-    ]);
+    expect(mock.calls).toEqual(["from:account_links", "from:account_links"]);
     expect(logins.size).toBe(151);
     expect(logins.get("party-150")).toBe("user-party-150");
   });

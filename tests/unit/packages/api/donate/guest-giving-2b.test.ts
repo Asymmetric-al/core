@@ -1,3 +1,4 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it, vi } from "vitest";
 
 import { verifyGuestChallenge } from "../../../../../packages/api/src/donate/guest/challenge";
@@ -49,7 +50,7 @@ const STEP_AS = new Map([
 ]);
 
 const logical = (fn: string, args: RpcArgs) =>
-  fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
+  fn.startsWith("signed_in_gift_for_") && isText(args.p_step)
     ? (STEP_AS.get(args.p_step) ?? fn)
     : fn;
 
@@ -349,12 +350,17 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
     await expect(res.json()).resolves.toMatchObject({
       wayBackHost: "site.give.example.test",
     });
+
+    const expectedRequest: unknown = expect.objectContaining({
+      source_site: SITE,
+    });
+
     expect(s.rpc).toHaveBeenCalledWith(
       "signed_in_gift_for_fund",
       expect.objectContaining({
         p_fund_id: FUND,
         p_step: "config",
-        p_request: expect.objectContaining({ source_site: SITE }),
+        p_request: expectedRequest,
       }),
     );
   });

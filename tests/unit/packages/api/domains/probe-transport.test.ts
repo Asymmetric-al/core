@@ -33,7 +33,7 @@ function makeFakeHttpsRequest(
   const calls: RequestOptions[] = [];
   const destroyedRequests: number[] = [];
 
-  const fn: ProbeHttpsRequestFn = (options, callback) => {
+  const fn: ProbeHttpsRequestFn = (options, onResponse) => {
     const idx = calls.length;
     calls.push(options);
 
@@ -57,8 +57,8 @@ function makeFakeHttpsRequest(
 
     req.end = () => {
       queueMicrotask(() => {
-        if (callback) {
-          behavior(options, callback, req);
+        if (onResponse) {
+          behavior(options, onResponse, req);
         }
       });
 
@@ -372,21 +372,29 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       const { lookup } = options;
       assert.exists(lookup, "the request carries the pinned lookup");
 
-      lookup("hope-missions.org", { all: true }, ((
-        err: NodeJS.ErrnoException | null,
-        addresses: string | LookupAddress[],
-      ) => {
-        expect(err).toBeNull();
-        pinnedAll = addresses;
-      }) as never);
-      lookup("hope-missions.org", {}, ((
-        err: NodeJS.ErrnoException | null,
-        address: string | LookupAddress[],
-        family?: number,
-      ) => {
-        expect(err).toBeNull();
-        pinnedSingle = { address, family };
-      }) as never);
+      lookup(
+        "hope-missions.org",
+        { all: true },
+        (
+          lookupError: NodeJS.ErrnoException | null,
+          addresses: string | LookupAddress[],
+        ) => {
+          expect(lookupError).toBeNull();
+          pinnedAll = addresses;
+        },
+      );
+      lookup(
+        "hope-missions.org",
+        {},
+        (
+          lookupError: NodeJS.ErrnoException | null,
+          address: string | LookupAddress[],
+          family?: number,
+        ) => {
+          expect(lookupError).toBeNull();
+          pinnedSingle = { address, family };
+        },
+      );
 
       const { res } = makeFakeResponse({
         statusCode: 200,

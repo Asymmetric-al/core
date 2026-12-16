@@ -185,7 +185,7 @@ describe("annual giving activity download", () => {
     "no profile",
     "signed out",
     "no linked donor",
-  ])("conceals the export from %s", async (kind) => {
+  ] as const)("conceals the export from %s", async (kind) => {
     if (kind === "no linked donor") {
       h.order.mockResolvedValue({ data: [], count: 0, error: null });
     } else if (kind === "signed out") {
@@ -197,16 +197,14 @@ describe("annual giving activity download", () => {
         isAuthenticated: false,
       });
     } else {
-      h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+      h.auth.mockResolvedValue(context(kind));
     }
 
     const res = await download();
     expect(res.status).toBe(kind === "signed out" ? 401 : 404);
     expect(res.headers.has("content-disposition")).toBe(false);
 
-    if (kind !== "no linked donor") {
-      expect(h.rpc).not.toHaveBeenCalled();
-    }
+    expect(h.rpc).toHaveBeenCalledTimes(kind === "no linked donor" ? 1 : 0);
 
     expect(h.send).not.toHaveBeenCalled();
   });

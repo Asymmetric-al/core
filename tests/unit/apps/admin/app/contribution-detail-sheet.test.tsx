@@ -22,6 +22,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
@@ -43,6 +44,7 @@ type ContributionsDataModule =
 let ContributionDetailOverlay: ContributionDetailOverlayComponent;
 let ContributionDetailSheet: ContributionDetailSheetComponent;
 let boneyardContributionsFixture: ContributionsDataModule["boneyardContributionsFixture"];
+let firstContribution: ContributionsDataModule["boneyardContributionsFixture"][number];
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, { wrapper: QueryProvider });
@@ -63,6 +65,9 @@ beforeAll(async () => {
   ContributionDetailOverlay = detailOverlayModule.ContributionDetailOverlay;
   ContributionDetailSheet = detailSheetModule.ContributionDetailSheet;
   boneyardContributionsFixture = dataModule.boneyardContributionsFixture;
+  const [first] = boneyardContributionsFixture;
+  assert.isDefined(first);
+  firstContribution = first;
 });
 
 afterEach(async () => {
@@ -92,7 +97,7 @@ function detailFieldValue(
 describe("ContributionDetailSheet a11y", () => {
   it("exposes an accessible name on the close button and calls onClose", () => {
     const onClose = vi.fn<() => void>();
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const view = render(
       <ContributionDetailSheet contribution={contribution} onClose={onClose} />,
@@ -119,7 +124,7 @@ describe("ContributionDetailSheet gift calendar date", () => {
       );
 
       const contribution = {
-        ...boneyardContributionsFixture[0]!,
+        ...firstContribution,
         date: "2026-07-01",
       };
 
@@ -181,7 +186,7 @@ describe("ContributionDetailSheet loading and error states", () => {
 describe("ContributionDetailSheet stale detail after a failed refresh", () => {
   it("keeps the last loaded gift and says it could not refresh, with retry", () => {
     const onRetry = vi.fn<() => void>();
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const view = render(
       <ContributionDetailSheet
@@ -203,7 +208,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
   it("shows no stale notice when the detail loaded cleanly", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         isOpen
         onClose={vi.fn<() => void>()}
       />,
@@ -237,7 +242,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
 
   it("explains blocked workflow actions without implying the donation is invalid", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: null,
       stagedGiftStatus: null,
       receiptSent: false,
@@ -269,7 +274,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
 
   it("shows approval and receipt actions together for a staged gift awaiting review", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-1",
       stagedGiftStatus: "needs_review" as const,
       receiptSent: false,
@@ -307,7 +312,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
 describe("ContributionDetailSheet honest presentation", () => {
   it("copies the gift ID when a gift has no transaction ID, and says so", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       transactionId: null,
     };
 
@@ -376,7 +381,7 @@ describe("ContributionDetailSheet honest presentation", () => {
       ["approve_staged_gift", "Import review"],
     ])("after an unconfirmed %s, %s", (thing, label) => {
       const contribution = {
-        ...boneyardContributionsFixture[0]!,
+        ...firstContribution,
         stagedGiftStatus: "needs_review" as const,
       };
 
@@ -394,7 +399,7 @@ describe("ContributionDetailSheet honest presentation", () => {
     it("after an unconfirmed direct amount correction, the amount", () => {
       const view = render(
         <ContributionDetailSheet
-          contribution={boneyardContributionsFixture[0]!}
+          contribution={firstContribution}
           onClose={vi.fn<() => void>()}
           writeHold={holding("amount_correction")}
         />,
@@ -408,7 +413,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
   it("translates staged-gift review codes into staff wording", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftReviewReason: "donor_match_missing,allocation_missing",
     };
 
@@ -427,7 +432,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
   it("passes a free-text staff review note through unchanged", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftReviewReason: "Check the cheque scan",
     };
 
@@ -445,7 +450,7 @@ describe("ContributionDetailSheet honest presentation", () => {
     const fundUuid = "a5cbf3d4-5798-4ed6-999f-103e02890c84";
 
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       fundCode: fundUuid,
       fundName: "General Fund",
     };
@@ -533,7 +538,7 @@ describe("ContributionDetailSheet refund entry point", () => {
 
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         actionAvailability={[blockedRefundEntry]}
         onRefund={onRefund}
@@ -560,9 +565,9 @@ describe("ContributionDetailSheet refund entry point", () => {
 
     const describedBy = refundButton.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
-      "This gift has no payment provider charge to refund against.",
-    );
+    expect(
+      document.querySelector(`[id="${describedBy ?? ""}"]`)?.textContent,
+    ).toContain("This gift has no payment provider charge to refund against.");
 
     fireEvent.click(refundButton);
     expect(onRefund).not.toHaveBeenCalled();
@@ -571,7 +576,7 @@ describe("ContributionDetailSheet refund entry point", () => {
   it("does not make blocked refund focusable while another action is pending", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         actionAvailability={[blockedRefundEntry]}
         onRefund={vi.fn<() => void>()}
@@ -586,7 +591,7 @@ describe("ContributionDetailSheet refund entry point", () => {
 
   it("does not make a missing-staged-gift receipt action focusable while another action is pending", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: null,
       receiptSent: false,
     };
@@ -608,7 +613,7 @@ describe("ContributionDetailSheet refund entry point", () => {
   it("renders no refund affordance without an onRefund handler or refund entry", () => {
     const withoutHandler = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         actionAvailability={[availableRefundEntry]}
       />,
@@ -621,7 +626,7 @@ describe("ContributionDetailSheet refund entry point", () => {
 
     const withoutEntry = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         actionAvailability={[]}
         onRefund={vi.fn<() => void>()}
@@ -712,9 +717,9 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
     expect(refundButton).toHaveProperty("disabled", true);
     const describedBy = refundButton.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
-      closedReason,
-    );
+    expect(
+      document.querySelector(`[id="${describedBy ?? ""}"]`)?.textContent,
+    ).toContain(closedReason);
   });
 
   it("shows the gift as Reversed with a muted workflow dot", () => {
@@ -766,7 +771,7 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("keeps only the receipt initiator focusable and blocks repeat or peer activation", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-receipt",
       receiptSent: false,
     };
@@ -831,7 +836,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     "shows the stored %s outcome and holds an unresolved resend",
     (status, line) => {
       const contribution = {
-        ...boneyardContributionsFixture[0]!,
+        ...firstContribution,
         stagedGiftId: "staged-sent",
         receiptSent: true,
       };
@@ -857,7 +862,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const send = vi.fn<() => void>();
 
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged",
       receiptSent: false,
     };
@@ -896,7 +901,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const correctedSend = vi.fn<() => void>();
 
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-sent-legacy",
       receiptSent: true,
     };
@@ -960,7 +965,7 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-recompleted",
       receiptSent: false,
     };
@@ -990,7 +995,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={{
-          ...boneyardContributionsFixture[0]!,
+          ...firstContribution,
           stagedGiftId: "corrected",
           receiptSent: false,
         }}
@@ -1032,7 +1037,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={{
-            ...boneyardContributionsFixture[0]!,
+            ...firstContribution,
             id: "receipt-held-51",
           }}
           onClose={vi.fn<() => void>()}
@@ -1049,20 +1054,26 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response", async () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
     };
 
     const parent = "80000000-0000-4000-8000-000000000001";
-    const calls: Record<string, unknown>[] = [];
+
+    const resend = z.looseObject({
+      payload: z.looseObject({ currentReceipt: z.unknown().optional() }),
+      idempotencyKey: z.string(),
+    });
+
+    const calls: z.infer<typeof resend>[] = [];
     const prior = globalThis.fetch;
 
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      if (!init?.body) {
+      if (init?.body === undefined || init.body === null || init.body === "") {
         return Response.json({});
       }
 
-      calls.push(JSON.parse(String(init.body)));
+      calls.push(resend.parse(JSON.parse(z.string().parse(init.body))));
 
       if (calls.length === 1) {
         throw new Error("network unavailable");
@@ -1077,7 +1088,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       );
     });
 
-    globalThis.fetch = request as typeof fetch;
+    globalThis.fetch = request;
 
     try {
       const view = render(
@@ -1132,10 +1143,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           reference: "case-327",
         },
       });
-      expect(
-        (calls[0]?.payload as Record<string, unknown> | undefined)
-          ?.currentReceipt,
-      ).toBeUndefined();
+      expect(calls[0]?.payload.currentReceipt).toBeUndefined();
       expect(calls[0]?.idempotencyKey).toEqual(
         expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -1150,7 +1158,7 @@ describe("ContributionDetailSheet pending action focus", () => {
   it("shows a posted corrected delivery's hold without the evidence action", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         receiptAttempt={{
           id: "posted",
@@ -1170,7 +1178,7 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("names a repeat send Resend receipt and confirms before resending", async () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-sent",
       receiptSent: true,
     };
@@ -1214,7 +1222,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const onRefund = vi.fn<() => void>();
 
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: null,
       receiptSent: false,
     };
@@ -1251,7 +1259,7 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("does not retain another gift's pending receipt as a focusable action", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-current",
       receiptSent: false,
     };
@@ -1279,7 +1287,7 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("does not retain a stale staged-gift action on the current contribution", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       stagedGiftId: "staged-current",
       receiptSent: false,
     };
@@ -1312,7 +1320,7 @@ describe("ContributionDetailSheet provider proof", () => {
   it("shows role-gated provider proof with dashboard links when provided", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         providerProof={{
           paymentIntentId: "pi_proof",
@@ -1351,7 +1359,7 @@ describe("ContributionDetailSheet provider proof", () => {
   it("renders no provider proof section for unauthorized viewers", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         providerProof={null}
       />,
@@ -1380,7 +1388,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
   it("renders the linked agreement card with terms, designation, and gift history", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
@@ -1420,7 +1428,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
   }) {
     return render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
@@ -1476,7 +1484,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
   it("warns about provider-only recurrence without an internal agreement", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
@@ -1498,7 +1506,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
   it("renders no recurring section for one-time gifts without recurrence", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: false,
@@ -1517,7 +1525,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
   it("shows agreement context for a one-time gift linked to a recurring agreement", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: false,
@@ -1541,7 +1549,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
 
 describe("ContributionDetailSheet designation set", () => {
   it("renders every designation line equally with expandable context", () => {
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const view = render(
       <ContributionDetailSheet
@@ -1593,7 +1601,7 @@ describe("ContributionDetailSheet designation set", () => {
   });
 
   it("offers a disclosure only on designation lines that have context to show", () => {
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const line = {
       currencyCode: "USD",
@@ -1637,8 +1645,8 @@ describe("ContributionDetailSheet designation set", () => {
 
     const withContext = view.getByText("Disaster Relief Fund");
     const lineTrigger = withContext.closest("button");
-    expect(lineTrigger).not.toBeNull();
-    expect(lineTrigger!.getAttribute("aria-expanded")).toBe("false");
+    assert.isNotNull(lineTrigger);
+    expect(lineTrigger.getAttribute("aria-expanded")).toBe("false");
     // A line with nothing to expand is a plain row: no toggle for keyboard
     // or screen-reader users to press to no effect.
     const withoutContext = view.getByText("Clean Water Initiative");
@@ -1647,17 +1655,18 @@ describe("ContributionDetailSheet designation set", () => {
 
     // Both rows share one geometry: fund name, amount and chevron (or its
     // spacer) sit on the first line, never centred against the fund type.
-    const plainRow = withoutContext.closest("li")!.firstElementChild!;
+    const plainRow = withoutContext.closest("li")?.firstElementChild;
+    assert.exists(plainRow);
 
-    for (const row of [lineTrigger!, plainRow]) {
+    for (const row of [lineTrigger, plainRow]) {
       const classes = row.className.split(" ");
       expect(classes).toContain("items-start");
       expect(classes).not.toContain("items-center");
     }
 
-    const chevron = lineTrigger!.querySelector(":scope > svg");
+    const chevron = lineTrigger.querySelector(":scope > svg");
     expect(chevron).not.toBeNull();
-    expect(lineTrigger!.className.split(" ")).toContain("[&>svg]:mt-0.5");
+    expect(lineTrigger.className.split(" ")).toContain("[&>svg]:mt-0.5");
     // Only some lines open, so the list says what the arrow is for.
     expect(
       view.getByText(
@@ -1669,7 +1678,7 @@ describe("ContributionDetailSheet designation set", () => {
   it("needs no arrow note when every designation line is plain", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         designations={{
           lines: [
@@ -1698,7 +1707,7 @@ describe("ContributionDetailSheet designation set", () => {
   });
 
   it("warns when designation lines do not reconcile to the gift amount", () => {
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const view = render(
       <ContributionDetailSheet
@@ -1735,7 +1744,7 @@ describe("ContributionDetailSheet designation set", () => {
 
 describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
   const contributionWithStagedGift = () => ({
-    ...boneyardContributionsFixture[0]!,
+    ...firstContribution,
     stagedGiftId: "staged-1",
     stagedGiftStatus: "posted" as const,
     crmPostStatus: "failed" as const,
@@ -1982,7 +1991,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     expect(within(history).queryAllByRole("alert")).toHaveLength(0);
     const note = limitation.closest("[data-slot='crm-history-note']");
-    expect(note).not.toBeNull();
+    assert.isNotNull(note);
 
     const trigger = within(history).getByRole("button", {
       name: /CRM posting is retired/i,
@@ -1991,8 +2000,9 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     const disclosure = trigger.closest('[data-slot="collapsible"]');
     expect(disclosure?.contains(limitation)).toBe(true);
-    expect(disclosure!.querySelector("details")).toBeNull();
-    expect(note!.textContent).toContain(
+    assert.isNotNull(disclosure);
+    expect(disclosure.querySelector("details")).toBeNull();
+    expect(note.textContent).toContain(
       "CRM posting is retired; posting state is shown for history only.",
     );
     expect(
@@ -2002,7 +2012,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
   it("keeps the scalar CRM post-status field when no CRM post state is provided", () => {
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...firstContribution,
       crmPostStatus: "not_required" as const,
     };
 
@@ -2023,7 +2033,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
   it("renders no CRM section when the post state carries no signal", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={boneyardContributionsFixture[0]!}
+        contribution={firstContribution}
         onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: { status: null, twentyRecordId: null, lastError: null },
@@ -2044,7 +2054,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
     view.queryAllByText("Receipt file").filter((node) => node.tagName === "DT");
 
   it("shows the Receipt file field only when the server says the viewer may download receipt files", () => {
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const hidden = render(
       <ContributionDetailSheet
@@ -2068,24 +2078,23 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
   });
 
   it("with a ready answer, sits right after Receipt, moves no other field, and offers Download PDF", async () => {
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = firstContribution;
 
     const fetchDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "fetch",
     );
 
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            state: "ready",
-            receiptNumber: 1042,
-            factsVersion: 1,
-            byteSize: 2048,
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          state: "ready",
+          receiptNumber: 1042,
+          factsVersion: 1,
+          byteSize: 2048,
+        },
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
     );
 
     Object.defineProperty(globalThis, "fetch", {
@@ -2122,7 +2131,8 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
       expect(after.filter((term) => term !== "Receipt file")).toEqual(before);
 
       const [term] = receiptFileTerms(shown);
-      const field = term!.nextElementSibling as HTMLElement;
+      const field = term?.nextElementSibling;
+      assert.instanceOf(field, HTMLElement);
       await expect(
         within(field).findByRole("button", { name: "Download PDF" }),
       ).resolves.toBeTruthy();
@@ -2161,7 +2171,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
     try {
       const view = render(
         <ContributionDetailSheet
-          contribution={boneyardContributionsFixture[0]!}
+          contribution={firstContribution}
           onClose={vi.fn<() => void>()}
           postedChangeIntakeId={giftId}
         />,

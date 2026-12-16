@@ -120,7 +120,9 @@ function upload(body: BodyInit, headers: Record<string, string> = {}) {
 
 async function expect413(response: Response) {
   expect(response.status).toBe(413);
-  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
+  const errorMessage: unknown = expect.any(String);
+
+  await expect(response.json()).resolves.toEqual({ error: errorMessage });
   expect(h.upload).not.toHaveBeenCalled();
 }
 
@@ -238,13 +240,13 @@ describe("#2308 upload body cap", () => {
         webp(MAX_PROFILE_IMAGE_BYTES),
       );
 
-      const headers: Record<string, string> = { "content-type": contentType };
+      const headers = { "content-type": contentType };
 
-      if (withLength) {
-        headers["content-length"] = String(bytes.byteLength);
-      }
+      const responseHeaders = withLength
+        ? { ...headers, "content-length": String(bytes.byteLength) }
+        : headers;
 
-      const response = await POST(upload(bytes, headers));
+      const response = await POST(upload(bytes, responseHeaders));
 
       expect(response.status).toBe(201);
       expect(h.upload).toHaveBeenCalledOnce();

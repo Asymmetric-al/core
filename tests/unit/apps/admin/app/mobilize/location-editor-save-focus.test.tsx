@@ -41,18 +41,6 @@ const LOCATION = {
   lng: -60.02,
 } as const;
 
-function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
-
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  return { promise, resolve, reject };
-}
-
 function expectFocusKept() {
   const active = document.activeElement;
   expect(active).not.toBe(document.body);
@@ -77,7 +65,7 @@ function EditorHost() {
 }
 
 async function startSave() {
-  const request = deferred();
+  const request = Promise.withResolvers<undefined>();
   upsert.mockReturnValue(request.promise);
   render(<EditorHost />);
 
@@ -165,7 +153,7 @@ describe("Location editor save focus", () => {
     expect(document.activeElement).toBe(form);
 
     await act(async () => {
-      request.resolve();
+      request.resolve(undefined);
     });
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

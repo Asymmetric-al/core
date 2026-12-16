@@ -164,10 +164,31 @@ describe("BoardCard a11y", () => {
       unreadCount: 2,
       priority: "urgent",
       labels: [
-        { id: "l-1", name: "Receipts", tone: "info" },
-        { id: "l-2", name: "Gift aid", tone: "neutral" },
-        { id: "l-3", name: "Employer match", tone: "success" },
-      ] as SupportConversation["labels"],
+        {
+          id: "l-1",
+          tenantId: "tenant-1",
+          slug: "receipts",
+          description: null,
+          name: "Receipts",
+          tone: "blue",
+        },
+        {
+          id: "l-2",
+          tenantId: "tenant-1",
+          slug: "gift-aid",
+          description: null,
+          name: "Gift aid",
+          tone: "zinc",
+        },
+        {
+          id: "l-3",
+          tenantId: "tenant-1",
+          slug: "employer-match",
+          description: null,
+          name: "Employer match",
+          tone: "emerald",
+        },
+      ],
     };
 
     render(
@@ -208,9 +229,23 @@ describe("BoardCard a11y", () => {
       ...BASE_CONVERSATION,
       priority: "high",
       labels: [
-        { id: "l-1", name: "High", tone: "warning" },
-        { id: "l-2", name: "Receipts", tone: "info" },
-      ] as SupportConversation["labels"],
+        {
+          id: "l-1",
+          tenantId: "tenant-1",
+          slug: "high",
+          description: null,
+          name: "High",
+          tone: "amber",
+        },
+        {
+          id: "l-2",
+          tenantId: "tenant-1",
+          slug: "receipts",
+          description: null,
+          name: "Receipts",
+          tone: "blue",
+        },
+      ],
     };
 
     render(

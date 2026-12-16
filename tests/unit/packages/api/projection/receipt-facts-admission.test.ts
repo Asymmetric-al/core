@@ -1,3 +1,8 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -111,33 +116,27 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
       },
     ];
 
-    const fakeSession = {
-      from: () => {
-        const filters: ((row: (typeof fakeRows)[number]) => boolean)[] = [];
+    const fakeSession = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = pathname.slice("/rest/v1/".length);
+      const query = strictTableClient({ field_policies: fakeRows }).from(table);
 
-        const query = Object.assign(
-          Promise.resolve().then(() => ({
-            data: fakeRows.filter((row) => filters.every((f) => f(row))),
-            error: null,
-          })),
-          {
-            select: () => query,
-            eq: (key: keyof (typeof fakeRows)[number], value: unknown) => {
-              filters.push((row) => row[key] === value);
+      for (const [column, term] of searchParams) {
+        if (column === "select") {
+          query.select(term);
+        } else if (term.startsWith("eq.")) {
+          query.eq(column, term.slice(3));
+        } else if (term === "is.null") {
+          query.is(column, null);
+        } else {
+          throw new Error(`Unsupported receipt policy filter ${column}`);
+        }
+      }
 
-              return query;
-            },
-            is: (key: keyof (typeof fakeRows)[number], value: null) => {
-              filters.push((row) => row[key] === value);
+      const { data } = await query;
 
-              return query;
-            },
-          },
-        );
-
-        return query;
-      },
-    } as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
+      return Response.json(data);
+    });
 
     const loadedFacts = await loadFieldPolicies({
       sessionClient: fakeSession,

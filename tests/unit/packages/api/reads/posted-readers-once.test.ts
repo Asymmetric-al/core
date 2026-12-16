@@ -1,3 +1,5 @@
+import { isObject, isString } from "../../../helpers/workflow-values";
+import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,15 +37,16 @@ const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
 
 type Row = Record<string, Json | undefined>;
 
-function jsonAt(row: PortalRow, column: string): unknown {
+const text = z.coerce.string();
+
+function jsonAt(row: PortalRow, column: string): Json | undefined {
   const [head = "", ...path] = column.split(/->>?/);
-  let value: unknown = row[head];
+  let value = row[head];
 
   for (const key of path) {
-    value =
-      value !== null && typeof value === "object"
-        ? (value as Record<string, unknown>)[key]
-        : undefined;
+    value = isObject(value)
+      ? Object.entries(value).find(([field]) => field === key)?.[1]
+      : undefined;
   }
 
   return value;
@@ -57,12 +60,14 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
     );
   }
 
-  if (needle !== null && typeof needle === "object") {
+  if (isObject(needle)) {
     return (
-      haystack !== null &&
-      typeof haystack === "object" &&
+      isObject(haystack) &&
       Object.entries(needle).every(([key, want]) =>
-        containsAll((haystack as Record<string, unknown>)[key], want),
+        containsAll(
+          Object.entries(haystack).find(([field]) => field === key)?.[1],
+          want,
+        ),
       )
     );
   }
@@ -101,8 +106,7 @@ class FakeQuery extends SupabaseQuery<{
   }
 
   contains(column: string, value: unknown) {
-    const needle: unknown =
-      typeof value === "string" ? JSON.parse(value) : value;
+    const needle: unknown = isString(value) ? JSON.parse(value) : value;
 
     this.filters.push((row) => containsAll(jsonAt(row, column), needle));
 
@@ -138,19 +142,19 @@ class FakeQuery extends SupabaseQuery<{
   }
 
   gte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") >= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") >= value);
 
     return this;
   }
 
   lte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") <= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") <= value);
 
     return this;
   }
 
   gt(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") > value);
+    this.filters.push((row) => text.parse(row[column] ?? "") > value);
 
     return this;
   }
@@ -185,9 +189,9 @@ class FakeQuery extends SupabaseQuery<{
     if (this.orders.length > 0) {
       result = [...result].sort((left, right) => {
         for (const { column, ascending } of this.orders) {
-          const compared = String(left[column] ?? "").localeCompare(
-            String(right[column] ?? ""),
-          );
+          const compared = text
+            .parse(left[column] ?? "")
+            .localeCompare(text.parse(right[column] ?? ""));
 
           if (compared !== 0) {
             return ascending ? compared : -compared;
@@ -594,7 +598,7 @@ function filterPostedLines(lines: Row[], args: ReaderArgs): Row[] {
       args.p_date_from !== undefined &&
       args.p_date_from !== null &&
       args.p_date_from !== "" &&
-      String(line.gift_date) < args.p_date_from
+      text.parse(line.gift_date) < args.p_date_from
     ) {
       return false;
     }
@@ -603,7 +607,7 @@ function filterPostedLines(lines: Row[], args: ReaderArgs): Row[] {
       args.p_date_to !== undefined &&
       args.p_date_to !== null &&
       args.p_date_to !== "" &&
-      String(line.gift_date) > args.p_date_to
+      text.parse(line.gift_date) > args.p_date_to
     ) {
       return false;
     }
@@ -799,12 +803,16 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
         posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.filter((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id),
-          ).map((row) => ({
-            posted_gift_id: row.posted_gift_id,
-            is_anonymous: row.is_anonymous,
-          })),
+          POSTED_LINES_TENANT.flatMap((row) =>
+            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
+              ? [
+                  {
+                    posted_gift_id: row.posted_gift_id,
+                    is_anonymous: row.is_anonymous,
+                  },
+                ]
+              : [],
+          ),
       },
     );
 
@@ -1075,12 +1083,16 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
         posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.filter((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id),
-          ).map((row) => ({
-            posted_gift_id: row.posted_gift_id,
-            is_anonymous: row.is_anonymous,
-          })),
+          POSTED_LINES_TENANT.flatMap((row) =>
+            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
+              ? [
+                  {
+                    posted_gift_id: row.posted_gift_id,
+                    is_anonymous: row.is_anonymous,
+                  },
+                ]
+              : [],
+          ),
         crm_missionary_labels: (args) =>
           [
             {
@@ -1162,12 +1174,16 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
         posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.filter((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id),
-          ).map((row) => ({
-            posted_gift_id: row.posted_gift_id,
-            is_anonymous: row.is_anonymous,
-          })),
+          POSTED_LINES_TENANT.flatMap((row) =>
+            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
+              ? [
+                  {
+                    posted_gift_id: row.posted_gift_id,
+                    is_anonymous: row.is_anonymous,
+                  },
+                ]
+              : [],
+          ),
         crm_missionary_labels: (args) =>
           [
             {

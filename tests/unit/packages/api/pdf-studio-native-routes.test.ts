@@ -54,12 +54,6 @@ vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   updatePdfTemplate: vi.fn(),
 }));
 
-vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
-  createPdfTemplate: vi.fn(),
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: vi.fn(),
-}));
-
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 
 function jsonRequest(path: string, body: unknown) {

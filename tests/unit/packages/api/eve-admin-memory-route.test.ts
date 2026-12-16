@@ -6,7 +6,6 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
-const createAuditLoggerMock = vi.fn();
 const loadViewMock = vi.fn();
 const createMemoryMock = vi.fn();
 const updateMemoryMock = vi.fn();
@@ -23,6 +22,44 @@ const profileSingleMock =
 const directoryEqMock = vi.fn();
 const directoryLimitMock = vi.fn();
 const operatorSessionMock = vi.fn();
+
+function createSupabaseAdmin() {
+  return {
+    rpc: (...args: unknown[]) => {
+      if (args[0] === "platform_operator_session") {
+        return Promise.resolve(operatorSessionMock());
+      }
+
+      const resultPromise = Promise.resolve(profileSingleMock(...args));
+
+      const query = Object.assign(resultPromise, {
+        eq: (column: string, value: string) => {
+          directoryEqMock(column, value);
+
+          return query;
+        },
+        limit: (count: number) => {
+          directoryLimitMock(count);
+
+          return query;
+        },
+      });
+
+      return query;
+    },
+    from: vi.fn((table: string) => {
+      throw new Error(`Unexpected table: ${table}`);
+    }),
+  };
+}
+
+function expectNoMemoryAccess() {
+  expect(loadViewMock).not.toHaveBeenCalled();
+  expect(createMemoryMock).not.toHaveBeenCalled();
+  expect(updateMemoryMock).not.toHaveBeenCalled();
+  expect(setAutoSaveMock).not.toHaveBeenCalled();
+  expect(deleteMemoryMock).not.toHaveBeenCalled();
+}
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -41,10 +78,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireCapability: requireRoleMock,
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
 }));
 
 vi.mock("../../../../packages/api/src/eve/admin-memory/store", () => ({
@@ -170,44 +203,6 @@ const routeCases: RouteCase[] = [
  * (a tenantless profile, a profile/auth tenant mismatch) are now: no live
  * membership there, and a membership read that fails; both refuse.
  */
-function createSupabaseAdmin() {
-  return {
-    rpc: (...args: unknown[]) => {
-      if (args[0] === "platform_operator_session") {
-        return Promise.resolve(operatorSessionMock());
-      }
-
-      const resultPromise = Promise.resolve(profileSingleMock(...args));
-
-      const query = Object.assign(resultPromise, {
-        eq: (column: string, value: string) => {
-          directoryEqMock(column, value);
-
-          return query;
-        },
-        limit: (count: number) => {
-          directoryLimitMock(count);
-
-          return query;
-        },
-      });
-
-      return query;
-    },
-    from: vi.fn((table: string) => {
-      throw new Error(`Unexpected table: ${table}`);
-    }),
-  };
-}
-
-function expectNoMemoryAccess() {
-  expect(loadViewMock).not.toHaveBeenCalled();
-  expect(createMemoryMock).not.toHaveBeenCalled();
-  expect(updateMemoryMock).not.toHaveBeenCalled();
-  expect(setAutoSaveMock).not.toHaveBeenCalled();
-  expect(deleteMemoryMock).not.toHaveBeenCalled();
-}
-
 describe("Eve admin-memory route tenant binding", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -216,7 +211,6 @@ describe("Eve admin-memory route tenant binding", () => {
       error: null,
     });
     getAuthContextMock.mockResolvedValue(superAdminAuth);
-    createAuditLoggerMock.mockReturnValue({});
     operatorSessionMock.mockReturnValue({
       data: { operator_id: "user_1" },
       error: null,
@@ -264,11 +258,13 @@ describe("Eve admin-memory route tenant binding", () => {
         }),
       );
 
-      if (mutationMock) {
-        expect(mutationMock).toHaveBeenCalledWith(
-          expect.objectContaining({ auth: superAdminAuth }),
-        );
+      if (mutationMock === null) {
+        return;
       }
+
+      expect(mutationMock).toHaveBeenCalledWith(
+        expect.objectContaining({ auth: superAdminAuth }),
+      );
     },
   );
 
@@ -307,10 +303,12 @@ describe("Eve admin-memory route tenant binding", () => {
       const response = await invoke(route);
 
       expect(response.status).toBe(403);
+      const requestId: unknown = expect.any(String);
+
       await expect(response.json()).resolves.toEqual({
         error:
           "Private memory requires a tenant-bound profile matching the authenticated tenant.",
-        requestId: expect.any(String),
+        requestId,
       });
       expectNoMemoryAccess();
     },
@@ -330,10 +328,12 @@ describe("Eve admin-memory route tenant binding", () => {
       const response = await invoke(route);
 
       expect(response.status).toBe(403);
+      const requestId: unknown = expect.any(String);
+
       await expect(response.json()).resolves.toEqual({
         error:
           "Private memory requires a tenant-bound profile matching the authenticated tenant.",
-        requestId: expect.any(String),
+        requestId,
       });
       expectNoMemoryAccess();
     },

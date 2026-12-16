@@ -11,29 +11,11 @@ import {
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
-type ValidatorTool = RendererQualificationCharterInput["validators"][number] & {
-  executable_digest?: string;
-  configuration_digest?: string;
-  assistive_technology_stacks?: AssistiveTechnologyStacks;
-};
+type ValidatorTool = RendererQualificationCharterInput["validators"][number];
 
-interface ContentAddressedComponent {
-  name: string;
-  version: string;
-  digest: string;
-}
-
-interface AssistiveTechnologyStack {
-  stack_id: "primary" | "secondary";
-  viewer: ContentAddressedComponent;
-  assistive_technology: ContentAddressedComponent;
-  task_protocol: ContentAddressedComponent;
-}
-
-type AssistiveTechnologyStacks = [
-  AssistiveTechnologyStack,
-  AssistiveTechnologyStack,
-];
+type AssistiveTechnologyStacks = NonNullable<
+  ValidatorTool["assistive_technology_stacks"]
+>;
 
 interface ValidatorWarningPolicy {
   retain_all_warnings: boolean;
@@ -53,16 +35,10 @@ function issueCodes(input: RendererQualificationCharterInput): string[] {
   );
 }
 
-function mutableValidators(
-  input: RendererQualificationCharterInput,
-): ValidatorTool[] {
-  return input.validators as ValidatorTool[];
-}
-
 function assistiveTechnologyTool(
   input: RendererQualificationCharterInput,
 ): ValidatorTool {
-  const tool = mutableValidators(input).find(
+  const tool = input.validators.find(
     (candidate) => candidate.category === "assistive_technology",
   );
 
@@ -78,7 +54,7 @@ describe("renderer qualification validator evidence contract", () => {
     const input = buildFixtureContestInput();
     const charter = freezeRendererQualificationCharter(input);
 
-    for (const tool of mutableValidators(charter)) {
+    for (const tool of charter.validators) {
       expect(tool.executable_digest).toMatch(/^[0-9a-f]{64}$/);
       expect(tool.configuration_digest).toMatch(/^[0-9a-f]{64}$/);
     }
@@ -120,14 +96,18 @@ describe("renderer qualification validator evidence contract", () => {
     (field) => {
       for (const invalidValue of [undefined, "not-a-sha256"] as const) {
         const input = structuredClone(buildFixtureContestInput());
-        const tool = mutableValidators(input)[0];
+        const tool: Partial<ValidatorTool> | undefined = input.validators[0];
 
         if (!tool) {
           throw new Error("Fixture is missing validators");
         }
 
         if (invalidValue === undefined) {
-          delete tool[field];
+          if (field === "configuration_digest") {
+            delete tool.configuration_digest;
+          } else {
+            delete tool.executable_digest;
+          }
         } else {
           tool[field] = invalidValue;
         }
@@ -174,20 +154,23 @@ describe("renderer qualification validator evidence contract", () => {
       throw new Error("Fixture is missing AT stacks");
     }
 
-    duplicatedStacks[1] = {
-      ...structuredClone(duplicatedStacks[0]),
-      stack_id: "secondary",
-      viewer: {
-        ...structuredClone(duplicatedStacks[0].viewer),
-        name: duplicatedStacks[0].viewer.name.toLowerCase(),
-        digest: syntheticDigest("duplicate-viewer-rebuild"),
+    assistiveTechnologyTool(duplicated).assistive_technology_stacks = [
+      duplicatedStacks[0],
+      {
+        ...structuredClone(duplicatedStacks[0]),
+        stack_id: "secondary",
+        viewer: {
+          ...structuredClone(duplicatedStacks[0].viewer),
+          name: duplicatedStacks[0].viewer.name.toLowerCase(),
+          digest: syntheticDigest("duplicate-viewer-rebuild"),
+        },
+        assistive_technology: {
+          ...structuredClone(duplicatedStacks[0].assistive_technology),
+          name: duplicatedStacks[0].assistive_technology.name.toLowerCase(),
+          digest: syntheticDigest("duplicate-at-rebuild"),
+        },
       },
-      assistive_technology: {
-        ...structuredClone(duplicatedStacks[0].assistive_technology),
-        name: duplicatedStacks[0].assistive_technology.name.toLowerCase(),
-        digest: syntheticDigest("duplicate-at-rebuild"),
-      },
-    };
+    ];
     expect(issueCodes(duplicated)).toContain(
       "assistive_technology_stack_invalid",
     );
@@ -274,7 +257,7 @@ describe("renderer qualification validator evidence contract", () => {
     );
 
     const changedExecutable = structuredClone(buildFixtureContestInput());
-    const firstTool = mutableValidators(changedExecutable)[0];
+    const firstTool = changedExecutable.validators[0];
 
     if (!firstTool) {
       throw new Error("Fixture is missing validators");
@@ -286,7 +269,7 @@ describe("renderer qualification validator evidence contract", () => {
     ).not.toBe(baseline.manifest_digest);
 
     const changedConfiguration = structuredClone(buildFixtureContestInput());
-    const configuredTool = mutableValidators(changedConfiguration)[0];
+    const configuredTool = changedConfiguration.validators[0];
 
     if (!configuredTool) {
       throw new Error("Fixture is missing validators");

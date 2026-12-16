@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -42,12 +43,14 @@ function issueCodes(input: RendererQualificationCharterInput): string[] {
   );
 }
 
+type CandidatePatch = Record<string, Json | undefined>;
+
 type CandidateLock = RendererQualificationCharterInput["candidates"][number];
 
 function patchCandidate(
   input: RendererQualificationCharterInput,
   candidateId: CandidateLock["candidate_id"],
-  patch: Record<string, unknown>,
+  patch: CandidatePatch,
 ): void {
   input.candidates = input.candidates.map((candidate) =>
     candidate.candidate_id === candidateId
@@ -58,7 +61,7 @@ function patchCandidate(
 
 function candidateIssueCodes(
   candidateId: CandidateLock["candidate_id"],
-  patch: Record<string, unknown>,
+  patch: CandidatePatch,
 ): string[] {
   return issueCodes(
     mutated((input) => {
@@ -126,7 +129,7 @@ describe("freezeRendererQualificationCharter", () => {
       (charter as { charter_version: string }).charter_version = "2";
     }).toThrow(TypeError);
     expect(() => {
-      (charter.budgets as unknown as unknown[]).push({});
+      Array.prototype.push.call(charter.budgets, {});
     }).toThrow(TypeError);
   });
 
@@ -212,7 +215,7 @@ describe("freezeRendererQualificationCharter", () => {
     // libc/runtime are part of what must be frozen - "only the exact frozen
     // binary and sandbox qualify". Engine/version/pipeline strings alone would
     // let the one candidate whose runtime we own freeze unpinned.
-    const withTypst = (patch: Record<string, unknown>) =>
+    const withTypst = (patch: CandidatePatch) =>
       issueCodes(
         mutated((input) => {
           input.candidates = input.candidates.map((item) =>
@@ -611,16 +614,8 @@ describe("freezeRendererQualificationCharter", () => {
       buildFixtureContestInput(),
     );
 
-    const broken = structuredClone(charter) as unknown as Record<
-      string,
-      unknown
-    >;
-
-    delete broken.candidates;
-
-    const result = verifyRendererQualificationCharter(
-      broken as unknown as FrozenRendererQualificationCharter,
-    );
+    const { candidates: _candidates, ...broken } = structuredClone(charter);
+    const result = verifyRendererQualificationCharter(broken);
 
     expect(result.valid).toBe(false);
     expect(result.failures.map((item) => item.code)).toContain(
@@ -725,8 +720,7 @@ describe("freezeRendererQualificationCharter", () => {
     expect(
       issueCodes(
         mutated((input) => {
-          (input as unknown as Record<string, unknown>).selected_renderer =
-            "P18-R-T";
+          Object.assign(input, { selected_renderer: "P18-R-T" });
         }),
       ),
     ).toContain("charter_incomplete");

@@ -452,9 +452,14 @@ describe("ledger-backed dispatch recovery", () => {
             message: `workflow_recovery_dead_letter_failed: ${message}`,
           },
         });
+
+        const expectedEnvelope: unknown = expect.objectContaining({
+          dispatchRequestId: due.id,
+        });
+
         expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
-            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+            envelope: expectedEnvelope,
           }),
         );
         expect(due).toMatchObject({
@@ -525,9 +530,14 @@ describe("ledger-backed dispatch recovery", () => {
             requestId: due.id,
           },
         );
+
+        const expectedEnvelope: unknown = expect.objectContaining({
+          dispatchRequestId: due.id,
+        });
+
         expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
-            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+            envelope: expectedEnvelope,
           }),
         );
         expect(due).toMatchObject({ status: "failed", event_ids: [] });
@@ -594,19 +604,28 @@ describe("ledger-backed dispatch recovery", () => {
         { now: new Date(table.now) },
       );
 
-      if (error) {
-        await expect(scan).rejects.toMatchObject({
-          name: "DispatchRecoveryRunError",
-          failures: [{ operation: "dead-letter" }],
-          summary: { scanned: 4, dispatched: 3, failed: 1, deadLettered: 0 },
-          cause: { message: `workflow_recovery_dead_letter_failed: ${error}` },
-        });
-      } else {
-        await expect(scan).resolves.toMatchObject({
-          deadLettered: 1,
-          dispatched: 3,
-        });
-      }
+      const expected = error
+        ? {
+            status: "rejected",
+            reason: {
+              name: "DispatchRecoveryRunError",
+              failures: [{ operation: "dead-letter" }],
+              summary: {
+                scanned: 4,
+                dispatched: 3,
+                failed: 1,
+                deadLettered: 0,
+              },
+              cause: {
+                message: `workflow_recovery_dead_letter_failed: ${error}`,
+              },
+            },
+          }
+        : { status: "fulfilled", value: { deadLettered: 1, dispatched: 3 } };
+
+      await expect(Promise.allSettled([scan])).resolves.toMatchObject([
+        expected,
+      ]);
 
       const compareIds = (
         left: string | undefined,
@@ -653,6 +672,7 @@ describe("ledger-backed dispatch recovery", () => {
             dispatchRequestId: row.id,
           },
         });
+        const claimId: unknown = expect.any(String);
         expect(rpc.mock.calls.slice(start, start + 3)).toEqual([
           [
             "acquire_workflow_work_claim",
@@ -680,7 +700,7 @@ describe("ledger-backed dispatch recovery", () => {
             "release_workflow_work_claim",
             {
               p_tenant_id: row.tenant_id,
-              p_claim_id: expect.any(String),
+              p_claim_id: claimId,
               p_status: "released",
             },
           ],

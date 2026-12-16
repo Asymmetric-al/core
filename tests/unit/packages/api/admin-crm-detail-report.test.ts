@@ -1,3 +1,10 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "../../../../packages/database/types/json";
+import { z } from "zod";
 import { assert, describe, expect, it, vi } from "vitest";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { policies } from "./projection/fixtures";
@@ -8,9 +15,22 @@ import {
   buildAdminCrmExportGroups,
 } from "../../../../packages/api/src/admin/crm/reports/service";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject & {
+  id?: string;
+  posted_gift_id?: string;
+  profile?: JsonObject;
+};
 
-class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
+const text = z.coerce.string();
+
+const parameters = z.looseObject({
+  p_ids: z.array(z.string()).optional(),
+  p_posted_gift_ids: z.array(z.string()).optional(),
+  p_profile_ids: z.array(z.string()).optional(),
+  p_tenant_id: z.string().optional(),
+});
+
+class QueryBuilder {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
   private orderColumn: string | null = null;
@@ -18,17 +38,8 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   private rangeWindow: { from: number; to: number } | null = null;
 
   private readonly rows: Row[];
-  private readonly recordSelect: ((columns: string) => void) | undefined;
-
-  constructor(rows: Row[], recordSelect?: (columns: string) => void) {
+  constructor(rows: Row[]) {
     this.rows = rows;
-    this.recordSelect = recordSelect;
-  }
-
-  select(columns: string) {
-    this.recordSelect?.(columns);
-
-    return this;
   }
 
   eq(column: string, value: unknown) {
@@ -72,13 +83,13 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
   gte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") >= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") >= value);
 
     return this;
   }
 
   lte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") <= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") <= value);
 
     return this;
   }
@@ -102,34 +113,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
-  async single() {
-    const [row] = this.resolveRows();
-
-    return row
-      ? { data: row, error: null }
-      : { data: null, error: { message: "not found" } };
-  }
-
-  async maybeSingle() {
-    return { data: this.resolveRows()[0] ?? null, error: null };
-  }
-
-  then<TResult1 = { data: Row[]; error: null }, TResult2 = never>(
-    onfulfilled?:
-      | ((value: {
-          data: Row[];
-          error: null;
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.resolveRows(), error: null }).then(
-      onfulfilled,
-      onrejected,
-    );
-  }
-
-  private resolveRows() {
+  resolveRows() {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
@@ -139,9 +123,9 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       const direction = this.orderAscending ? 1 : -1;
       rows = [...rows].sort(
         (left, right) =>
-          String(left[column] ?? "").localeCompare(
-            String(right[column] ?? ""),
-          ) * direction,
+          text
+            .parse(left[column] ?? "")
+            .localeCompare(text.parse(right[column] ?? "")) * direction,
       );
     }
 
@@ -153,71 +137,133 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 }
 
-function createSupabaseFixture(tables: Record<string, Row[]>) {
+function readRows(query: QueryBuilder, params: URLSearchParams) {
+  for (const [column, term] of params) {
+    if (column === "select" || column === "offset" || column === "limit") {
+      continue;
+    }
+
+    if (column === "order") {
+      for (const sort of term.split(",")) {
+        const [field, direction] = sort.split(".");
+
+        if (!field) {
+          throw new Error("Missing order column");
+        }
+
+        query.order(field, { ascending: direction !== "desc" });
+      }
+    } else if (column === "or") {
+      query.or(term.slice(1, -1));
+    } else if (term.startsWith("eq.")) {
+      query.eq(column, term.slice(3));
+    } else if (term.startsWith("neq.")) {
+      query.neq(column, term.slice(4));
+    } else if (term.startsWith("in.(")) {
+      query.in(column, term.slice(4, -1).split(","));
+    } else if (term.startsWith("gte.")) {
+      query.gte(column, term.slice(4));
+    } else if (term.startsWith("lte.")) {
+      query.lte(column, term.slice(4));
+    } else if (term === "not.is.null") {
+      query.not(column, "is", null);
+    } else {
+      throw new Error(`Unexpected report filter ${column}: ${term}`);
+    }
+  }
+
+  const offset = params.get("offset");
+  const limit = params.get("limit");
+
+  if (offset !== null && limit !== null) {
+    query.range(Number(offset), Number(offset) + Number(limit) - 1);
+  } else if (limit !== null) {
+    query.limit(Number(limit));
+  }
+
+  return query.resolveRows();
+}
+
+function createSupabaseFixture(
+  tables: Record<string, Row[]>,
+  donorError?: { code?: string; message: string },
+) {
   const selects = new Map<string, string>();
+  const from = vi.fn();
 
-  return {
-    selects,
-    rpc: vi.fn(
-      (
-        name: string,
-        args: {
-          p_ids?: string[];
-          p_posted_gift_ids?: string[];
-          p_profile_ids?: string[];
-          p_tenant_id?: string;
-        },
-      ) => {
-        if (name === "posted_gift_effective_lines_for_staff") {
-          return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
-        }
+  const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
+    if (name === "posted_gift_effective_lines_for_staff") {
+      return tables.posted_gift_effective_lines ?? [];
+    }
 
-        if (name === "posted_gift_anonymity_for_staff") {
-          return Promise.resolve({
-            data: (tables.posted_gift_anonymity ?? []).filter((row) =>
-              args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
-            ),
-            error: null,
-          });
-        }
+    if (name === "posted_gift_anonymity_for_staff") {
+      return (tables.posted_gift_anonymity ?? []).filter((row) =>
+        args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
+      );
+    }
 
-        if (name === "tenant_member_directory") {
-          return Promise.resolve({
-            data: (tables.profiles ?? [])
-              .filter((row) => args.p_profile_ids?.includes(String(row.id)))
-              .map((row) => ({ ...row, profile_id: row.id })),
-            error: null,
-          });
-        }
+    if (name === "tenant_member_directory") {
+      return (tables.profiles ?? [])
+        .filter((row) => args.p_profile_ids?.includes(String(row.id)))
+        .map((row) => ({ ...row, profile_id: row.id }));
+    }
 
-        if (name === "crm_missionary_labels") {
-          return Promise.resolve({
-            data: (tables.missionaries ?? [])
-              .filter(
-                (row) =>
-                  row.tenant_id === args.p_tenant_id &&
-                  args.p_ids?.includes(String(row.id)),
-              )
-              .map((row) => ({
-                id: row.id,
-                profile_id: row.id,
-                member_profile_id: row.id,
-                ...(row.profile as Row),
-              })),
-            error: null,
-          });
-        }
+    if (name === "crm_missionary_labels") {
+      return (tables.missionaries ?? [])
+        .filter(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            args.p_ids?.includes(String(row.id)),
+        )
+        .map((row) => ({
+          id: row.id,
+          profile_id: row.id,
+          member_profile_id: row.id,
+          ...row.profile,
+        }));
+    }
 
-        throw new Error(`Unexpected RPC ${name}`);
-      },
-    ),
-    from: vi.fn(
-      (table: string) =>
-        new QueryBuilder(tables[table] ?? [], (columns) => {
-          selects.set(table, columns);
-        }),
-    ),
-  };
+    throw new Error(`Unexpected RPC ${name}`);
+  });
+
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const route = pathname.slice("/rest/v1/".length);
+
+    if (route.startsWith("rpc/")) {
+      const args = await parsePostgrestJsonBody(init, parameters);
+      const rows = rpc(route.slice(4), args);
+
+      return Response.json(readRows(new QueryBuilder(rows), searchParams));
+    }
+
+    from(route);
+
+    if (route === "donors" && donorError) {
+      return Response.json(donorError, { status: 400 });
+    }
+
+    const columns = searchParams.get("select");
+
+    if (columns !== null) {
+      selects.set(route, columns);
+    }
+
+    const rows = readRows(new QueryBuilder(tables[route] ?? []), searchParams);
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      return rows[0]
+        ? Response.json(rows[0])
+        : Response.json({ message: "not found" }, { status: 406 });
+    }
+
+    return Response.json(rows);
+  });
+
+  return { sessionClient, from, rpc, selects };
 }
 
 const baseTables = {
@@ -337,7 +383,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         tenantId: "tenant-2",
         donorId: "donor-1",
         isTenantAdministrator: false,
-        sessionClient: client as never,
+        sessionClient: client.sessionClient,
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
@@ -348,7 +394,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       crmWritesEnabled: false,
       donorId: "donor-1",
       role: "staff",
-      sessionClient: createSupabaseFixture(baseTables) as never,
+      sessionClient: createSupabaseFixture(baseTables).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -385,11 +431,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
   });
 
   it("says not found only when the tenant has no such record", async () => {
-    const read = (sessionClient: unknown) =>
+    const read = ({
+      sessionClient,
+    }: ReturnType<typeof createSupabaseFixture>) =>
       getAdminCrmDonorDetail({
         donorId: "donor-missing",
         role: "staff",
-        sessionClient: sessionClient as never,
+        sessionClient,
         tenantId: "tenant-1",
       });
 
@@ -399,40 +447,17 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     // A failed read is a server error, so the page can offer Retry instead
     // of calling the record missing.
-    const failing = {
-      from(table: string) {
-        const builder = createSupabaseFixture(baseTables).from(table);
-
-        if (table === "donors") {
-          builder.maybeSingle = async () => ({
-            data: null,
-            error: { message: "connection reset" },
-          });
-          builder.single = builder.maybeSingle as never;
-        }
-
-        return builder;
-      },
-    };
+    const failing = createSupabaseFixture(baseTables, {
+      message: "connection reset",
+    });
 
     await expect(read(failing)).rejects.toMatchObject({ status: 500 });
 
     // A malformed id cannot name a record.
-    const malformed = {
-      from(table: string) {
-        const builder = createSupabaseFixture(baseTables).from(table);
-
-        if (table === "donors") {
-          builder.maybeSingle = async () => ({
-            data: null,
-            error: { code: "22P02", message: "invalid input syntax" },
-          });
-          builder.single = builder.maybeSingle as never;
-        }
-
-        return builder;
-      },
-    };
+    const malformed = createSupabaseFixture(baseTables, {
+      code: "22P02",
+      message: "invalid input syntax",
+    });
 
     await expect(read(malformed)).rejects.toMatchObject({ status: 404 });
   });
@@ -456,7 +481,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           gift("no-status", null),
           gift("pending", "pending"),
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -486,7 +511,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           gift("pending", null),
           gift("refunded", "refunded", { refund_amount: 12_500 }),
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -545,7 +570,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
             posted_at: null,
           },
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -562,7 +587,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     await getAdminCrmDonorDetail({
       donorId: "donor-1",
       role: "staff",
-      sessionClient: client as never,
+      sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
     const columns = client.selects.get("donors")?.split(/\s*,\s*/);
@@ -598,7 +623,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
       role: "staff",
-      sessionClient: client as never,
+      sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -634,7 +659,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
             profile: { profile_id: null },
           },
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -670,7 +695,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
               profile: { display_name: "Other Org Worker" },
             },
           ],
-        }) as never,
+        }).sessionClient,
         tenantId: "tenant-1",
       });
 
@@ -685,7 +710,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       crmWritesEnabled: false,
       donorId: "donor-1",
       role: "admin",
-      sessionClient: createSupabaseFixture(baseTables) as never,
+      sessionClient: createSupabaseFixture(baseTables).sessionClient,
       tenantId: "tenant-1",
       viewerCapabilities: ["contributions.use_provider_actions"],
     });
@@ -701,28 +726,20 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     // Without a policy row, the conservative default requires approval, so
     // request affordances surface for request-capable staff.
-    let policyLoads = 0;
     const fixture = createSupabaseFixture(baseTables);
-
-    const countingSupabase = {
-      rpc: fixture.rpc,
-      from(table: string) {
-        if (table === "contribution_approval_policies") {
-          policyLoads += 1;
-        }
-
-        return fixture.from(table);
-      },
-    };
 
     const conservative = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
       role: "staff",
-      sessionClient: countingSupabase as never,
+      sessionClient: fixture.sessionClient,
       tenantId: "tenant-1",
       viewerCapabilities: requestCapableViewer,
     });
+
+    const policyLoads = fixture.from.mock.calls.filter(
+      ([table]) => table === "contribution_approval_policies",
+    ).length;
 
     expect(policyLoads).toBe(1);
     // Provider-touching requests still require their direct provider
@@ -751,7 +768,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
             tenant_id: "tenant-1",
           },
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
       viewerCapabilities: requestCapableViewer,
     });
@@ -782,7 +799,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         donation_crm_links: [],
         donations,
         staged_gifts: [],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -800,7 +817,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         },
         slice: "funds",
       },
-      sessionClient: createSupabaseFixture(baseTables) as never,
+      sessionClient: createSupabaseFixture(baseTables).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -862,7 +879,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       const report = (search: string | null) =>
         buildAdminCrmExportGroups({
           tenantId: "tenant-1",
-          sessionClient: createSupabaseFixture(tables) as never,
+          sessionClient: createSupabaseFixture(tables).sessionClient,
           params: {
             slice: "donors",
             filters: { dateFrom: null, dateTo: null, search },
@@ -917,7 +934,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
   it("fails the export when a group's values changed after the export bound them", async () => {
     const groups = await buildAdminCrmExportGroups({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(baseTables) as never,
+      sessionClient: createSupabaseFixture(baseTables).sessionClient,
       params: {
         slice: "funds",
         filters: { dateFrom: null, dateTo: null, search: null },
@@ -971,7 +988,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
       const report = await buildAdminCrmReport({
         tenantId: "tenant-1",
-        sessionClient: createSupabaseFixture(tables) as never,
+        sessionClient: createSupabaseFixture(tables).sessionClient,
         params: {
           slice,
           filters: { dateFrom: null, dateTo: null, search: null },
@@ -1005,7 +1022,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
             updated_at: "2026-05-10T00:00:00.000Z",
           },
         ],
-      }) as never,
+      }).sessionClient,
       tenantId: "tenant-1",
     });
 
@@ -1077,7 +1094,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const groups = await buildAdminCrmExportGroups({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables) as never,
+      sessionClient: createSupabaseFixture(tables).sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: null },
@@ -1219,7 +1236,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const restricted = await buildAdminCrmReport({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables) as never,
+      sessionClient: createSupabaseFixture(tables).sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: null },
@@ -1252,7 +1269,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const defaultAudience = await buildAdminCrmReport({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables) as never,
+      sessionClient: createSupabaseFixture(tables).sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: null },
@@ -1268,7 +1285,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const hiddenSearch = await buildAdminCrmReport({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables) as never,
+      sessionClient: createSupabaseFixture(tables).sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: "Hidden Imported" },
@@ -1280,7 +1297,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const finance = await buildAdminCrmReport({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables) as never,
+      sessionClient: createSupabaseFixture(tables).sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: null },

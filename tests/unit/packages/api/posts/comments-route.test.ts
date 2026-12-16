@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/posts/comments";
 import type { Json } from "@asym/database/types";
@@ -57,7 +58,7 @@ const POST = "50000000-0000-0000-0000-000000000001";
 
 async function get() {
   const response = await GET(
-    new Request(`http://localhost/api/posts/${POST}/comments`) as never,
+    new NextRequest(`http://localhost/api/posts/${POST}/comments`),
     { params: Promise.resolve({ postId: POST }) },
   );
 
@@ -120,7 +121,7 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("answers the missing post for an id that names no post, reading nothing (AL-2680, round 3, R1)", async () => {
     const response = await GET(
-      new Request("http://localhost/api/posts/not-a-post/comments") as never,
+      new NextRequest("http://localhost/api/posts/not-a-post/comments"),
       { params: Promise.resolve({ postId: "not-a-post" }) },
     );
 
@@ -258,7 +259,7 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("AL-2678 r2a (F5): answers the comments with Cache-Control: private, no-store, so no proxy or browser keeps a name a restriction has since withdrawn", async () => {
     const response = await GET(
-      new Request(`http://localhost/api/posts/${POST}/comments`) as never,
+      new NextRequest(`http://localhost/api/posts/${POST}/comments`),
       { params: Promise.resolve({ postId: POST }) },
     );
 

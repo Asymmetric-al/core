@@ -179,16 +179,19 @@ const CREATE_UNKNOWN =
 const PROCESS_UNKNOWN =
   "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
-function sentTokens(fetchMock: ReturnType<typeof vi.fn>) {
+const submittedBatch = z.looseObject({
+  confirmationToken: z.string(),
+  records: z.array(z.unknown()),
+});
+
+function sentTokens(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
   return fetchMock.mock.calls
     .filter(([url]) => url === "/api/admin/contribution-batches")
-    .map(
-      ([, init]) =>
-        JSON.parse(String((init as RequestInit).body)) as {
-          confirmationToken: string;
-          records: unknown[];
-        },
-    );
+    .map(([, init]) => {
+      const body = init?.body;
+
+      return submittedBatch.parse(JSON.parse(z.string().parse(body)));
+    });
 }
 
 const persistedBatchId = "batch_9";
@@ -243,7 +246,11 @@ function stubBatchFetch() {
   return fetchMock;
 }
 
+const randomUUID = vi.fn(() => "confirmation-token");
+const abortSignal: unknown = expect.any(AbortSignal);
+
 beforeEach(async () => {
+  randomUUID.mockReset();
   // Vitest owns the jsdom Window; its document getter cannot be replaced.
   document.body.replaceChildren();
   confirmDescriptor = Object.getOwnPropertyDescriptor(globalThis, "confirm");
@@ -263,8 +270,8 @@ beforeEach(async () => {
     }),
   );
 
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
-    window.setTimeout(callback, 0),
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) =>
+    window.setTimeout(frame, 0),
   );
   vi.stubGlobal("cancelAnimationFrame", (id: number) =>
     window.clearTimeout(id),
@@ -311,7 +318,7 @@ beforeEach(async () => {
   Object.defineProperty(globalThis, "crypto", {
     configurable: true,
     value: {
-      randomUUID: vi.fn(() => "confirmation-token"),
+      randomUUID,
     },
   });
   const mainBodyModule = await loadMainBodyModule();
@@ -437,7 +444,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           credentials: "same-origin",
           headers: new Headers({ "content-type": "application/json" }),
           method: "POST",
-          signal: expect.any(AbortSignal),
+          signal: abortSignal,
         },
       );
     });
@@ -493,7 +500,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
     const firstGift = rows[0];
     assert.isDefined(firstGift);
-    expect(JSON.parse(body)).toHaveProperty("records", [
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
       expect.objectContaining({ id: firstGift.id }),
     ]);
   });
@@ -548,7 +555,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
     const firstGift = rows[0];
     assert.isDefined(firstGift);
-    expect(JSON.parse(body)).toHaveProperty("records", [
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
       expect.objectContaining({ id: firstGift.id }),
     ]);
   });
@@ -572,7 +579,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       name: "No new receipts to send",
     });
 
-    expect((blocked as HTMLButtonElement).disabled).toBe(true);
+    expect(blocked).toHaveProperty("disabled", true);
     // With nothing ready, the only possible send is another copy, so the
     // dialog asks about a resend and does not promise a first receipt.
     const dialog = view.getByRole("alertdialog");
@@ -605,7 +612,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
     const firstGift = rows[0];
     assert.isDefined(firstGift);
-    expect(JSON.parse(body)).toHaveProperty("records", [
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
       expect.objectContaining({ id: firstGift.id }),
     ]);
   });
@@ -696,7 +703,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       name: "No eligible receipts",
     });
 
-    expect((disabledAction as HTMLButtonElement).disabled).toBe(true);
+    expect(disabledAction).toHaveProperty("disabled", true);
     fireEvent.click(disabledAction);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -751,7 +758,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("continues a background batch until the process endpoint returns a terminal result", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -784,14 +791,14 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       cache: "no-store",
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
     expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
@@ -866,7 +873,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("retries the existing persisted batch instead of creating another batch", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -898,25 +905,24 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       cache: "no-store",
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
   });
 
   it("retries a lost batch request with the same confirmation token, so the server returns the batch it already made", async () => {
-    const randomUUID = vi.mocked(globalThis.crypto.randomUUID);
     randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
@@ -933,16 +939,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
     });
 
-    const tokens = fetchMock.mock.calls
-      .filter(([url]) => url === "/api/admin/contribution-batches")
-      .map(
-        ([, init]) =>
-          (
-            JSON.parse(String((init as RequestInit).body)) as {
-              confirmationToken: string;
-            }
-          ).confirmationToken,
-      );
+    const tokens = sentTokens(fetchMock).map(
+      ({ confirmationToken }) => confirmationToken,
+    );
 
     expect(tokens).toEqual([
       "11111111-1111-4111-8111-111111111111",
@@ -952,7 +951,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("locks the resend choice once the batch is saved, so a retry sends what the dialog shows", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -998,20 +997,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
   });
 
   it.each([
-    ["an unreadable answer", { ok: true, status: 200, json: async () => ({}) }],
-    [
-      "a 5xx answer",
-      {
-        ok: false,
-        status: 502,
-        json: async () => ({ error: "Bad gateway." }),
-      },
-    ],
+    ["an unreadable answer", Response.json({})],
+    ["a 5xx answer", Response.json({ error: "Bad gateway." }, { status: 502 })],
     ["no answer", new Error("Connection lost.")],
     [
       "a running batch with no next step (red: cached, and every retry failed without a request)",
@@ -1019,21 +1011,19 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     ],
     [
       "a 4xx without the route's words (red: taken as a refusal)",
-      { ok: false, status: 400, json: async () => ({}) },
+      Response.json({}, { status: 400 }),
     ],
     [
       "a gateway's JSON 429 with words, which the route never marked (red: taken as a refusal, so the next send made a second batch)",
-      {
-        ok: false,
-        status: 429,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: async () => ({ error: "Too many requests", source: "gateway" }),
-      },
+      Response.json(
+        { error: "Too many requests", source: "gateway" },
+        { status: 429 },
+      ),
     ],
   ])(
     "says the batch may have been made, never that the send failed, after %s to the create request",
     async (_, firstAnswer) => {
-      const fetchMock = vi.fn();
+      const fetchMock = vi.fn<typeof fetch>();
 
       if (firstAnswer instanceof Error) {
         fetchMock.mockRejectedValueOnce(firstAnswer);
@@ -1070,12 +1060,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   );
 
   it("keeps a batch that may have been made through closing the dialog and leaving the page, so the next send replays it instead of making a second batch", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
@@ -1111,13 +1101,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   });
 
   it("keeps the batch on the page from the moment its first request goes out, so a fresh page waits for that request instead of making a second batch (red: a second token)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1153,13 +1143,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   });
 
   it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1194,13 +1184,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   });
 
   it("ignores a Send pressed after the batch finishes but before the retired dialog leaves the screen, so it never makes a second batch (red: the press made a new token)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1244,7 +1234,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("keeps a saved batch through closing the dialog after one of its steps is refused, so the next send continues that batch (red: a second batch)", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -1279,18 +1269,18 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       credentials: "same-origin",
       headers: new Headers(),
       method: "POST",
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
     expect(sentTokens(fetchMock)).toHaveLength(1);
   });
 
   it("names the earlier batch's gifts and offers to resume it when a different selection is opened while that batch is held, sends only that batch, and keeps the new selection (red: the earlier gifts were shown as if they were the new selection)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
@@ -1372,7 +1362,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     function lostThenSent(count: number) {
       const fetchMock = vi
-        .fn()
+        .fn<typeof fetch>()
         .mockRejectedValueOnce(new Error("Connection lost."))
         .mockResolvedValueOnce(
           okBatchResponse({ processed: count, succeeded: count }),
@@ -1601,7 +1591,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     );
     const send = within(dialog).getByRole("button", { name: "Send receipts" });
     expect(
-      (send as HTMLButtonElement).disabled ||
+      (send instanceof HTMLButtonElement && send.disabled) ||
         send.getAttribute("aria-disabled") === "true",
     ).toBe(true);
     fireEvent.click(send);
@@ -1629,10 +1619,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   });
 
   it("shows processed progress while a later batch chunk is pending", async () => {
-    let resolveFinalProcess: (value: unknown) => void = () => {};
+    let resolveFinalProcess: (value: Response) => void = () => {};
 
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -1672,7 +1662,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("shows a failure message when processing reaches a failed terminal state", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -1701,7 +1691,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("warns when processing completes with failed or skipped items", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )

@@ -14,10 +14,35 @@ import type { ComponentProps, ReactNode } from "react";
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
 
-const fixture = vi.hoisted(() => ({
-  info: {} as Record<string, unknown>,
-  user: { id: "" } as { id: string } | null,
-}));
+function documentInfo() {
+  return {
+    id: 42,
+    collectionSlug: "pages",
+    currentEditor: null,
+    data: {
+      id: 42,
+      _status: "draft",
+      slug: "about",
+      tenant: 7,
+      updatedAt: "2026-11-27T10:00:00.000Z",
+    },
+    docPermissions: { read: true, update: true },
+    documentIsLocked: false,
+    hasPublishedDoc: false,
+    hasPublishPermission: true,
+    hasSavePermission: true,
+    isInitializing: false,
+    isTrashed: false,
+    lastUpdateTime: 1,
+    unpublishedVersionCount: 0,
+    versionCount: 1,
+  };
+}
+
+const fixture = {
+  info: documentInfo(),
+  user: { id: ME },
+};
 
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
@@ -86,28 +111,7 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
   fixture.user = { id: ME };
-  fixture.info = {
-    id: 42,
-    collectionSlug: "pages",
-    currentEditor: null,
-    data: {
-      id: 42,
-      _status: "draft",
-      slug: "about",
-      tenant: 7,
-      updatedAt: "2026-11-27T10:00:00.000Z",
-    },
-    docPermissions: { read: true, update: true },
-    documentIsLocked: false,
-    hasPublishedDoc: false,
-    hasPublishPermission: true,
-    hasSavePermission: true,
-    isInitializing: false,
-    isTrashed: false,
-    lastUpdateTime: 1,
-    unpublishedVersionCount: 0,
-    versionCount: 1,
-  };
+  fixture.info = documentInfo();
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response("{}", { status: 404 })),

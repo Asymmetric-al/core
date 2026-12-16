@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { supportConversation } from "../support-conversation";
 
 import {
   act,
@@ -128,11 +129,12 @@ vi.mock(
   },
 );
 
-const conversation = {
+const conversation: SupportConversation = {
+  ...supportConversation,
   id: "conversation-1",
   externalContactName: "Maria",
   externalContactEmail: "maria@example.test",
-} as SupportConversation;
+};
 
 const agent: SupportAssignee = {
   id: "agent-1",
@@ -174,7 +176,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -564,7 +566,7 @@ describe("Support composer send shortcut", () => {
 
     expect(state.send).not.toHaveBeenCalled();
     expect(editor.getText()).toBe("Here is your receipt.");
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   });
 
   it("lets an open mention list take Ctrl+Enter to insert the mention, without sending", async () => {
@@ -590,6 +592,6 @@ describe("Support composer send shortcut", () => {
       type: "mention",
       attrs: { id: agent.id, label: "Morgan" },
     });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   });
 });

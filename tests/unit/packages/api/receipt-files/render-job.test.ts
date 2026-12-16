@@ -1,3 +1,8 @@
+import { createDocRaptorClient } from "@asym/docraptor-client";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -8,10 +13,7 @@ import {
   resolveProductionReceiptRenderer,
   runReceiptFileJob,
 } from "../../../../../packages/api/src/receipt-files/render-job";
-import type {
-  ReceiptFileJobClient,
-  ReceiptRenderer,
-} from "../../../../../packages/api/src/receipt-files/render-job";
+import type { ReceiptRenderer } from "../../../../../packages/api/src/receipt-files/render-job";
 
 const sendEmailMock = vi.hoisted(() =>
   vi.fn(() => {
@@ -143,6 +145,60 @@ function fakeClient(options: {
 
   const tables: string[] = [];
 
+  const { storage } = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    const key = pathname.replace(
+      /^\/storage\/v1\/object\/(?:authenticated\/)?[^/]+\//u,
+      "",
+    );
+
+    if (init?.method === "POST") {
+      if (objects.has(key)) {
+        return Response.json(
+          { statusCode: "409", message: "The resource already exists" },
+          { status: 409 },
+        );
+      }
+
+      objects.set(
+        key,
+        new Uint8Array(await new Response(init.body).arrayBuffer()),
+      );
+
+      return Response.json({ Key: key });
+    }
+
+    const found = objects.get(key);
+
+    return found
+      ? new Response(new Uint8Array(found))
+      : Response.json(
+          { statusCode: "404", message: "Object not found" },
+          { status: 404 },
+        );
+  });
+
+  const openBucket = storage.from.bind(storage);
+  storage.from = (bucket) => {
+    const files = openBucket(bucket);
+    const upload = files.upload.bind(files);
+    const download = files.download.bind(files);
+    files.upload = (key, body, opts) => {
+      storageCalls.push({ op: "upload", bucket, key, options: opts });
+
+      return upload(key, body, opts);
+    };
+
+    files.download = (key, ...args) => {
+      storageCalls.push({ op: "download", bucket, key });
+
+      return download(key, ...args);
+    };
+
+    return files;
+  };
+
   const client = {
     from: (table: string) => {
       tables.push(table);
@@ -179,44 +235,11 @@ function fakeClient(options: {
 
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
-    storage: {
-      from(bucket: string) {
-        return {
-          async upload(key: string, body: Uint8Array, opts: unknown) {
-            storageCalls.push({ op: "upload", bucket, key, options: opts });
-
-            if (objects.has(key)) {
-              return {
-                data: null,
-                error: {
-                  statusCode: "409",
-                  message: "The resource already exists",
-                },
-              };
-            }
-
-            objects.set(key, new Uint8Array(body));
-
-            return { data: { path: key }, error: null };
-          },
-          async download(key: string) {
-            storageCalls.push({ op: "download", bucket, key });
-            const found = objects.get(key);
-
-            return found
-              ? { data: new Blob([new Uint8Array(found)]), error: null }
-              : {
-                  data: null,
-                  error: { statusCode: "404", message: "Object not found" },
-                };
-          },
-        };
-      },
-    },
+    storage,
   };
 
   return {
-    client: client as unknown as ReceiptFileJobClient,
+    client,
     rpcCalls,
     storageCalls,
     objects,
@@ -314,6 +337,8 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       fn: "gift_receipt_file_claim",
       args: { p_limit: 1, p_max_template: 2 },
     });
+    const projectionDigest: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+
     expect(fake.storageCalls).toEqual([
       {
         op: "upload",
@@ -323,7 +348,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
           contentType: "application/pdf",
           upsert: false,
           metadata: {
-            receiptProjection: expect.stringMatching(/^[a-f0-9]{64}$/),
+            receiptProjection: projectionDigest,
           },
         },
       },
@@ -778,15 +803,21 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
   });
 });
 
-describe("AL-2681 WP8b P4a: the one production renderer", () => {
-  const client = (test: boolean) => ({
-    renderSync: vi.fn(async () => ({
-      kind: "sync",
-      pdf: RENDERED,
-      contentType: "application/pdf",
-      request: { test },
-    })),
+function pdfClient(test: boolean) {
+  const client = createDocRaptorClient({
+    apiKey: "offline-pdf",
+    mode: test ? "test" : "production",
+    fetch: async () =>
+      new Response(new Uint8Array(RENDERED), {
+        headers: { "content-type": "application/pdf" },
+      }),
   });
+
+  return client;
+}
+
+describe("AL-2681 WP8b P4a: the one production renderer", () => {
+  const client = pdfClient;
 
   it("is absent when the PDF provider is not configured or not in production mode, without building a client", async () => {
     for (const runtime of [
@@ -794,7 +825,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       { configured: true, mode: "test" },
       { configured: true, mode: null },
     ]) {
-      const getClient = vi.fn(async () => client(false) as never);
+      const getClient = vi.fn(async () => client(false));
       await expect(
         resolveProductionReceiptRenderer({
           runtime,
@@ -808,10 +839,11 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 
   it("renders through the existing client in production, keyed by the file, and refuses a test-mode document", async () => {
     const good = client(false);
+    const render = vi.spyOn(good, "renderSync");
 
     const renderer = await resolveProductionReceiptRenderer({
       runtime: { configured: true, mode: "production" },
-      getClient: async () => good as never,
+      getClient: async () => good,
       env: ON,
     });
 
@@ -824,7 +856,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
         tenantId: TENANT,
       }),
     ).resolves.toEqual(RENDERED);
-    expect(good.renderSync).toHaveBeenCalledWith({
+    expect(render).toHaveBeenCalledWith({
       html: "<p>x</p>",
       media: "print",
       name: "Gift receipt 41",
@@ -838,7 +870,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 
     const watermarked = await resolveProductionReceiptRenderer({
       runtime: { configured: true, mode: "production" },
-      getClient: async () => client(true) as never,
+      getClient: async () => client(true),
       env: ON,
     });
 
@@ -855,14 +887,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 });
 
 describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
-  const provider = () => ({
-    renderSync: vi.fn(async () => ({
-      kind: "sync",
-      pdf: RENDERED,
-      contentType: "application/pdf",
-      request: { test: false },
-    })),
-  });
+  const provider = () => pdfClient(false);
 
   it("is on only when RECEIPT_FILE_RENDERING_ENABLED is exactly true and the PDF provider is configured in production mode", () => {
     for (const env of [
@@ -887,7 +912,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
 
   it("with the switch off or unset, no renderer is built, even where the PDF provider is configured in production", async () => {
     for (const env of [{}, { RECEIPT_FILE_RENDERING_ENABLED: "false" }]) {
-      const getClient = vi.fn(async () => provider() as never);
+      const getClient = vi.fn(async () => provider());
       await expect(
         resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
@@ -901,7 +926,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
 
     try {
-      const getClient = vi.fn(async () => provider() as never);
+      const getClient = vi.fn(async () => provider());
       await expect(
         resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
@@ -916,7 +941,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
 
   it("with the switch off, the job holds the waiting files, claims nothing and calls no provider, exactly as with no renderer", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
-    const getClient = vi.fn(async () => provider() as never);
+    const getClient = vi.fn(async () => provider());
 
     const result = await runReceiptFileJob({
       client: fake.client,

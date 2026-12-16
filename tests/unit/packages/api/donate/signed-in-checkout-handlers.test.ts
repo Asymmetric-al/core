@@ -1,3 +1,4 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -56,7 +57,7 @@ function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
 
   const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
-    const step = typeof args.p_step === "string" ? args.p_step : undefined;
+    const step = isText(args.p_step) ? args.p_step : undefined;
     calls.push({ fn, step, args });
 
     return (
@@ -754,14 +755,17 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       expect(asGuest.status).toBe(200);
       expect(guest.resolveActor).not.toHaveBeenCalled();
+
+      const expectedArgs: unknown = expect.objectContaining({
+        p_host: ORGANIZATION,
+        p_surface: "website",
+      });
+
       expect(guest.calls).toEqual([
         {
           fn: "checkout_giving_config",
           step: undefined,
-          args: expect.objectContaining({
-            p_host: ORGANIZATION,
-            p_surface: "website",
-          }),
+          args: expectedArgs,
         },
       ]);
     });

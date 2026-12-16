@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -181,17 +182,18 @@ function installHttpBoundary(detail: CrmDonorDetailResponse) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const requestUrl =
-        typeof input === "string" || input instanceof URL
-          ? String(input)
-          : input.url;
+      const requestUrl = input instanceof Request ? input.url : input;
 
       const method =
-        init?.method ??
-        (typeof input === "object" && "method" in input ? input.method : "GET");
+        init?.method ?? (input instanceof Request ? input.method : "GET");
 
       const url = new URL(requestUrl, "http://localhost");
-      let payload: unknown;
+
+      let payload:
+        | CrmDonorDetailResponse
+        | CrmTablePreferencesResponse
+        | CrmNamedViewsResponse
+        | undefined;
 
       if (method === "GET" && url.origin === "http://localhost") {
         if (url.pathname === `/api/admin/crm/records/${DONOR_ID}`) {
@@ -218,7 +220,7 @@ function installHttpBoundary(detail: CrmDonorDetailResponse) {
         throw new Error(`Unexpected HTTP request: ${request}`);
       }
 
-      return new Response(JSON.stringify(payload), {
+      return Response.json(payload, {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -303,7 +305,7 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
     vi.unstubAllGlobals();
     // Query libraries can catch a rejected fetch; retain a fail-closed harness.
-    expect(unexpectedRequests).toEqual([]);
+    assert.deepEqual(unexpectedRequests, []);
   });
 
   const usdExamples = [

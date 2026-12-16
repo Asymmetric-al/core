@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -20,21 +21,46 @@ function recorder(
   rows: () => Record<string, Json>[],
   error: () => { message: string } | null = () => null,
 ) {
-  const query: Record<string, unknown> = {};
-
-  for (const name of ["select", "eq", "or", "in", "order", "range"]) {
-    query[name] = (...args: unknown[]) => {
+  class FeedQuery extends SupabaseQuery<{
+    data: Record<string, Json>[] | null;
+    error: { message: string } | null;
+  }> {
+    private record(name: string, args: unknown[]) {
       calls.push([name, ...args]);
 
-      return query;
-    };
+      return this;
+    }
+    select(...args: unknown[]) {
+      return this.record("select", args);
+    }
+    eq(...args: unknown[]) {
+      return this.record("eq", args);
+    }
+    or(...args: unknown[]) {
+      return this.record("or", args);
+    }
+    in(...args: unknown[]) {
+      return this.record("in", args);
+    }
+    order(...args: unknown[]) {
+      return this.record("order", args);
+    }
+    range(...args: unknown[]) {
+      return this.record("range", args);
+    }
+    async single() {
+      return { data: rows()[0] ?? null, error: error() };
+    }
+    protected async result() {
+      const failure = error();
+
+      return failure
+        ? { data: null, error: failure }
+        : { data: rows(), error: null };
+    }
   }
 
-  query.single = async () => ({ data: rows()[0] ?? null, error: error() });
-  query.then = (resolve: (value: unknown) => unknown) =>
-    resolve(
-      error() ? { data: null, error: error() } : { data: rows(), error: null },
-    );
+  const query = new FeedQuery();
 
   return {
     rpc: (fn: string, args: unknown) => {

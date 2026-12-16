@@ -54,7 +54,7 @@ function attempt(id: string, host: string, surfaces: string[]) {
   };
 }
 
-function withoutProject(record: Record<string, unknown>) {
+function withoutProject(record: ReturnType<typeof attempt>) {
   return Object.fromEntries(
     Object.entries(record).filter(([key]) => key !== "expected_project"),
   );
