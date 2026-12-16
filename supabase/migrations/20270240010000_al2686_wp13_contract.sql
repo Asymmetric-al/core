@@ -761,7 +761,7 @@ BEGIN
     v_totals := pg_catalog.jsonb_set(
       v_totals,
       ARRAY[v_key],
-      pg_catalog.to_jsonb((v_prev + v_amt)::bigint::text),
+      pg_catalog.to_jsonb((v_prev + v_amt)::text),
       TRUE
     );
   END IF;
