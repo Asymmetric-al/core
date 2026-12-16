@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
       const id =
         firstByte.toString(16).padStart(2, "0") + randomUUID().slice(2);
 
-      return seedDonor(db, side, "WP13 peer", null, id);
+      return await seedDonor(db, side, "WP13 peer", null, id);
     }
 
     it.each(["ready", "missing"])(
