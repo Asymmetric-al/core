@@ -510,6 +510,55 @@ END $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+CREATE OR REPLACE FUNCTION tenant_guard.mail_delivery_open_anchored(p_tenant_id uuid, p_source_id uuid, p_request jsonb)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_answer jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  PERFORM private.require_mail_source(p_tenant_id,p_source_id,p_request);
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift',COALESCE(p_request->>'staged_gift_id',''),true);
+  -- The previous worker has no dispatch id on the mail request. Once its
+  -- original delivery exists, replay that key even after a failure. A new
+  -- attempt requires staff to review the delivery and name it as the parent.
+  IF p_request->>'purpose' = 'receipt' AND p_request->>'source_kind' = 'staged_gift'
+     AND p_request->>'resend_of' IS NULL AND (p_request->>'follow_up')::boolean
+     AND EXISTS (
+       SELECT 1 FROM public.email_send_logs l
+        WHERE (l.tenant_id,l.idempotency_key)=(p_tenant_id,p_request->>'submission_key')
+          AND l.staged_gift_id=p_source_id AND l.resend_of IS NULL
+     ) AND EXISTS (
+       SELECT 1 FROM public.workflow_dispatch_requests w
+        WHERE (w.tenant_id,w.subject_type,w.subject_id)=(p_tenant_id,'staged_gift',p_source_id::text)
+          AND w.product_area='contributions' AND w.workflow_name='contributions/receipt-resend.requested'
+          AND w.context->'resendOf'='null'::jsonb AND NOT (w.context ? 'factsId')
+          AND p_request->>'submission_key' =
+              'donation-receipt/' || p_tenant_id::text || '/' || (w.context->>'donationId') || '/' || p_source_id::text
+     ) THEN
+    p_request := p_request || '{"follow_up":false}'::jsonb;
+  END IF;
+  v_answer := public.mail_delivery_open(p_tenant_id,p_request);
+  -- The older command may have returned a prior attempt by key or follow-up.
+  -- Roll back every effect if its associated gift or recipient differs.
+  PERFORM 1 FROM public.email_send_logs l WHERE l.tenant_id=p_tenant_id AND l.id=(v_answer->>'id')::uuid
+    AND l.source_id=p_source_id AND l.source_kind=p_request->>'source_kind' AND l.purpose=p_request->>'purpose'
+    AND l.recipient_kind=p_request->>'recipient_kind' AND l.recipient_id=(p_request->>'recipient_id')::uuid
+    AND l.staged_gift_id IS NOT DISTINCT FROM (p_request->>'staged_gift_id')::uuid
+    AND l.template_id IS NOT DISTINCT FROM p_request->>'template_id'
+    AND l.template_version_id IS NOT DISTINCT FROM (p_request->>'template_version_id')::uuid
+    AND l.artifact_id IS NULL
+    AND (l.resend_of IS NULL OR EXISTS (
+      SELECT 1 FROM public.email_send_logs parent
+      WHERE (parent.id,parent.tenant_id,parent.purpose,parent.source_kind,parent.source_id,
+             parent.recipient_kind,parent.recipient_id)
+          = (l.resend_of,l.tenant_id,l.purpose,l.source_kind,l.source_id,l.recipient_kind,l.recipient_id)
+        AND parent.staged_gift_id IS NOT DISTINCT FROM l.staged_gift_id));
+  IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift','',true);
+  RETURN v_answer;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.request_receipt_resend(p_tenant_id uuid, p_donation_id uuid, p_staged_gift_id uuid, p_resend_of uuid, p_request_key text, p_source_surface text, p_evidence jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
