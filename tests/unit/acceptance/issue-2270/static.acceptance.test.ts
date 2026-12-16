@@ -44,7 +44,7 @@ describe("#2270 C9: the new migration is exactly spec §1.4", () => {
 });
 
 describe("#2270 C6/C7: authz grant-list guard across every forward migration", () => {
-  it("C6: the authz SECURITY DEFINER functions are exactly the three §1.2 helpers (D-18, AL-2678: and caller_missionary_ids, which the identity-key migration adds with the same owner, search path and grants as AL-2675's three; D-18, AL-2910 under ADR-0241:23-24: and caller_is_verified_operator, the Eve read policies' operator predicate, owned by postgres with an empty search path and executable by authenticated alone)", () => {
+  it("C6: the authz SECURITY DEFINER functions are exactly the three §1.2 helpers (D-18, AL-2678: and caller_missionary_ids, which the identity-key migration adds with the same owner, search path and grants as AL-2675's three; D-18, AL-2910 under ADR-0241:23-24: and caller_is_verified_operator, the Eve read policies' operator predicate, owned by postgres with an empty search path and executable by authenticated alone; D-18, AL-2681: and receipt_target_log_current and receipt_target_withhold, the receipt mail gates' target checks, owned by postgres with an empty search path and executable by service_role and tenant_guard alone)", () => {
     const definers = new Set<string>();
 
     for (const f of forward()) {
@@ -83,6 +83,8 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
+        "receipt_target_log_current",
+        "receipt_target_withhold",
         "receipt_version_obsolete",
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_still_due",

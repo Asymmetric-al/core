@@ -16,20 +16,25 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  blockedBy,
   claimEvent,
   existingDonor,
   feeFund,
   giftIntake,
   giftOf,
   inTx,
+  launch,
   outcomeOf,
   pay,
+  pidOf,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
   worker,
 } from "./wp8a-rest2a-harness";
+import { removeTwoTenants } from "./wp8a-p2r1a-harness";
+import type { Fixture } from "./wp8a-p2r1a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -1192,6 +1197,278 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(0);
         expect(await tenantState(B.tenant)).toEqual(other.before);
       }));
+
+    async function committed<T>(fn: () => Promise<T>) {
+      await db.query("BEGIN");
+
+      try {
+        const out = await fn();
+        await db.query("COMMIT");
+
+        return out;
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
+    async function raced(
+      fn: (fx: Fixture, s1: pg.Client, s2: pg.Client) => Promise<void>,
+    ) {
+      const fx = await committed(() => seedTwoTenants(db));
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+
+      try {
+        await Promise.all([s1.connect(), s2.connect()]);
+        await fn(fx, s1, s2);
+      } finally {
+        await Promise.allSettled([
+          s1.query("ROLLBACK").catch(() => undefined),
+          s2.query("ROLLBACK").catch(() => undefined),
+        ]);
+        await Promise.allSettled([s1.end(), s2.end()]);
+        await db.query("ROLLBACK").catch(() => undefined);
+        await committed(async () => {
+          const tenants = [fx.A.tenant, fx.B.tenant];
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            "update private.receipt_reissues set mail_disposition='ineligible' where tenant_id = any($1::uuid[]) and successor_facts_id is not null",
+            [tenants],
+          );
+          await db.query(
+            "update public.email_send_logs set status='not_sent', error_code='test_settled' where tenant_id = any($1::uuid[]) and status in ('pending','submitting')",
+            [tenants],
+          );
+        });
+        await removeTwoTenants(db, fx);
+      }
+    }
+
+    const claimIn = (client: pg.Client, s: Stage, id: string) =>
+      launch(
+        client,
+        "select public.mail_delivery_claim_anchored($1,$2,$3,$4,$5,$6,$7,$8) r",
+        [
+          s.side.tenant,
+          id,
+          s.stageId,
+          HASH_A,
+          { allowed: true },
+          null,
+          null,
+          false,
+        ],
+      );
+
+    async function openedTarget(side: Side, surname: string, lines?: Line[]) {
+      return await committed(async () => {
+        const s = await stage(side, surname, lines);
+        const [v1] = await facts(s);
+        await markFileReady(v1!.id);
+        await release(v1!.id);
+        const opened = await openTarget(s, v1!.id, await pinsOf(v1!.id));
+        expect(opened.ok, JSON.stringify(opened)).toBe(true);
+
+        return { s, id: (opened as { r: { id: string } }).r.id };
+      });
+    }
+
+    it(
+      "withholds a pinned receipt whose label a restriction withdraws while the claim waits for its file",
+      () =>
+        raced(async ({ A, B }, s1, s2) => {
+          const other = await committed(() => control(B));
+
+          const { missionary, party } = await committed(() =>
+            missionaryParty(A),
+          );
+
+          const fee = await committed(() => feeFund(db, A));
+
+          const { s, id } = await openedTarget(A, "Withdrawn", [
+            { amount: 6000 },
+            { amount: 3900, missionary },
+            { amount: 100, fund: fee, fee: true },
+          ]);
+
+          await s1.query("BEGIN");
+          await s1.query(
+            "update public.parties set do_not_publish=true where id=$1",
+            [party],
+          );
+
+          await s2.query("SET ROLE service_role");
+          const pid = await pidOf(s2);
+          const claiming = claimIn(s2, s, id);
+          const waited = await blockedBy(db, pid);
+
+          await s1.query("COMMIT");
+          const answer = await claiming;
+
+          expect(answer.ok, JSON.stringify(answer)).toBe(true);
+          expect(
+            (answer as { rows: { r: unknown }[] }).rows[0]!.r,
+          ).toMatchObject({
+            claimed: false,
+            withheld: true,
+            status: "not_sent",
+            error_code: "receipt_superseded",
+          });
+          expect(waited).toBe(true);
+          expect(await tenantState(B.tenant)).toEqual(other.before);
+        }),
+      120_000,
+    );
+
+    it(
+      "keeps the first receipt owed when the second label request commits between the sweep's page and its classification",
+      () =>
+        raced(async ({ A, B }, s1, s2) => {
+          const other = await committed(() => control(B));
+          const one = await committed(() => missionaryParty(A));
+          const two = await committed(() => missionaryParty(A));
+          const three = await committed(() => missionaryParty(A));
+          const fee = await committed(() => feeFund(db, A));
+
+          const earlier = await committed(() =>
+            stage(A, "EarlierLabel", [
+              { amount: 6000 },
+              { amount: 3900, missionary: three.missionary },
+              { amount: 100, fund: fee, fee: true },
+            ]),
+          );
+
+          const s = await committed(() =>
+            stage(A, "RacedLabels", [
+              { amount: 5000, missionary: one.missionary },
+              { amount: 4900, missionary: two.missionary },
+              { amount: 100, fund: fee, fee: true },
+            ]),
+          );
+
+          await committed(async () => {
+            await restrict(three.party);
+            await restrict(one.party);
+            await db.query("select private.process_receipt_reissues(1000)");
+
+            for (const gift of [earlier, s]) {
+              const [, v2] = await facts(gift);
+              expect(v2!.reason).toBe("worker_restricted");
+              await markFileReady(v2!.id);
+            }
+
+            await db.query(
+              "update private.receipt_reissues set requested_at = requested_at - interval '1 hour' where posted_gift_id=$1 and previous_facts_id is not null",
+              [earlier.gift],
+            );
+          });
+
+          await s1.query("BEGIN");
+          await s1.query(
+            "LOCK TABLE public.donations IN ACCESS EXCLUSIVE MODE",
+          );
+          const pid = await pidOf(s2);
+
+          const sweeping = launch(
+            s2,
+            "select private.due_receipt_reissues(1000) r",
+          );
+
+          const waited = await blockedBy(db, pid);
+
+          await s1.query(
+            "update public.parties set do_not_publish=true where id=$1",
+            [two.party],
+          );
+          await s1.query("COMMIT");
+          const swept = await sweeping;
+
+          expect(waited).toBe(true);
+          expect(swept.ok, JSON.stringify(swept)).toBe(true);
+          await committed(() =>
+            db.query("select private.process_receipt_reissues(1000)"),
+          );
+
+          const [, , v3] = await facts(s);
+          expect(v3!.reason).toBe("worker_restricted");
+          expect(await queue(s)).toEqual([
+            {
+              label_row: false,
+              succ: 1,
+              reason: "first",
+              disposition: "superseded",
+              delivery: null,
+            },
+            {
+              label_row: true,
+              succ: 2,
+              reason: "first",
+              disposition: "superseded",
+              delivery: null,
+            },
+            {
+              label_row: true,
+              succ: 3,
+              reason: "first",
+              disposition: null,
+              delivery: null,
+            },
+          ]);
+          expect(await tenantState(B.tenant)).toEqual(other.before);
+        }),
+      120_000,
+    );
+
+    it(
+      "refuses a claim whose admission wait carried it past the 23-hour cutoff",
+      () =>
+        raced(async ({ A, B }, s1, s2) => {
+          const other = await committed(() => control(B));
+          const { s, id } = await openedTarget(A, "LateClaim");
+
+          await committed(async () => {
+            await db.query("SET LOCAL session_replication_role = replica");
+            await db.query(
+              "update public.email_send_logs set requested_at = clock_timestamp() - interval '23 hours' + interval '8 seconds' where id=$1",
+              [id],
+            );
+          });
+
+          await s1.query("BEGIN");
+          await s1.query(
+            "select pg_advisory_xact_lock(hashtextextended($1::text, 2681))",
+            [s.gift],
+          );
+          await s2.query("SET ROLE service_role");
+          const pid = await pidOf(s2);
+          const claiming = claimIn(s2, s, id);
+          const waited = await blockedBy(db, pid);
+
+          await new Promise((r) => setTimeout(r, 10_000));
+          await s1.query("ROLLBACK");
+          const answer = await claiming;
+
+          expect(waited).toBe(true);
+          expect(answer.ok, JSON.stringify(answer)).toBe(true);
+          expect(
+            (answer as { rows: { r: unknown }[] }).rows[0]!.r,
+          ).toMatchObject({
+            claimed: false,
+            status: "pending",
+          });
+          expect(
+            (
+              await db.query(
+                "select status, claimed_at from public.email_send_logs where id=$1",
+                [id],
+              )
+            ).rows,
+          ).toEqual([{ status: "pending", claimed_at: null }]);
+          expect(await tenantState(B.tenant)).toEqual(other.before);
+        }),
+      120_000,
+    );
 
     it("restores every replaced function and trigger exactly when rolled back", async () => {
       expect(readdirSync(resolve("supabase/migrations"))).toContain(GATES);
