@@ -32,6 +32,7 @@ const statusText = {
 };
 
 const amountStatus = {
+  requested: "Amount change requested.",
   failed: "The amount change failed. Your monthly amount is unchanged.",
   pending: "Your amount change is pending. The last confirmed amount is shown.",
   uncertain:
@@ -39,6 +40,7 @@ const amountStatus = {
 };
 
 const cardStatus = {
+  requested: "Card change requested for future gifts.",
   pending: "Your card change is pending.",
   succeeded: "Card updated for future gifts.",
   failed: "The card change failed. Your previous card is still in use.",
@@ -466,13 +468,11 @@ function MonthlyGift({
   const [notice, setNotice] = useState<Edit["kind"] | null>(null);
   const stopFailed = gift.status === "stop_pending" && gift.stop_failed;
 
-  const amountUpdate = gift.amount_change
-    ? amountStatus[gift.amount_change]
-    : notice === "amount" && "Amount change requested.";
+  const amountUpdate =
+    gift.amount_change ?? (notice === "amount" ? "requested" : null);
 
-  const cardUpdate = gift.card_change
-    ? cardStatus[gift.card_change]
-    : notice === "card" && "Card change requested for future gifts.";
+  const cardUpdate =
+    gift.card_change ?? (notice === "card" ? "requested" : null);
 
   return (
     <Card>
@@ -535,8 +535,8 @@ function MonthlyGift({
           ) : null}
           {gift.status === "active" || gift.status === "past_due" ? (
             <div role="status" className="grid gap-2 empty:sr-only">
-              {amountUpdate ? <p>{amountUpdate}</p> : null}
-              {cardUpdate ? <p>{cardUpdate}</p> : null}
+              {amountUpdate ? <p>{amountStatus[amountUpdate]}</p> : null}
+              {cardUpdate ? <p>{cardStatus[cardUpdate]}</p> : null}
               {notice === "cancel" ? (
                 <p>Stop requested. Allow time for the provider to confirm.</p>
               ) : null}

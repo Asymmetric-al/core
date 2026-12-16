@@ -10,8 +10,6 @@ import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
 
-const pageSize = 50;
-
 function stripe() {
   return createSetupAdapter(
     createStripeClient(
@@ -47,6 +45,7 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
       });
 
       if (action === "list") {
+        const pageSize = 50;
         const rows = await portal.list(pageSize + 1);
         const commitments = rows.slice(0, pageSize);
 

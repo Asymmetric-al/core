@@ -624,7 +624,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         async function requestCard(revision: number) {
           const setup = await portal.setup(group, { revision });
 
-          return portal.confirm(group, {
+          return await portal.confirm(group, {
             revision,
             key: randomUUID(),
             setupId: setup.setupId,
@@ -1027,13 +1027,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         [amount.id],
       );
       expect(
-        await refusal(async () =>
-          portal.amount(group, {
-            ...change,
-            revision: await revision(),
-            key: randomUUID(),
-            cents: 900,
-          }),
+        await refusal(
+          async () =>
+            await portal.amount(group, {
+              ...change,
+              revision: await revision(),
+              key: randomUUID(),
+              cents: 900,
+            }),
         ),
       ).toBe("55000");
 
@@ -1090,11 +1091,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         [cohort],
       );
       expect(
-        await refusal(async () =>
-          portal.cancel(group, {
-            revision: await revision(),
-            key: randomUUID(),
-          }),
+        await refusal(
+          async () =>
+            await portal.cancel(group, {
+              revision: await revision(),
+              key: randomUUID(),
+            }),
         ),
       ).toBe("55000");
     }));
