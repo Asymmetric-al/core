@@ -662,7 +662,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: keeps a missing active assignment non-cacheable at the caller client boundary"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "if-false",
       "original": "!requestCarriesSupabaseSession(context.request)",
       "replacement": "false",
@@ -673,9 +673,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
       "operator": "return-undefined",
-      "original": "NextResponse.json(\n        { error: \"A Supabase session is required.\", code: \"SESSION_REQUIRED\" },\n        { status: 401, headers: SESSION_CACHE_HEADERS },\n      )",
+      "original": "NextResponse.json(\n          {\n            error: \"A Supabase session is required.\",\n            code: \"SESSION_REQUIRED\",\n          },\n          { status: 401, headers: SESSION_CACHE_HEADERS },\n        )",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
@@ -684,9 +684,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
       "operator": "value-undefined",
-      "original": "NextResponse.json(\n        { error: \"A Supabase session is required.\", code: \"SESSION_REQUIRED\" },\n        { status: 401, headers: SESSION_CACHE_HEADERS },\n      )",
+      "original": "NextResponse.json(\n          {\n            error: \"A Supabase session is required.\",\n            code: \"SESSION_REQUIRED\",\n          },\n          { status: 401, headers: SESSION_CACHE_HEADERS },\n        )",
       "replacement": "undefined",
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
@@ -695,7 +695,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;",
       "operator": "field-drop",
       "original": "error: \"A Supabase session is required.\"",
       "replacement": "",
@@ -706,7 +706,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~2",
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~2",
       "operator": "field-drop",
       "original": "code: \"SESSION_REQUIRED\"",
       "replacement": "",
@@ -717,7 +717,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~3",
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~3",
       "operator": "field-drop",
       "original": "status: 401",
       "replacement": "",
@@ -728,7 +728,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~4",
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ;~4",
       "operator": "field-drop",
       "original": "headers: SESSION_CACHE_HEADERS",
       "replacement": "",
@@ -1135,7 +1135,7 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-false",
       "original": "normalized.status >= 500",
       "replacement": "false",
@@ -1146,7 +1146,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "binary-swap",
       "original": ">=",
       "replacement": ">",
@@ -1157,9 +1157,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ;",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ;",
       "operator": "value-undefined",
-      "original": "reportOperationFailure(\n          \"withOperation\",\n          error,\n          requestId,\n          normalized.status,\n        )",
+      "original": "reportOperationFailure(\n          \"withOperation\",\n          error,\n          requestId,\n          normalized.status,\n          ports.captureError,\n        )",
       "replacement": "undefined",
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
@@ -1487,7 +1487,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-true",
       "original": "normalized.status >= 500",
       "replacement": "true",
@@ -1531,7 +1531,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "if-true",
       "original": "!requestCarriesSupabaseSession(context.request)",
       "replacement": "true",
@@ -1542,7 +1542,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "drop-not",
       "original": "!",
       "replacement": "",
@@ -1553,7 +1553,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
+      "key": "src/shared/with-operation.ts#withOperation:value-undefined:if ( ! requestCarriesSupabaseSession ( context . request ) ) { return NextResponse . json ( { error : \"A Supabase session is required.\" , code : \"SESSION_REQUIRED\" , } , { status : 401 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "value-undefined",
       "original": "requestCarriesSupabaseSession(context.request)",
       "replacement": "undefined",
@@ -2158,9 +2158,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:const authContext = await getAuthContext ( request ) ;",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:const authContext = await readAuth ( request ) ;",
       "operator": "value-undefined",
-      "original": "getAuthContext(request)",
+      "original": "readAuth(request)",
       "replacement": "undefined",
       "outcome": "framework-error",
       "law": "eve.routes.operator-only",

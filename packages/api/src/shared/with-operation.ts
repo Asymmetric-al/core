@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
@@ -15,8 +16,8 @@ import type {
 import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { createAuditLogger } from "@asym/lib/audit/logger";
+import { getAdminClient as defaultAdminClient } from "@asym/database/supabase/admin";
+import { createAuditLogger as defaultAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
 import {
@@ -37,6 +38,34 @@ import type { RequestSessionClient } from "./request-session-client";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
+
+interface OperationResources {
+  readonly createAuditLogger: typeof defaultAuditLogger;
+  readonly getAdminClient: typeof defaultAdminClient;
+}
+
+function operationResources(defaults: OperationResources) {
+  const scope = new AsyncLocalStorage<OperationResources>();
+  const current = () => scope.getStore() ?? defaults;
+
+  return {
+    runWithOperationResources: <T>(
+      resources: OperationResources,
+      run: () => T,
+    ) => scope.run(resources, run),
+    createAuditLogger: (...args: Parameters<typeof defaultAuditLogger>) =>
+      current().createAuditLogger(...args),
+    getAdminClient: () => current().getAdminClient(),
+  };
+}
+
+const { createAuditLogger, getAdminClient, runWithOperationResources } =
+  operationResources({
+    createAuditLogger: defaultAuditLogger,
+    getAdminClient: defaultAdminClient,
+  });
+
+export { runWithOperationResources };
 
 type AdminSupabaseClient = Exclude<
   ReturnType<typeof getAdminClient>["client"],
@@ -206,6 +235,8 @@ interface OperationPorts {
   readonly captureError?: typeof import("@asym/lib/monitoring/sentry").captureError;
 }
 
+const defaultOperationPorts: OperationPorts = { readAuth: getAuthContext };
+
 function authenticatedOperation<
   RouteContext extends OperationRouteContext = OperationRouteContext,
 >(
@@ -214,7 +245,7 @@ function authenticatedOperation<
     routeContext?: RouteContext,
   ) => Promise<NextResponse>,
   options?: OperationOptions,
-  ports?: OperationPorts,
+  ports: OperationPorts = defaultOperationPorts,
 ): (
   request: NextRequest,
   routeContext?: RouteContext,
@@ -232,7 +263,7 @@ function authenticatedOperation<
       // + Cache Components docs: request headers/url stop prerendering).
       void request.headers.get("cookie");
 
-      const readAuth = ports?.readAuth ?? getAuthContext;
+      const { readAuth } = ports;
       const authContext = await readAuth(request);
       requireAuth(authContext);
       requireMutationAdmission(request);
@@ -297,7 +328,7 @@ function authenticatedOperation<
           error,
           requestId,
           normalized.status,
-          ports?.captureError,
+          ports.captureError,
         );
       }
 
