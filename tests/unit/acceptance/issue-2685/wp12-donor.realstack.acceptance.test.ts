@@ -1,5 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { donorRecurring } from "../../../../packages/api/src/donor-portal/recurring";
+import {
+  cancelCommitmentAsStaff,
+  listStaffCommitments,
+} from "../../../../packages/api/src/admin/recurring/service";
+import {
+  claimArgs,
+  reportArgs,
+} from "../../../../packages/api/src/donate/recurring-operations/run";
+import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
+import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
+import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -8,10 +19,13 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  claimEvent,
   inTx,
   person,
   role,
   seedTwoTenants,
+  staff,
+  storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
 
 type Caller = { user: string; tenant: string; assignment: string };
@@ -20,12 +34,13 @@ async function donorLogin(
   db: pg.Client,
   side: { tenant: string },
   login: { user: string },
+  assignment = "donor",
 ): Promise<Caller> {
   await role(db, null);
 
   const { rows } = await db.query(
-    "insert into authz.memberships(tenant_id,user_id,role,is_active) values ($1,$2,'donor',true) returning id",
-    [side.tenant, login.user],
+    "insert into authz.memberships(tenant_id,user_id,role,is_active) values ($1,$2,$3,true) returning id",
+    [side.tenant, login.user, assignment],
   );
 
   return { user: login.user, tenant: side.tenant, assignment: rows[0].id };
@@ -44,7 +59,9 @@ function callerRpc(db: pg.Client, who: Caller) {
 
     return {
       data: result.rows[0]?.data,
-      error: result.ok ? null : { code: result.code, message: result.message },
+      error: result.ok
+        ? null
+        : { code: result.code, message: result.message ?? "" },
     };
   };
 }
@@ -280,14 +297,15 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       ]);
     }));
 
-  async function stoppableGift(workerName?: string) {
+  async function stoppableGift(workerName?: string, cents = 500) {
     const { A } = await seedTwoTenants(db);
     const owner = await person(db, A, { link: true, donor: true });
 
-    const worker = workerName
-      ? (await person(db, A, { worker: true, partyName: workerName })).worker!
+    const recipient = workerName
+      ? await person(db, A, { worker: true, link: true, partyName: workerName })
       : null;
 
+    const worker = recipient?.worker ?? null;
     const fund = worker ? null : A.fund;
     const login = await donorLogin(db, A, owner);
     const group = randomUUID();
@@ -330,13 +348,13 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     );
     await db.query(
       `insert into public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
-      values($1,$2,$3,1,1,$4,$5,false,500,current_date,'intake')`,
-      [A.tenant, group, line, fund, worker],
+      values($1,$2,$3,1,1,$4,$5,false,$6,current_date,'intake')`,
+      [A.tenant, group, line, fund, worker, cents],
     );
     await db.query(
       `insert into public.recurring_item_bindings(tenant_id,leg_id,line_id,item_id,active_cents,is_current)
-      values($1,$2,$3,'si_Item0',500,true)`,
-      [A.tenant, leg, line],
+      values($1,$2,$3,'si_Item0',$4,true)`,
+      [A.tenant, leg, line, cents],
     );
 
     const codes: (string | undefined)[] = [];
@@ -382,8 +400,386 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         )
       ).rows[0].revision as number;
 
-    return { A, group, cohort, line, portal, refusal, ops, revision };
+    return {
+      A,
+      group,
+      cohort,
+      leg,
+      line,
+      portal,
+      refusal,
+      ops,
+      revision,
+      recipient,
+    };
   }
+
+  describe("monthly stops and effective terms", () => {
+    async function service(sql: string, params: unknown[]) {
+      await role(db, null);
+      await db.query("SELECT set_config('app.current_tenant_id','',true)");
+      await role(db, "service_role");
+      const result = await attempt(db, sql, params);
+      await role(db, null);
+      expect(result, result.message).toMatchObject({ ok: true });
+
+      return result.rows[0]!.answer as Record<string, unknown>;
+    }
+
+    async function send(op: string, answer: RecurringProviderAnswer) {
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET max_attempts=1 WHERE id=$1",
+        [op],
+      );
+      const claim = claimArgs(op);
+
+      const claimed = await service(
+        "SELECT public.claim_recurring_op($1,$2) AS answer",
+        [claim.p_op, claim.p_lease],
+      );
+
+      expect(claimed.outcome).toBe("claimed");
+      const report = reportArgs(op, claimed.attempt as number, answer);
+
+      const recorded = await service(
+        "SELECT public.record_recurring_op_result($1,$2,$3) AS answer",
+        [report.p_op, report.p_attempt, report.p_res],
+      );
+
+      return { claimed, recorded };
+    }
+
+    async function monthly() {
+      const gift = await stoppableGift("Monthly worker", 5000);
+      const { A, group, portal, recipient, line } = gift;
+      const finance = { rpc: callerRpc(db, await staff(db, A, "finance")) };
+
+      const support = callerRpc(
+        db,
+        await donorLogin(db, A, recipient!, "missionary"),
+      );
+
+      const readStaff = () => listStaffCommitments(finance, A.tenant, {});
+
+      const readSupport = async () => {
+        const result = await support(
+          "missionary_recurring_support",
+          supportArgs(A.tenant, null),
+        );
+
+        expect(result.error).toBeNull();
+
+        return result.data;
+      };
+
+      const stop = (revision: number) =>
+        cancelCommitmentAsStaff(finance, A.tenant, group, {
+          revision,
+          reason: "Donor asked by phone",
+          key: randomUUID(),
+        });
+
+      const change = {
+        revision: 1,
+        key: randomUUID(),
+        lineId: line,
+        cents: 2000,
+        fee: 0,
+      };
+
+      const request = () => portal.amount(group, change);
+
+      return { ...gift, readStaff, readSupport, stop, change, request };
+    }
+
+    async function renewal(
+      side: Awaited<ReturnType<typeof monthly>>["A"],
+      amounts: number[],
+    ) {
+      const id = "in_Renewal";
+      const start = Math.floor(Date.now() / 1000) + 62 * 86_400;
+      const total = amounts.reduce((sum, n) => sum + n, 0);
+
+      const object = {
+        id,
+        object: "invoice",
+        currency: "usd",
+        livemode: false,
+        customer: "cus_Example",
+        created: start,
+        billing_reason: "subscription_cycle",
+        amount_due: total,
+        amount_paid: total,
+        parent: {
+          type: "subscription_details",
+          subscription_details: { subscription: "sub_Example" },
+        },
+        lines: {
+          object: "list",
+          has_more: false,
+          data: amounts.map((amount, i) => ({
+            id: `il_Renewal${i}`,
+            object: "line_item",
+            amount,
+            currency: "usd",
+            period: { start, end: start + 30 * 86_400 },
+            parent: {
+              type: "subscription_item_details",
+              subscription_item_details: { subscription_item: `si_Item${i}` },
+            },
+          })),
+        },
+      };
+
+      const event = await storeEvent(db, side, {
+        type: "invoice.paid",
+        payload: (e: Record<string, unknown>) => ({ ...e, data: { object } }),
+      });
+
+      const claim = await claimEvent(db, event.id);
+
+      const args = invoiceApplyArgs(event.id, claim.attempt as number, {
+        id,
+        object: "invoice",
+        payments: {
+          object: "list",
+          data: [
+            {
+              id: "inpay_Renewal",
+              object: "invoice_payment",
+              status: "paid",
+              payment: { type: "payment_intent", payment_intent: "pi_Renewal" },
+            },
+          ],
+        },
+      });
+
+      return service("SELECT public.apply_invoice($1,$2,$3) AS answer", [
+        args.p_event,
+        args.p_attempt,
+        args.p_payments,
+      ]);
+    }
+
+    it.each(["donor", "staff"])(
+      "a failed staff stop is visible and retryable by %s, with one operation until provider confirmation",
+      (actor) =>
+        inTx(db, async () => {
+          const { group, portal, stop, readStaff, ops } = await monthly();
+          const first = await stop(1);
+
+          const failed = await send(first.op_id!, {
+            result: "not_performed",
+            errorCode: "not_sent",
+          });
+
+          expect(failed.recorded.status).toBe("dead_letter");
+
+          const visible = [
+            { status: "stop_pending", stop_failed: true, revision: 2 },
+          ];
+
+          expect(await portal.list()).toMatchObject(visible);
+          expect(await readStaff()).toMatchObject(visible);
+
+          const retry =
+            actor === "donor"
+              ? await portal.cancel(group, { revision: 2, key: randomUUID() })
+              : await stop(2);
+
+          expect(retry.op_id).toBe(first.op_id);
+          expect(await ops()).toMatchObject([
+            { id: first.op_id, status: "queued", attempts: 0 },
+          ]);
+          expect(await portal.list()).toMatchObject([
+            { status: "stop_pending", stop_failed: false },
+          ]);
+
+          const sent = await send(first.op_id!, {
+            result: "succeeded",
+            providerObjectId: "sub_Example",
+            status: "canceled",
+          });
+
+          expect(sent.claimed.idem_key).toBe(failed.claimed.idem_key);
+          expect(sent.recorded.status).toBe("linked");
+          expect(await readStaff()).toMatchObject([
+            { status: "stop_pending", stop_failed: false },
+          ]);
+        }),
+    );
+
+    it("a failed reduction leaves the confirmed $50 in all reads and permits a fresh $20 request exactly once", () =>
+      inTx(db, async () => {
+        const {
+          group,
+          line,
+          request,
+          readStaff,
+          readSupport,
+          portal,
+          change,
+          refusal,
+          ops,
+        } = await monthly();
+
+        const proposed = await request();
+        expect(await portal.list()).toMatchObject([
+          { amount_cents: 5000, amount_change: "pending" },
+        ]);
+
+        const failure = await send(proposed.op_id, {
+          result: "not_performed",
+          errorCode: "not_sent",
+        });
+
+        expect(failure.recorded.status).toBe("dead_letter");
+
+        const unchanged = [
+          {
+            amount_cents: 5000,
+            lines: [{ amount_cents: 5000 }],
+            amount_change: "failed",
+          },
+        ];
+
+        expect(await portal.list()).toMatchObject(unchanged);
+        expect(await readStaff()).toMatchObject(unchanged);
+        expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
+        expect(await refusal(request())).toBe("55000");
+
+        const retry = {
+          ...change,
+          key: randomUUID(),
+          revision: proposed.revision,
+        };
+
+        expect(
+          await refusal(portal.amount(group, { ...retry, cents: 5000 })),
+        ).toBe("22023");
+        const next = await portal.amount(group, retry);
+        expect(next.op_id).not.toBe(proposed.op_id);
+        expect(await portal.amount(group, retry)).toEqual(next);
+        expect(await ops()).toHaveLength(2);
+
+        const success = await send(next.op_id, {
+          result: "succeeded",
+          providerObjectId: "sub_Example",
+          items: [{ lineId: line, itemId: "si_Item0", priceId: "price_20" }],
+        });
+
+        expect(success.claimed.request).toMatchObject({
+          items: [{ line_id: line, amount_cents: 2000 }],
+        });
+        expect(success.recorded.status).toBe("linked");
+        expect(await portal.list()).toMatchObject([
+          { amount_cents: 2000, amount_change: null },
+        ]);
+        expect(await readStaff()).toMatchObject([{ amount_cents: 2000 }]);
+        expect(await readSupport()).toMatchObject([{ amount_cents: 2000 }]);
+      }));
+
+    it("applies the original $50 renewal when a $20 change never reached the provider", () =>
+      inTx(db, async () => {
+        const { A, request } = await monthly();
+        await send((await request()).op_id, {
+          result: "refused",
+          errorCode: "invalid_change",
+        });
+        expect(await renewal(A, [5000])).toMatchObject({ outcome: "applied" });
+      }));
+
+    it("keeps an uncertain reduction protected and reconciles a payment at the proposed amount", () =>
+      inTx(db, async () => {
+        const {
+          A,
+          group,
+          portal,
+          request,
+          readStaff,
+          readSupport,
+          refusal,
+          change,
+        } = await monthly();
+
+        const pending = await request();
+
+        const unknown = await send(pending.op_id, {
+          result: "unknown",
+          errorCode: "timeout",
+        });
+
+        expect(unknown.recorded.status).toBe("parked");
+
+        const unconfirmed = [
+          { amount_cents: 5000, amount_change: "uncertain" },
+        ];
+
+        expect(await portal.list()).toMatchObject(unconfirmed);
+        expect(await readStaff()).toMatchObject(unconfirmed);
+        expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
+        expect(
+          await refusal(
+            portal.amount(group, { ...change, revision: 2, key: randomUUID() }),
+          ),
+        ).toBe("55000");
+        expect(await renewal(A, [2000])).toMatchObject({
+          outcome: "reconciliation",
+        });
+        expect(await readStaff()).toMatchObject([
+          { cases: [{ expected_cents: 5000, paid_cents: 2000 }] },
+        ]);
+      }));
+
+    it("uses confirmed siblings for the next preview and allocation after a failed change", () =>
+      inTx(db, async () => {
+        const { A, group, leg, request, portal, change } = await monthly();
+        const sibling = randomUUID();
+        await db.query(
+          `INSERT INTO public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
+          VALUES($1,$2,$3,$4,2,$5,false,'active')`,
+          [A.tenant, sibling, group, A.entity, A.fund],
+        );
+        await db.query(
+          `INSERT INTO public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
+          VALUES($1,$2,$3,1,1,$4,false,1000,current_date,'intake')`,
+          [A.tenant, group, sibling, A.fund],
+        );
+        await db.query(
+          `INSERT INTO public.recurring_item_bindings(tenant_id,leg_id,line_id,item_id,active_cents,is_current)
+          VALUES($1,$2,$3,'si_Item1',1000,true)`,
+          [A.tenant, leg, sibling],
+        );
+        await send((await request()).op_id, {
+          result: "refused",
+          errorCode: "invalid_change",
+        });
+
+        const next = await portal.amount(group, {
+          ...change,
+          lineId: sibling,
+          cents: 1500,
+          key: randomUUID(),
+          revision: 2,
+        });
+
+        expect(next.new_total_cents).toBe(6500);
+
+        const sent = await send(next.op_id, {
+          result: "succeeded",
+          providerObjectId: "sub_Example",
+          items: [{ lineId: sibling, itemId: "si_Item1", priceId: "price_15" }],
+        });
+
+        expect(sent.claimed.request).toMatchObject({
+          items: [{ line_id: sibling, amount_cents: 1500 }],
+        });
+        expect(sent.recorded.status).toBe("linked");
+        expect(await renewal(A, [5000, 1500])).toMatchObject({
+          outcome: "applied",
+        });
+      }));
+  });
 
   it("refuses a change to the same amount and queues nothing", () =>
     inTx(db, async () => {
