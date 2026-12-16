@@ -1770,6 +1770,10 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
+  IF p_phase = 'apply' AND NOT tenant_guard.import_enabled() THEN
+    RAISE EXCEPTION 'imports_disabled' USING ERRCODE = '0A000';
+  END IF;
+
   v_now := pg_catalog.clock_timestamp();
 
   UPDATE private.import_batches AS b
@@ -2134,6 +2138,13 @@ BEGIN
     ELSE pg_catalog.decode(v_batch.digest, 'hex')
   END;
 
+  -- A missing upload has no input row, byte progress or row error.
+  IF p_eof AND p_offset = 0 AND p_next = 0 AND v_cursor = 0
+     AND p_rows = '[{"problem":"upload_missing"}]'::jsonb THEN
+    v_problem := 'upload_missing';
+    p_rows := '[]'::jsonb;
+  END IF;
+
   FOR v_item IN
     SELECT elem.value AS val
       FROM pg_catalog.jsonb_array_elements(p_rows) WITH ORDINALITY AS elem(value, ord)
@@ -2263,7 +2274,7 @@ BEGIN
       v_next_state := 'rejected';
       v_next_phase := NULL;
       v_next_at := NULL;
-      v_problem := 'empty_file';
+      v_problem := COALESCE(v_problem, 'empty_file');
     ELSIF v_rejected > 0 THEN
       v_next_state := 'rejected';
       v_next_phase := NULL;

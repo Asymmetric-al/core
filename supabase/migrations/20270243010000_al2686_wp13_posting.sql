@@ -62,24 +62,35 @@
 --
 -- Grants: docs/security/function-execute-grants/al-2686-wp13-posting.md.
 --
--- Down: issuing uploads, starting dry runs and committing checked batches
--- refuse with 0A000 imports_disabled. The gate does not stop existing work.
--- Administrators can still read and resume batches, stop a paused apply or
--- reverse a committed batch within its window. Reversal workers still run.
--- The gift-posting stub rejects any remaining gift chunk. A committing
--- batch can then lose leases and pause with lease_losses_exceeded.
--- Gifts already imported stay posted (posted gifts never change) and are
--- corrected forward by void postings. Roll back the application first, so
--- no screen offers an import, wait until no batch of private.import_batches
--- is committing, then run as the migrating postgres role. The dry_run_stale
--- refusal stays in tenant_guard.commit_import: it changes no signature, only
--- refuses a commit that would stall, and the previous release works with it.
+-- Down: pause upload, validation-start, commit and apply-resume requests.
+-- Let in-flight requests finish before running the first transaction below.
+-- It disables those four entry points without replacing the gift writer.
+-- Keep the import app and worker running until no batch is committing.
+-- The second transaction refuses while that work remains. Retry only that
+-- transaction after the worker finishes or staff stop a paused import.
+-- A paused apply can be stopped but cannot resume against the posting stub.
+-- A new dry run can start only after the posting migration is restored.
+-- Keep a compatible status, stop, validation and reversal app and worker for
+-- unfinished batches and open reversal windows. The previous app alone has
+-- no import worker. Retire this worker only after all such work has ended.
+-- Posted gifts remain on record. Correct mistakes with forward voids.
+-- The dry_run_stale refusal remains compatible with the previous release.
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
 -- CREATE OR REPLACE FUNCTION tenant_guard.import_enabled()
 -- RETURNS BOOLEAN LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path = ''
 -- AS $$ SELECT FALSE; $$;
+-- COMMIT;
+-- BEGIN;
+-- SET LOCAL lock_timeout = '5s';
+-- SET LOCAL row_security = off;
+-- DO $drain$
+-- BEGIN
+--   IF EXISTS (SELECT 1 FROM private.import_batches WHERE state = 'committing') THEN
+--     RAISE EXCEPTION 'Import workers must finish committing before rollback' USING ERRCODE = '55000';
+--   END IF;
+-- END $drain$;
 -- CREATE OR REPLACE FUNCTION tenant_guard.post_import_gift(p_tenant_id UUID, p_batch_id UUID, p_row_no BIGINT)
 -- RETURNS JSONB LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 -- AS $$ BEGIN RAISE EXCEPTION 'post_import_gift_not_implemented' USING ERRCODE = '0A000'; END; $$;

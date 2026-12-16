@@ -190,7 +190,7 @@ export interface StageImportChunkArgs {
   p_attempt: number;
   p_offset: number;
   p_next: number;
-  p_rows: Parsed[];
+  p_rows: Parsed[] | [{ problem: "upload_missing" }];
   p_eof: boolean;
 }
 

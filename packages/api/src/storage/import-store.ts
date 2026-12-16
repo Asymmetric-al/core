@@ -88,6 +88,24 @@ function hasStorageTransport(files: object): files is { fetch: typeof fetch } {
   return "fetch" in files && typeof files.fetch === "function";
 }
 
+function missingObject(error: unknown) {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  if ("code" in error && error.code === "NoSuchKey") {
+    return true;
+  }
+
+  return (
+    (("statusCode" in error && error.statusCode === "404") ||
+      ("status" in error && error.status === 404)) &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    /^(?:object not found|no such (?:key|object))\.?$/i.test(error.message)
+  );
+}
+
 async function fetchRange(key: string, start: number, maxBytes: number) {
   const signal = AbortSignal.timeout(IMPORT_READ_TIMEOUT_MS);
   const files = bucket();
@@ -102,6 +120,10 @@ async function fetchRange(key: string, start: number, maxBytes: number) {
     authenticatedFetch(input, { ...init, signal, redirect: "error" });
 
   const { data, error } = await files.createSignedUrl(key, 60);
+
+  if (!signal.aborted && missingObject(error)) {
+    return "upload_missing" as const;
+  }
 
   if (error || !data?.signedUrl || signal.aborted) {
     return null;
@@ -139,6 +161,18 @@ export const importStore: ImportStore = {
     const response = await fetchRange(key, start, maxBytes).catch(() => null);
 
     if (!response) {
+      throw new Error("import_read_failed");
+    }
+
+    if (response === "upload_missing" || response.status === 404) {
+      if (response !== "upload_missing") {
+        await response.body?.cancel();
+      }
+
+      if (start === 0 && claim.cursor === 0) {
+        return { problem: "upload_missing" };
+      }
+
       throw new Error("import_read_failed");
     }
 

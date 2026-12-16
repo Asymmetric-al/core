@@ -28,7 +28,17 @@ async function runClaim(
     }
 
     const input = await store.read(claim, IMPORT_MAX_CHUNK_BYTES);
-    await db.stage_import_chunk(parseImportChunk(claim, input));
+    await db.stage_import_chunk(
+      "problem" in input
+        ? {
+            ...args,
+            p_offset: claim.byte_offset,
+            p_next: claim.byte_offset,
+            p_rows: [input],
+            p_eof: true,
+          }
+        : parseImportChunk(claim, input),
+    );
   } else if (claim.phase === "apply") {
     await db.apply_import_chunk(args);
   } else {

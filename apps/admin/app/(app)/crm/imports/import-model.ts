@@ -233,6 +233,10 @@ export function formatImportTotal(
 }
 
 export function importProblemMessage(status: Status): string | null {
+  if (status.problem === "upload_missing") {
+    return "We could not find the uploaded file. Start a new import and upload the file again.";
+  }
+
   if (status.problem === "row_too_large_remaining_rows_unchecked") {
     return "A row exceeded the read limit. Later rows were not checked. Shorten the row and start a new import.";
   }

@@ -153,7 +153,9 @@ export interface ImportStore {
   read: (
     claim: Claim,
     maxBytes: number,
-  ) => Promise<{ bytes: Uint8Array; eof: boolean }>;
+  ) => Promise<
+    { bytes: Uint8Array; eof: boolean } | { problem: "upload_missing" }
+  >;
   remove: (claim: Claim) => Promise<void>;
 }
 

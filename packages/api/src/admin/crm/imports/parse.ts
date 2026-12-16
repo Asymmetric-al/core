@@ -140,7 +140,7 @@ function parseLine(
 export function parseImportChunk(
   claim: Claim,
   { bytes, eof }: { bytes: Uint8Array; eof: boolean },
-): StageImportChunkArgs {
+) {
   if (bytes.length > IMPORT_MAX_CHUNK_BYTES || (!eof && bytes.length === 0)) {
     throw new Error("invalid_range");
   }
@@ -193,5 +193,5 @@ export function parseImportChunk(
     p_next: claim.byte_offset + next,
     p_rows: rows,
     p_eof: terminal || (eof && next === bytes.length),
-  };
+  } satisfies StageImportChunkArgs;
 }
