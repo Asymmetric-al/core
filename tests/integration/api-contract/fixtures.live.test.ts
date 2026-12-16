@@ -21,7 +21,7 @@ describeLive("tenant fixture cleanup", (stack) => {
   });
 
   afterAll(async () => {
-    if (!db) {
+    if (db === undefined) {
       return;
     }
 
@@ -30,7 +30,7 @@ describeLive("tenant fixture cleanup", (stack) => {
       await removeTenantFixture(db, {
         tenantId: written.tenantId,
         userId: written.userId,
-      } as Parameters<typeof removeTenantFixture>[1]);
+      });
     }
 
     await db.end();

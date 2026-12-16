@@ -182,7 +182,7 @@ describe("Eve sandbox authored controls", () => {
 
   it("executes the same canonical Bash input that passed validation", async () => {
     mocks.bashExecute.mockClear();
-    const testTool = createEveBashTool(mocks.bashExecute as never);
+    const testTool = createEveBashTool(mocks.bashExecute);
 
     const rawInput = {
       command: "git status --short",
@@ -193,13 +193,10 @@ describe("Eve sandbox authored controls", () => {
       setNetworkPolicy: vi.fn(async () => undefined),
     };
 
-    await testTool.execute?.(
-      rawInput as never,
-      {
-        getSandbox: async () => sandbox,
-        session: { id: "session-one" },
-      } as never,
-    );
+    await testTool.execute?.(rawInput, {
+      getSandbox: async () => sandbox,
+      session: { id: "session-one" },
+    } as never);
 
     expect(mocks.bashExecute).toHaveBeenCalledWith(
       { command: "git status --short" },
@@ -244,7 +241,7 @@ describe("Eve sandbox authored controls", () => {
 
   it("executes the same canonical file input that passed validation", async () => {
     mocks.writeFileExecute.mockClear();
-    const testTool = createEveWriteFileTool(mocks.writeFileExecute as never);
+    const testTool = createEveWriteFileTool(mocks.writeFileExecute);
 
     const rawInput = {
       content: "export const guarded = true;",
@@ -252,12 +249,9 @@ describe("Eve sandbox authored controls", () => {
       unvalidated: "must not reach the delegated executor",
     };
 
-    await testTool.execute?.(
-      rawInput as never,
-      {
-        session: { id: "session-one" },
-      } as never,
-    );
+    await testTool.execute?.(rawInput, {
+      session: { id: "session-one" },
+    } as never);
 
     expect(mocks.writeFileExecute).toHaveBeenCalledWith(
       {
@@ -275,7 +269,7 @@ describe("Eve sandbox authored controls", () => {
       reason: "kill_switch_active",
     };
     mocks.writeFileExecute.mockClear();
-    const testTool = createEveWriteFileTool(mocks.writeFileExecute as never);
+    const testTool = createEveWriteFileTool(mocks.writeFileExecute);
 
     await expect(
       testTool.execute?.(

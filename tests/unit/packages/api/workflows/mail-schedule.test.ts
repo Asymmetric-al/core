@@ -32,7 +32,7 @@ const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: (name: string) => {
-    expect(name).toBe("mail_schedule");
+    assert.strictEqual(name, "mail_schedule");
 
     return admin.client ?? adminClient;
   },
@@ -457,9 +457,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     );
 
-    const handler = Reflect.get(mailSchedule, "fn") as (context: {
-      step: unknown;
-    }) => Promise<unknown>;
+    const { fn: handler } = z
+      .object({
+        fn: z.function({
+          input: [z.object({ step: z.unknown() })],
+        }),
+      })
+      .parse(mailSchedule);
 
     await expect(handler({ step })).resolves.toMatchObject({ listed: 0 });
     expect(adminClient.rpc.mock.calls.map((call) => call[0])).toEqual([
@@ -826,10 +830,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       const { client, result } = await allowedRun(problem);
 
       if (problem === "private") {
-        expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
-          "select",
-          ["receipt_file_frozen_projection"],
-        ]);
+        assert.notDeepInclude(
+          client.reads.flatMap((read) => read.calls),
+          ["select", ["receipt_file_frozen_projection"]],
+        );
       }
 
       expect(sendEmailMock).not.toHaveBeenCalled();
@@ -861,14 +865,18 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       ([fn]) => fn === "record_mail_suppression_audit",
     );
 
-    expect(audit?.[1]).toEqual({
+    assert.isDefined(audit);
+    const [, auditArgs] = audit;
+
+    expect(auditArgs).toMatchObject({
       p_email_send_log_id: RECORD,
-      p_details: expect.objectContaining({
+      p_details: {
         source: "receipt",
         channel: "email",
         reason: "do_not_contact",
-      }),
+      },
     });
+    assert.hasAllKeys(auditArgs, ["p_email_send_log_id", "p_details"]);
     expect(JSON.stringify(audit)).not.toMatch(/@/);
     const read = client.reads;
     expect(read.every((r) => READ_TABLES.includes(r.table))).toBe(true);

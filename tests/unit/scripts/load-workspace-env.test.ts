@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const requireFromRepo = createRequire(path.join(process.cwd(), "package.json"));
 const temporaryRoots: string[] = [];
@@ -56,14 +57,20 @@ function loadAfterAppDirectory(override?: string) {
         PATH: process.env.PATH,
         NODE_ENV: "development",
         CORE_ENV_AMBIENT_FIXTURE: "keep-shell-value",
-        ...(override ? { CORE_ENV_LOADER_FIXTURE: override } : {}),
+        CORE_ENV_LOADER_FIXTURE: override || undefined,
       },
     },
   );
 
   expect(result.status, result.stderr).toBe(0);
 
-  return JSON.parse(result.stdout);
+  return z
+    .looseObject({
+      value: z.string(),
+      development: z.string(),
+      ambient: z.string(),
+    })
+    .parse(JSON.parse(result.stdout));
 }
 
 describe("workspace environment loading", () => {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isString } from "../helpers/workflow-values";
 
 import { resolveMonorepoRoot } from "../../../scripts/resolve-monorepo-root.mjs";
 
@@ -13,10 +14,7 @@ const temporaryRoots: string[] = [];
 function write(root: string, relative: string, value: unknown) {
   const target = path.join(root, relative);
   mkdirSync(path.dirname(target), { recursive: true });
-  writeFileSync(
-    target,
-    typeof value === "string" ? value : JSON.stringify(value),
-  );
+  writeFileSync(target, isString(value) ? value : JSON.stringify(value));
 }
 
 function fixture() {

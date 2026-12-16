@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
-const root = path.resolve(__dirname, "../../..");
+const root = path.resolve(import.meta.dirname, "../../..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 const SPECS = [
@@ -14,9 +15,9 @@ const SPECS = [
 
 describe("UI SDK real-app specs", () => {
   it("are all run by one script that needs their servers", () => {
-    const scripts = (
-      JSON.parse(read("package.json")) as { scripts: Record<string, string> }
-    ).scripts;
+    const { scripts } = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(read("package.json")));
 
     const script = scripts["test:e2e:ui-sdk-real-apps"] ?? "";
 

@@ -8,7 +8,7 @@ import { createElement } from "react";
 import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { afterEach, describe, expect, it, test } from "vitest";
+import { afterEach, describe, assert, expect, it, test } from "vitest";
 
 const repo = process.cwd();
 const load = createRequire(import.meta.url);
@@ -52,11 +52,11 @@ function jsxMarkup(source: string) {
 }
 
 function execute(file: string) {
-  const command = file.endsWith(".py")
-    ? "python3"
-    : file.endsWith(".sh")
-      ? "bash"
-      : process.execPath;
+  const command =
+    new Map([
+      [".py", "python3"],
+      [".sh", "bash"],
+    ]).get(path.extname(file)) ?? process.execPath;
 
   const result = spawnSync(command, [file], { encoding: "utf-8" });
 
@@ -157,14 +157,21 @@ describe("skill scanner context preservation", () => {
       ];
 
       expect(blocks).toHaveLength(4);
-      expect(jsxMarkup(blocks[0]![1]!)).toBe(jsxMarkup(samples["jsx.tsx"]));
+
+      const [jsx, python, shell, template] = blocks.map(
+        ([, content]) => content,
+      );
+
+      assert.isDefined(jsx);
+      assert.isDefined(python);
+      expect(jsxMarkup(jsx)).toBe(jsxMarkup(samples["jsx.tsx"]));
       const pythonBlock = path.join(root, "markdown.py");
-      await writeFile(pythonBlock, blocks[1]![1]!);
+      await writeFile(pythonBlock, python);
       expect(execute(pythonBlock)).toEqual(
         execute(path.join(source, "continue.py")),
       );
-      expect(blocks[2]![1]).toBe(samples["heredoc.sh"]);
-      expect(blocks[3]![1]).toBe(samples["template.mjs"]);
+      expect(shell).toBe(samples["heredoc.sh"]);
+      expect(template).toBe(samples["template.mjs"]);
       await expect(
         readFile(path.join(destination, "simple.py"), "utf-8"),
       ).resolves.toContain(`# ${pragma}`);

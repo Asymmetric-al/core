@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   CMS_FIXTURE_CONTRACT,
@@ -80,9 +80,9 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
       failure = error;
     }
 
-    expect(failure).toBeInstanceOf(Error);
+    assert.instanceOf(failure, Error);
     expect(failure).not.toBeInstanceOf(Skipped);
-    const message = (failure as Error).message;
+    const { message } = failure;
     expect(message).toMatch(/^Required E2E setup unavailable: Payload cannot/);
     expect(message).toContain("ASYM_E2E_REQUIRE_CMS_FIXTURES");
     expect(message).toContain("migrated Payload database");

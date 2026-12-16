@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { clearQueryClientMock, getQueryClientMock } = vi.hoisted(() => ({
-  clearQueryClientMock: vi.fn(),
-  getQueryClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/providers", () => ({
-  getQueryClient: getQueryClientMock,
-}));
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 beforeEach(() => {
   vi.resetModules();
-  clearQueryClientMock.mockReset();
-  getQueryClientMock.mockReset();
-  getQueryClientMock.mockReturnValue({ clear: clearQueryClientMock });
 });
 
 afterEach(() => {
@@ -222,7 +218,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
 
@@ -294,9 +292,12 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "Service unavailable" }), {
-          status: 503,
-        }),
+        Response.json(
+          { error: "Service unavailable" },
+          {
+            status: 503,
+          },
+        ),
       )
       .mockRejectedValueOnce(new Error("network down"));
 
@@ -352,7 +353,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
 
@@ -396,10 +399,10 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       redirect,
       signOutOnServer: async () => {
         resolveInitialFetch(
-          new Response(
-            JSON.stringify({
+          Response.json(
+            {
               user: { id: "user-a", email: "a@example.test" },
-            }),
+            },
             { status: 200, headers: { "content-type": "application/json" } },
           ),
         );
@@ -425,7 +428,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     const { retiredScopeResponse } =
       await import("../../../packages/database/request-scope-headers");
@@ -480,7 +485,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     const { RetainedDraftProvider } =
       await import("../../../packages/ui/hooks/retained-draft");
@@ -500,11 +507,10 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
 
     const view = render(
-      React.createElement(
-        RetainedDraftProvider,
-        { owner: null },
-        React.createElement("div", null, "checkout"),
-      ),
+      React.createElement(RetainedDraftProvider, {
+        owner: null,
+        children: React.createElement("div", null, "checkout"),
+      }),
     );
 
     const redirect = vi.fn<() => void>();
@@ -518,17 +524,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
         redirect,
         signOutOnServer: async () => {
           view.rerender(
-            React.createElement(
-              RetainedDraftProvider,
-              {
-                owner: {
-                  userId: "user-a",
-                  tenantId: "tenant-a",
-                  contextId: "profile-a",
-                },
+            React.createElement(RetainedDraftProvider, {
+              owner: {
+                userId: "user-a",
+                tenantId: "tenant-a",
+                contextId: "profile-a",
               },
-              React.createElement("div", null, "checkout"),
-            ),
+              children: React.createElement("div", null, "checkout"),
+            }),
           );
           document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
 
@@ -554,7 +557,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     const { createDraftResource, RetainedDraftProvider, useRetainedDraft } =
       await import("../../../packages/ui/hooks/retained-draft");
@@ -578,17 +583,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
 
     const view = render(
-      React.createElement(
-        RetainedDraftProvider,
-        {
-          owner: {
-            userId: "user-a",
-            tenantId: "tenant-a",
-            contextId: "profile-a",
-          },
+      React.createElement(RetainedDraftProvider, {
+        owner: {
+          userId: "user-a",
+          tenantId: "tenant-a",
+          contextId: "profile-a",
         },
-        React.createElement(DraftProbe),
-      ),
+        children: React.createElement(DraftProbe),
+      }),
     );
 
     const redirect = vi.fn<() => void>();
@@ -616,17 +618,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
           );
           act(() => {
             view.rerender(
-              React.createElement(
-                RetainedDraftProvider,
-                {
-                  owner: {
-                    userId: "user-b",
-                    tenantId: "tenant-b",
-                    contextId: "profile-b",
-                  },
+              React.createElement(RetainedDraftProvider, {
+                owner: {
+                  userId: "user-b",
+                  tenantId: "tenant-b",
+                  contextId: "profile-b",
                 },
-                React.createElement(DraftProbe),
-              ),
+                children: React.createElement(DraftProbe),
+              }),
             );
           });
           act(() => {

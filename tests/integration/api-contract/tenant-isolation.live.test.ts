@@ -176,10 +176,13 @@ describeLive("tenant isolation through the Data API", (stack) => {
   let bStaffMembershipId: string;
   let tables: Relation[];
 
-  const callers: Record<"A" | "B" | "anon", Caller> = {} as Record<
-    "A" | "B" | "anon",
-    Caller
-  >;
+  type TenantCaller = Caller & {
+    role: "authenticated";
+    tenantId: string;
+    userId: string;
+  };
+
+  let callers: Record<"A" | "B", TenantCaller> & { anon: Caller };
 
   beforeAll(async () => {
     db = await adminDatabase(stack);
@@ -206,7 +209,8 @@ describeLive("tenant isolation through the Data API", (stack) => {
       b.tenantId,
       "staff",
     );
-    callers.A = {
+
+    const callerA: TenantCaller = {
       name: "tenant A",
       client: await userClient(stack, db, a.userId, {
         "x-asym-tenant": a.tenantId,
@@ -216,7 +220,8 @@ describeLive("tenant isolation through the Data API", (stack) => {
       tenantId: a.tenantId,
       userId: a.userId,
     };
-    callers.B = {
+
+    const callerB: TenantCaller = {
       name: "tenant B",
       client: await userClient(stack, db, b.userId, {
         "x-asym-tenant": b.tenantId,
@@ -226,21 +231,24 @@ describeLive("tenant isolation through the Data API", (stack) => {
       tenantId: b.tenantId,
       userId: b.userId,
     };
-    callers.anon = {
+
+    const anon: Caller = {
       name: "anon",
       client: anonClient(stack),
       role: "anon",
       tenantId: null,
       userId: null,
     };
+
+    callers = { A: callerA, B: callerB, anon };
   });
 
   afterAll(async () => {
-    if (db) {
+    if (db !== undefined) {
       const problems: string[] = [];
 
       for (const fixture of [a, b]) {
-        if (fixture) {
+        if (fixture !== undefined) {
           problems.push(...(await removeTenantFixture(db, fixture)));
         }
       }
@@ -350,16 +358,16 @@ describeLive("tenant isolation through the Data API", (stack) => {
       [values],
     );
 
-    const probe: Probe = {
+    const result: Probe = {
       access,
-      ...(access === "columns" ? { via: column } : {}),
+      ...(access === "columns" && { via: column }),
       leaked: 0,
       sample: [],
       ruledPublic: 0,
     };
 
     if (rows.length !== new Set(values).size) {
-      probe.error = `read ${values.length} row(s) by ${column}, the database resolved ${rows.length}`;
+      result.error = `read ${values.length} row(s) by ${column}, the database resolved ${rows.length}`;
     }
 
     for (const row of rows) {
@@ -372,17 +380,17 @@ describeLive("tenant isolation through the Data API", (stack) => {
       }
 
       if (row.is_public) {
-        probe.ruledPublic += 1;
+        result.ruledPublic += 1;
       } else {
-        probe.leaked += 1;
+        result.leaked += 1;
 
-        if (probe.sample.length < 3) {
-          probe.sample.push({ [column]: row.key, tenant_id: row.tenant_id });
+        if (result.sample.length < 3) {
+          result.sample.push({ [column]: row.key, tenant_id: row.tenant_id });
         }
       }
     }
 
-    return probe;
+    return result;
   }
 
   async function probe(caller: Caller, relation: Relation): Promise<Probe> {
@@ -421,7 +429,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
       refusal = error;
     }
 
-    const failed = { leaked: 0, sample: [], ruledPublic: 0 } as const;
+    const failed = { leaked: 0, sample: [], ruledPublic: 0 };
 
     if (!isRefusalOf(refusal, relation)) {
       return { access: "table", ...failed, error: describeError(refusal) };
@@ -648,13 +656,13 @@ describeLive("tenant isolation through the Data API", (stack) => {
     for (const claims of [subject, { ...subject, session_id: "invalid" }]) {
       const incomplete = claimsClient(stack, claims, headers);
 
-      const read = await incomplete
+      const restrictedRead = await incomplete
         .from("field_policies")
         .select("visible")
         .limit(1);
 
-      expect(read.error?.code).toBeUndefined();
-      expect(read.data).toEqual([]);
+      expect(restrictedRead.error?.code).toBeUndefined();
+      expect(restrictedRead.data).toEqual([]);
 
       const command = await incomplete.rpc("resolve_command_assignment", {
         p_tenant_id: b.tenantId,
@@ -672,7 +680,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     const claims = await claimsOfUser(db, a.userId);
 
     const appMetadata = {
-      ...(claims.app_metadata as Record<string, unknown>),
+      ...claims.app_metadata,
     };
 
     if (tenantId === undefined) {
@@ -748,7 +756,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
   describe.each(["A", "B"] as const)("tenant %s", (key) => {
     it(`a user of tenant ${key} sees its own profile and its tenant's claim-gated rows, so its token reached the database`, async () => {
       const { client, tenantId, userId } = callers[key];
-      const problems = await identityProblems(client, userId!, tenantId!);
+      const problems = await identityProblems(client, userId, tenantId);
       console.info(
         `API contract: tenant ${key}'s token ${problems.length === 0 ? "passes" : "fails"} the identity guard: ${problems.join("; ") || "own profiles row visible, rows of its tenant visible in a claim-gated table"}.`,
       );

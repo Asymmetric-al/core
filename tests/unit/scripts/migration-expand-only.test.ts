@@ -122,9 +122,11 @@ describe("migration-expand-only guard", () => {
     expect(findings).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
-        detail: expect.stringContaining("service_role"),
       }),
     ]);
+    expect(findings[0]?.detail).toEqual(
+      expect.stringContaining("service_role"),
+    );
   });
 
   it("recognizes valid CONTRACT-MIGRATION and EXPAND-EXCEPTION header annotations and rejects incomplete ones", () => {
@@ -318,9 +320,11 @@ describe("migration-expand-only guard", () => {
     expect(findings).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
-        detail: expect.stringContaining("public.lookup_donor(uuid)"),
       }),
     ]);
+    expect(findings[0]?.detail).toEqual(
+      expect.stringContaining("public.lookup_donor(uuid)"),
+    );
   });
 
   it("finalizes pending revokes at COMMIT and END boundaries so a later transaction cannot cancel an already-committed revoke", () => {
@@ -482,9 +486,10 @@ describe("objects and privileges used by the running release", () => {
       const sql = `-- a migration\n\n${action};`;
       const failed = checkFile(sql);
       expect(failed.ok).toBe(false);
-      expect(failed.violations).toMatchObject([
-        { kind, line: 3, detail: expect.stringContaining(name) },
-      ]);
+      expect(failed.violations).toMatchObject([{ kind, line: 3 }]);
+      expect(failed.violations[0]?.detail).toEqual(
+        expect.stringContaining(name),
+      );
       expect(failed.errors).toContain(`.sql:3 [${kind}]`);
       expect(failed.errors).toContain("CONTRACT-MIGRATION:");
       expect(failed.errors).toContain("EXPAND-EXCEPTION:");
@@ -562,13 +567,12 @@ describe("objects and privileges used by the running release", () => {
     "cms_runtime",
     "postgres",
   ])("protects table access exercised by %s", (role) => {
-    expect(
-      findDestructiveStatements(
-        `REVOKE UPDATE ON public.gifts FROM PUBLIC, "${role}" CASCADE;`,
-      ),
-    ).toMatchObject([
-      { kind: "REVOKE_TABLE", detail: expect.stringContaining(role) },
-    ]);
+    const findings = findDestructiveStatements(
+      `REVOKE UPDATE ON public.gifts FROM PUBLIC, "${role}" CASCADE;`,
+    );
+
+    expect(findings).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining(role));
   });
 
   it("ignores PUBLIC alone, migration-only roles and other kinds of grant", () => {
@@ -666,18 +670,20 @@ describe("objects and privileges used by the running release", () => {
       "GRANT SELECT (id) ON public.gifts TO tenant_guard;",
     ].join("\n");
 
-    expect(findDestructiveStatements(sql)).toMatchObject([
+    const findings = findDestructiveStatements(sql);
+
+    expect(findings).toMatchObject([
       {
         kind: "REVOKE_TABLE",
         line: 2,
-        detail: expect.stringMatching(/UPDATE.*public\.a.*authenticated/),
       },
       {
         kind: "REVOKE_TABLE",
         line: 8,
-        detail: expect.stringMatching(/amount.*public\.gifts.*tenant_guard/),
       },
     ]);
+    expect(findings[0]?.detail).toMatch(/UPDATE.*public\.a.*authenticated/);
+    expect(findings[1]?.detail).toMatch(/amount.*public\.gifts.*tenant_guard/);
   });
 
   it("distinguishes schema-wide grants, ALL privileges and names containing delimiters", () => {
@@ -724,15 +730,18 @@ describe("objects and privileges used by the running release", () => {
       "CREATE VIEW public.gifts AS SELECT 1;",
     ].join("\n");
 
-    expect(findDestructiveStatements(sql)).toMatchObject([
-      { kind: "DROP_TYPE", line: 1, detail: expect.stringContaining('"a,b"') },
+    const findings = findDestructiveStatements(sql);
+
+    expect(findings).toMatchObject([
+      { kind: "DROP_TYPE", line: 1 },
       {
         kind: "DROP_INDEX",
         line: 3,
-        detail: expect.stringContaining("app.city"),
       },
       { kind: "DROP_MATERIALIZED_VIEW", line: 6 },
     ]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining('"a,b"'));
+    expect(findings[1]?.detail).toEqual(expect.stringContaining("app.city"));
   });
 
   it("rejects uncertain creation, lost proof and a second drop of a restored object", () => {
@@ -838,24 +847,26 @@ describe("objects and privileges used by the running release", () => {
       "GRANT SELECT ON public.t TO authenticated;",
     ].join("\n");
 
-    expect(checkFile(sql).violations).toMatchObject([
+    const findings = checkFile(sql).violations;
+
+    expect(findings).toMatchObject([
       {
         kind: "DROP_SCHEMA",
         line: 1,
-        detail: expect.stringContaining("CASCADE"),
       },
       {
         kind: "DROP_VIEW",
         line: 2,
-        detail: expect.stringContaining("public.a"),
       },
       {
         kind: "DROP_VIEW",
         line: 2,
-        detail: expect.stringContaining("public.b"),
       },
       { kind: "REVOKE_TABLE", line: 4 },
     ]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining("CASCADE"));
+    expect(findings[1]?.detail).toEqual(expect.stringContaining("public.a"));
+    expect(findings[2]?.detail).toEqual(expect.stringContaining("public.b"));
     expect(
       checkFile(
         `-- EXPAND-EXCEPTION: retire dependencies issue=AL-2671\n${sql}`,
@@ -890,12 +901,16 @@ describe("objects and privileges used by the running release", () => {
         `BEGIN; ${rebuild} COMMIT; ${grant}`,
         rebuild + grant + rebuild,
       ]) {
-        expect(checkFile(sql, earlier).violations, sql).toMatchObject([
+        const { violations } = checkFile(sql, earlier);
+
+        expect(violations, sql).toMatchObject([
           {
             kind: `DROP_${kind.replace(" ", "_")}`,
-            detail: expect.stringContaining("tenant_guard.anchors"),
           },
         ]);
+        expect(violations[0]?.detail, sql).toEqual(
+          expect.stringContaining("tenant_guard.anchors"),
+        );
       }
 
       expect(checkFile(rebuild + grant, earlier).ok).toBe(true);

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { EXPECTED_PROJECTS } from "../../../scripts/verify/vercel-build-controls.mjs";
 import {
@@ -17,10 +17,7 @@ import {
 } from "../../../packages/api/src/domains/host-validator";
 import { parseOperationsNames } from "../../../packages/env/src/operations-names";
 
-function extractSeededReservedHostsFromMigration(): {
-  suffixes: string[];
-  publicSuffixOnly: string[];
-} {
+function extractSeededReservedHostsFromMigration() {
   const migrationPath = path.resolve(
     process.cwd(),
     "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
@@ -33,20 +30,26 @@ function extractSeededReservedHostsFromMigration(): {
       sql,
     );
 
-  if (!blockMatch) {
-    return { suffixes: [], publicSuffixOnly: [] };
-  }
-
   const suffixes: string[] = [];
   const publicSuffixOnly: string[] = [];
 
-  for (const match of blockMatch[1]!.matchAll(
+  if (!blockMatch) {
+    return { suffixes, publicSuffixOnly };
+  }
+
+  const [, values] = blockMatch;
+  assert.isDefined(values);
+
+  for (const [, host, descendants] of values.matchAll(
     /\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*(true|false)\s*,\s*true\s*\)/gi,
   )) {
-    if (match[2]!.toLowerCase() === "true") {
-      suffixes.push(match[1]!);
+    assert.isDefined(host);
+    assert.isDefined(descendants);
+
+    if (descendants.toLowerCase() === "true") {
+      suffixes.push(host);
     } else {
-      publicSuffixOnly.push(match[1]!);
+      publicSuffixOnly.push(host);
     }
   }
 
@@ -148,16 +151,18 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     for (const entry of parsedOps.names) {
       const bareHost = entry.replace(/:\d+$/, "");
 
-      if (bareHost.includes(".")) {
-        expect(
-          validateDomainHostForOnboarding(bareHost, customOpsEnv).ok,
-          entry,
-        ).toBe(false);
-        expect(
-          validateDomainHostForOnboarding(`sub.${bareHost}`, customOpsEnv).ok,
-          `sub.${entry}`,
-        ).toBe(false);
+      if (!bareHost.includes(".")) {
+        continue;
       }
+
+      expect(
+        validateDomainHostForOnboarding(bareHost, customOpsEnv).ok,
+        entry,
+      ).toBe(false);
+      expect(
+        validateDomainHostForOnboarding(`sub.${bareHost}`, customOpsEnv).ok,
+        `sub.${entry}`,
+      ).toBe(false);
     }
 
     const defaultOpsHosts = [
@@ -343,11 +348,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       host: host240,
     });
     const over = validateDomainHostForOnboarding(host241);
-    expect(over.ok).toBe(false);
-
-    if (!over.ok) {
-      expect(over.code).toBe("INVALID_HOST");
-    }
+    expect(over).toMatchObject({ ok: false, code: "INVALID_HOST" });
   });
 
   it("G1: refuses every host exempted by isLegacyPlatformHost while allowing custom 127.example.org", async () => {

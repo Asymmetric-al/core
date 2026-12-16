@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 
@@ -11,12 +12,18 @@ function readRepoFile(relativePath: string) {
 }
 
 function readLock() {
-  return JSON.parse(readRepoFile("skills-lock.json")) as {
-    skills: Record<
-      string,
-      { source?: string; skillPath?: string; computedHash?: string }
-    >;
-  };
+  return z
+    .object({
+      skills: z.record(
+        z.string(),
+        z.looseObject({
+          source: z.string().optional(),
+          skillPath: z.string().optional(),
+          computedHash: z.string().optional(),
+        }),
+      ),
+    })
+    .parse(JSON.parse(readRepoFile("skills-lock.json")));
 }
 
 describe("skills lock current upstream paths", () => {
@@ -290,7 +297,8 @@ describe("skills lock current upstream paths", () => {
     const routing = readRepoFile("docs/ai/rules/agent-skill-routing.md");
 
     for (const name of snapshots) {
-      expect(skills[name], name).toBeDefined();
+      const entry = skills[name];
+      assert.isDefined(entry, name);
       expect(
         existsSync(path.join(repoRoot, "docs/ai/skills", name, "SKILL.md")),
         name,
@@ -301,7 +309,7 @@ describe("skills lock current upstream paths", () => {
       );
 
       expect(upstream, name).toContain("kept snapshot");
-      expect(upstream, name).toContain(skills[name]!.computedHash);
+      expect(upstream, name).toContain(entry.computedHash);
       expect(routing, name).toContain(`docs/ai/skills/${name}/SKILL.md`);
     }
 

@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isNumber } from "../helpers/workflow-values";
 
 type QueryResult = {
   data?: { id: string }[] | null;
@@ -41,9 +42,12 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
-class Exit extends Error {
-  constructor(readonly code: number | undefined) {
+class ExitError extends Error {
+  override name = "ExitError";
+  readonly code: number | undefined;
+  constructor(code: number | undefined) {
     super(`process.exit(${code})`);
+    this.code = code;
   }
 }
 
@@ -73,7 +77,8 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.example.com/");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
   vi.spyOn(process, "exit").mockImplementation((code) => {
-    throw new Exit(code as number | undefined);
+    assert(code === undefined || isNumber(code));
+    throw new ExitError(code);
   });
   vi.spyOn(console, "log").mockImplementation((m: string) => {
     logs.push(m);
@@ -103,7 +108,7 @@ async function runSmoke(): Promise<number | undefined> {
 
     return undefined;
   } catch (error) {
-    if (error instanceof Exit) {
+    if (error instanceof ExitError) {
       return error.code;
     }
 

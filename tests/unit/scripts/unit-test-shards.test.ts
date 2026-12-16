@@ -8,7 +8,8 @@
  * Vitest's configuration includes, as `test:unit` alone did before the
  * acceptance directory moved to its own job.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, assert, expect, it } from "vitest";
+import { z } from "zod";
 
 import { buildVitestInvocation as acceptanceInvocation } from "../../../scripts/verify/acceptance-tests.mjs";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
@@ -17,20 +18,19 @@ import {
   unitRunnerVitestArgs,
 } from "./support/vitest-selection";
 
-type Step = { name?: string; run?: string };
+const job = loadWorkflowJobs(".github/workflows/ci.yml")["test-unit"];
 
-const job = loadWorkflowJobs(".github/workflows/ci.yml")["test-unit"]!;
+assert.isDefined(job);
 
-const strategy = (job.strategy ?? {}) as {
-  matrix?: Record<string, unknown>;
-};
+const strategy = z
+  .looseObject({ matrix: z.strictObject({ shard: z.array(z.number()) }) })
+  .parse(job.strategy);
 
-const shards = (strategy.matrix?.shard ?? []) as number[];
+const shards = strategy.matrix.shard;
 const count = shards.length;
 
 const run =
-  ((job.steps ?? []) as Step[]).find((step) => step.name === "Run unit tests")
-    ?.run ?? "";
+  (job.steps ?? []).find((step) => step.name === "Run unit tests")?.run ?? "";
 
 /** The step's command for one shard, as GitHub expands it. */
 function shardArguments(shard: number): string[] {
@@ -50,7 +50,7 @@ const inAcceptance = (file: string) =>
 
 describe("test-unit shards", () => {
   it("are numbered 1..N in a single matrix dimension, so strategy.job-total is N", () => {
-    expect(Object.keys(strategy.matrix ?? {})).toEqual(["shard"]);
+    expect(Object.keys(strategy.matrix)).toEqual(["shard"]);
     expect(count).toBeGreaterThanOrEqual(2);
     expect(shards).toEqual(
       Array.from({ length: count }, (_value, index) => index + 1),
@@ -72,10 +72,14 @@ describe("test-unit shards", () => {
         ["run", "--coverage"],
       ]);
 
-      unsharded = lists[0]!;
+      assert.isDefined(lists[0]);
+      unsharded = lists[0];
       perShard = lists.slice(1, 1 + count);
-      acceptance = lists[1 + count]!;
-      configured = lists[2 + count]!;
+      const [acceptanceFiles, configuredFiles] = lists.slice(1 + count);
+      assert.isDefined(acceptanceFiles);
+      assert.isDefined(configuredFiles);
+      acceptance = acceptanceFiles;
+      configured = configuredFiles;
     }, 300_000);
 
     it("gives every shard files", () => {
@@ -92,7 +96,7 @@ describe("test-unit shards", () => {
     });
 
     it("runs together exactly the files the unsharded test:unit runs", () => {
-      expect([...perShard.flat()].sort()).toEqual(unsharded);
+      expect(perShard.flat().sort()).toEqual(unsharded);
     });
 
     it("leaves the acceptance directory to the acceptance job", () => {

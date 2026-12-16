@@ -165,6 +165,20 @@ function requireJobSteps(job: WorkflowJob, label = "job"): WorkflowStep[] {
   return job.steps;
 }
 
+function requireStep(job: WorkflowJob, index = 0) {
+  const step = requireJobSteps(job)[index];
+  assert.isDefined(step, `Missing workflow step ${index}`);
+
+  return step;
+}
+
+function firstScenario() {
+  const [scenario] = EVENT_SCENARIOS;
+  assert.isDefined(scenario);
+
+  return scenario;
+}
+
 function requireStepRun(
   step: WorkflowStep | undefined,
   label = "step",
@@ -905,7 +919,9 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
 
   it("a step loaded from a workflow sees that workflow's env when checked directly", () => {
     const jobs = jobsOf(addWorkflowEnv(guarded(), REVIEW_ALLOW), "direct");
-    expect(isForkRejectStep(jobs.migrate!.steps![0]!)).toBe(false);
+    expect(isForkRejectStep(requireStep(requireJob(jobs, "migrate")))).toBe(
+      false,
+    );
   });
 
   it("an explicit env context is honored for fixture steps", () => {
@@ -1202,7 +1218,11 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
             jobId,
           ).toMatch(/no fork-reject step/);
           expect(() =>
-            executeRunScript(job.steps![0]!, job.steps![0]!.run!, {}),
+            executeRunScript(
+              requireStep(job),
+              requireStepRun(requireStep(job)),
+              {},
+            ),
           ).toThrow(/\$GITHUB_JOB.*not modelled/);
         }
       });
@@ -1237,7 +1257,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
                 "test-e2e-smoke": "skipped",
               },
             },
-            EVENT_SCENARIOS[0]!,
+            firstScenario(),
           ),
         ).toThrow(/not modelled/);
       });
@@ -1312,10 +1332,10 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       "integration-gate",
     );
 
-    const entry1 = job.steps![0];
+    const entry1 = requireJobSteps(job)[0];
     assert.isDefined(entry1);
 
-    const script = renderStepText(entry1.run!, {
+    const script = renderStepText(requireStepRun(entry1), {
       results: {
         ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "success"])),
         migrate: "success",
@@ -1349,10 +1369,10 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       ["e2e-smoke-gate", 0],
       ["e2e-gate", 0],
     ] as const) {
-      const entry2 = integration[jobId]!.steps![index];
+      const entry2 = requireJobSteps(requireJob(integration, jobId))[index];
       assert.isDefined(entry2);
 
-      const script = renderStepText(entry2.run!, {
+      const script = renderStepText(requireStepRun(entry2), {
         results,
       });
 
@@ -1460,7 +1480,11 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
           jobId,
         ).toMatch(/no fork-reject step/);
         expect(() =>
-          executeRunScript(job.steps![0]!, job.steps![0]!.run!, {}),
+          executeRunScript(
+            requireStep(job),
+            requireStepRun(requireStep(job)),
+            {},
+          ),
         ).toThrow(/not allowed/);
       }
     });
@@ -1574,10 +1598,10 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "integration-gate",
       "e2e-gate",
     ]) {
-      const entry3 = integration[jobId]!.steps![0];
+      const entry3 = requireJobSteps(requireJob(integration, jobId))[0];
       assert.isDefined(entry3);
 
-      const script = renderStepText(entry3.run!, {
+      const script = renderStepText(requireStepRun(entry3), {
         results,
       });
 
@@ -1666,7 +1690,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     const jobs = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
 
     for (const jobId of REJECT_JOBS) {
-      const step = jobs[jobId]!.steps![0];
+      const step = requireJobSteps(requireJob(jobs, jobId))[0];
       assert.isDefined(step);
       expect(step.if, jobId).toBe(FORK_REJECT_IF);
       expect(() => assertPinnedForkRejectIf(step)).not.toThrow();
@@ -1689,7 +1713,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
           requireJob(jobsOf(appendToRejectIf(jobId, clause), label), jobId);
 
         it("is rejected by the pinned if (no reject step, named in the problems)", () => {
-          const step = job().steps![0];
+          const step = requireJobSteps(job())[0];
           assert.isDefined(step);
           expect(String(step.if)).toContain(clause);
           expect(isForkRejectStep(step)).toBe(false);
@@ -1706,7 +1730,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
           for (const scenario of forkScenarios) {
             expect(() =>
               evaluateIfCondition(
-                job().steps![0]!.if,
+                requireStep(job()).if,
                 scenarioContext(scenario, {}),
               ),
             ).toThrow(
@@ -1780,7 +1804,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
   });
 
   it("a modelled needs output is readable; an unmodelled one throws", () => {
-    const ctx = scenarioContext(EVENT_SCENARIOS[0]!, {
+    const ctx = scenarioContext(firstScenario(), {
       build: { result: "success", outputs: { requested: "true" } },
     });
 
@@ -1970,22 +1994,26 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       const b2Jobs = jobsOf(b2(), "B2");
 
       for (const jobId of REJECT_JOBS) {
-        expect(() => runStepShellArgv(b2Jobs[jobId]!.steps![0]!)).toThrow(
-          /\(from workflow defaults\.run\) is not modelled/,
-        );
+        expect(() =>
+          runStepShellArgv(requireStep(requireJob(b2Jobs, jobId))),
+        ).toThrow(/\(from workflow defaults\.run\) is not modelled/);
       }
 
       expect(() =>
-        runStepShellArgv(b2Jobs["e2e-smoke-gate"]!.steps![0]!),
+        runStepShellArgv(requireStep(requireJob(b2Jobs, "e2e-smoke-gate"))),
       ).toThrow(/\(from workflow defaults\.run\) is not modelled/);
       expect(() =>
-        runStepShellArgv(jobsOf(b3(), "B3").migrate!.steps![0]!),
+        runStepShellArgv(
+          requireStep(requireJob(jobsOf(b3(), "B3"), "migrate")),
+        ),
       ).toThrow(/\(from job defaults\.run\) is not modelled/);
-      expect(runStepShellArgv(jobsOf(b3(), "B3").smoke!.steps![0]!)).toEqual(
-        RUNNER_ARGV,
-      );
+      expect(
+        runStepShellArgv(requireStep(requireJob(jobsOf(b3(), "B3"), "smoke"))),
+      ).toEqual(RUNNER_ARGV);
       expect(() =>
-        runStepShellArgv(jobsOf(b4(), "B4")["e2e-smoke-gate"]!.steps![0]!),
+        runStepShellArgv(
+          requireStep(requireJob(jobsOf(b4(), "B4"), "e2e-smoke-gate")),
+        ),
       ).toThrow(/\(from job defaults\.run\) is not modelled/);
     });
   });
@@ -2020,9 +2048,9 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     }
 
     for (const jobId of REJECT_JOBS) {
-      expect(runStepShellArgv(integration[jobId]!.steps![0]!)).toEqual(
-        RUNNER_ARGV,
-      );
+      expect(
+        runStepShellArgv(requireStep(requireJob(integration, jobId))),
+      ).toEqual(RUNNER_ARGV);
     }
   });
 
@@ -2139,7 +2167,12 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     ["reject", "id", "x"],
   ] as const)("a %s step with '%s' is not modelled", (role, key, value) => {
     const job = realJob(role);
-    const steps = [{ ...job.steps![0]!, [key]: value }, ...job.steps!.slice(1)];
+
+    const steps = [
+      { ...requireStep(job), [key]: value },
+      ...requireJobSteps(job).slice(1),
+    ];
+
     expect(modelledKeyProblems({ ...job, steps }, role).join("\n")).toMatch(
       new RegExp(`Step 0 \\(${role}\\) key '${key}' is not modelled`),
     );
@@ -2184,7 +2217,9 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
 
     const settings = (stepShell: boolean, jobShell: boolean) =>
       resolveRunSettings(
-        jobsOf(yaml(stepShell, jobShell), "precedence").j!.steps![0]!,
+        requireStep(
+          requireJob(jobsOf(yaml(stepShell, jobShell), "precedence"), "j"),
+        ),
       );
 
     expect(settings(true, true).shell).toEqual({
@@ -2244,7 +2279,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     );
 
     const job = requireJob(jobsOf(text, "wd"), "smoke");
-    expect(() => runStepShellArgv(job.steps![0]!)).toThrow(
+    expect(() => runStepShellArgv(requireStep(job))).toThrow(
       /working-directory "apps" \(from job defaults\.run\) is not modelled/,
     );
     expect(forkRejectStepIndex(job)).toBe(-1);
@@ -2713,7 +2748,7 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       `Step ${index} (gate) key 'env' is not modelled`,
     );
     expect(() =>
-      executeGateJob(job, { results: buildResults(job) }, EVENT_SCENARIOS[0]!),
+      executeGateJob(job, { results: buildResults(job) }, firstScenario()),
     ).toThrow(`Step ${index} (gate) key 'env' is not modelled`);
   });
 
@@ -3149,9 +3184,9 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
       expect(executeRunScript({}, "echo hi", {}).error).toMatchObject({
         code: "ENOENT",
       });
-      expect(() =>
-        executeGateJob(gate, { results }, EVENT_SCENARIOS[0]!),
-      ).toThrow(/^Fail if E2E smoke failed: spawnSync bash ENOENT/);
+      expect(() => executeGateJob(gate, { results }, firstScenario())).toThrow(
+        /^Fail if E2E smoke failed: spawnSync bash ENOENT/,
+      );
     } finally {
       vi.unstubAllEnvs();
       rmSync(emptyDir, { recursive: true, force: true });
@@ -3367,7 +3402,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     "weakening the step's fork guard with if: %s fails closed (pinned to the seed condition)",
     (_label, yaml, parsed) => {
       const job = editStep(STEP_TEXT.replace(SEED_READY, yaml));
-      const entry5 = job.steps![14];
+      const entry5 = requireJobSteps(job)[14];
       assert.isDefined(entry5);
       expect(entry5.if).toBe(parsed);
       expect(pinnedIfProblems(job)).toEqual([
@@ -3379,7 +3414,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
   it("an unquoted if: !cancelled() (a YAML tag, parsed as null) fails the if-pin itself, by its pinned value", () => {
     const job = editStep(STEP_TEXT.replace(SEED_READY, "!cancelled()"));
-    const entry6 = job.steps![14];
+    const entry6 = requireJobSteps(job)[14];
     assert.isDefined(entry6);
     expect(entry6.if).toBeNull();
     expect(pinnedIfProblems(job)).toEqual([
@@ -3403,8 +3438,8 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       expect(pinnedIfProblems(migrateOf(source(CI_INTEGRATION)))).toEqual([]);
       // Present on step 14 (pinned to the seed condition).
       const onStep = editStep(STEP_TEXT.replace(`if: ${SEED_READY}`, line));
-      expect(Object.hasOwn(onStep.steps![14]!, "if")).toBe(true);
-      expect(onStep.steps![14]!.if ?? null).toBeNull();
+      expect(Object.hasOwn(requireStep(onStep, 14), "if")).toBe(true);
+      expect(requireStep(onStep, 14).if ?? null).toBeNull();
       expect(pinnedIfProblems(onStep)).toEqual([
         nullMessage("Job 'migrate' step 14", SEED_READY),
       ]);
@@ -3458,7 +3493,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     expect(job.if).toBeUndefined();
 
     for (const index of siblings) {
-      const entry7 = job.steps![index];
+      const entry7 = requireJobSteps(job)[index];
       assert.isDefined(entry7);
       expect(entry7.if, `step ${index}`).toBe(
         index < 12 ? undefined : SEED_READY,
@@ -3466,9 +3501,10 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     }
 
     for (const index of siblings) {
-      const entry8 = job.steps![index];
+      const entry8 = requireJobSteps(job)[index];
       assert.isDefined(entry8);
-      const name = entry8.name!;
+      const { name } = entry8;
+      assert.isDefined(name);
       const line = `      - name: ${name}\n`;
       const setup = loadDatabaseAction();
       const inner = setup.runs.steps.find((step) => step.name === name);

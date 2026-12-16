@@ -175,14 +175,14 @@ export async function runLoad(
           return;
         }
 
-        samples.pageMs.push(response.ttfb!);
+        samples.pageMs.push(response.ttfb);
 
         for (const image of images) {
           samples.images++;
           const result = await request(image.url, 304, image.headers);
 
           if (result.status === 304) {
-            samples.imageMs.push(result.ttfb!);
+            samples.imageMs.push(result.ttfb);
           }
         }
       });

@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   assertLoopbackDatabaseUrl,
@@ -245,18 +246,17 @@ else if (args.includes("-c")) console.log(marker);
         },
       );
 
+      const call = z.object({
+        args: z.array(z.string()),
+        pg: z.record(z.string(), z.string()),
+        input: z.string(),
+      });
+
       const calls = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map(
-          (line) =>
-            JSON.parse(line) as {
-              args: string[];
-              pg: Record<string, string>;
-              input: string;
-            },
-        );
+        .map((line) => call.parse(JSON.parse(line)));
 
       return { result, calls };
     }
@@ -301,7 +301,8 @@ else if (args.includes("-c")) console.log(marker);
           expect(pg).toEqual({ PGPASSWORD: "fixture-password" });
         }
 
-        const write = calls[2]!;
+        const write = calls[2];
+        assert.isDefined(write);
 
         if (command === "seed") {
           expect(write.args).toContain("supabase/seed.sql");
@@ -315,8 +316,8 @@ else if (args.includes("-c")) console.log(marker);
               write.input,
             )?.[1];
 
-          expect(password).toBeDefined();
-          expect(write.args.join(" ")).not.toContain(password!);
+          assert.isDefined(password);
+          expect(write.args.join(" ")).not.toContain(password);
         }
       },
     );

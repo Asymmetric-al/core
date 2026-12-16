@@ -1,5 +1,6 @@
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "../../../../../packages/api/src/missionary-portal/add-partner";
 
@@ -72,14 +73,19 @@ const PARTNER = {
 };
 
 function request(body: unknown, key: string | null = KEY) {
+  const headers = new Headers({
+    authorization: "Bearer caller-token",
+    "content-type": "application/json",
+    "sec-fetch-site": "same-origin",
+  });
+
+  if (key) {
+    headers.set("idempotency-key", key);
+  }
+
   return new NextRequest("http://localhost/api/missionary/donors", {
     method: "POST",
-    headers: {
-      authorization: "Bearer caller-token",
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-      ...(key ? { "idempotency-key": key } : {}),
-    },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -110,6 +116,9 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       partyId: "p-1",
       duplicate: false,
     });
+    const args: unknown = h.rpc.mock.calls[0]?.[1];
+    assert(isRecord(args));
+    expect(args).toHaveProperty("p_request_id", expect.any(String));
     expect(h.rpc).toHaveBeenCalledWith("add_partner", {
       p_tenant_id: TENANT,
       p_idempotency_key: KEY,
@@ -118,7 +127,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       p_type: "Individual",
       p_frequency: "Monthly",
       p_location: "Kampala",
-      p_request_id: expect.any(String),
+      p_request_id: args.p_request_id,
     });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });

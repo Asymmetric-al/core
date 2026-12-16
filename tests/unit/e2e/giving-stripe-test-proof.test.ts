@@ -19,6 +19,7 @@ import { PassThrough } from "node:stream";
 import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import packageJson from "../../../package.json" with { type: "json" };
 import { StripeLiveModeRefusedError } from "../../../packages/api/src/stripe/test-mode-key";
 import * as journeys from "../../e2e/helpers/guest-giving";
 import {
@@ -124,10 +125,10 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
   });
 
   it("checks livemode is false on every account and refuses a live one", async () => {
-    const fetch = vi.fn(async (url: string | URL) =>
+    const fetch = vi.fn<ProofDeps["fetch"]>(async (url) =>
       answer({
-        id: String(url).split("/").pop(),
-        livemode: String(url).endsWith("acct_1ProofB1"),
+        id: url.split("/").pop(),
+        livemode: url.endsWith("acct_1ProofB1"),
       }),
     );
 
@@ -135,7 +136,9 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
     await expect(
       verifyTestAccounts(get, readProofSettings(opted()).accounts),
     ).rejects.toThrow(/B1 .*livemode/);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const first = fetch.mock.calls[0];
+    assert.isDefined(first);
+    const [url, init] = first;
     expect(url).toBe("https://api.stripe.com/v2/core/accounts/acct_1ProofA1");
     expect(new Headers(init.headers).get("authorization")).toBe(
       `Bearer ${TEST_SECRET}`,
@@ -143,7 +146,7 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
   });
 
   it("reads back the payment intents of an account since the run began, on that account, and refuses a live one", async () => {
-    const fetch = vi.fn(async () =>
+    const fetch = vi.fn<ProofDeps["fetch"]>(async () =>
       answer({
         data: [
           {
@@ -166,7 +169,9 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
     expect(read).toEqual([
       { id: "pi_1", livemode: false, payment_method_types: ["card"] },
     ]);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const first = fetch.mock.calls[0];
+    assert.isDefined(first);
+    const [url, init] = first;
     expect(url).toBe(
       "https://api.stripe.com/v1/payment_intents?created%5Bgte%5D=1800000000&limit=100",
     );
@@ -239,11 +244,7 @@ describe("the runner and the journeys agree", () => {
 
 describe("the Level 2 proof is excluded from CI and from every suite", () => {
   it("is started only by its package script", () => {
-    const scripts = (
-      JSON.parse(readFileSync("package.json", "utf-8")) as {
-        scripts: Record<string, string>;
-      }
-    ).scripts;
+    const { scripts } = packageJson;
 
     expect(
       Object.entries(scripts).filter(([, command]) =>
@@ -289,7 +290,7 @@ function fakeChild(): FakeChild {
     kill: vi.fn<(signal?: string) => boolean>(),
   });
 
-  child.kill.mockImplementation((signal: string = "SIGTERM") => {
+  child.kill.mockImplementation((signal = "SIGTERM") => {
     queueMicrotask(() => {
       child.stdout.end();
       child.stderr.end();
@@ -840,7 +841,11 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
     const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf-8");
 
     const titles = [...spec.matchAll(/test\(\s*"(C\d\d [^"]*@level2)"/g)].map(
-      (match) => match[1]!,
+      ([, title]) => {
+        assert.isDefined(title);
+
+        return title;
+      },
     );
 
     expect(titles).toHaveLength(8);
@@ -853,7 +858,10 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
 
       expect(prefixes, title).toHaveLength(1);
 
-      return prefixes[0]!;
+      const [prefix] = prefixes;
+      assert.isDefined(prefix);
+
+      return prefix;
     });
 
     expect([...named].sort()).toEqual([...LEVEL_2_CASES].sort());
@@ -1263,19 +1271,21 @@ describe("AL-2681 first real runs N4: the Stripe CLI answers for the key's own a
 
 describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waited for, with a deadline that names it", () => {
   const notYet = () =>
-    new Response(
-      JSON.stringify({
+    Response.json(
+      {
         error: {
           code: "account_not_yet_compatible_with_v2",
           message: "This account is not yet compatible; try again shortly.",
         },
-      }),
+      },
       { status: 400, headers: { "content-type": "application/json" } },
     );
 
   it("waits while Stripe answers account_not_yet_compatible_with_v2, then goes on", async () => {
     const h = green();
-    const usual = h.fetch.getMockImplementation()!;
+    const usual = h.fetch.getMockImplementation();
+    assert.isDefined(usual);
+
     let refusals = 2;
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.includes("/v2/core/accounts/") && refusals-- > 0
@@ -1289,7 +1299,8 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
 
   it("past its deadline the run fails naming the account and Stripe's code", async () => {
     const h = green();
-    const usual = h.fetch.getMockImplementation()!;
+    const usual = h.fetch.getMockImplementation();
+    assert.isDefined(usual);
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.includes("/v2/core/accounts/") ? notYet() : await usual(url, init),
     );
@@ -1362,7 +1373,7 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       },
     ];
 
-    const fetch = vi.fn(async () => answer(pages.shift()));
+    const fetch = vi.fn<ProofDeps["fetch"]>(async () => answer(pages.shift()));
 
     const read = await paymentIntentsSince(
       stripeGetter(fetch, TEST_SECRET),
@@ -1371,7 +1382,9 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
     );
 
     expect(read.map((intent) => intent.id)).toEqual(["pi_1", "pi_2"]);
-    const [second] = fetch.mock.calls[1] as unknown as [string];
+    const secondCall = fetch.mock.calls[1];
+    assert.isDefined(secondCall);
+    const [second] = secondCall;
     expect(new URL(second).searchParams.get("starting_after")).toBe("pi_1");
   });
 
@@ -1478,7 +1491,8 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
 
   it("an answer for the key's own account without an account ID stops the run before any listener, naming the call", async () => {
     const h = green();
-    const usual = h.fetch.getMockImplementation()!;
+    const usual = h.fetch.getMockImplementation();
+    assert.isDefined(usual);
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.endsWith("/v1/account")
         ? answer({ object: "account" })

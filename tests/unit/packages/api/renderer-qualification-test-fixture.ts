@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createHash } from "node:crypto";
 
 import {
@@ -12,10 +13,7 @@ import {
 
 import type {
   AbsoluteBudget,
-  HeldBackCaseId,
-  OpenCaseId,
   Phase18ContestFreezeInput,
-  QualificationCaseId,
   QualificationRoles,
   RequiredBudgetMetric,
   RendererCandidateLock,
@@ -199,16 +197,16 @@ export function fixtureCandidates(): RendererCandidateLock[] {
   ];
 }
 
+const caseIdSchema = z.enum([...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS]);
+
 export function buildFixtureSyntheticCorpusProof(
   fixtures: Phase18ContestFreezeInput["fixtures"],
 ): SyntheticCorpusProof {
   const fixture_manifest_digest = digestSyntheticCorpusFixtureManifest(
-    (
-      Object.entries(fixtures) as [
-        QualificationCaseId,
-        { facts_digest: string; document_digest: string },
-      ][]
-    ).map(([case_id, fixture]) => ({ case_id, ...fixture })),
+    Object.entries(fixtures).map(([key, fixture]) => ({
+      case_id: caseIdSchema.parse(key),
+      ...fixture,
+    })),
   );
 
   const claims: Omit<SyntheticCorpusProof, "proof_digest"> = {
@@ -237,25 +235,33 @@ export function buildFixtureSyntheticCorpusProof(
 export function buildFixtureContestInput(
   overrides: Partial<Phase18ContestFreezeInput> = {},
 ): RendererQualificationCharterInput {
-  const fixtures = Object.fromEntries(
-    [...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS].map((caseId) => [
-      caseId,
-      {
-        facts_digest: syntheticDigest(`facts-${caseId}`),
-        document_digest: syntheticDigest(`document-${caseId}`),
-      },
-    ]),
-  ) as Record<
-    HeldBackCaseId | OpenCaseId,
-    { facts_digest: string; document_digest: string }
-  >;
+  const fixtures = z
+    .record(
+      caseIdSchema,
+      z.object({ facts_digest: z.string(), document_digest: z.string() }),
+    )
+    .parse(
+      Object.fromEntries(
+        [...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS].map((caseId) => [
+          caseId,
+          {
+            facts_digest: syntheticDigest(`facts-${caseId}`),
+            document_digest: syntheticDigest(`document-${caseId}`),
+          },
+        ]),
+      ),
+    );
 
-  const sealed_expectations = Object.fromEntries(
-    HELD_BACK_CASE_IDS.map((caseId) => [
-      caseId,
-      syntheticDigest(`sealed-${caseId}`),
-    ]),
-  ) as Record<HeldBackCaseId, string>;
+  const sealed_expectations = z
+    .record(z.enum(HELD_BACK_CASE_IDS), z.string())
+    .parse(
+      Object.fromEntries(
+        HELD_BACK_CASE_IDS.map((caseId) => [
+          caseId,
+          syntheticDigest(`sealed-${caseId}`),
+        ]),
+      ),
+    );
 
   return buildPhase18RendererContestInput({
     charter_id: "p18-renderer-contest",

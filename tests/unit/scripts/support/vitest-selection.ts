@@ -6,6 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { z } from "zod";
 
 import { runUnitTests } from "../../../../scripts/verify/unit-tests.mjs";
 
@@ -36,13 +37,13 @@ export function unitRunnerVitestArgs(
   return vitestArgs;
 }
 
-function resolveOne(args: string[]): Promise<string[]> {
+async function resolveOne(args: string[]): Promise<string[]> {
   // The child is a fresh Vitest, not part of this test run.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("VITEST")),
   );
 
-  return new Promise((resolve, reject) => {
+  const output = await new Promise<string>((resolve, reject) => {
     const child = spawn(process.execPath, [RESOLVER, JSON.stringify(args)], {
       cwd: REPO_ROOT,
       env,
@@ -52,8 +53,12 @@ function resolveOne(args: string[]): Promise<string[]> {
 
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf-8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf-8");
+    });
     child.on("error", reject);
     child.on("close", (code) => {
       const line = stdout
@@ -67,10 +72,12 @@ function resolveOne(args: string[]): Promise<string[]> {
           ),
         );
       } else {
-        resolve(JSON.parse(line.slice(RESULT_MARKER.length)) as string[]);
+        resolve(line.slice(RESULT_MARKER.length));
       }
     });
   });
+
+  return z.array(z.string()).parse(JSON.parse(output));
 }
 
 /** Resolves each argument list, a few child processes at a time. */
@@ -85,7 +92,13 @@ export async function filesVitestRuns(
     while (next < argumentLists.length) {
       const index = next;
       next += 1;
-      results[index] = await resolveOne(argumentLists[index]!);
+      const args = argumentLists[index];
+
+      if (!args) {
+        throw new Error(`Missing Vitest arguments at ${index}`);
+      }
+
+      results[index] = await resolveOne(args);
     }
   };
 

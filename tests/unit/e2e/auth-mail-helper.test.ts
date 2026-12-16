@@ -61,7 +61,12 @@ describe("the auth email helpers' database", () => {
   it("writes no membership to a database with a query host", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ id: "user-1" }))),
+      vi.fn(async () =>
+        Response.json(
+          { id: "user-1" },
+          { headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
+      ),
     );
 
     const env: AuthMailEnv = {
@@ -116,8 +121,11 @@ describe("the auth email helpers' service-role requests", () => {
   ])(
     "%s sends nothing to a Supabase address not on this machine",
     async (_name, call) => {
-      const fetch = vi.fn(
-        async () => new Response(JSON.stringify({ id: "user-1" })),
+      const fetch = vi.fn(async () =>
+        Response.json(
+          { id: "user-1" },
+          { headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
       );
 
       vi.stubGlobal("fetch", fetch);

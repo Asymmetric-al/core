@@ -28,7 +28,7 @@ vi.mock("@asym/api/eve/approval-budget", () => ({
 }));
 
 vi.mock("@asym/api/eve/audit", () => ({
-  createServiceEveAuditIdentity: vi.fn((identity) => identity),
+  createServiceEveAuditIdentity: vi.fn(<T>(identity: T) => identity),
 }));
 
 vi.mock("@asym/api/eve/governance", () => ({
@@ -48,7 +48,7 @@ vi.mock("@asym/api/eve/notifications", () => ({
 
 vi.mock("@asym/api/eve/session-ownership", () => ({
   claimEveSessionOwnership: mocks.claimSessionOwnership,
-  createServiceEveSessionIdentity: vi.fn((identity) => identity),
+  createServiceEveSessionIdentity: vi.fn(<T>(identity: T) => identity),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -273,7 +273,9 @@ describe("Eve notification runtime sweep", () => {
       await runEveNotificationSweep();
 
       expect(warn).toHaveBeenCalledOnce();
-      const line = String(warn.mock.calls[0]![0]);
+      const warning = warn.mock.calls[0];
+      assert.isDefined(warning);
+      const line = String(warning[0]);
       expect(line).toContain("[eve/notifications]");
       expect(line).toContain("2");
       expect(line).toContain("77777777-7777-4777-8777-777777777777");

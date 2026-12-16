@@ -4,8 +4,6 @@ import { Component } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
-
 const nav = vi.hoisted(() => ({
   pathname: "/",
   push: vi.fn(),
@@ -29,35 +27,13 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("next/link", async () => {
-  const { formatUrl } = await vi.importActual<typeof FormatUrl>(
-    "next/dist/shared/lib/router/utils/format-url",
-  );
-
-  return {
-    default: ({
-      href,
-      children,
-      prefetch: _prefetch,
-      replace: _replace,
-      ...props
-    }: {
-      href: string | Parameters<typeof formatUrl>[0];
-      children: ReactNode;
-      prefetch?: boolean | null;
-      replace?: boolean;
-    }) => (
-      <a href={typeof href === "string" ? href : formatUrl(href)} {...props}>
-        {children}
-      </a>
-    ),
-  };
-});
-
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return { ...actual, reloadDocument, loadDocument };
   },
@@ -86,11 +62,17 @@ async function load() {
 function loadDocumentAt(pathname: string) {
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation"
-      ? ([
+      ? [
           {
+            entryType: "navigation",
+            startTime: 0,
+            duration: 0,
+            toJSON() {
+              return { name: this.name };
+            },
             name: `http://localhost:3330/admin${pathname === "/" ? "" : pathname}`,
           },
-        ] as PerformanceEntryList)
+        ]
       : [],
   );
 }
@@ -99,7 +81,10 @@ class Boundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
-  state = { error: null as Error | null };
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -249,7 +234,7 @@ describe("on: a crossing between segments is a document load", () => {
   it("makes TenantLink and the tenant router load a document from the bare path to a sub-role", async () => {
     const mod = await boundaryLoadedAt("/contributions");
     cleanup();
-    let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+    let router: ReturnType<typeof mod.useTenantRouter>;
 
     function Page() {
       router = mod.useTenantRouter();
@@ -276,11 +261,11 @@ describe("on: a crossing between segments is a document load", () => {
     loadDocument.mockReset();
     act(() => screen.getByText("Donors").click());
     expect(loadDocument).not.toHaveBeenCalled();
-    act(() => router!.push("/~development/z"));
+    act(() => router.push("/~development/z"));
     expect(loadDocument).toHaveBeenLastCalledWith("/admin/~development/z", {
       replace: false,
     });
-    act(() => router!.push("/donors"));
+    act(() => router.push("/donors"));
     expect(nav.push).toHaveBeenCalledWith("/donors");
   });
 });
@@ -347,22 +332,12 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
   it("copies links with no sub-role and no ID (R6; base: the ID and sub-role)", async () => {
     nav.pathname = "/~finance/contributions";
     loadDocumentAt(nav.pathname);
-    const mod = (await load()) as Record<string, unknown>;
-
-    const useCopiedLinkHref = mod.useCopiedLinkHref as
-      | (() => (href: string) => string)
-      | undefined;
-
+    const { useCopiedLinkHref, TenantDocument } = await load();
     expect(useCopiedLinkHref).toBeTypeOf("function");
-
-    const TenantDocument = mod.TenantDocument as (props: {
-      scope: typeof finance;
-      children: ReactNode;
-    }) => ReactNode;
 
     function Page() {
       return (
-        <p data-testid="copied">{useCopiedLinkHref!()("/contributions/c-1")}</p>
+        <p data-testid="copied">{useCopiedLinkHref()("/contributions/c-1")}</p>
       );
     }
 

@@ -118,7 +118,7 @@ test.each([
 ] as const)("classifies expiry at %d days", async (days, status) => {
   const expiresAt = new Date(now + days * 86_400_000).toISOString();
 
-  const get = vi.fn(async (url: string) =>
+  const get = vi.fn(async (url: string, _init?: RequestInit) =>
     url.includes("iana.org/rdap")
       ? Response.json({
           services: [[["uk"], ["https://registry.fixture/rdap/"]]],
@@ -136,10 +136,13 @@ test.each([
     status,
     expiresAt,
   });
-  expect(get).toHaveBeenCalledWith(
-    expect.stringContaining("/domain/missions.co.uk"),
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+
+  const domainRequest = get.mock.calls.find(([url]) =>
+    url.includes("/domain/missions.co.uk"),
   );
+
+  expect(domainRequest).toHaveLength(2);
+  expect(domainRequest?.[1]).toHaveProperty("signal", expect.any(AbortSignal));
 });
 
 test("returns an unknown registration status on timeout and 404", async () => {

@@ -25,9 +25,7 @@ vi.mock("pg", () => {
     const seen = new Set<string>();
     const stack = [...(fakePg.memberOf.get(role) ?? [])];
 
-    while (stack.length > 0) {
-      const next = stack.pop() as string;
-
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
       if (seen.has(next)) {
         continue;
       }
@@ -65,14 +63,14 @@ vi.mock("pg", () => {
           ...(/rolname in \(([^)]*)\)/.exec(text)?.[1] ?? "").matchAll(
             /'([^']+)'/g,
           ),
-        ].map((match) => match[1] as string);
+        ].map((match) => match[0].slice(1, -1));
 
         const held = closure(READER);
 
         return {
-          rows: asked
-            .filter((role) => held.has(role))
-            .map((rolname) => ({ rolname })),
+          rows: asked.flatMap((rolname) =>
+            held.has(rolname) ? [{ rolname }] : [],
+          ),
         };
       }
 

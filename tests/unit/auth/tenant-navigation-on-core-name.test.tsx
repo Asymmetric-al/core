@@ -13,7 +13,6 @@ import {
 } from "vitest";
 
 import type * as DocumentReload from "../../../packages/database/document-reload";
-import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
 import type { useRouter } from "next/navigation";
 
 const nav = vi.hoisted(() => ({
@@ -42,35 +41,13 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("next/link", async () => {
-  const { formatUrl } = await vi.importActual<typeof FormatUrl>(
-    "next/dist/shared/lib/router/utils/format-url",
-  );
-
-  return {
-    default: ({
-      href,
-      children,
-      prefetch: _prefetch,
-      replace: _replace,
-      ...props
-    }: {
-      href: string | Parameters<typeof formatUrl>[0];
-      children: ReactNode;
-      prefetch?: boolean | null;
-      replace?: boolean;
-    }) => (
-      <a href={typeof href === "string" ? href : formatUrl(href)} {...props}>
-        {children}
-      </a>
-    ),
-  };
-});
-
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return { ...actual, reloadDocument, loadDocument };
   },
@@ -150,7 +127,10 @@ class Boundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
-  state = { error: null as Error | null };
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -266,10 +246,9 @@ describe("with paths on, pages on Core's name keep the organization in their add
       `/${TA}~finance/care`,
     );
 
-    const studio = new URL(
-      screen.getByText("Web Studio").getAttribute("href")!,
-      "https://one.asymmetric.al",
-    );
+    const href = screen.getByText("Web Studio").getAttribute("href");
+    assert.isNotNull(href);
+    const studio = new URL(href, "https://one.asymmetric.al");
 
     expect(studio.pathname).toBe("/web-studio");
     expect(studio.searchParams.get("organization")).toBe(TA);
@@ -366,7 +345,7 @@ describe("each branch of the document's address prefix, a link's segment and a c
       const soft1 = soft[0];
       assert.isDefined(soft1);
 
-      return `soft ${soft1.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+      return `soft ${soft1[0]}${soft1.length > 1 ? " with options" : ""}`;
     }
 
     return `loads ${loads.length}, soft ${soft.length}`;

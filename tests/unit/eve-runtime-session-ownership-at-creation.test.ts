@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import {
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
@@ -24,7 +25,11 @@ import {
   clearBoundAdminSessionClientsForTest,
 } from "../../packages/eve-runtime/src/session-client-registry";
 import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
+import { isObjectValue } from "../../packages/eve-runtime/src/value-guards";
+import type { Database } from "../../packages/database/types/supabase.generated";
 import { stubSupabasePublicEnv } from "./helpers/supabase-public-env";
+
+const errorBody = z.object({ error: z.string() });
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -270,7 +275,12 @@ function createFakeSupabaseClient(
         }),
       };
     },
-    async rpc(fn?: string, args?: Record<string, unknown>) {
+    async rpc(
+      fn?: string,
+      args?: Partial<
+        Database["public"]["Functions"]["claim_eve_session_ownership_for_session"]["Args"]
+      >,
+    ) {
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
@@ -307,8 +317,8 @@ function createFakeSupabaseClient(
           return { data: null, error: storeState.insertError };
         }
 
-        const sessionId = String(args?.p_session_id ?? "");
-        const tenantId = String(args?.p_tenant_id ?? "");
+        const sessionId = args?.p_session_id ?? "";
+        const tenantId = args?.p_tenant_id ?? "";
         const existing = storeState.rows.get(sessionId);
 
         if (existing) {
@@ -357,8 +367,8 @@ function createFakeSupabaseClient(
 
       if (fn === "assert_eve_session_ownership_for_session") {
         storeState.selectCalls += 1;
-        const sessionId = String(args?.p_session_id ?? "");
-        const tenantId = String(args?.p_tenant_id ?? "");
+        const sessionId = args?.p_session_id ?? "";
+        const tenantId = args?.p_tenant_id ?? "";
         const found = storeState.rows.get(sessionId);
 
         if (
@@ -423,7 +433,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 function sessionClientFor(user: "P" | "Q" | "R"): RequestSessionClient {
-  const token = user === "P" ? TOKEN_P : user === "Q" ? TOKEN_Q : TOKEN_R;
+  const token = { P: TOKEN_P, Q: TOKEN_Q, R: TOKEN_R }[user];
 
   return createFakeSupabaseClient("https://example.supabase.co", "key", {
     global: { headers: { Authorization: `Bearer ${token}` } },
@@ -487,15 +497,17 @@ function createFakeArgs(options: {
     status: "accepted" as const,
   }));
 
-  const makeSession = (id: string, continuationToken: string): SessionResult =>
-    ({
-      id,
-      continuationToken,
-      cancel: cancelSessionMock,
-      getEventStream: getEventStreamMock,
-    }) as SessionResult;
+  const makeSession = (
+    id: string,
+    continuationToken: string,
+  ): SessionResult => ({
+    id,
+    continuationToken,
+    cancel: cancelSessionMock,
+    getEventStream: getEventStreamMock,
+  });
 
-  const send: SendFn = vi.fn(async (input, sendOptions) => {
+  const send = vi.fn<SendFn>(async (input, sendOptions) => {
     sendCalls.push({ input, options: sendOptions });
 
     if (options.onSend) {
@@ -511,7 +523,7 @@ function createFakeArgs(options: {
     getSession: vi.fn((sessionId: string) =>
       makeSession(sessionId, `eve:${sessionId}`),
     ),
-    receive: vi.fn() as unknown as RouteArgs["receive"],
+    receive: vi.fn<() => Promise<SessionResult>>(),
     params: options.params ?? {},
     waitUntil: vi.fn<() => void>(),
     requestIp: null,
@@ -520,18 +532,33 @@ function createFakeArgs(options: {
   return { args, getEventStreamMock, makeSession, send, sendCalls };
 }
 
+interface SessionHeaders {
+  host: string;
+  authorization?: string;
+  "x-asym-tenant"?: string;
+  "x-asym-assignment"?: string;
+}
+
 function bearerHeaders(
   token: string | null,
   scope: { tenant?: string; assignment?: string } = {},
   extra: Record<string, string> = {},
-): Record<string, string> {
-  return {
-    host: "admin.example.test",
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
-    ...(scope.tenant ? { "x-asym-tenant": scope.tenant } : {}),
-    ...(scope.assignment ? { "x-asym-assignment": scope.assignment } : {}),
-    ...extra,
-  };
+) {
+  const headers: SessionHeaders = { host: "admin.example.test" };
+
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
+
+  if (scope.tenant) {
+    headers["x-asym-tenant"] = scope.tenant;
+  }
+
+  if (scope.assignment) {
+    headers["x-asym-assignment"] = scope.assignment;
+  }
+
+  return { ...headers, ...extra };
 }
 
 function createSessionRequest(
@@ -732,7 +759,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     async (mode) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
 
-      for (const host of ["staff.example.test", "admin.example.test"]) {
+      for (const { host, status, checks, sends } of [
+        { host: "staff.example.test", status: 403, checks: [], sends: 0 },
+        { host: "admin.example.test", status: 202, checks: [USER_P], sends: 1 },
+      ]) {
         const req = createSessionRequest(
           TOKEN_P,
           { tenant: TENANT_A, assignment: ROW_P_ADMIN_A },
@@ -743,15 +773,9 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         const fake = createFakeArgs({});
         const response = await createRoute.handler(req, fake.args);
 
-        if (host === "staff.example.test") {
-          expect(response.status).toBe(403);
-          expect(storeState.operatorChecks).toEqual([]);
-          expect(fake.sendCalls).toHaveLength(0);
-        } else {
-          expect(response.status).toBe(202);
-          expect(storeState.operatorChecks).toEqual([USER_P]);
-          expect(fake.sendCalls).toHaveLength(1);
-        }
+        expect(response.status).toBe(status);
+        expect(storeState.operatorChecks).toEqual(checks);
+        expect(fake.sendCalls).toHaveLength(sends);
       }
     },
   );
@@ -769,11 +793,9 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
     expect(createResponse.status).toBe(202);
 
-    const createBody = (await createResponse.json()) as {
-      ok: boolean;
-      sessionId: string;
-      continuationToken: string;
-    };
+    const createBody = z
+      .object({ ok: z.boolean(), sessionId: z.string() })
+      .parse(await createResponse.json());
 
     expect(createBody.ok).toBe(true);
     expect(createBody.sessionId).toBe("session-1");
@@ -782,7 +804,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     const sendCall = createFake.sendCalls[0];
     assert.isDefined(sendCall);
 
-    const sentAuth = sendCall.options.auth as EveSessionAuthSnapshot | null;
+    const sentAuth = sendCall.options.auth;
 
     const firstStreamFake = createFakeArgs({
       params: { sessionId: "session-1" },
@@ -885,7 +907,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           streamFake.args,
         );
 
-        const streamJson = (await streamRes.json()) as { error: string };
+        const streamJson = errorBody.parse(await streamRes.json());
         expect(streamFake.getEventStreamMock).not.toHaveBeenCalled();
         expect(streamRes.status, `${caller.label} stream`).toBe(
           caller.expectedStatus,
@@ -909,7 +931,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           followUpFake.args,
         );
 
-        const followUpJson = (await followUpRes.json()) as { error: string };
+        const followUpJson = errorBody.parse(await followUpRes.json());
         expect(followUpFake.send).not.toHaveBeenCalled();
         expect(followUpRes.status, `${caller.label} follow-up`).toBe(
           caller.expectedStatus,
@@ -935,7 +957,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         );
 
         const cancelRes = await cancelRoute.handler(cancelReq, cancelFake.args);
-        const cancelJson = (await cancelRes.json()) as { error: string };
+        const cancelJson = errorBody.parse(await cancelRes.json());
         expect(cancelReq.bodyUsed).toBe(false);
         expect(cancelRes.status, `${caller.label} cancel`).toBe(
           caller.expectedStatus,
@@ -981,7 +1003,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const sendCall1 = createFake.sendCalls[0];
       assert.isDefined(sendCall1);
 
-      const sentAuth = sendCall1.options.auth as EveSessionAuthSnapshot | null;
+      const sentAuth = sendCall1.options.auth;
 
       const momentB = await probeAllUnauthorized();
 
@@ -1009,7 +1031,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const sendCall2 = createFake.sendCalls[0];
       assert.isDefined(sendCall2);
 
-      const sentAuth = sendCall2.options.auth as EveSessionAuthSnapshot | null;
+      const sentAuth = sendCall2.options.auth;
 
       await probeAllUnauthorized();
       expect(storeState.rows.get("session-1")).toMatchObject({
@@ -1085,10 +1107,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
   it("Test 4: succeeds idempotently when turn.started for P wins the race inside send", async () => {
     const createFake = createFakeArgs({
       async onSend(_input, sendOptions) {
-        await invokeTurnStarted(
-          "session-1",
-          sendOptions.auth as EveSessionAuthSnapshot | null,
-        );
+        await invokeTurnStarted("session-1", sendOptions.auth);
 
         return createFake.makeSession(
           "session-1",
@@ -1152,7 +1171,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const sendCall3 = createFake.sendCalls[0];
       assert.isDefined(sendCall3);
 
-      const sentAuth = sendCall3.options.auth as EveSessionAuthSnapshot | null;
+      const sentAuth = sendCall3.options.auth;
 
       await expect(
         invokeTurnStarted("session-1", sentAuth),
@@ -1173,9 +1192,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           clearBoundAdminSessionClientsForTest();
 
           if (sendOptions.auth) {
-            clearAdminSnapshotClientForTest(
-              sendOptions.auth as EveSessionAuthSnapshot,
-            );
+            clearAdminSnapshotClientForTest(sendOptions.auth);
           }
 
           return createFake.makeSession(
@@ -1206,7 +1223,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const sendCall4 = createFake.sendCalls[0];
       assert.isDefined(sendCall4);
 
-      const sentAuth = sendCall4.options.auth as EveSessionAuthSnapshot | null;
+      const sentAuth = sendCall4.options.auth;
 
       if (sentAuth) {
         bindAdminSnapshotClient(sentAuth, {
@@ -1330,7 +1347,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const wrapped = withAdminSessionCreationClaim(fakeBase);
 
       expect(wrapped.__kind).toBe("eve:channel");
-      expect(Reflect.get(wrapped, "adapter")).toBe(fakeAdapter);
+
+      if (!("adapter" in wrapped)) {
+        throw new Error("Missing channel adapter");
+      }
+
+      expect(wrapped.adapter).toBe(fakeAdapter);
       expect(wrapped.cors).toBe(fakeCors);
       expect(wrapped.receive).toBe(fakeReceive);
 
@@ -1423,10 +1445,15 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       ]);
       expect("adapter" in eveChannelDefault).toBe(true);
 
-      const adapter = Reflect.get(eveChannelDefault, "adapter") as Record<
-        string,
-        unknown
-      >;
+      if (!("adapter" in eveChannelDefault)) {
+        throw new Error("Missing channel adapter");
+      }
+
+      const { adapter } = eveChannelDefault;
+
+      if (!isObjectValue(adapter) || !("turn.started" in adapter)) {
+        throw new Error("Missing turn.started adapter");
+      }
 
       expect(adapter["turn.started"]).toBeTypeOf("function");
     });
@@ -1515,7 +1542,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         qStreamFake.args,
       );
 
-      const qStreamJson = (await qStreamRes.json()) as { error: string };
+      const qStreamJson = errorBody.parse(await qStreamRes.json());
       expect(qStreamRes.status).toBe(403);
       expect(qStreamJson.error).toBe(
         "The current admin does not own this Eve session.",
@@ -1595,9 +1622,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           clearBoundAdminSessionClientsForTest();
 
           if (sendOptions.auth) {
-            clearAdminSnapshotClientForTest(
-              sendOptions.auth as EveSessionAuthSnapshot,
-            );
+            clearAdminSnapshotClientForTest(sendOptions.auth);
           }
 
           return followUpFake.makeSession(
@@ -1751,8 +1776,8 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
     return { response, reached };
   }
 
-  async function errorOf(response: Response): Promise<unknown> {
-    return ((await response.json()) as { error?: unknown }).error;
+  async function errorOf(response: Response) {
+    return errorBody.parse(await response.json()).error;
   }
 
   beforeEach(() => {

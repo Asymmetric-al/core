@@ -39,7 +39,14 @@ const exceptionsDocument = z.object({
 const readExceptions = () =>
   exceptionsDocument.parse(JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")));
 
-const reference = (over: Record<string, unknown> = {}) => ({
+type ReferenceOverrides = {
+  columns?: string[];
+  pairs?: string[][];
+  parent?: string;
+  constraint?: string;
+};
+
+const reference = (over: ReferenceOverrides = {}) => ({
   table: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
   columns: ["gift_id"],
@@ -58,7 +65,7 @@ const scopedReference = () =>
     ],
   });
 
-const coveringKey = (over: Record<string, unknown> = {}) =>
+const coveringKey = (over: ReferenceOverrides = {}) =>
   reference({
     constraint: "gift_notes_tenant_gift_fkey",
     columns: ["tenant_id", "gift_id"],
@@ -69,7 +76,9 @@ const coveringKey = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-const entry = (over: Record<string, unknown> = {}) => ({
+const entry = (
+  over: { parent?: string; reason?: string; constraint?: string } = {},
+) => ({
   child: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
   column: "gift_id",
@@ -79,11 +88,15 @@ const entry = (over: Record<string, unknown> = {}) => ({
 });
 
 const list = (
-  entries: Record<string, unknown>[],
-  reasons: Record<string, string> = {
+  entries: ReturnType<typeof entry>[],
+  reasons?: Record<string, string>,
+) => ({
+  description: "reviewed",
+  reasons: reasons ?? {
     notes: "a note may follow its gift's donor into another organization",
   },
-) => ({ description: "reviewed", reasons, entries });
+  entries,
+});
 
 const setNullKey = (
   columns: [string, boolean][],

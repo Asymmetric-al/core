@@ -1,11 +1,143 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { validateNodeVersion } from "../../../scripts/verify/node-version.mjs";
+import type { WorkflowStep, WorkflowJob } from "../helpers/workflow-yaml";
 import { parseWorkflowSource, workflowJobs } from "../helpers/workflow-yaml";
 
 const approved = "24.22.3";
+
+type Doc = ReturnType<typeof parseWorkflowSource>;
+
+const versionValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+const environment = z
+  .object({ NODE_VERSION: versionValue.optional() })
+  .nullish();
+
+const services = z
+  .record(z.string(), z.object({ image: z.unknown() }).nullish())
+  .nullish();
+
+/** Every workflow in .github/workflows, parsed. */
+function readWorkflows() {
+  const dir = ".github/workflows";
+
+  return readdirSync(dir)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .map((file) => {
+      const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf-8"));
+
+      return { file, doc: { ...doc, jobs: workflowJobs(doc, file) } };
+    });
+}
+
+const jobsOf = (doc: Doc) => Object.entries(doc.jobs ?? {});
+
+const stepsOf = (job: WorkflowJob) =>
+  Array.isArray(job.steps) ? job.steps : [];
+
+const isSetupNode = (step: WorkflowStep) =>
+  (step.uses ?? "").startsWith("actions/setup-node@");
+
+/** An image reference that names Node: `node:22`, `library/node@sha256:...`. */
+const nodeImage = z
+  .string()
+  .refine((image) =>
+    /(^|\/)node(:|@|$)/i.test(image.replace(/^docker:\/\//, "")),
+  );
+
+const NODE_COMMAND = /(^|[\s;&|(`])(node|npx|npm)(\s|$)/m;
+
+/**
+ * Why a parsed workflow could run another Node than the pin, or nothing: every
+ * setup-node step reads the pin or the workflow's NODE_VERSION, every
+ * NODE_VERSION is the pin, and no job runs in a container or a Node image.
+ */
+function nodeVersionProblems(doc: Doc, pin: string): string[] {
+  const problems: string[] = [];
+
+  const envVersion = (env: unknown, where: string) => {
+    const value = environment.parse(env)?.NODE_VERSION;
+
+    if (value === undefined) {
+      return value;
+    }
+
+    if (String(value) !== pin) {
+      problems.push(`${where} NODE_VERSION is ${String(value)}`);
+    }
+
+    return String(value);
+  };
+
+  const workflowVersion = envVersion(doc.env, "the workflow's");
+
+  for (const [id, job] of jobsOf(doc)) {
+    const jobVersion = envVersion(job.env, `job ${id}'s`) ?? workflowVersion;
+
+    if (job.container !== undefined) {
+      problems.push(`job ${id} runs in a container`);
+    }
+
+    for (const service of Object.values(services.parse(job.services) ?? {})) {
+      const image = nodeImage.safeParse(service?.image);
+
+      if (image.success) {
+        problems.push(`job ${id} starts the Node image ${image.data}`);
+      }
+    }
+
+    for (const step of stepsOf(job)) {
+      if (nodeImage.safeParse(step.uses).success) {
+        problems.push(`job ${id} runs the Node image ${step.uses}`);
+      }
+
+      const stepVersion =
+        envVersion(step.env, `a step of job ${id}'s`) ?? jobVersion;
+
+      if (step.with && "node-version-file" in step.with) {
+        problems.push(`job ${id} reads node-version-file`);
+      }
+
+      const version = step.with?.["node-version"];
+
+      if (isSetupNode(step) && version === undefined) {
+        problems.push(`job ${id} sets up Node with no node-version`);
+      }
+
+      if (version === undefined) {
+        continue;
+      }
+
+      const text = String(versionValue.parse(version)).trim();
+
+      if (/^\$\{\{\s*env\.NODE_VERSION\s*\}\}$/.test(text)) {
+        if (stepVersion === undefined) {
+          problems.push(`job ${id} reads env.NODE_VERSION, which nothing sets`);
+        }
+      } else if (text !== pin) {
+        problems.push(`job ${id} sets up Node ${text}`);
+      }
+    }
+  }
+
+  return problems;
+}
+
+/** Whether a parsed workflow runs node, npx or npm in a job that does not set up Node. */
+function runsNodeWithoutSetup(doc: Doc): boolean {
+  return jobsOf(doc).some(([, job]) => {
+    const steps = stepsOf(job);
+
+    return (
+      !steps.some(isSetupNode) &&
+      steps.some((step) => NODE_COMMAND.test(step.run ?? ""))
+    );
+  });
+}
 
 describe("approved Node runtime", () => {
   it.each(["24.22.3", "v24.22.3", "24.22.4", "24.23.0"])(
@@ -36,7 +168,11 @@ describe("approved Node runtime", () => {
 
   it("keeps the package engine pinned to the repository's Node version", () => {
     const pin = readFileSync(".node-version", "utf-8").trim();
-    const manifest = JSON.parse(readFileSync("package.json", "utf-8"));
+
+    const manifest = z
+      .object({ engines: z.object({ node: z.string() }) })
+      .parse(JSON.parse(readFileSync("package.json", "utf-8")));
+
     expect(manifest.engines.node).toBe(`>=${pin} <25`);
   });
 
@@ -217,131 +353,3 @@ describe("approved Node runtime", () => {
     });
   });
 });
-
-type Doc = ReturnType<typeof parseWorkflowSource>;
-
-type Step = {
-  uses?: string;
-  run?: string;
-  with?: Record<string, unknown>;
-  env?: Record<string, unknown>;
-};
-
-/** Every workflow in .github/workflows, parsed. */
-function readWorkflows() {
-  const dir = ".github/workflows";
-
-  return readdirSync(dir)
-    .filter((file) => /\.ya?ml$/.test(file))
-    .map((file) => {
-      const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf-8"));
-
-      return { file, doc: { ...doc, jobs: workflowJobs(doc, file) } };
-    });
-}
-
-const jobsOf = (doc: Doc) =>
-  Object.entries(doc.jobs ?? {}) as [string, Record<string, unknown>][];
-
-const stepsOf = (job: Record<string, unknown>) =>
-  (Array.isArray(job.steps) ? job.steps : []) as Step[];
-
-const isSetupNode = (step: Step) =>
-  (step.uses ?? "").startsWith("actions/setup-node@");
-
-/** An image reference that names Node: `node:22`, `library/node@sha256:...`. */
-const isNodeImage = (image: unknown) =>
-  typeof image === "string" &&
-  /(^|\/)node(:|@|$)/i.test(image.replace(/^docker:\/\//, ""));
-
-const NODE_COMMAND = /(^|[\s;&|(`])(node|npx|npm)(\s|$)/m;
-
-/**
- * Why a parsed workflow could run another Node than the pin, or nothing: every
- * setup-node step reads the pin or the workflow's NODE_VERSION, every
- * NODE_VERSION is the pin, and no job runs in a container or a Node image.
- */
-function nodeVersionProblems(doc: Doc, pin: string): string[] {
-  const problems: string[] = [];
-
-  const envVersion = (env: unknown, where: string) => {
-    const value = (env as Record<string, unknown> | undefined)?.NODE_VERSION;
-
-    if (value === undefined) {
-      return undefined;
-    }
-
-    if (String(value) !== pin) {
-      problems.push(`${where} NODE_VERSION is ${String(value)}`);
-    }
-
-    return String(value);
-  };
-
-  const workflowVersion = envVersion(doc.env, "the workflow's");
-
-  for (const [id, job] of jobsOf(doc)) {
-    const jobVersion = envVersion(job.env, `job ${id}'s`) ?? workflowVersion;
-
-    if (job.container !== undefined) {
-      problems.push(`job ${id} runs in a container`);
-    }
-
-    for (const service of Object.values(
-      (job.services ?? {}) as Record<string, { image?: unknown }>,
-    )) {
-      if (isNodeImage(service?.image)) {
-        problems.push(
-          `job ${id} starts the Node image ${String(service.image)}`,
-        );
-      }
-    }
-
-    for (const step of stepsOf(job)) {
-      if (isNodeImage(step.uses)) {
-        problems.push(`job ${id} runs the Node image ${step.uses}`);
-      }
-
-      const stepVersion =
-        envVersion(step.env, `a step of job ${id}'s`) ?? jobVersion;
-
-      if (step.with && "node-version-file" in step.with) {
-        problems.push(`job ${id} reads node-version-file`);
-      }
-
-      const version = step.with?.["node-version"];
-
-      if (isSetupNode(step) && version === undefined) {
-        problems.push(`job ${id} sets up Node with no node-version`);
-      }
-
-      if (version === undefined) {
-        continue;
-      }
-
-      const text = String(version).trim();
-
-      if (/^\$\{\{\s*env\.NODE_VERSION\s*\}\}$/.test(text)) {
-        if (stepVersion === undefined) {
-          problems.push(`job ${id} reads env.NODE_VERSION, which nothing sets`);
-        }
-      } else if (text !== pin) {
-        problems.push(`job ${id} sets up Node ${text}`);
-      }
-    }
-  }
-
-  return problems;
-}
-
-/** Whether a parsed workflow runs node, npx or npm in a job that does not set up Node. */
-function runsNodeWithoutSetup(doc: Doc): boolean {
-  return jobsOf(doc).some(([, job]) => {
-    const steps = stepsOf(job);
-
-    return (
-      !steps.some(isSetupNode) &&
-      steps.some((step) => NODE_COMMAND.test(step.run ?? ""))
-    );
-  });
-}

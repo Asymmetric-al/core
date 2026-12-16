@@ -4,15 +4,17 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 
-const h = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
-  user: null as unknown,
+interface SessionFixture {
+  user: { id: string } | null;
+  signOut: ReturnType<typeof vi.fn>;
+}
+
+const h = vi.hoisted((): SessionFixture => ({
+  user: null,
   signOut: vi.fn(),
 }));
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
@@ -24,13 +26,13 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 
 beforeEach(() => {
-  h.ownApiFetch.mockReset();
   h.signOut.mockReset().mockResolvedValue({ error: null });
   h.user = { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" };
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () => {
@@ -78,7 +80,11 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
   });
 
   it("the button asks the route, and makes no provider client", async () => {
-    h.ownApiFetch.mockResolvedValue(Response.json({ ok: true }));
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ ok: true }));
+
+    vi.stubGlobal("fetch", request);
 
     const { SignOutOtherSessions } =
       await import("../../../packages/ui/components/auth/sign-out-other-sessions");
@@ -88,9 +94,15 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
       screen.getByRole("button", { name: "Sign out other devices" }),
     );
     await screen.findByText("You’re signed out everywhere else.");
-    expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/other-sessions", {
-      method: "POST",
-    });
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/other-sessions",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: new Headers(),
+      },
+    );
   });
 
   it.each(["donor", "missionary"])(

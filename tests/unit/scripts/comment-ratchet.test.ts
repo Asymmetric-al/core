@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   compareToBaseline,
@@ -80,7 +81,11 @@ function run(root: string, ...args: string[]) {
 }
 
 const baselineOf = (root: string): Record<string, number> =>
-  JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8"));
+  z
+    .record(z.string(), z.number())
+    .parse(
+      JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8")),
+    );
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {

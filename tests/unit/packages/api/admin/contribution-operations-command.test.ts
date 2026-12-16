@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -86,21 +87,25 @@ describe("parseContributionCommand", () => {
   });
 
   it("round-trips a JSON __proto__ extras key as an own property", () => {
-    const payload = JSON.parse(
+    const payload: unknown = JSON.parse(
       '{"__proto__":{"marker":"keep"},"note":"ok"}',
-    ) as Record<string, unknown>;
+    );
+
+    if (!isRecord(payload)) {
+      throw new TypeError("Expected the receipt extras JSON object");
+    }
 
     const command = parseContributionCommand("receipt_correction", payload);
 
     expect(Object.getPrototypeOf(command.extras)).toBeNull();
     expect(Object.hasOwn(command.extras, "__proto__")).toBe(true);
-    expect(command.extras.__proto__).toEqual({ marker: "keep" });
+    expect(command.extras).toHaveProperty(["__proto__"], { marker: "keep" });
 
     const serialized = serializeContributionCommand(command);
     expect(Object.hasOwn(serialized, "__proto__")).toBe(true);
-    expect(JSON.parse(JSON.stringify(serialized))).toEqual(
-      JSON.parse(JSON.stringify(payload)),
-    );
+    const wire = JSON.stringify(serialized);
+    const originalWire = JSON.stringify(payload);
+    expect(JSON.parse(wire)).toEqual(JSON.parse(originalWire));
   });
 });
 

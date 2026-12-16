@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   inboundEmailEnvelopeSchema,
@@ -38,42 +42,34 @@ describe("inboundEmailEnvelopeSchema", () => {
 });
 
 describe("routeInboundToSupportHub", () => {
-  const rpcMock = vi.fn();
-  const maybeSingleMock = vi.fn();
+  const workerClient = createFakeSupabaseClient(async (input) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-  const workerClient = {
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: maybeSingleMock,
-        })),
-      })),
-    })),
-    rpc: rpcMock,
-  };
+    if (pathname === "/rest/v1/tenants") {
+      return Response.json([{ status: "active" }]);
+    }
 
-  beforeEach(() => {
-    rpcMock.mockReset();
-    maybeSingleMock.mockReset();
-    maybeSingleMock.mockResolvedValue({
-      data: { status: "active" },
-      error: null,
-    });
-    rpcMock.mockResolvedValue({
-      data: {
-        outcome: "routed",
-        conversation_id: "conv-inbound-1",
-        message_id: "msg-inbound-1",
-        created: true,
-      },
-      error: null,
+    if (pathname !== "/rest/v1/rpc/inbound_email_route_to_support_hub") {
+      throw new Error(`Unexpected request ${pathname}`);
+    }
+
+    return Response.json({
+      outcome: "routed",
+      conversation_id: "conv-inbound-1",
+      message_id: "msg-inbound-1",
+      created: true,
     });
   });
 
+  const rpcMock = vi.spyOn(workerClient, "rpc");
+
   it("routes a valid envelope into Support Hub persistence", async () => {
     const result = await runWithInboundWorkerClient(
-      () => workerClient as never,
-      () => routeInboundToSupportHub(VALID_ENVELOPE),
+      () => workerClient,
+      () =>
+        routeInboundToSupportHub(
+          inboundEmailEnvelopeSchema.parse(VALID_ENVELOPE),
+        ),
     );
 
     expect(result.status).toBe("routed");

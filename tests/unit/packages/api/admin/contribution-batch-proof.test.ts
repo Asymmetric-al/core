@@ -92,12 +92,6 @@ test("requires each HTTP entry to the contribution action or batch engine to use
     }
 
     if (file === resendOnly) {
-      expect(
-        source,
-        "the batch route reaches no posted-gift change",
-      ).not.toMatch(
-        /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
-      );
       checked.push(file);
       continue;
     }
@@ -138,6 +132,12 @@ test("requires each HTTP entry to the contribution action or batch engine to use
     }
   }
 
+  expect(
+    readFileSync(path.join("packages/api/src", resendOnly), "utf-8"),
+    "the batch route reaches no posted-gift change",
+  ).not.toMatch(
+    /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
+  );
   expect(checked).toContain(resendOnly);
   expect(
     checked.length,

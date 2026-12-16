@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const SCRIPT = path.resolve("scripts/github/mirror-ci-images.mjs");
 const TOKEN = "stub-token-4f1d9c2e";
@@ -49,14 +50,18 @@ save();
 process.exit(2);
 `;
 
-type Call = { args: string[]; stdin: string };
+const stateSchema = z.looseObject({
+  calls: z.array(
+    z.looseObject({ args: z.array(z.string()), stdin: z.string() }),
+  ),
+  manifests: z.record(z.string(), z.string()),
+  sources: z.record(z.string(), z.string()),
+  corrupt: z.boolean(),
+});
 
-type State = {
-  calls: Call[];
-  manifests: Record<string, string>;
-  sources: Record<string, string>;
-  corrupt: boolean;
-};
+type State = z.infer<typeof stateSchema>;
+
+type Call = State["calls"][number];
 
 const manifest = (text: string) => {
   const bytes = Buffer.from(text);
@@ -136,7 +141,8 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
     return { ...result, output: `${result.stdout}\n${result.stderr}` };
   };
 
-  const read = () => JSON.parse(readFileSync(stateFile, "utf-8")) as State;
+  const read = () =>
+    stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf-8")));
 
   return { run, read };
 }
@@ -144,7 +150,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
 const verbs = (calls: Call[]) => calls.map((call) => call.args[0]);
 
 const copies = (calls: Call[]) =>
-  calls.filter((call) => call.args[0] === "copy").map((call) => call.args);
+  calls.flatMap((call) => (call.args[0] === "copy" ? [call.args] : []));
 
 describe("mirror-ci-images: copies each listed image by digest into the organization's registry", () => {
   it("copies every image with skopeo --all --preserve-digests from its digest, never a tag", () => {
@@ -274,10 +280,12 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
     const box = sandbox();
     expect(box.run().status).toBe(0);
 
-    for (const call of box.read().calls) {
-      if (call.args[0] === "inspect" || call.args[0] === "copy") {
-        expect(call.args.join(" ")).toContain("--retry-times 3");
-      }
+    for (const call of box
+      .read()
+      .calls.filter(
+        ({ args }) => args[0] === "inspect" || args[0] === "copy",
+      )) {
+      expect(call.args.join(" ")).toContain("--retry-times 3");
     }
   });
 });

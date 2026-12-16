@@ -1,8 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import type * as FileSystem from "node:fs";
 import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+
+type Storage = {
+  ok: boolean;
+  code: string;
+  targetIndex?: number;
+  role?: string;
+};
+
+type Observation = {
+  scopeRevision: string;
+  scopeDocumentRevision: number;
+  capacity: number;
+  input: typeof state.input;
+};
 
 const state = vi.hoisted(() => ({
   config: {
@@ -33,11 +48,11 @@ const state = vi.hoisted(() => ({
       },
     },
   },
-  observe: vi.fn(),
-  guard: vi.fn(),
-  put: vi.fn(),
-  fire: vi.fn(),
-  identity: vi.fn(),
+  observe: vi.fn<(...args: unknown[]) => Promise<Observation>>(),
+  guard: vi.fn<(...args: unknown[]) => Promise<Storage>>(),
+  put: vi.fn<(...args: unknown[]) => Promise<never>>(),
+  fire: vi.fn<(...args: unknown[]) => void>(),
+  identity: vi.fn<(...args: unknown[]) => Promise<{ profileDigest: string }>>(),
   writes: [] as string[],
   events: [] as string[],
 }));
@@ -159,15 +174,10 @@ const admit = () =>
 
 describe("storage at the actual selector assignment boundary", () => {
   it("awaits storage after native identity and immediately before assignment", async () => {
-    let release: (value: unknown) => void = () => {};
+    const { promise, resolve: release } = Promise.withResolvers<Storage>();
 
-    state.guard.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
-    const running = admit().catch((error) => error);
+    state.guard.mockReturnValue(promise);
+    const running = admit();
     await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
     expect(state.put).not.toHaveBeenCalled();
     expect(state.fire).not.toHaveBeenCalled();
@@ -184,7 +194,7 @@ describe("storage at the actual selector assignment boundary", () => {
       artifacts: "/artifacts/select-12",
     });
     release({ ok: true, code: "STORAGE_READY" });
-    await expect(running).resolves.toBe(EXIT);
+    await expect(running).rejects.toBe(EXIT);
     expect(state.put).toHaveBeenCalledOnce();
     expect(state.guard.mock.invocationCallOrder[0]).toBeLessThan(
       state.put.mock.invocationCallOrder[0],
@@ -207,12 +217,19 @@ describe("storage at the actual selector assignment boundary", () => {
     await expect(admit()).rejects.toBe(EXIT);
     expect(state.put).not.toHaveBeenCalled();
     expect(state.fire).not.toHaveBeenCalled();
-    expect(state.writes.map((data) => JSON.parse(data))).toContainEqual(
-      expect.objectContaining({
-        admitted: "",
-        code,
-        storage: expect.objectContaining({ code }),
-      }),
+
+    const records = state.writes.map((data) =>
+      z.json().parse(JSON.parse(data)),
+    );
+
+    const refusal = z.object({
+      admitted: z.literal(""),
+      code: z.literal(code),
+      storage: z.object({ code: z.literal(code) }),
+    });
+
+    expect(records.some((record) => refusal.safeParse(record).success)).toBe(
+      true,
     );
   });
 

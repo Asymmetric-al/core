@@ -54,7 +54,7 @@ export function describeLive(
   if (stack) {
     describe(name, () => body(stack));
   } else {
-    describe.skip(`${name} (no API contract stack)`, () => {});
+    describe.skip(`${name} (no API contract stack)`, () => undefined);
   }
 }
 
@@ -73,7 +73,7 @@ export function dataApiClient(
   return createClient(base, token, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      ...(headers ? { headers } : {}),
+      ...(headers && { headers }),
       fetch: (input, init) =>
         fetch(
           String(input instanceof Request ? input.url : input).replace(
@@ -93,10 +93,7 @@ export const anonClient = (stack: LiveStack) =>
   dataApiClient(stack, mintToken({ role: "anon" }, stack.jwtSecret));
 
 /** The access-token claims GoTrue would issue for `userId`. */
-export async function claimsOfUser(
-  db: Client,
-  userId: string,
-): Promise<JwtClaims> {
+export async function claimsOfUser(db: Client, userId: string) {
   const { rows } = await db.query<AuthUserRow>(
     "select id::text, email, raw_app_meta_data, raw_user_meta_data from auth.users where id = $1",
     [userId],

@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const roots: string[] = [];
 const scriptName = "refresh-reui-skills.mjs";
@@ -360,13 +361,22 @@ describe("ReUI skill refresh staging", () => {
       readFile(path.join(f.output, "references/docs.md"), "utf-8"),
     ).resolves.toBe("Core documentation map.\n");
 
-    const manifest = JSON.parse(
+    const raw: unknown = JSON.parse(
       await readFile(
         path.join(f.output, "references/upstream-manifest.json"),
         "utf-8",
       ),
     );
 
+    const manifest = z
+      .looseObject({
+        version: z.string(),
+        bundleSha256: z.string(),
+        files: z.record(z.string(), z.unknown()),
+      })
+      .parse(raw);
+
+    expect(manifest).toStrictEqual(raw);
     expect(manifest.version).toBe("abcdef1234");
     expect(manifest.bundleSha256).toBe(
       createHash("sha256").update(f.payload).digest("hex"),
@@ -690,7 +700,10 @@ describe("ReUI skill refresh staging", () => {
       "references/upstream-manifest.json",
     );
 
-    const previous = JSON.parse(await readFile(manifestFile, "utf-8"));
+    const previous = z
+      .looseObject({ files: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(await readFile(manifestFile, "utf-8")));
+
     previous.files["rules/obsolete.md"] = {};
     await writeFile(manifestFile, JSON.stringify(previous));
 

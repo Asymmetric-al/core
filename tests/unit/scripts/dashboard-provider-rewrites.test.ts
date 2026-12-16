@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   MISSIONARY_EXEMPT_PATHS,
@@ -12,14 +13,18 @@ import { APP_BASE_PATHS } from "../../../scripts/release/serve-under-paths.mjs";
 const repoRoot = process.cwd();
 const BUN = readFileSync(path.join(repoRoot, ".bun-version"), "utf-8").trim();
 
-type Rewrite = Record<string, unknown>;
+const configSchema = z.record(z.string(), z.unknown());
 
-type VercelConfig = Record<string, unknown> & { rewrites?: Rewrite[] };
+type VercelConfig = z.infer<typeof configSchema>;
 
-const readConfig = (app: string): VercelConfig =>
-  JSON.parse(
-    readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf-8"),
-  ) as VercelConfig;
+const rewriteList = z.array(z.record(z.string(), z.string()));
+
+const readConfig = (app: string) =>
+  configSchema.parse(
+    JSON.parse(
+      readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf-8"),
+    ),
+  );
 
 const today = (app: string) => ({
   $schema: "https://openapi.vercel.sh/vercel.json",
@@ -51,9 +56,10 @@ const EXPECTED_SOURCES = {
 const rewritesOf = (app: string) => {
   const { rewrites } = readConfig(app);
   expect(Array.isArray(rewrites), `${app} has a rewrites array`).toBe(true);
-  expect(rewrites!.length, `${app} rewrites`).toBeGreaterThan(0);
+  const rules = rewriteList.parse(rewrites);
+  expect(rules.length, `${app} rewrites`).toBeGreaterThan(0);
 
-  return rewrites!;
+  return rules;
 };
 
 const without = (config: VercelConfig, key: string) =>
@@ -140,7 +146,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
     (app) => {
       const config = readConfig(app);
 
-      for (const rule of config.rewrites ?? []) {
+      for (const rule of rewriteList.parse(config.rewrites ?? [])) {
         expect(String(rule.source)).not.toContain("/eve/");
         expect(String(rule.destination)).not.toContain("/eve/");
       }

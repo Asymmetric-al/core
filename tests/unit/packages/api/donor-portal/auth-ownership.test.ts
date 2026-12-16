@@ -42,18 +42,7 @@ type QueryResult<T> = {
 };
 
 function createQueryMock<T>(result: QueryResult<T>) {
-  const query: {
-    select: ReturnType<typeof vi.fn>;
-    eq: ReturnType<typeof vi.fn>;
-    gte: ReturnType<typeof vi.fn>;
-    lt: ReturnType<typeof vi.fn>;
-    order: ReturnType<typeof vi.fn>;
-    range: ReturnType<typeof vi.fn>;
-    limit: ReturnType<typeof vi.fn>;
-    single: ReturnType<typeof vi.fn>;
-    maybeSingle: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult<T>>["then"];
-  } = {
+  const query = Object.assign(Promise.resolve(result), {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
     gte: vi.fn(() => query),
@@ -70,10 +59,7 @@ function createQueryMock<T>(result: QueryResult<T>) {
     limit: vi.fn(() => query),
     single: vi.fn(() => Promise.resolve(result)),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+  });
 
   return query;
 }
@@ -219,9 +205,8 @@ describe("donor portal auth and ownership", () => {
     );
 
     expect(response.status).toBe(500);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "Unable to update donor profile.",
-      requestId: expect.any(String),
-    });
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({ error: "Unable to update donor profile." });
+    expect(body).toHaveProperty("requestId", expect.any(String));
   });
 });

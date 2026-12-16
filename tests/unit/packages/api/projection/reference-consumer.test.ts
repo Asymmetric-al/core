@@ -1,3 +1,4 @@
+import { isNumeric } from "../../../../../packages/auth/guards";
 import { expect, test } from "vitest";
 
 import { fixture } from "./fixtures";
@@ -30,9 +31,19 @@ test("drops refused split lines before enumeration, pagination and totals (synth
     return result.kind === "allowed" ? [result.projection] : [];
   });
 
+  let total = 0;
+
+  for (const row of admitted) {
+    if (!isNumeric(row.amount)) {
+      throw new TypeError("Expected a numeric admitted amount");
+    }
+
+    total += row.amount;
+  }
+
   expect({
     count: admitted.length,
-    total: admitted.reduce((sum, row) => sum + (row.amount as number), 0),
+    total,
     secondPage: admitted.slice(1, 2),
     serialized: JSON.stringify(admitted),
   }).toEqual({

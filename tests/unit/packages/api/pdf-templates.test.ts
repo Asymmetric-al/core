@@ -1,5 +1,6 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DELETE_TEMPLATE,
   GET,
@@ -68,10 +69,16 @@ vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
 
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 
-function request(path: string, init?: RequestInit) {
+function request(
+  path: string,
+  init?: ConstructorParameters<typeof NextRequest>[1],
+) {
+  const headers = new Headers(init?.headers);
+  headers.set("authorization", "Bearer fixture");
+
   return new NextRequest(`https://admin.example.com${path}`, {
     ...init,
-    headers: { ...init?.headers, authorization: "Bearer fixture" },
+    headers,
   });
 }
 
@@ -170,14 +177,17 @@ describe("api/pdf-templates", () => {
         status: "draft",
       },
     });
+    const submitted: unknown = createPdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      name: "Tax Receipt",
+      category: "tax_receipt",
+      design: { body: { rows: [] } },
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        name: "Tax Receipt",
-        category: "tax_receipt",
-        design: { body: { rows: [] } },
-      }),
+      template: submitted.template,
     });
   });
 
@@ -221,16 +231,19 @@ describe("api/pdf-templates", () => {
         status: "draft",
       },
     });
+    const submitted: unknown = createPdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      category: "missionary_report",
+      engine: "asym_pdf_document_builder",
+      html: null,
+      migration_status: "manual_rebuild_required",
+      native_schema_version: 1,
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        category: "missionary_report",
-        engine: "asym_pdf_document_builder",
-        html: null,
-        migration_status: "manual_rebuild_required",
-        native_schema_version: 1,
-      }),
+      template: submitted.template,
     });
   });
 
@@ -295,14 +308,17 @@ describe("api/pdf-templates", () => {
         status: "published",
       },
     });
+    const submitted: unknown = updatePdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.patch).toMatchObject({
+      name: "Updated receipt",
+      status: "published",
+    });
     expect(updatePdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       templateId: TEMPLATE_ID,
-      patch: expect.objectContaining({
-        name: "Updated receipt",
-        status: "published",
-      }),
+      patch: submitted.patch,
     });
   });
 

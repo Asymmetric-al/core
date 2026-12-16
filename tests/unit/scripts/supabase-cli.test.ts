@@ -92,7 +92,8 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
   // project outside the repository; the CLI still runs where it was called.
   const npxFallback = (args: string[], version = "2.121.0") => {
     expect(args.slice(0, 1)).toEqual(["--prefix"]);
-    const project = args[1]!;
+    const project = args[1];
+    assert.isDefined(project);
     expect(path.isAbsolute(project)).toBe(true);
     expect(path.relative(process.cwd(), project).startsWith("..")).toBe(true);
     expect(path.basename(project)).toMatch(/^core-supabase-npx-/);

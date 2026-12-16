@@ -1,3 +1,4 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -10,7 +11,7 @@ function request(payload: unknown, host = "give.example.test") {
   return new Request(`https://${host}/api/checkout/config`, {
     method: "POST",
     headers: { host, "content-type": "application/json" },
-    body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    body: isText(payload) ? payload : JSON.stringify(payload),
   });
 }
 

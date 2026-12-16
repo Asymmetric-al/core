@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -103,7 +104,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

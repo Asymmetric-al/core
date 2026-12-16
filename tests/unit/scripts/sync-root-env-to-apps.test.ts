@@ -48,11 +48,15 @@ describe("linkRootEnvToApps", () => {
 
     const results = linkRootEnvToApps(repoRoot);
 
-    expect(results.map((result) => result.app)).toEqual([
-      "admin",
-      "donor",
-      "missionary",
-    ]);
+    expect(
+      results.map((result) => {
+        if (!("app" in result)) {
+          throw new Error("Expected an application link result");
+        }
+
+        return result.app;
+      }),
+    ).toEqual(["admin", "donor", "missionary"]);
     expect(
       fs.existsSync(
         path.join(repoRoot, "apps", "factory-console", ".env.local"),

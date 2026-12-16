@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
@@ -193,9 +193,9 @@ async function rm(target, options) {
           name.startsWith(".vitest.backup-"),
         );
 
-        expect(backup).toBeDefined();
+        assert.isDefined(backup);
         await expect(
-          readFile(path.join(path.dirname(live), backup!, "SKILL.md"), "utf-8"),
+          readFile(path.join(path.dirname(live), backup, "SKILL.md"), "utf-8"),
         ).resolves.toBe("# Original\n");
       } else {
         await expect(

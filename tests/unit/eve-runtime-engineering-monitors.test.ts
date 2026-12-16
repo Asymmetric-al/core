@@ -1,24 +1,30 @@
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import {
   createEveEngineeringMonitorDefaults,
   prepareEveEngineeringFinding,
 } from "@asym/api/eve/engineering-monitors";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
 import { auditMonitor } from "../../packages/eve-runtime/src/monitors/sweep";
 
 import type { EveEngineeringMonitorType } from "@asym/api/eve/engineering-monitors";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Database } from "../../packages/database/types/supabase.generated";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-07-18T08:30:00.000Z");
 
 function config(type: EveEngineeringMonitorType) {
-  return createEveEngineeringMonitorDefaults({
+  const match = createEveEngineeringMonitorDefaults({
     now: NOW.toISOString(),
     policyVersion: 7,
     tenantId: TENANT_ID,
-  }).find((candidate) => candidate.type === type)!;
+  }).find((candidate) => candidate.type === type);
+
+  assert.isDefined(match);
+
+  return match;
 }
 
 describe("Eve engineering monitor collectors", () => {
@@ -184,35 +190,54 @@ describe("Eve engineering monitor collectors", () => {
 
   it("creates a run summary before inserting a monitor audit event", async () => {
     const writes: string[] = [];
-    let runSummary: Record<string, unknown> | undefined;
-    let auditEvent: Record<string, unknown> | undefined;
+    let runSummary: unknown;
+    let auditEvent: unknown;
 
-    const insert = async (value: Record<string, unknown>) => {
-      writes.push("audit_event");
-      auditEvent = value;
+    const client = createClient<Database>(
+      "https://example.supabase.co",
+      "fixture",
+      {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          async fetch(input, init) {
+            const request = new Request(input, init);
+            const { pathname } = new URL(request.url);
 
-      return { error: null };
-    };
+            if (
+              request.method === "POST" &&
+              pathname ===
+                "/rest/v1/rpc/record_eve_governance_decision_for_worker"
+            ) {
+              writes.push("run_summary");
+              runSummary = z
+                .object({
+                  p_record: z.looseObject({
+                    id: z.string(),
+                    status: z.string(),
+                  }),
+                })
+                .parse(await request.json()).p_record;
 
-    const client = {
-      from: (table: string) => {
-        if (table === "eve_audit_events") {
-          return { insert };
-        }
+              return Response.json(null);
+            }
 
-        throw new Error(`Unexpected table: ${table}`);
+            if (
+              request.method === "POST" &&
+              pathname === "/rest/v1/eve_audit_events"
+            ) {
+              writes.push("audit_event");
+              auditEvent = await request.json();
+
+              return new Response(null, { status: 201 });
+            }
+
+            throw new Error(
+              `Unexpected request: ${request.method} ${pathname}`,
+            );
+          },
+        },
       },
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "record_eve_governance_decision_for_worker") {
-          writes.push("run_summary");
-          runSummary = args.p_record as Record<string, unknown>;
-
-          return { data: null, error: null };
-        }
-
-        throw new Error(`Unexpected rpc: ${name}`);
-      },
-    } as unknown as AdminSupabaseClient;
+    );
 
     const runId = "22222222-2222-4222-8222-222222222222";
 

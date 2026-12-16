@@ -11,9 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, assert, describe, expect, it } from "vitest";
 
-import type { AddressInfo } from "node:net";
+import { isString } from "../helpers/workflow-values";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SCRIPT = path.join(ROOT, "scripts/verify-money-units.ts");
@@ -46,9 +46,11 @@ async function run(
   const requests: Run["requests"] = [];
 
   const server = createServer((req, res) => {
+    const { apikey } = req.headers;
+    assert(!Array.isArray(apikey));
     requests.push({
       path: req.url ?? "",
-      apikey: req.headers.apikey as string | undefined,
+      apikey,
       authorization: req.headers.authorization,
     });
     res.writeHead(200, { "content-type": "application/json" });
@@ -58,7 +60,9 @@ async function run(
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve());
   });
-  const { port } = server.address() as AddressInfo;
+  const address = server.address();
+  assert(address !== null && !isString(address));
+  const { port } = address;
 
   const cwd = mkdtempSync(path.join(tmpdir(), "verify-money-units-"));
   dirs.push(cwd);
@@ -88,8 +92,12 @@ async function run(
 
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf-8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf-8")));
+      child.stdout.on("data", (d: Buffer) => {
+        stdout += d.toString("utf-8");
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf-8");
+      });
 
       const timer = setTimeout(() => {
         child.kill("SIGKILL");

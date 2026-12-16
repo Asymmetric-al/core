@@ -1,7 +1,13 @@
+import type { JsonObject } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -44,19 +50,31 @@ const NOT_MISSIONARY_EDITABLE = [
 ];
 
 function stubClient() {
-  return {
-    rpc: vi.fn(async (_name: string, _args: { p_patch: object }) => ({
-      data: TARGET.donorId,
-      error: null,
-    })),
-  };
+  const patches: JsonObject[] = [];
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    expect(postgrestRequestUrl(input).pathname).toBe(
+      "/rest/v1/rpc/update_missionary_partner",
+    );
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.object({ p_patch: z.record(z.string(), z.json()) }),
+    );
+
+    patches.push(args.p_patch);
+
+    return Response.json(TARGET.donorId);
+  });
+
+  return { client, patches };
 }
 
-function sentPatch(client: ReturnType<typeof stubClient>) {
-  const call = client.rpc.mock.calls[0];
-  assert.isDefined(call);
+function sentPatch({ patches }: ReturnType<typeof stubClient>) {
+  const patch = patches[0];
+  assert.isDefined(patch);
 
-  return call[1].p_patch;
+  return patch;
 }
 
 describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the field-policy manifest lets a missionary edit", () => {
@@ -114,35 +132,38 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
 
     expect(formPatch).toEqual({ phone: "+1-416-555-0199" });
 
-    const client = stubClient();
+    const fixture = stubClient();
     await updateMissionaryDonor({
-      sessionClient: client as never,
+      sessionClient: fixture.client,
       ...TARGET,
       patch: formPatch,
     });
-    expect(sentPatch(client)).toEqual({ phone: "+1-416-555-0199" });
+    expect(sentPatch(fixture)).toEqual({ phone: "+1-416-555-0199" });
   });
 
   it("an older body that still carries the seven other fields forwards only the editable ones to update_missionary_partner", async () => {
-    const client = stubClient();
+    const fixture = stubClient();
+
+    const legacyPatch: Parameters<typeof updateMissionaryDonor>[0]["patch"] = {
+      phone: "555-0199",
+      type: "Church",
+      status: "At Risk",
+      frequency: "Quarterly",
+      title: "Pastor",
+      notes: "Staff note",
+      street: "100 King St W",
+      street2: "Suite 400",
+      city: "Toronto",
+      state: "ON",
+      zip: "M5X 1A9",
+    };
+
     await updateMissionaryDonor({
-      sessionClient: client as never,
+      sessionClient: fixture.client,
       ...TARGET,
-      patch: {
-        phone: "555-0199",
-        type: "Church",
-        status: "At Risk",
-        frequency: "Quarterly",
-        title: "Pastor",
-        notes: "Staff note",
-        street: "100 King St W",
-        street2: "Suite 400",
-        city: "Toronto",
-        state: "ON",
-        zip: "M5X 1A9",
-      } as never,
+      patch: legacyPatch,
     });
-    const patch = sentPatch(client);
+    const patch = sentPatch(fixture);
     expect(patch).toEqual({ phone: "555-0199" });
 
     for (const field of NOT_MISSIONARY_EDITABLE) {

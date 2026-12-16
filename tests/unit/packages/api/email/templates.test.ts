@@ -1,5 +1,6 @@
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DELETE_TEMPLATE,
   GET,
@@ -158,15 +159,18 @@ describe("api/email/templates", () => {
       },
       version: { id: "version_1", version: 1 },
     });
+    const submitted: unknown = createEmailTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      builder: "react_email",
+      designJson: { type: "doc", content: [] },
+      htmlContent: "<p>Hello {{first_name}}</p>",
+      textContent: "Hello {{first_name}}",
+    });
     expect(createEmailTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        builder: "react_email",
-        designJson: { type: "doc", content: [] },
-        htmlContent: "<p>Hello {{first_name}}</p>",
-        textContent: "Hello {{first_name}}",
-      }),
+      template: submitted.template,
     });
   });
 
@@ -290,11 +294,14 @@ describe("api/email/templates", () => {
       template: { id: "template_1", name: "Updated", version: 2 },
       version: { id: "version_2", version: 2 },
     });
+    const submitted: unknown = updateEmailTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.patch).toMatchObject({ name: "Updated" });
     expect(updateEmailTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       templateId: "template_1",
-      patch: expect.objectContaining({ name: "Updated" }),
+      patch: submitted.patch,
     });
   });
 

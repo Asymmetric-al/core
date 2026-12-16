@@ -1,6 +1,6 @@
 import { SessionUnavailableError } from "@asym/auth/provider-answer";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { withSupportHubAccess } from "../../../packages/api/src/admin/support-hub/route-helpers";
 import * as preferences from "../../../packages/api/src/feed-preferences";
@@ -41,6 +41,7 @@ describe.each([
   it("returns a no-store session 503 instead of a generic failure before opening a data client", async () => {
     mocks.getAuthContext.mockRejectedValueOnce(new SessionUnavailableError());
     const response = await handle(new NextRequest("http://localhost"));
+    assert.isDefined(response);
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_UNAVAILABLE",
@@ -55,6 +56,7 @@ describe.each([
   it("preserves 401 for a signed-out caller", async () => {
     mocks.getAuthContext.mockResolvedValueOnce({ isAuthenticated: false });
     const response = await handle(new NextRequest("http://localhost"));
+    assert.isDefined(response);
     expect(response.status).toBe(401);
     expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(mocks.handler).not.toHaveBeenCalled();

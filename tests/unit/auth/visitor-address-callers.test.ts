@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 
+import type { AuthenticatedContext } from "../../../packages/auth/context";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
 import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
@@ -14,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@asym/auth/context")>();
 
   return {
     ...actual,
@@ -50,7 +52,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock(
   "../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => ({
       rpc: mocks.rpc,
     }),
@@ -61,7 +65,7 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
-const STAFF_AUTH = {
+const STAFF_AUTH: AuthenticatedContext = {
   isAuthenticated: true,
   tenantId: "tenant-1",
   userId: "user-1",
@@ -126,7 +130,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-    const req = new Request(
+    const req = new NextRequest(
       "https://admin.example.test/api/admin/comments/c1",
       {
         method: "DELETE",
@@ -138,7 +142,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    const res = await deleteComment(req as never, {
+    const res = await deleteComment(req, {
       params: Promise.resolve({ commentId: "c1" }),
     });
 
@@ -152,7 +156,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    const rawReq = new Request(
+    const rawReq = new NextRequest(
       "https://admin.example.test/api/admin/comments/c1",
       {
         method: "DELETE",
@@ -163,7 +167,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    await deleteComment(rawReq as never, {
+    await deleteComment(rawReq, {
       params: Promise.resolve({ commentId: "c1" }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -178,7 +182,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const postId = "11111111-1111-4111-8111-111111111111";
 
-    const req = new Request(
+    const req = new NextRequest(
       `https://missionary.example.test/api/posts/${postId}`,
       {
         method: "DELETE",
@@ -190,7 +194,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    const res = await deletePost(req as never, {
+    const res = await deletePost(req, {
       params: Promise.resolve({ postId }),
     });
 
@@ -204,7 +208,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    const rawReq = new Request(
+    const rawReq = new NextRequest(
       `https://missionary.example.test/api/posts/${postId}`,
       {
         method: "DELETE",
@@ -215,7 +219,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    await deletePost(rawReq as never, {
+    await deletePost(rawReq, {
       params: Promise.resolve({ postId }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -289,30 +293,29 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
 
         return { ok: true as const };
       },
-      rpc: () =>
-        (async (fn: string) => {
-          if (fn === "take_intake_attempt") {
-            return {
-              data: { admitted: true, retry_after_seconds: null },
-              error: null,
-            };
-          }
-
+      rpc: () => async (fn: string) => {
+        if (fn === "take_intake_attempt") {
           return {
-            data: {
-              outcome: "created",
-              donation_id: "33333333-3333-4333-8333-333333333333",
-              operation_id: "44444444-4444-4444-8444-444444444444",
-              tenant_id: "55555555-5555-4555-8555-555555555555",
-              amount: 1000,
-              currency: "usd",
-              provider_account: "acct_1",
-              payment_intent: null,
-              gift_state: "open",
-            },
+            data: { admitted: true, retry_after_seconds: null },
             error: null,
           };
-        }) as never,
+        }
+
+        return {
+          data: {
+            outcome: "created",
+            donation_id: "33333333-3333-4333-8333-333333333333",
+            operation_id: "44444444-4444-4444-8444-444444444444",
+            tenant_id: "55555555-5555-4555-8555-555555555555",
+            amount: 1000,
+            currency: "usd",
+            provider_account: "acct_1",
+            payment_intent: null,
+            gift_state: "open",
+          },
+          error: null,
+        };
+      },
       sendFirst: async () => ({ paymentIntentId: "pi_1" }),
       clientSecret: async () => "pi_1_secret_1",
     });

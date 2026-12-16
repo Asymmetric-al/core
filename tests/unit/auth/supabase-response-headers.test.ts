@@ -48,10 +48,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   hasAnyContextRole: () => true,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

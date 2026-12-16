@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 import {
@@ -281,7 +282,7 @@ type Output = {
   samson_assignment?: string;
 };
 
-let entries: Record<string, LedgerEntry>;
+const entries = new Map<string, LedgerEntry>();
 let documents: Map<string, StoredDocument>;
 let threads: Thread[];
 let pr: PullFixture;
@@ -356,7 +357,8 @@ beforeEach(() => {
     lease: { runId: "round-1" },
     value: candidate,
   };
-  entries = { context: { fingerprint: "context-1" } };
+  entries.clear();
+  entries.set("context", { fingerprint: "context-1" });
   documents = new Map<string, StoredDocument>([
     [
       "core/issues/7/feedback",
@@ -444,9 +446,9 @@ beforeEach(() => {
       }),
     },
     ledger: {
-      read: (name: string) => entries[name] ?? null,
+      read: (name: string) => entries.get(name) ?? null,
       write: (name: string, entry: LedgerEntry) => {
-        entries[name] = structuredClone(entry);
+        entries.set(name, structuredClone(entry));
       },
     },
     archon: {
@@ -472,11 +474,9 @@ async function runScript(script: "feedback-facts" | "readiness") {
   state.output = null;
 
   try {
-    if (script === "feedback-facts") {
-      await import("../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts");
-    } else {
-      await import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts");
-    }
+    await (script === "feedback-facts"
+      ? import("../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts")
+      : import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts"));
   } catch (error) {
     if (error !== EXIT) {
       throw error;
@@ -644,16 +644,15 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     "does not retry an unresolved %s same-head receipt (F3)",
     async (status) => {
       authorizeMerge();
-      workDocument().value.pr.mergeRequest = {
-        head: HEAD,
-        status,
-        ...(status === "confirmed" ? { mergeCommit: MERGE } : {}),
-      };
+      workDocument().value.pr.mergeRequest =
+        status === "confirmed"
+          ? { head: HEAD, status, mergeCommit: MERGE }
+          : { head: HEAD, status };
       await runScript("feedback-facts");
       await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
-      expect(entries.readiness?.blocked?.code).toBe("merge-unconfirmed");
+      expect(entries.get("readiness")?.blocked?.code).toBe("merge-unconfirmed");
       expect(github().merge).not.toHaveBeenCalled();
       expect(stored("core/merge-lane").issue).toBeNull();
     },
@@ -723,7 +722,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     const output = await runScript("readiness");
     expect(output).toStrictEqual({
       verdict: "WAIT",
-      reason: expect.stringContaining("merge queue"),
+      reason: `Added to the develop merge queue at ${HEAD.slice(0, 12)}; waiting for GitHub to merge it`,
     });
     expect(github().merge.mock.calls).toStrictEqual([
       [
@@ -743,7 +742,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       run: "round-1",
       status: "queued",
     });
-    expect(present(entries.readiness).blocked).toBeUndefined();
+    expect(present(entries.get("readiness")).blocked).toBeUndefined();
     expect(workDocument().value.pr.mergedAt).toBeUndefined();
     // Queued is not an unconfirmed merge: no read-back of the merge outcome.
     // Reads: step 1, the step 4 observation and the merge lane's re-check.
@@ -764,12 +763,12 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     const output = await runScript("readiness");
     expect(output).toStrictEqual({
       verdict: "WAIT",
-      reason: expect.stringContaining("merge queue"),
+      reason: `Still in the develop merge queue at ${HEAD.slice(0, 12)}; if GitHub removed it, a person re-adds it with Merge when ready (a direct merge is refused)`,
     });
     // GitHub refuses a direct merge while the queue is required.
     expect(output.reason).toContain("re-adds it with Merge when ready");
     expect(output.reason).not.toMatch(/or merges it/);
-    expect(present(entries.readiness).blocked).toBeUndefined();
+    expect(present(entries.get("readiness")).blocked).toBeUndefined();
     expect(github().merge).toHaveBeenCalledOnce();
     expect(workDocument().value.pr.mergeRequest?.status).toBe("queued");
     expect(stored("core/merge-lane").issue).toBeNull();
@@ -787,7 +786,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     );
 
     const expectQueueRecovery = () => {
-      const { recovery } = present(entries.readiness?.blocked);
+      const { recovery } = present(entries.get("readiness")?.blocked);
       expect(recovery).toContain("develop merge queue page");
       expect(recovery).toContain("leave pr.mergeRequest as it is");
       expect(recovery).toContain("add it with Merge when ready");
@@ -798,7 +797,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "BLOCKED",
     });
-    expect(entries.readiness?.blocked?.code).toBe("merge-unconfirmed");
+    expect(entries.get("readiness")?.blocked?.code).toBe("merge-unconfirmed");
     expectQueueRecovery();
     expect(workDocument().value.pr.mergeRequest).toMatchObject({
       head: HEAD,
@@ -809,7 +808,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "BLOCKED",
     });
-    expect(entries.readiness?.blocked?.code).toBe("merge-unconfirmed");
+    expect(entries.get("readiness")?.blocked?.code).toBe("merge-unconfirmed");
     expectQueueRecovery();
     expect(github().merge).toHaveBeenCalledOnce();
     expect(workDocument().value.pr.mergeRequest?.status).toBe("unknown");
@@ -830,7 +829,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     // commit (F3); GitHub's queue made this one, so it is external.
     await expect(runScript("readiness")).resolves.toStrictEqual({
       verdict: "MERGED",
-      reason: expect.stringContaining(`Merged as ${MERGE} on develop`),
+      reason: `Merged as ${MERGE} on develop; issue #7 is closed`,
       merged_by: "external",
     });
     expect(github().merge).toHaveBeenCalledOnce();
@@ -914,8 +913,10 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "REPAIR",
     });
-    expect(entries.readiness?.repair?.implementation[0]).toContain(current);
-    expect(entries.readiness?.repair?.implementation[0]).not.toContain(
+    expect(entries.get("readiness")?.repair?.implementation[0]).toContain(
+      current,
+    );
+    expect(entries.get("readiness")?.repair?.implementation[0]).not.toContain(
       "Obsolete allegation",
     );
   });
@@ -941,7 +942,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       dispose: "no",
       samson_assignment: "",
     });
-    expect(entries["feedback-facts"]).toMatchObject({
+    expect(entries.get("feedback-facts")).toMatchObject({
       blocked: { code: "feedback-content-unavailable" },
     });
     await expect(runScript("readiness")).resolves.toMatchObject({
@@ -1019,12 +1020,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     async (scenario) => {
       present(threads[0]).recent = {
         nodes: [
-          {
-            id: "C51",
-            ...(scenario === "oversized"
-              ? { body: "Exact reply ".repeat(5000) }
-              : {}),
-          },
+          scenario === "oversized"
+            ? { id: "C51", body: "Exact reply ".repeat(5000) }
+            : { id: "C51" },
         ],
       };
       present(stored("core/issues/7/feedback").dispositions).PRRT_1 = {
@@ -1039,7 +1037,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
 
       const output = await runScript("feedback-facts");
       expect(output).toMatchObject({ dispose: "no", samson_assignment: "" });
-      expect(entries["feedback-facts"]?.blocked?.code).toBe(
+      expect(entries.get("feedback-facts")?.blocked?.code).toBe(
         scenario === "missing"
           ? "feedback-content-unavailable"
           : "feedback-context-limit",
@@ -1123,7 +1121,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     await expect(runScript("feedback-facts")).resolves.toMatchObject({
       dispose: "yes",
     });
-    expect(entries["feedback-facts"]?.acceptanceRevision).toBe(BEFORE);
+    expect(entries.get("feedback-facts")?.acceptanceRevision).toBe(BEFORE);
     state.dispose = {
       task_status: "DONE",
       items: [
@@ -1144,7 +1142,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       head: HEAD,
       acceptanceRevision: BEFORE,
     });
-    expect(repairRoute(entries.readiness?.repair)).toBe("oracle");
+    expect(repairRoute(entries.get("readiness")?.repair)).toBe("oracle");
 
     const oracle = afterDefinePlan({
       route: "oracle",
@@ -1160,10 +1158,18 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     expect(oracle).toMatchObject({ build: false, freeze: false });
     expect(repairRoute(oracle.repair)).toBe("review");
     const value = workDocument().value;
-    value.brief = briefAfterDefine({
-      ...value.brief,
-      repair: entries.readiness?.repair,
-    });
+    value.brief = z
+      .looseObject({
+        summary: z.string(),
+        contextFingerprint: z.string(),
+        repair: z.unknown(),
+      })
+      .parse(
+        briefAfterDefine({
+          ...value.brief,
+          repair: entries.get("readiness")?.repair,
+        }),
+      );
     value.acceptance.revision = AFTER;
     value.reviews = reviews(AFTER);
     value.final = {

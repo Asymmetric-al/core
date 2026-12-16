@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   parseStatusDatabaseUrl,
   resolveTarget,
@@ -29,16 +30,19 @@ vi.mock("node:child_process", async (importOriginal) => {
 
   const spawnSync = (
     command: string,
-    args?: readonly string[] | SpawnSyncOptions,
+    args?: string[] | SpawnSyncOptions,
     options?: SpawnSyncOptions,
-  ) =>
-    fakePsqlScripts.has(command)
-      ? actual.spawnSync(
-          process.execPath,
-          [command, ...(Array.isArray(args) ? args : [])],
-          Array.isArray(args) ? options : args,
-        )
-      : actual.spawnSync(command, args as readonly string[], options);
+  ) => {
+    if (Array.isArray(args)) {
+      return fakePsqlScripts.has(command)
+        ? actual.spawnSync(process.execPath, [command, ...args], options)
+        : actual.spawnSync(command, args, options);
+    }
+
+    return fakePsqlScripts.has(command)
+      ? actual.spawnSync(process.execPath, [command], args)
+      : actual.spawnSync(command, args);
+  };
 
   return { ...actual, spawnSync };
 });
@@ -97,7 +101,11 @@ describe("requireDisposableDatabase", () => {
         psqlBin: "definitely-not-a-psql-binary",
       });
     } catch (error) {
-      message = (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
     }
 
     expect(message).toMatch(/^refusing to reset or reseed db\.example:6543/);
@@ -110,7 +118,7 @@ describe("requireDisposableDatabase", () => {
  * function probe and the marker value, or a connection failure. It logs each
  * call's arguments and PGPASSWORD.
  */
-function fakeMarkerPsql(state: "missing" | "unset" | "unreadable" | string) {
+function fakeMarkerPsql(state: string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "core-marker-psql-"));
   roots.push(dir);
   const bin = path.join(dir, "psql.cjs");
@@ -135,7 +143,14 @@ console.log(state === "unset" ? "" : state);
     readFileSync(log, "utf-8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l) as { args: string[]; password: string | null });
+      .map((line) =>
+        z
+          .object({
+            args: z.array(z.string()),
+            password: z.string().nullable(),
+          })
+          .parse(JSON.parse(line)),
+      );
 
   return { bin, calls };
 }
@@ -151,7 +166,11 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
     try {
       requireDisposableDatabase({ databaseUrl: URL_, psqlBin: psql.bin });
     } catch (error) {
-      message = (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
     }
 
     return { message, calls: psql.calls() };
@@ -199,23 +218,27 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
   });
 
   it("requireDisposableTarget refuses an unreadable target and any kind but disposable", () => {
-    const read = (kind: unknown) => () => {
+    const readMarker = (kind: string | null | Error) => () => {
       if (kind instanceof Error) {
         throw kind;
       }
 
-      return kind as string | null;
+      return kind;
     };
 
-    const verdict = (kind: unknown) => {
+    const verdict = (kind: string | null | Error) => {
       try {
         return requireDisposableTarget({
           where: "the linked project abc",
           action: "reset",
-          readKind: read(kind),
+          readKind: readMarker(kind),
         });
       } catch (error) {
-        return (error as Error).message;
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        return error.message;
       }
     };
 
@@ -281,10 +304,9 @@ describe("every reset and reseed script checks the marker first", () => {
   });
 
   it("db:migrate:local checks before the CLI reset", () => {
-    const scripts = JSON.parse(read("package.json")).scripts as Record<
-      string,
-      string
-    >;
+    const { scripts } = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(read("package.json")));
 
     expect(scripts["db:migrate:local"]).toBe(
       `node ${guard} --local && bun run supabase -- db reset --local --no-seed`,

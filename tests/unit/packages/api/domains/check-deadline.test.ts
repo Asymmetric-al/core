@@ -552,8 +552,8 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       status: 503,
       code: "CHECK_RECORD_UNCONFIRMED",
       missingProof: "refusals",
-      message: expect.stringMatching(/may/),
     });
+    expect(outcome).toHaveProperty("message", expect.stringMatching(/may/));
     expect(JSON.stringify(outcome)).not.toMatch(
       /could not be recorded|nothing was recorded|not recorded/i,
     );
@@ -612,8 +612,11 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         status: 503,
         code: "CHECK_RECORD_UNCONFIRMED",
         missingProof: "refusals",
-        message: expect.stringMatching(/may/),
       });
+      expect(outcome, thrown.message).toHaveProperty(
+        "message",
+        expect.stringMatching(/may/),
+      );
       expect(JSON.stringify(outcome), thrown.message).not.toMatch(
         /could not be recorded|nothing was recorded|not recorded/i,
       );
@@ -665,8 +668,11 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       status: 503,
       code: "CHECK_RECORD_UNAVAILABLE",
       missingProof: "refusals",
-      message: expect.stringMatching(/nothing was recorded/i),
     });
+    await expect(run.outcome).resolves.toHaveProperty(
+      "message",
+      expect.stringMatching(/nothing was recorded/i),
+    );
     expect(vi.getTimerCount()).toBe(0);
   });
 

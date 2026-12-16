@@ -84,7 +84,7 @@ vi.mock("@playwright/test", () => {
 vi.mock("../../e2e/development-smoke/helpers", () => ({
   ensureAuthenticated: async (
     page: Page,
-    options: { authenticatedMarker: (page: Page) => { count(): number } },
+    options: { authenticatedMarker: (page: Page) => { count: () => number } },
   ) => {
     expect(options.authenticatedMarker(page).count()).toBeGreaterThan(0);
   },
@@ -123,18 +123,20 @@ function fixturePage(
   const marker = tenantSurface && hosted.scope !== false ? SCOPE_MARKER : "";
   const responses: ((response: unknown) => void)[] = [];
 
+  document.body.innerHTML = `${marker}${content}`;
+  let pathname = surface === "donor" ? "/donor-dashboard" : TENANT_PREFIX;
+  let title = surface === "admin" ? "Mission Control" : "Dashboard";
+
+  const currentUrl = () => `https://preview.example${pathname}`;
+
   const respond = () => {
     for (const listener of responses) {
       listener({
-        url: () => `https://preview.example${pathname}`,
+        url: currentUrl,
         headers: () => hosted.responseHeaders ?? {},
       });
     }
   };
-
-  document.body.innerHTML = `${marker}${content}`;
-  let pathname = surface === "donor" ? "/donor-dashboard" : TENANT_PREFIX;
-  let title = surface === "admin" ? "Mission Control" : "Dashboard";
 
   const locator = (elements: Element[]) => ({
     count: () => elements.length,
@@ -156,10 +158,12 @@ function fixturePage(
   });
 
   const page = {
-    url: () => `https://preview.example${pathname}`,
+    url: currentUrl,
     title: () => title,
-    getByRole: (role: Parameters<typeof queryAllByRole>[1], options: object) =>
-      locator(queryAllByRole(document.body, role, options)),
+    getByRole: (
+      role: Parameters<typeof queryAllByRole>[1],
+      options: Parameters<typeof queryAllByRole>[2],
+    ) => locator(queryAllByRole(document.body, role, options)),
     getByText: (text: RegExp) => locator(queryAllByText(document.body, text)),
     locator: (selector: string) =>
       locator([...document.querySelectorAll(selector)]),
@@ -326,6 +330,7 @@ describe("hosted smoke dashboard surface contracts", () => {
     );
 
     await flowFor("donor")({ page });
+    expect(page.url()).toBe("https://preview.example/donor-dashboard");
   });
 
   it("requires the donor giving summary beyond an authenticated greeting", async () => {

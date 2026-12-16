@@ -22,16 +22,22 @@ import {
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
 
-const admin = vi.hoisted(() => ({
-  calls: [] as [string, Record<string, unknown>][],
-  answer: null as unknown,
-  error: null as unknown,
+interface RpcFixture {
+  calls: [string, unknown][];
+  answer: object | string | number | boolean | null;
+  error: { message: string } | null;
+}
+
+const admin = vi.hoisted((): RpcFixture => ({
+  calls: [],
+  answer: null,
+  error: null,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
-      rpc: async (name: string, args: Record<string, unknown>) => {
+      rpc: async (name: string, args: unknown) => {
         admin.calls.push([name, args]);
 
         return { data: admin.answer, error: admin.error };
@@ -525,7 +531,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
 
 describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
   const side = (fill: number) => ({
-    selector: String.fromCharCode(97 + fill).repeat(43),
+    selector: String.fromCodePoint(97 + fill).repeat(43),
     verifierDigest: Buffer.alloc(32, fill),
     sealed: Buffer.from(`sealed-${fill}`),
   });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { Suspense } from "react";
+import { isValidElement, Suspense } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -34,13 +34,6 @@ vi.mock("next/server", async (importOriginal) => ({
   connection: async () => undefined,
 }));
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw new Error(`redirect:${to}`);
-  },
-}));
-
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -67,10 +60,6 @@ vi.mock("@asym/auth/tenant-navigation", async (importOriginal) => ({
   useRoutePathname: () => "/tasks",
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
-
 vi.mock("../../../apps/admin/lib/admin-access", () => ({
   getTenantShell: async () => ({ scope: SCOPE, shellState: {} }),
 }));
@@ -79,10 +68,6 @@ vi.mock("../../../apps/admin/app/mc-shell", () => ({
   MCShell: function MCShell(props: { children: ReactNode }) {
     return props.children;
   },
-}));
-
-vi.mock("../../../apps/admin/app/staff-proof-prompt", () => ({
-  StaffProofPrompt: () => null,
 }));
 
 vi.mock("@payload-config", () => ({ default: {} }));
@@ -137,10 +122,6 @@ vi.mock("../../../apps/admin/src/cms/payload-database-config", () => ({
   PayloadDatabaseConfigurationError: class extends Error {},
 }));
 
-vi.mock("../../../apps/admin/src/cms/payload-next-router-adapter", () => ({
-  NextRouterAdapter: () => null,
-}));
-
 vi.mock("../../../apps/admin/src/cms/web-studio-access", () => ({
   requireWebStudioAccess: async () => ({
     scope: { ...SCOPE, addressPrefix: "" },
@@ -148,38 +129,9 @@ vi.mock("../../../apps/admin/src/cms/web-studio-access", () => ({
   }),
 }));
 
-vi.mock("../../../apps/admin/src/cms/web-studio-server-function", () => ({
-  runForWebStudioDocument: async (run: () => unknown) => run(),
-}));
-
 vi.mock("../../../apps/admin/src/cms/web-studio-server-functions", () => ({
   webStudioServerFunctions: {},
 }));
-
-vi.mock(
-  "../../../apps/admin/src/cms-ui/web-studio/shell/mission-control-link",
-  () => ({ MissionControlLink: () => null }),
-);
-
-vi.mock(
-  "../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document",
-  () => ({
-    WebStudioDocument: function WebStudioDocument(props: {
-      children: ReactNode;
-    }) {
-      return props.children;
-    },
-  }),
-);
-
-vi.mock("@asym/ui/components/primitives/agent-bridge", () => ({
-  AgentBridge: () => null,
-}));
-
-vi.mock(
-  "../../../apps/donor/features/donor/components/donor-portal-header",
-  () => ({ DonorPortalHeader: () => null }),
-);
 
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
@@ -187,14 +139,10 @@ const { StaffIdleLimit } =
 const { StaffIdleLimitFromRequest } =
   await import("../../../packages/ui/components/staff-idle-limit-from-request");
 
-function findElement(
+function findElement<Props extends object>(
   node: unknown,
-  type: unknown,
-): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") {
-    return null;
-  }
-
+  type: React.JSXElementConstructor<Props>,
+): ReactElement<Props> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
@@ -207,13 +155,17 @@ function findElement(
     return null;
   }
 
-  const element = node as ReactElement<Record<string, unknown>>;
+  if (!isValidElement<Props>(node)) {
+    return null;
+  }
+
+  const element = node;
 
   if (element.type === type) {
     return element;
   }
 
-  for (const value of Object.values(element.props ?? {})) {
+  for (const value of Object.values(element.props)) {
     const found = findElement(value, type);
 
     if (found) {
@@ -263,10 +215,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
       );
 
       return await resolveAsyncElement(
-        shell &&
-          MissionaryLayoutShell(
-            shell.props as Parameters<typeof MissionaryLayoutShell>[0],
-          ),
+        shell && MissionaryLayoutShell(shell.props),
       );
     },
   ],
@@ -282,7 +231,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         Suspense,
       );
 
-      return await resolveAsyncElement(boundary?.props.children as ReactNode);
+      return await resolveAsyncElement(boundary?.props.children);
     },
   ],
 ];
@@ -299,7 +248,12 @@ describe.each(surfaces)("%s", (_surface, appName, render) => {
     const mount = findElement(await render(), StaffIdleLimitFromRequest);
     expect(mount?.props).toEqual({ appName });
     state.headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
-    const reporter = (await resolveAsyncElement(mount)) as ReactElement;
+    const reporter = await resolveAsyncElement(mount);
+
+    if (!isValidElement(reporter)) {
+      throw new Error("Expected the staff idle limit reporter");
+    }
+
     expect(reporter.type).toBe(StaffIdleLimit);
     expect(reporter.props).toEqual({ deadlines: DEADLINES, appName });
   });

@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -39,11 +47,7 @@ type Deferred<T> = {
 };
 
 function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
+  const { promise, resolve } = Promise.withResolvers<T>();
 
   return { promise, resolve };
 }
@@ -114,7 +118,12 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => await (answers.shift() ?? answers[0]!)()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(firstUser.id);
     const states = vi.fn<() => void>();
@@ -217,7 +226,12 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => await answers.shift()!()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(user.id);
     const states: unknown[] = [];
@@ -455,7 +469,9 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     window.localStorage.clear();
     window.sessionStorage.clear();

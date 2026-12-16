@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
 
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 // Audit attempts, including unsuccessful or caught writes. This is test
 // instrumentation, not the execution sandbox required for independent review.
@@ -284,7 +286,12 @@ type Fixture = ReturnType<typeof fixture>;
 
 async function invoke(
   f: Fixture,
-  overrides: Record<string, unknown> & {
+  overrides: {
+    unavailable?: string;
+    consumedRoleRoot?: string | number;
+    nativeTools?: string[];
+    expectedNodeVersion?: string;
+    expectedBunVersion?: string;
     parserFailure?: { command: "python3" | "bun"; stderr: string };
   } = {},
 ) {
@@ -334,24 +341,26 @@ async function invoke(
       });
     }
 
-    const versions: Record<string, string> = {
-      bash: "GNU bash, version 5.2.0\n",
-      git: "git version 2.43.0\n",
-      gh: "gh version 2.60.0\n",
-      node: "v24.15.0\n",
-      bun: "1.4.0\n",
-      python3: "Python 3.11.0\n",
-    };
+    const versions = new Map(
+      Object.entries({
+        bash: "GNU bash, version 5.2.0\n",
+        git: "git version 2.43.0\n",
+        gh: "gh version 2.60.0\n",
+        node: "v24.15.0\n",
+        bun: "1.4.0\n",
+        python3: "Python 3.11.0\n",
+      }),
+    );
 
     if (
       args.length !== 1 ||
       args[0] !== "--version" ||
-      !(command in versions)
+      !versions.has(command)
     ) {
       throw new Error(`Uninspected process invocation: ${command}`);
     }
 
-    return { status: 0, stdout: versions[command], stderr: "" };
+    return { status: 0, stdout: versions.get(command), stderr: "" };
   };
 
   audit.activeHome = f.activeHome;
@@ -359,7 +368,7 @@ async function invoke(
   audit.active = true;
 
   try {
-    return validateHostedStartup({
+    const result = validateHostedStartup({
       ...f,
       nativeTools,
       expectedNodeVersion: "24.15.0",
@@ -367,6 +376,22 @@ async function invoke(
       execute,
       ...optionsOverride,
     });
+
+    return {
+      ...result,
+      roleInstructions: z
+        .record(z.string(), z.string())
+        .parse(result.roleInstructions),
+      requestedRoleSettings: z
+        .record(
+          z.string(),
+          z.looseObject({
+            model: z.string(),
+            model_reasoning_effort: z.string(),
+          }),
+        )
+        .parse(result.requestedRoleSettings),
+    };
   } finally {
     audit.active = false;
   }
@@ -376,19 +401,18 @@ afterEach(() => {
   audit.active = false;
 
   try {
-    expect(audit.writes).toEqual([]);
-    expect(audit.activeHomeReads).toEqual([]);
-    expect(audit.installerCalls).toBe(0);
-    expect(
+    assert.deepEqual(audit.writes, []);
+    assert.deepEqual(audit.activeHomeReads, []);
+    assert.strictEqual(audit.installerCalls, 0);
+    assert.isFalse(
       audit.processes.some((command) =>
         /install-native|setup-cloud|\bcodex\b|app-server/.test(command),
       ),
-    ).toBe(false);
+    );
   } finally {
-    audit.writes.length =
-      audit.activeHomeReads.length =
-      audit.processes.length =
-        0;
+    audit.writes.length = 0;
+    audit.activeHomeReads.length = 0;
+    audit.processes.length = 0;
     audit.installerCalls = 0;
     vi.unstubAllEnvs();
 
@@ -415,7 +439,7 @@ test.each(["absent", "read-only"])(
     }
 
     // The audit, rather than permissions/root privileges, proves zero attempts.
-    await invoke(f);
+    await expect(invoke(f)).resolves.toMatchObject({ nativeTools });
   },
 );
 
@@ -436,7 +460,13 @@ test.each(["retained", "mirror"] as const)(
       expect(roleAssets).toContainEqual({
         path: path.join(f.sourceRoot, ".codex/agents", `${role}.toml`),
         consumedPath: path.join(f.consumedRoleRoot, `${role}.toml`),
-        sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        sha256: createHash("sha256")
+          .update(
+            fs.readFileSync(
+              path.join(f.sourceRoot, ".codex/agents", `${role}.toml`),
+            ),
+          )
+          .digest("hex"),
       });
       expect(result.requestedRoleSettings[role]).toEqual({
         model: "gpt-6.1-sol",
@@ -525,7 +555,11 @@ test("compares personal roles when the supported loader actually consumes that d
   expect(result.assets).toContainEqual({
     path: path.join(f.sourceRoot, ".codex/agents/ezra.toml"),
     consumedPath: path.join(personalRoleRoot, "ezra.toml"),
-    sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    sha256: createHash("sha256")
+      .update(
+        fs.readFileSync(path.join(f.sourceRoot, ".codex/agents/ezra.toml")),
+      )
+      .digest("hex"),
   });
   f.put(path.join(personalRoleRoot, "ezra.toml"), 'model = "unreviewed"\n');
   await expect(
@@ -688,7 +722,7 @@ test.each(roles)(
 
     for (const key of Object.keys(valid)) {
       for (const value of [undefined, '""', '"   "', "17", "true", "[]"]) {
-        const fields: Record<string, string | undefined> = {
+        const fields = {
           ...valid,
           [key]: value,
         };
@@ -815,18 +849,19 @@ test.each(["python3", "bun"] as const)(
     }
 
     async function message(stderr: string) {
+      let failure: unknown;
+
       try {
         await invoke(f, { parserFailure: { command, stderr } });
       } catch (error) {
-        expect(error).toBeInstanceOf(Error);
-        const text = (error as Error).message;
-        expect(text).toMatch(/BLOCKED/);
-        expect(text).toContain(command);
-
-        return text;
+        failure = error;
       }
 
-      throw new Error("Expected hosted startup to block on parser failure");
+      assert.instanceOf(failure, Error);
+      expect(failure.message).toMatch(/BLOCKED/);
+      expect(failure.message).toContain(command);
+
+      return failure.message;
     }
 
     const generic = await message("Parser failed\n");

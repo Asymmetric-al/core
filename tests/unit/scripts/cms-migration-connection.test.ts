@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { libpqQueryEntries } from "../../../packages/env/src/database-url.mjs";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { LOCAL_DATABASE_URL } from "../../../scripts/cms/lib/local-data.mjs";
 import {
@@ -10,11 +11,17 @@ import {
 
 /** How node-postgres, which Payload uses, reads the connection string. */
 function parse(connectionString: string) {
-  const client = new Client({ connectionString }) as unknown as {
-    connectionParameters: { database: string; options?: string; user: string };
-  };
+  const { connectionParameters } = z
+    .object({
+      connectionParameters: z.object({
+        database: z.string(),
+        options: z.string().nullish(),
+        user: z.string(),
+      }),
+    })
+    .parse(new Client({ connectionString }));
 
-  return client.connectionParameters;
+  return connectionParameters;
 }
 
 const HOSTED_RUNTIME =
@@ -150,12 +157,17 @@ describe("CMS migration connection (plan 7.2)", () => {
       }),
     ).toThrow(/valid Postgres URL/);
 
+    let failure: unknown;
+
     try {
       resolveCmsMigrationDatabaseUrl({
         PAYLOAD_MIGRATION_DATABASE_URI: "postgresql://cms_owner:secret-value@",
       });
     } catch (error) {
-      expect(String(error)).not.toContain("secret-value");
+      failure = error;
     }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).not.toContain("secret-value");
   });
 });

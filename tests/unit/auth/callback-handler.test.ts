@@ -122,19 +122,21 @@ describe("Supabase auth callback redirects", () => {
     expect(response.status).toBe(307);
     // Relative, so the browser stays on the host it used (see below).
     expect(response.headers.get("location")).toBe("/donor-dashboard");
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token",
-        value: expect.stringContaining("base64-"),
-      }),
-    );
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token-code-verifier",
-        value: "",
-        options: expect.objectContaining({ maxAge: 0 }),
-      }),
-    );
+    expect(
+      fixture.writes.some(
+        ({ name, value }) =>
+          name === "sb-callback-fixture-auth-token" &&
+          value.includes("base64-"),
+      ),
+    ).toBe(true);
+    expect(
+      fixture.writes.some(
+        ({ name, value, options }) =>
+          name === "sb-callback-fixture-auth-token-code-verifier" &&
+          value === "" &&
+          options?.maxAge === 0,
+      ),
+    ).toBe(true);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("expires")).toBe("0");
     expect(response.headers.get("pragma")).toBe("no-cache");

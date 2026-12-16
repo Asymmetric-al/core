@@ -1,11 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { resolveEveSharedContextConflict } from "@asym/api/eve/shared-context";
 import { createEveSharedContextTool } from "../../packages/eve-runtime/src/specialists/shared-context-tool";
+
+type ConflictRequest = Parameters<typeof resolveEveSharedContextConflict>[0];
+
+type ContextAction = Parameters<ConflictRequest["authorize"]>[0];
 
 const mocks = vi.hoisted(() => ({
   sessionClient: { from: vi.fn(), rpc: vi.fn() },
   claimSession: vi.fn(async () => undefined),
   consultPolicy: vi.fn(async () => ({ decision: "allow" })),
-  resolveConflict: vi.fn(),
+  resolveConflict:
+    vi.fn<
+      (input: {
+        authorize: (
+          action: Pick<ContextAction, "targetKey">,
+        ) => Promise<{ decision: string }>;
+      }) => Promise<{ resolved: boolean }>
+    >(),
 }));
 
 vi.mock("@asym/api/eve/approval-budget", () => ({
@@ -67,9 +80,11 @@ describe("Eve specialist shared-context tool", () => {
   it("exposes the governed conflict-resolution operation", () => {
     const tool = createEveSharedContextTool("code-review");
 
-    const schema = tool.inputSchema as {
-      safeParse(input: unknown): { success: boolean };
-    };
+    const schema = tool.inputSchema;
+
+    if (!(schema instanceof z.ZodType)) {
+      throw new TypeError("Expected the tool's Zod input schema.");
+    }
 
     expect(
       schema.safeParse({

@@ -122,7 +122,7 @@ function createInboundClientMock(
     ],
   });
 
-  const inbox = strictTableClient({
+  const inboxRows = {
     workflow_dispatch_requests: [
       {
         id: CLAIM_ID,
@@ -141,7 +141,12 @@ function createInboundClientMock(
         : []),
       { ...inboundRow({ id: FOREIGN_ROW_ID, tenant_id: FOREIGN_TENANT_ID }) },
     ],
-  });
+  };
+
+  const inbox =
+    strictTableClient<(typeof inboxRows)[keyof typeof inboxRows][number]>(
+      inboxRows,
+    );
 
   const from = vi.fn((table: string) => {
     if (table === "tenants") {

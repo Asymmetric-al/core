@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 const repo = process.cwd();
 const roots: string[] = [];
@@ -100,13 +100,13 @@ async function rename(from,to) {
       (name) => name.startsWith(".ecosystem.backup-"),
     );
 
-    expect(backup).toBeDefined();
+    assert.isDefined(backup);
     await expect(
-      readFile(path.join(root, ".cursor/skills", backup!, "SKILL.md"), "utf-8"),
+      readFile(path.join(root, ".cursor/skills", backup, "SKILL.md"), "utf-8"),
     ).resolves.toBe("# Original ecosystem\n");
     await expect(
       readFile(
-        path.join(root, ".cursor/skills", backup!, "recovery.txt"),
+        path.join(root, ".cursor/skills", backup, "recovery.txt"),
         "utf-8",
       ),
     ).resolves.toBe("complete original companion\n");
@@ -222,10 +222,10 @@ async function rename(from,to) {
         name.startsWith(".supabase.refresh-backup-"),
       );
 
-      expect(backup).toBeDefined();
+      assert.isDefined(backup);
       await expect(
         readFile(
-          path.join(path.dirname(destination), backup!, "SKILL.md"),
+          path.join(path.dirname(destination), backup, "SKILL.md"),
           "utf-8",
         ),
       ).resolves.toBe("# Original supabase\n");

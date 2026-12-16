@@ -9,7 +9,7 @@ const migrationPath = path.resolve(
 );
 
 const sql = await readFile(migrationPath, "utf-8");
-const schemaDdl = sql.split("CREATE OR REPLACE FUNCTION")[0]!;
+const schemaDdl = sql.split("CREATE OR REPLACE FUNCTION")[0];
 
 function functionSql(name: string): string {
   const start = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}`);

@@ -24,10 +24,10 @@ function readsBearer(file: string, text: string): boolean {
 
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
-  function visit(node: ts.Node, owner?: string): boolean {
-    if (ts.isFunctionDeclaration(node)) {
-      owner = node.name?.text;
-    }
+  function visit(node: ts.Node, parentOwner?: string): boolean {
+    const owner = ts.isFunctionDeclaration(node)
+      ? node.name?.text
+      : parentOwner;
 
     if (ts.isCallExpression(node)) {
       const access = node.expression;
@@ -77,8 +77,11 @@ function readsBearer(file: string, text: string): boolean {
 test("reads inbound bearer headers in one shared module", () => {
   const readers = ["packages/auth", "packages/api/src"]
     .flatMap(sources)
-    .map((f) => f.split(path.sep).join("/"))
-    .filter((file) => readsBearer(file, readFileSync(file, "utf-8")));
+    .flatMap((source) => {
+      const file = source.split(path.sep).join("/");
+
+      return readsBearer(file, readFileSync(file, "utf-8")) ? [file] : [];
+    });
 
   expect(readers.sort()).toEqual(["packages/auth/bearer.ts"]);
 });

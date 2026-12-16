@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 
@@ -14,15 +15,17 @@ const provenancePath = "docs/ai/skills/oracles/references/upstream.md";
 const rulebookPath = "docs/ai/rules/oracles.md";
 const oraclePackages = ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles"];
 
-const manifest = JSON.parse(read("package.json")) as {
-  scripts: Record<string, string>;
-  devDependencies: Record<string, string>;
-};
+const manifest = z
+  .object({
+    scripts: z.record(z.string(), z.string()),
+    devDependencies: z.record(z.string(), z.string()),
+  })
+  .parse(JSON.parse(read("package.json")));
 
 function installedVersion(name: string) {
-  return (
-    JSON.parse(read(`node_modules/${name}/package.json`)) as { version: string }
-  ).version;
+  return z
+    .object({ version: z.string() })
+    .parse(JSON.parse(read(`node_modules/${name}/package.json`))).version;
 }
 
 function shippedSkills() {
@@ -38,7 +41,11 @@ function routedSkills(router: string) {
     ...router.matchAll(
       /node_modules\/@tanstack\/oracles\/skills\/([a-z0-9-]+)\/SKILL\.md/g,
     ),
-  ].map((match) => match[1]);
+  ].map(([, name]) => {
+    assert.isDefined(name);
+
+    return name;
+  });
 
   return [...new Set(names)].sort();
 }
@@ -114,6 +121,7 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
       ).toBeGreaterThan(0);
 
       for (const installed of named) {
+        assert.isDefined(installed);
         expect(
           existsSync(path.join(repoRoot, installed)),
           `${file} names ${installed}`,
@@ -146,6 +154,7 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
       );
 
       for (const script of named) {
+        assert.isDefined(script);
         expect(
           Object.hasOwn(manifest.scripts, script),
           `${file} names bun run ${script}`,

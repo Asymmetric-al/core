@@ -19,7 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const MIGRATIONS = "supabase/migrations";
 const DEVELOP = "origin/develop";
@@ -29,6 +29,20 @@ const FORWARD = /^(\d{14})_.+\.sql$/;
 
 const version = (name: string) => FORWARD.exec(name)?.[1] ?? null;
 
+function newestVersion(develop: readonly string[]) {
+  let newest: string | undefined;
+
+  for (const name of develop) {
+    const date = version(name);
+
+    if (date !== null && (newest === undefined || date > newest)) {
+      newest = date;
+    }
+  }
+
+  return newest;
+}
+
 /** Migrations of `tree` that `develop` lacks, dated at or before develop's newest. */
 function outOfOrderAgainst(
   develop: readonly string[],
@@ -36,11 +50,7 @@ function outOfOrderAgainst(
 ): string[] {
   const known = new Set(develop);
 
-  const newest = develop
-    .map(version)
-    .filter((v): v is string => v !== null)
-    .sort()
-    .at(-1);
+  const newest = newestVersion(develop);
 
   if (!newest) {
     return [];
@@ -77,11 +87,12 @@ describe("migration dates follow develop's chain (council round 2 on WP2a, R7)",
   it("adds no migration dated at or before origin/develop's newest", (ctx) => {
     const develop = developMigrations();
 
+    expect(
+      develop !== null || process.env.GITHUB_ACTIONS !== "true",
+      "CI checks out with fetch-depth 0, so origin/develop must be present",
+    ).toBe(true);
+
     if (!develop) {
-      expect(
-        process.env.GITHUB_ACTIONS,
-        "CI checks out with fetch-depth 0, so origin/develop must be present",
-      ).not.toBe("true");
       ctx.skip(`no ${DEVELOP} in this checkout`);
 
       return;
@@ -117,7 +128,8 @@ describe("migration dates follow develop's chain (council round 2 on WP2a, R7)",
       return;
     }
 
-    const newest = develop.map(version).sort().at(-1)!;
+    const newest = newestVersion(develop);
+    assert.isDefined(newest);
     const planted = `${String(BigInt(newest) - 1n)}_planted.sql`;
     expect(outOfOrderAgainst(develop, [...treeMigrations(), planted])).toEqual([
       planted,

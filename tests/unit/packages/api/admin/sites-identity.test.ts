@@ -1,5 +1,14 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
 import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
@@ -105,7 +114,7 @@ function postIdentity(body: unknown, contentType = "application/json") {
         authorization: "Bearer sites-fixture",
         "x-asym-tenant": OTHER_TENANT,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isText(body) ? body : JSON.stringify(body),
     },
   );
 }
@@ -116,7 +125,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   });
 
   afterEach(() => {
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    assert.deepEqual(h.serviceKeyUsed.mock.calls, []);
   });
 
   it("calls set_site_identity once with auth.tenantId and returns 200 with Cache-Control: no-store", async () => {

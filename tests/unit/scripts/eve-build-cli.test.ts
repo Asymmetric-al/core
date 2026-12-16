@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import type { CustomPromisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
 const execFileAsync = promisify(runFile);
@@ -52,9 +53,11 @@ function runScript(
     );
   }
 
-  const pkg = JSON.parse(
-    readFileSync("packages/eve-runtime/package.json", "utf-8"),
-  );
+  const pkg = z
+    .object({ scripts: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(readFileSync("packages/eve-runtime/package.json", "utf-8")),
+    );
 
   writeFileSync(
     path.join(directory, "package.json"),
@@ -104,7 +107,7 @@ function runScript(
     status: result.status,
     stderr: result.stderr,
     sdkArgs: existsSync(output)
-      ? JSON.parse(readFileSync(output, "utf-8"))
+      ? z.array(z.string()).parse(JSON.parse(readFileSync(output, "utf-8")))
       : null,
   };
 }
@@ -233,7 +236,7 @@ describe("named Eve build commands", () => {
   it("real production governance probe handles canonical and padded production Vercel signals end-to-end against loopback PostgREST", async () => {
     let requests = 0;
 
-    let row: Record<string, unknown> = {
+    let row = {
       release_enabled: false,
       emergency_off: false,
       kill_switch_state: {
@@ -273,11 +276,11 @@ describe("named Eve build commands", () => {
     try {
       const address = server.address();
 
-      if (!address || typeof address === "string") {
-        throw new Error("Expected TCP loopback address");
+      if (!(address instanceof Object)) {
+        throw new TypeError("Expected TCP loopback address");
       }
 
-      const baseEnv: Record<string, string> = {
+      const baseEnv = {
         PATH: process.env.PATH ?? "",
         VERCEL: "1",
         NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
@@ -326,10 +329,9 @@ describe("named Eve build commands", () => {
           throw new Error(`Missing CAPTURED output: ${stdout}`);
         }
 
-        return JSON.parse(line.slice("CAPTURED:".length)) as {
-          status: number;
-          args: string[];
-        };
+        return z
+          .looseObject({ status: z.number(), args: z.array(z.string()) })
+          .parse(JSON.parse(line.slice("CAPTURED:".length)));
       };
 
       // 1. Canonical production + release_disabled -> skips prewarm

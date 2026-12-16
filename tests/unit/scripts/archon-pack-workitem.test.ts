@@ -1,4 +1,5 @@
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ROUTES,
@@ -23,22 +24,35 @@ import type {
   SettlementPlan,
   WorkItem,
   WorkItemWrite,
+  WorkItemDocument,
 } from "./archon-workitem-fixtures";
 
 // The work item is pure: every plan is computed from an observed Archon state
 // document `{ name, revision, value, lease }`. These helpers stand in for the
 // Archon store by turning a plan's value back into the next observation.
 
-type Doc = ReturnType<typeof observed<WorkItem>>;
+type Doc = WorkItemDocument;
 
-type Args = Record<string, unknown>;
+type AssignmentInput = {
+  issue?: number;
+  owner?: string | number;
+  assignmentId?: string;
+  profileDigest?: string;
+  scopeRevision?: string;
+  policyRevision?: string;
+  endState?: string;
+  areas?: unknown[];
+  reason?: string;
+};
+
+type FinishInput = Record<string, unknown>;
 
 const ASSIGNED_AT = "2026-11-11T09:00:00.000Z";
 const LATER = "2026-11-11T10:00:00.000Z";
 const ASSIGNMENT = "a42-0123456789ab";
 const POLICY = "c".repeat(64);
 
-function assign(overrides: Args = {}): WorkItem {
+function assign(overrides: AssignmentInput = {}): WorkItem {
   return createAssignment({
     issue: 42,
     assignmentId: ASSIGNMENT,
@@ -55,15 +69,14 @@ function assign(overrides: Args = {}): WorkItem {
   });
 }
 
-function observed<Value>(
-  value: Value,
-  revision: unknown = 1,
-  lease: Lease = null,
-) {
+function observed<Value>(value: Value, revision = 1, lease: Lease = null) {
   return { name: "core/issues/42", revision, value, lease };
 }
 
-const claimArgs = (runId: string | undefined, extra: Args = {}) => ({
+const claimArgs = (
+  runId: string | undefined,
+  extra: { now?: string; policyRevision?: string; assignmentId?: string } = {},
+) => ({
   runId,
   assignmentId: ASSIGNMENT,
   policyRevision: POLICY,
@@ -76,28 +89,28 @@ const claimArgs = (runId: string | undefined, extra: Args = {}) => ({
 function claimed(document: Doc = observed(assign()), runId = "run-1"): Doc {
   const plan: ClaimPlan = planClaim(document, claimArgs(runId));
 
-  return observed(plan.value, (document.revision as number) + 1, {
+  return observed(plan.value, document.revision + 1, {
     runId,
     live: true,
   });
 }
 
 // Finishes the round runId holds; the lease is released (no longer live).
-function finished(document: Doc, runId: string, args: Args): Doc {
+function finished(document: Doc, runId: string, args: FinishInput): Doc {
   const plan: SettlementPlan = planFinish(document, {
     runId,
     now: LATER,
     ...args,
   });
 
-  return observed(plan.value, (document.revision as number) + 1, {
+  return observed(plan.value, document.revision + 1, {
     runId,
     live: false,
   });
 }
 
 // One complete round: claim, then finish.
-function cycle(document: Doc, runId: string, finish: Args): Doc {
+function cycle(document: Doc, runId: string, finish: FinishInput): Doc {
   return finished(claimed(document, runId), runId, finish);
 }
 
@@ -120,21 +133,17 @@ function control(
 function controlled(document: Doc, action: string, requestId: string): Doc {
   const plan = control(document, action, requestId);
 
-  return observed(
-    plan.value,
-    (document.revision as number) + 1,
-    document.lease,
-  );
+  return observed(plan.value, document.revision + 1, document.lease);
 }
 
-function refusal(action: () => unknown): { code: string; message: string } {
+function refusal(action: () => object) {
   try {
     action();
   } catch (error) {
     if (error instanceof Refusal) {
       return {
-        code: (error as unknown as { code: string }).code,
-        message: (error as Error).message,
+        code: z.string().parse(error.code),
+        message: error.message,
       };
     }
 
@@ -144,7 +153,7 @@ function refusal(action: () => unknown): { code: string; message: string } {
   throw new Error("Expected a Refusal, but the plan succeeded");
 }
 
-const codeOf = (action: () => unknown) => refusal(action).code;
+const codeOf = (action: () => object) => refusal(action).code;
 
 describe("constants and Refusal", () => {
   // I1 adds the review-only route.
@@ -173,7 +182,7 @@ describe("constants and Refusal", () => {
     expect({
       isError: error instanceof Error,
       name: error.name,
-      code: error.code,
+      code: z.string().parse(error.code),
       message: error.message,
     }).toEqual({
       isError: true,
@@ -310,7 +319,9 @@ describe("validWorkItem", () => {
 describe("observing the work item document", () => {
   it("refuses an observation without an integer revision", () => {
     expect(
-      codeOf(() => planClaim(observed(assign(), "1"), claimArgs("run-1"))),
+      codeOf(() =>
+        planClaim({ ...observed(assign()), revision: "1" }, claimArgs("run-1")),
+      ),
     ).toBe("invalid-observation");
   });
 
@@ -683,7 +694,11 @@ describe("planCheckpoint", () => {
 });
 
 describe("planFinish", () => {
-  const finishArgs = (args: Args) => ({ runId: "run-1", now: LATER, ...args });
+  const finishArgs = (args: FinishInput) => ({
+    runId: "run-1",
+    now: LATER,
+    ...args,
+  });
 
   it("refuses a run that is not the item's current run", () => {
     const active = claimed(observed(assign()), "run-1");
@@ -1519,17 +1534,20 @@ describe("planFactoryControl", () => {
       mergeHold: boolean;
       reason: string | null;
       updatedBy: string | null;
-      requests: { id: string; by?: string | null }[];
+      requests: { id: string; by?: string | null; action?: string }[];
     };
   };
 
-  const factoryDoc = (value: Record<string, unknown> | null, revision = 1) => ({
+  const factoryDoc = (
+    value: Partial<FactoryPlan["value"]> | null,
+    revision = 1,
+  ) => ({
     name: "core/factory",
     revision,
     value,
   });
 
-  const factory = (overrides: Args = {}) => ({
+  const factory = (overrides: Partial<FactoryPlan["value"]> = {}) => ({
     ...factoryDefaults(ASSIGNED_AT),
     ...overrides,
   });

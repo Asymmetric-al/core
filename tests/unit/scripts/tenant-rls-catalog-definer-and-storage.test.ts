@@ -47,7 +47,14 @@ const readExceptions = () =>
 const definerRow = (
   fn: string,
   body: string,
-  over: Record<string, unknown> = {},
+  over: {
+    definer?: boolean;
+    public_execute?: boolean;
+    anon_execute?: boolean;
+    authenticated_execute?: boolean;
+    anon_schema_usage?: boolean;
+    authenticated_schema_usage?: boolean;
+  } = {},
 ) => ({
   function: fn,
   schema: fn.slice(0, fn.indexOf(".")),
@@ -63,18 +70,18 @@ const definerRow = (
 });
 
 const exceptionList = (
-  entries: Record<string, unknown>[],
-  reasons: Record<string, string> = {
+  entries: ReturnType<typeof exceptionEntry>[],
+  reasons?: Record<string, string>,
+) => ({
+  description: "Reviewed caller-check exceptions.",
+  reasons: reasons ?? {
     "public-lookup":
       "Anonymous public website lookup that intentionally resolves no caller.",
   },
-) => ({
-  description: "Reviewed caller-check exceptions.",
-  reasons,
   entries,
 });
 
-const exceptionEntry = (fn: string, over: Record<string, unknown> = {}) => ({
+const exceptionEntry = (fn: string, over: { group?: string } = {}) => ({
   function: fn,
   group: "public-lookup",
   reason: "Resolves public website metadata without reading caller identity.",
@@ -86,7 +93,12 @@ const storagePolicy = (
   cmd: string,
   using: string | null,
   check: string | null,
-  over: Record<string, unknown> = {},
+  over: {
+    roles?: string[];
+    reaches_request_role?: boolean;
+    schema?: string;
+    table?: string;
+  } = {},
 ) => ({
   schema: "storage",
   table: "objects",
@@ -154,7 +166,12 @@ const LIVE_STORAGE_POLICIES = [
 const TENANT_SEGMENT_EXPR =
   "((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t\n   FROM authz.caller_tenant_ids() t(t)))";
 
-const minimalSnapshot = (over: Record<string, unknown> = {}) => ({
+const minimalSnapshot = (
+  over: {
+    callable_definers?: ReturnType<typeof definerRow>[];
+    every_policy?: ReturnType<typeof storagePolicy>[];
+  } = {},
+) => ({
   tables: [],
   definers: [],
   commands: [],

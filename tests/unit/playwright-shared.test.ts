@@ -25,17 +25,14 @@ import {
 } from "../../tests/e2e/playwright-shared";
 import type { BoneyardSurface } from "../../tests/e2e/playwright-shared";
 
-type WebServerEntry = {
-  command: string;
-  url?: string;
-  env?: Record<string, string>;
-  reuseExistingServer?: boolean;
-};
+function singleWebServer(config: ReturnType<typeof defineBoneyardConfig>) {
+  const server = config.webServer;
 
-function singleWebServer(
-  config: ReturnType<typeof defineBoneyardConfig>,
-): WebServerEntry | undefined {
-  return config.webServer as WebServerEntry | undefined;
+  if (Array.isArray(server)) {
+    throw new TypeError("Expected a single web server");
+  }
+
+  return server;
 }
 
 describe("normalizeLocalBaseUrl", () => {
@@ -266,9 +263,13 @@ describe("defineBoneyardConfig", () => {
       vi.stubEnv("GITHUB_STEP_SUMMARY", runner.GITHUB_STEP_SUMMARY);
       vi.stubEnv("VITEST_WORKER_ID", runner.VITEST_WORKER_ID);
 
-      return (
-        defineBoneyardConfig(surface, { CI: "1" }).reporter as [string][]
-      ).map(([name]) => path.basename(name));
+      const { reporter } = defineBoneyardConfig(surface, { CI: "1" });
+
+      if (!Array.isArray(reporter)) {
+        throw new TypeError("Expected a list of reporters");
+      }
+
+      return reporter.map(([name]) => path.basename(name));
     };
 
     try {

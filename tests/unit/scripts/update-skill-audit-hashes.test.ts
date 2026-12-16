@@ -100,7 +100,7 @@ describe("targeted installed skill audit hashes", () => {
     const { root, auditPath, audit } = await fixture();
     const result = update(root, "example");
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    const updated = JSON.parse(await readFile(auditPath, "utf-8"));
+    const updated: unknown = JSON.parse(await readFile(auditPath, "utf-8"));
 
     const entrypointHash = createHash("sha256")
       .update("# Reviewed Core guidance\n")

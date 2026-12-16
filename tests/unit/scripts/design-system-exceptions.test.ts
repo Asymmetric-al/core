@@ -31,6 +31,21 @@ vi.mock(
 
 const root = process.cwd();
 
+function eslint() {
+  return new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: [
+      {
+        files: ["**/*.tsx"],
+        languageOptions: { parser },
+        rules: { "no-debugger": "error" },
+      },
+      ...designSystemConfig(),
+    ],
+  });
+}
+
 test("does not let external marker allowances hide misspelled variants", async () => {
   const engine = eslint();
 
@@ -108,21 +123,6 @@ const libraryCases = [
     component: "TermsOfService",
   },
 ];
-
-function eslint() {
-  return new ESLint({
-    cwd: root,
-    overrideConfigFile: true,
-    overrideConfig: [
-      {
-        files: ["**/*.tsx"],
-        languageOptions: { parser },
-        rules: { "no-debugger": "error" },
-      },
-      ...designSystemConfig(),
-    ],
-  });
-}
 
 async function findings(file: string, source: string) {
   const [result] = await eslint().lintText(source, {

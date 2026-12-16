@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import type { SignedInAssignments } from "../../../packages/auth/context";
+import type { ActiveAssignment } from "../../../packages/auth/principal/types";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,22 +12,18 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 
-const state = vi.hoisted(() => ({
-  signedIn: null as unknown,
+interface ChooserFixture {
+  signedIn: SignedInAssignments | null;
+  headers: Map<string, string>;
+}
+
+const state = vi.hoisted((): ChooserFixture => ({
+  signedIn: null,
   headers: new Map<string, string>(),
 }));
 
-vi.mock("server-only", () => ({}));
-
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  redirect: (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
 }));
 
 vi.mock("next/headers", () => ({
@@ -47,7 +47,7 @@ let n = 0;
 function row(
   tenantId: string,
   membershipRole: "staff" | "missionary" | "donor",
-  staffRole: string | null,
+  staffRole: ActiveAssignment["staffRole"],
 ) {
   n += 1;
 
@@ -72,7 +72,7 @@ const P = [
 
 const Q = [row(TA, "staff", "member_care")];
 
-function signedIn(assignments: unknown[]) {
+function signedIn(assignments: ReturnType<typeof row>[]) {
   state.signedIn = {
     kind: "signed_in",
     userId: USER,
@@ -108,7 +108,11 @@ async function redirectOf(promise: Promise<unknown>) {
   try {
     await promise;
   } catch (error) {
-    return (error as { to?: string }).to;
+    if (!isRedirectError(error)) {
+      throw error;
+    }
+
+    return getURLFromRedirectError(error);
   }
 
   throw new Error("expected a redirect");

@@ -4,6 +4,10 @@ import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
 
+import packageJson from "../../../package.json" with { type: "json" };
+import uiPackage from "../../../packages/ui/package.json" with { type: "json" };
+import { z } from "zod";
+
 const repoRoot = process.cwd();
 const skillDir = "docs/ai/skills/ui-sdk";
 
@@ -115,9 +119,12 @@ describe("ui-sdk agent skill", () => {
       ...overlay.matchAll(
         /`((?:packages\/ui|tests|docs\/ai|apps)\/[^`<>*\s]+)`/g,
       ),
-    ]
-      .map((match) => match[1]!.replace(/\/$/, ""))
-      .filter((repoPath) => !repoPath.includes("..."));
+    ].flatMap(([, reference]) => {
+      assert.isDefined(reference);
+      const repoPath = reference.replace(/\/$/, "");
+
+      return repoPath.includes("...") ? [] : [repoPath];
+    });
 
     expect(repoPaths).toEqual(
       expect.arrayContaining([
@@ -141,13 +148,15 @@ describe("ui-sdk agent skill", () => {
 
     const isolatedSpecs = [
       ...testMatch.matchAll(/["'](ui-sdk-[^"']+\.spec\.ts)["']/g),
-    ].map((match) => match[1]!);
+    ].map(([, spec]) => {
+      assert.isDefined(spec);
+
+      return spec;
+    });
 
     expect(isolatedSpecs).toContain("ui-sdk-rating.spec.ts");
 
-    const gate = JSON.parse(read("package.json")).scripts[
-      "test:e2e:production-gate"
-    ].split(/\s+/);
+    const gate = packageJson.scripts["test:e2e:production-gate"].split(/\s+/);
 
     expect(
       isolatedSpecs.filter((spec) => !gate.includes(`tests/e2e/${spec}`)),
@@ -156,7 +165,7 @@ describe("ui-sdk agent skill", () => {
 
   it("resolves every relative link in the skill", () => {
     for (const [, target] of skill.matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)) {
-      assert.isString(target);
+      assert.isDefined(target);
       const file = target.replace(/#.*$/su, "");
       expect(existsSync(path.join(repoRoot, skillDir, file)), target).toBe(
         true,
@@ -165,12 +174,16 @@ describe("ui-sdk agent skill", () => {
   });
 
   it("matches the skill bundled in the installed @ui-sdk/core release", () => {
-    const pins = JSON.parse(read("packages/ui/package.json")).dependencies;
+    const pins = uiPackage.dependencies;
     const provenance = read(`${skillDir}/references/upstream.md`);
 
-    const installedVersion = JSON.parse(
-      readFileSync(path.join(installedCore, "package.json"), "utf-8"),
-    ).version;
+    const installedVersion = z
+      .object({ version: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(installedCore, "package.json"), "utf-8"),
+        ),
+      ).version;
 
     expect(provenance).toContain(
       `npm_package: "@ui-sdk/core@${installedVersion}"`,
@@ -217,18 +230,17 @@ describe("ui-sdk agent skill", () => {
 
       expect(vendoredLines).toHaveLength(upstreamLines.length);
       vendoredLines.forEach((line, index) => {
-        if (!line.includes(scannerMarker)) {
-          expect(line, `${file}:${index + 1}`).toBe(upstreamLines[index]);
-
-          return;
-        }
+        const upstream = upstreamLines[index];
+        assert.isDefined(upstream);
 
         // The scanner trims table padding before the closing pipe.
         const words = (text: string) =>
           text.replace(scannerMarker, "").replaceAll(/\s+/g, " ").trim();
 
-        expect(words(line), `${file}:${index + 1}`).toBe(
-          words(upstreamLines[index]!),
+        const annotated = line.includes(scannerMarker);
+
+        expect(annotated ? words(line) : line, `${file}:${index + 1}`).toBe(
+          annotated ? words(upstream) : upstream,
         );
       });
     }

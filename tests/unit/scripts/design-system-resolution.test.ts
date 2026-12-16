@@ -19,6 +19,17 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
 
+function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 
@@ -263,7 +274,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       invalid.messages
         .filter((message) => message.ruleId?.startsWith("shadcn/"))
         .map((message) => message.ruleId)
-        .sort(),
+        .sort(compareRuleIds),
     ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-inline-styles",
@@ -426,7 +437,9 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(invalid)).toEqual([]);
-    expect(invalid.messages.map((message) => message.ruleId).sort()).toEqual([
+    expect(
+      invalid.messages.map((message) => message.ruleId).sort(compareRuleIds),
+    ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-inline-styles",
       "shadcn/no-raw-colors",
@@ -616,13 +629,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(rawInvalid)).toEqual([]);
-    expect(rawInvalid.messages.map((message) => message.ruleId).sort()).toEqual(
-      [
-        "shadcn/no-arbitrary-values",
-        "shadcn/no-raw-colors",
-        "shadcn/no-unknown-classes",
-      ],
-    );
+    expect(
+      rawInvalid.messages.map((message) => message.ruleId).sort(compareRuleIds),
+    ).toEqual([
+      "shadcn/no-arbitrary-values",
+      "shadcn/no-raw-colors",
+      "shadcn/no-unknown-classes",
+    ]);
   });
 
   it("retains trigger protection when the render target is opaque", async () => {

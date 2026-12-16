@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { InMemoryDocumentCutoverProofStore } from "../../../packages/api/src/document-cutover";
 import { runDocumentCutoverCommand } from "../../../scripts/document-cutover/assess-document-cutover";
@@ -61,7 +62,7 @@ vi.mock(
 );
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
 
   return {
     ...actual,
@@ -104,9 +105,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 
+  vi.unstubAllEnvs();
+
   for (const key of Object.keys(process.env)) {
     if (!(key in savedEnv)) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
   }
 
@@ -119,8 +122,8 @@ function cleanDetectors() {
 
 describe("#2066 command seam — env comes from deps, not the process", () => {
   it("resolves the target from deps.env even when process.env names a different, production target", async () => {
-    process.env.SUPABASE_URL = HOSTED_URL;
-    process.env.VERCEL_ENV = "production";
+    vi.stubEnv("SUPABASE_URL", HOSTED_URL);
+    vi.stubEnv("VERCEL_ENV", "production");
 
     const exitCode = await runDocumentCutoverCommand({
       argv: [],
@@ -138,7 +141,7 @@ describe("#2066 command seam — env comes from deps, not the process", () => {
   it("stops the line on a production target named only in deps.env", async () => {
     for (const key of Object.keys(process.env)) {
       if (key.startsWith("VERCEL_")) {
-        delete process.env[key];
+        vi.stubEnv(key, undefined);
       }
     }
 
@@ -181,12 +184,18 @@ describe("#2066 command seam — injected detectors", () => {
 
 describe("#2067 approval path — owners from allowlist.json, never allowedOwnerIds", () => {
   it("passes authorization { owners: [{ id, role }] } from the committed allowlist and no allowedOwnerIds", async () => {
-    const allowlist = JSON.parse(
-      readFileSync(
-        path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
-        "utf-8",
-      ),
-    ) as { owners: { id: string; role: string }[] };
+    const allowlist = z
+      .object({
+        owners: z.array(z.looseObject({ id: z.string(), role: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const [owner] = allowlist.owners;
 

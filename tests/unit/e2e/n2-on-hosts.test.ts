@@ -27,7 +27,9 @@ describe("AL-2671 N4 2c fix round R8: the change of e-mail journey allows one re
   });
 
   it("allows nothing without a configured Supabase address", () => {
-    expect(() => requestsOffName([PROFILE_READ], undefined)).toThrow();
-    expect(() => requestsOffName([PROFILE_READ], "")).toThrow();
+    expect(() => requestsOffName([PROFILE_READ], undefined)).toThrow(
+      /^Invalid URL$/,
+    );
+    expect(() => requestsOffName([PROFILE_READ], "")).toThrow(/^Invalid URL$/);
   });
 });

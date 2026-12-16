@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { POLICY_PAGES } from "../../../scripts/security/headers.mjs";
 
@@ -35,29 +43,13 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../packages/database/document-reload")
+      >();
 
     return { ...actual, reloadDocument, loadDocument };
   },
@@ -67,19 +59,40 @@ async function documentLoadedAt(pathname: string, timed = true) {
   vi.resetModules();
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation" && timed
-      ? ([
-          { name: `http://localhost:3000${pathname}`, type: "navigate" },
-        ] as unknown as PerformanceEntryList)
+      ? [
+          {
+            name: `http://localhost:3000${pathname}`,
+            type: "navigate",
+            entryType: "navigation",
+            startTime: 0,
+            duration: 0,
+            toJSON() {
+              return { name: this.name, type: "navigate" };
+            },
+          },
+        ]
       : [],
   );
-  nav.pathname = pathname.split("?")[0]!;
+  const [route] = pathname.split("?");
+  assert.isDefined(route);
+  nav.pathname = route;
   window.history.replaceState(null, "", pathname);
   window.sessionStorage.clear();
   const navigation = await import("../../../packages/auth/tenant-navigation");
   const portal = await import("../../../packages/auth/portal-document");
   const pages = await import("../../../packages/auth/policy-pages.mjs");
 
-  return { ...navigation, ...portal, ...pages };
+  function RouterButton({ to }: { to: string }) {
+    const router = navigation.useTenantRouter();
+
+    return (
+      <button type="button" onClick={() => router.push(to)}>
+        go {to}
+      </button>
+    );
+  }
+
+  return { ...navigation, ...portal, ...pages, RouterButton };
 }
 
 type Loaded = Awaited<ReturnType<typeof documentLoadedAt>>;
@@ -107,16 +120,6 @@ function Website({ mod, children }: { mod: Loaded; children: ReactNode }) {
         {children}
       </mod.DocumentPolicyBoundary>
     </mod.PortalSegmentBoundary>
-  );
-}
-
-function RouterButton({ mod, to }: { mod: Loaded; to: string }) {
-  const router = mod.useTenantRouter();
-
-  return (
-    <button type="button" onClick={() => router.push(to)}>
-      go {to}
-    </button>
   );
 }
 
@@ -177,8 +180,8 @@ describe("a page with a content policy of its own is loaded as its own document"
       <MissionControl mod={mod}>
         <mod.TenantLink href={`/${TA}/crm`}>CRM</mod.TenantLink>
         <mod.TenantLink href={`/${TA}/pdf/templates`}>Templates</mod.TenantLink>
-        <RouterButton mod={mod} to={`/${TA}/mobilize/locations`} />
-        <RouterButton mod={mod} to={`/${TA}/pdf/history`} />
+        <mod.RouterButton to={`/${TA}/mobilize/locations`} />
+        <mod.RouterButton to={`/${TA}/pdf/history`} />
       </MissionControl>,
     );
     act(() => screen.getByText("CRM").click());
@@ -319,7 +322,7 @@ describe("a page with a content policy of its own is loaded as its own document"
       <Website mod={mod}>
         <mod.TenantLink href="/checkout?fund_id=f1">Give</mod.TenantLink>
         <mod.TenantLink href="/missionaries">Missionaries</mod.TenantLink>
-        <RouterButton mod={mod} to="/checkout" />
+        <mod.RouterButton to="/checkout" />
       </Website>,
     );
     act(() => screen.getByText("Give").click());

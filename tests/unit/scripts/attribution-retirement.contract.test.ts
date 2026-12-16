@@ -51,7 +51,7 @@ describe("commit metadata is not a development gate", () => {
       ".github/workflows/ci.yml",
       ".github/workflows/ci-integration.yml",
     ]) {
-      expect(read(workflow)).toMatch(/  pull_request:\n  push:/u);
+      expect(read(workflow)).toMatch(/ {2}pull_request:\n {2}push:/u);
     }
 
     // The reusable reporter inherits the always-on CI event and runs its own scan.

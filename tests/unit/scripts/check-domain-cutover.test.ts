@@ -20,7 +20,7 @@ test("checks a fully qualified --host against its canonical TXT record", async (
       digest,
     ],
     {
-      inspectCutover: (input) =>
+      inspectCutover: (input: Parameters<typeof inspectCutover>[0]) =>
         inspectCutover(input, {
           resolveTxt,
           resolveAddress: async () => ({ a: [], aaaa: [], cname: [] }),

@@ -1,3 +1,7 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
@@ -35,7 +39,7 @@ function makeDatabase(amount: number, refunded: number) {
     updated_at: "2026-04-08T12:00:00.000Z",
   };
 
-  const tables: Record<string, unknown[]> = {
+  const tables = {
     donations: [donation],
     staged_gifts: [],
     contribution_corrections: [{ donation_id: donation.id, status: "applied" }],
@@ -55,28 +59,19 @@ function makeDatabase(amount: number, refunded: number) {
     ],
   };
 
-  const database = {
-    from(table: string) {
-      if (!(table in tables)) {
-        throw new Error(`Unexpected table ${table}`);
-      }
+  const database = createFakeSupabaseClient(async (input) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-      const result = { data: tables[table], error: null };
+    const rows = Object.entries(tables).find(
+      ([name]) => pathname === `/rest/v1/${name}`,
+    );
 
-      const query = {
-        select: () => query,
-        eq: () => query,
-        or: () => query,
-        in: () => query,
-        order: () => query,
-        limit: () => Promise.resolve(result),
-        then: (resolve: (value: typeof result) => unknown) =>
-          Promise.resolve(result).then(resolve),
-      };
+    if (!rows) {
+      throw new Error(`Unexpected table ${pathname}`);
+    }
 
-      return query;
-    },
-  } as unknown as Parameters<typeof listAdminContributions>[0];
+    return Response.json(rows[1]);
+  });
 
   return { database, donation };
 }

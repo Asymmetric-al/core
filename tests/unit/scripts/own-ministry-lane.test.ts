@@ -37,7 +37,9 @@ END;
 const digest = (body: string) =>
   createHash("sha256").update(body.trim()).digest("hex");
 
-const row = (over: Record<string, unknown> = {}) => ({
+const row = (
+  over: { schema?: string; body?: string; language?: string } = {},
+) => ({
   function: NAME,
   schema: "tenant_guard",
   owner: "tenant_guard",
@@ -51,7 +53,14 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const helperRow = (over: Record<string, unknown> = {}) => ({
+const helperRow = (
+  over: {
+    body?: string;
+    definer?: boolean;
+    authenticated?: boolean;
+    owner?: string;
+  } = {},
+) => ({
   function: HELPER,
   schema: "tenant_guard",
   owner: "postgres",

@@ -1,3 +1,4 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { z } from "zod";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -150,9 +151,7 @@ function jsonRequest(path: string, body: unknown) {
       authorization: "Bearer member-command-fixture",
     },
     body: JSON.stringify(
-      path === "/api/admin/members/invitations" &&
-        body !== null &&
-        typeof body === "object"
+      path === "/api/admin/members/invitations" && isObjectValue(body)
         ? { issuanceKey: ADMIN_ROW, ...body }
         : body,
     ),

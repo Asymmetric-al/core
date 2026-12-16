@@ -17,13 +17,13 @@ const checkedAt = "2026-12-05T10:00:00+00:00";
 
 const SESSION_COOKIE = "__Host-sb-127-auth-token=base64-e30";
 
-function request(
-  method: "GET" | "POST",
-  headers: Record<string, string> = { cookie: SESSION_COOKIE },
-) {
+function request(method: "GET" | "POST", headers?: Record<string, string>) {
   return new Request("https://admin.asymmetric.al/api/auth/activity", {
     method,
-    headers: { host: "admin.asymmetric.al", ...headers },
+    headers: {
+      host: "admin.asymmetric.al",
+      ...(headers ?? { cookie: SESSION_COOKIE }),
+    },
   });
 }
 

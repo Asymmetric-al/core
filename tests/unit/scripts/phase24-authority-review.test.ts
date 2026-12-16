@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { z } from "zod";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -19,6 +20,17 @@ const matrix =
 
 const decisionLog =
   "docs/prds/sitestacker-parity/phase-24-multi-site-management-decision-log.md";
+
+const reviewReport = z.looseObject({
+  diagnostics: z.array(
+    z.looseObject({
+      file: z.string(),
+      line: z.number(),
+      owner: z.string(),
+      token: z.string(),
+    }),
+  ),
+});
 
 let root: string;
 let baseline: string;
@@ -188,14 +200,7 @@ test.each(cases)(
     expect(result.error).toBeUndefined();
     expect(result.status, result.stdout).not.toBe(0);
 
-    const report = JSON.parse(result.stdout) as {
-      diagnostics: {
-        file: string;
-        line: number;
-        owner: string;
-        token: string;
-      }[];
-    };
+    const report = reviewReport.parse(JSON.parse(result.stdout));
 
     expect(
       report.diagnostics.some(
@@ -240,7 +245,9 @@ test.each(["inside", "outside"])(
 
     expect(result.error).toBeUndefined();
     expect(result.status, result.stdout).not.toBe(0);
-    expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
+    expect(
+      reviewReport.parse(JSON.parse(result.stdout)).diagnostics,
+    ).toContainEqual(
       expect.objectContaining({
         file: decisionLog,
         line: row,

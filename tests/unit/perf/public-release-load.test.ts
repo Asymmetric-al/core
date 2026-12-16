@@ -25,7 +25,7 @@ const budgets = { pageMs: 400, imageMs: 300, thumbnails: 24 };
 describe("public release load report", () => {
   it("uses the nearest rank for small samples, ties and an outlier", () => {
     expect(p95([11, 1, 1])).toBe(11);
-    expect(p95([...Array<number>(19).fill(7), 999])).toBe(7);
+    expect(p95([...Array.from({ length: 19 }, () => 7), 999])).toBe(7);
     expect(p95([])).toBeNull();
   });
 

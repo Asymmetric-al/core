@@ -50,8 +50,8 @@ type FakeRefund = {
 
 export type FakeCall = {
   request: FakeRequest;
-  act(): FakePaymentIntent | FakeRefund;
-  wait(ms: number): Promise<void>;
+  act: () => FakePaymentIntent | FakeRefund;
+  wait: (ms: number) => Promise<void>;
 };
 
 export type FakeOutcome =
@@ -61,20 +61,20 @@ export type FakeOutcome =
 export type FakeBehaviour = {
   beforeSending?: Error;
   hold?: boolean;
-  run(call: FakeCall): Promise<FakeOutcome>;
+  run: (call: FakeCall) => Promise<FakeOutcome>;
 };
 
 export type FakeResponse = {
-  getStatusCode(): number;
-  getHeaders(): FakeHeaders;
-  toJSON(): Promise<unknown>;
-  getRawResponse(): object;
-  toStream(done: () => void): unknown;
+  getStatusCode: () => number;
+  getHeaders: () => FakeHeaders;
+  toJSON: () => Promise<unknown>;
+  getRawResponse: () => object;
+  toStream: (done: () => void) => unknown;
 };
 
 export type FakeTransport = {
-  getClientName(): string;
-  makeRequest(
+  getClientName: () => string;
+  makeRequest: (
     host: string,
     port: string,
     path: string,
@@ -83,7 +83,7 @@ export type FakeTransport = {
     requestData: string,
     protocol: string,
     timeout: number,
-  ): Promise<FakeResponse>;
+  ) => Promise<FakeResponse>;
 };
 
 export type StripeProviderFakeOptions = {
@@ -115,7 +115,7 @@ type Stored = {
   executing: boolean;
 };
 
-type BehaviourOptions = { beforeAnswer?: () => Promise<unknown> | unknown };
+type BehaviourOptions = { beforeAnswer?: () => unknown };
 
 const stripeError = (
   status: number,
@@ -180,7 +180,7 @@ export const unexpectedState = (
       type: "invalid_request_error",
       code: "payment_intent_unexpected_state",
       message: `This PaymentIntent's status is ${String(options.intent?.status ?? "succeeded")}, which does not allow cancellation.`,
-      ...(options.intent ? { payment_intent: options.intent } : {}),
+      ...(options.intent && { payment_intent: options.intent }),
     }),
     { ...options, store: true },
   );
@@ -379,7 +379,7 @@ export function formValues(value: unknown): unknown {
     return value.map(formValues);
   }
 
-  if (value && typeof value === "object") {
+  if (isMetadataRecord(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [k, formValues(v)]),
     );
@@ -393,13 +393,10 @@ function canonical(value: unknown): string {
     return `[${value.map(canonical).join(",")}]`;
   }
 
-  if (value && typeof value === "object") {
+  if (isMetadataRecord(value)) {
     return `{${Object.keys(value)
       .sort()
-      .map(
-        (k) =>
-          `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`,
-      )
+      .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
       .join(",")}}`;
   }
 
@@ -414,11 +411,13 @@ function headerOf(
     ([k]) => k.toLowerCase() === name.toLowerCase(),
   );
 
-  if (!hit) {
-    return undefined;
+  const value = hit?.[1];
+
+  if (Array.isArray(value)) {
+    return value.join(",");
   }
 
-  return Array.isArray(hit[1]) ? hit[1].join(",") : String(hit[1]);
+  return hit ? String(value) : undefined;
 }
 
 function responseOf(
@@ -426,12 +425,12 @@ function responseOf(
   replayed: boolean,
   method = "POST",
 ): FakeResponse {
-  const headers: FakeHeaders = {
+  const headers = {
     "request-id": `req_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
     ...Object.fromEntries(
       Object.entries(reply.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
     ),
-    ...(replayed ? { "idempotent-replayed": "true" } : {}),
+    ...(replayed && { "idempotent-replayed": "true" }),
   };
 
   const text =
@@ -464,8 +463,8 @@ export function createStripeProviderFake(
   const wait =
     options.wait ??
     ((ms: number) =>
-      new Promise<void>((done) => {
-        setTimeout(done, ms);
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
       }));
 
   const script: FakeBehaviour[] = [];
@@ -535,13 +534,12 @@ export function createStripeProviderFake(
       ) {
         const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
 
-        const rows = refunds
-          .filter(
-            (row) =>
-              row.account === request.account &&
-              row.refund.payment_intent === query.get("payment_intent"),
-          )
-          .map((row) => row.refund);
+        const rows = refunds.flatMap(({ account, refund }) =>
+          account === request.account &&
+          refund.payment_intent === query.get("payment_intent")
+            ? [refund]
+            : [],
+        );
 
         const cursor = query.get("starting_after");
 
@@ -639,11 +637,11 @@ export function createStripeProviderFake(
               request.path,
             );
 
-          if (cancel) {
+          if (cancel?.[1]) {
             const known = created.find((o) => o.id === cancel[1]);
 
             const intent: FakePaymentIntent = {
-              id: cancel[1]!,
+              id: cancel[1],
               object: "payment_intent",
               livemode: false,
               amount: known?.amount ?? 0,
@@ -696,8 +694,8 @@ export function createStripeProviderFake(
       }
 
       if (behaviour.hold) {
-        await new Promise<void>((done) => {
-          pendingHolds.push(done);
+        await new Promise<void>((resolve) => {
+          pendingHolds.push(resolve);
           wakeHeldWaiters();
         });
       }
@@ -714,12 +712,13 @@ export function createStripeProviderFake(
         throw error;
       }
 
-      const toStore =
-        "reject" in outcome
-          ? outcome.store
-          : outcome.store
-            ? outcome.answer
-            : undefined;
+      let toStore: FakeAnswer | undefined;
+
+      if ("reject" in outcome) {
+        toStore = outcome.store;
+      } else if (outcome.store) {
+        toStore = outcome.answer;
+      }
 
       if (request.key) {
         if (toStore) {
@@ -756,8 +755,8 @@ export function createStripeProviderFake(
     held: (count = 1) =>
       pendingHolds.length >= count
         ? Promise.resolve()
-        : new Promise<void>((done) => {
-            heldWaiters.push({ count, done });
+        : new Promise<void>((resolve) => {
+            heldWaiters.push({ count, done: resolve });
           }),
     release() {
       pendingHolds.shift()?.();

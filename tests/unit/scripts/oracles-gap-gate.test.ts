@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   gapRunArguments,
@@ -69,18 +70,22 @@ const workspaceFiles = (
   dir: string,
   oracles: Files,
   { config = true }: { config?: boolean } = {},
-): Files => ({
-  [`${dir}/package.json`]: '{ "name": "fixture" }\n',
-  ...(config
-    ? { [`${dir}/vitest.oracle.config.mjs`]: "export default {};\n" }
-    : {}),
-  ...Object.fromEntries(
-    Object.entries(oracles).map(([name, text]) => [
-      `${dir}/tests/oracles/${name}`,
-      text,
-    ]),
-  ),
-});
+) => {
+  const files = {
+    [`${dir}/package.json`]: '{ "name": "fixture" }\n',
+
+    ...Object.fromEntries(
+      Object.entries(oracles).map(([name, text]) => [
+        `${dir}/tests/oracles/${name}`,
+        text,
+      ]),
+    ),
+  };
+
+  return config
+    ? { ...files, [`${dir}/vitest.oracle.config.mjs`]: "export default {};\n" }
+    : files;
+};
 
 function quietConsole() {
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -94,7 +99,18 @@ const expected = {
   sources: ["src/money/index.ts"],
 };
 
-const result = (overrides: Record<string, unknown> = {}) => ({
+const result = (
+  overrides: {
+    id?: string;
+    key?: string;
+    source?: string;
+    outcome?: string;
+    class?: string;
+    replacement?: string;
+    probeGuard?: boolean;
+    laws?: string[];
+  } = {},
+) => ({
   id: "money/index.ts:M1",
   key: "src/money/index.ts#parse:binary-swap:if ( a < b )",
   source: "src/money/index.ts",
@@ -106,7 +122,23 @@ const result = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const report = (overrides: Record<string, unknown> = {}) => ({
+const report = (
+  overrides: {
+    status?: string;
+    provisional?: boolean;
+    options?: { only?: string[]; sample?: number; diffBase?: { rev: string } };
+    baseline?: {
+      file: string;
+      ordinary: boolean;
+      passed: number;
+      failed: number;
+      skipped: number;
+    }[];
+    nondeterministic?: string[];
+    results?: unknown[];
+    evidence?: Record<string, number>;
+  } = {},
+) => ({
   run: { id: "abc", inputs: "1 source files, 1 oracle files" },
   options: {},
   provisional: false,
@@ -124,7 +156,9 @@ const report = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const entry = (overrides: Record<string, unknown> = {}) => ({
+const entry = (
+  overrides: { key?: string; outcome?: string; class?: string } = {},
+) => ({
   key: "src/money/index.ts#parse:binary-swap:if ( a < b )",
   operator: "binary-swap",
   original: "<",
@@ -460,7 +494,9 @@ describe("a run that had both a loop and a budget cut does not say which change 
 
   it("names none when the run had only budget cuts, only loops, or no counts", () => {
     const only = (evidence: Record<string, number> | undefined) =>
-      unsettledCuts(report({ evidence, results: [stopped(LOOP)] }));
+      z
+        .array(z.string())
+        .parse(unsettledCuts(report({ evidence, results: [stopped(LOOP)] })));
 
     expect(only({ budget: 2, spin: 0 })).toEqual([]);
     expect(only({ budget: 0, spin: 2 })).toEqual([]);
@@ -499,16 +535,18 @@ describe("a run that had both a loop and a budget cut does not say which change 
   });
 
   it("keeps reading a change as a budget cut when its own run failed, wrote nothing, or judged it another way", async () => {
-    const answers: Record<string, unknown> = {
-      [BUDGET_CUT]: {
-        ...alone(BUDGET_CUT, { budget: 0, spin: 1 }),
-        exitCode: 1,
-      },
-      [LOOP]: { exitCode: 0, doneLine: DONE, report: undefined },
-    };
+    const answers = new Map(
+      Object.entries({
+        [BUDGET_CUT]: {
+          ...alone(BUDGET_CUT, { budget: 0, spin: 1 }),
+          exitCode: 1,
+        },
+        [LOOP]: { exitCode: 0, doneLine: DONE, report: undefined },
+      }),
+    );
 
     await expect(
-      settleCuts(mixed, async (id: string) => answers[id]),
+      settleCuts(mixed, async (id: string) => answers.get(id)),
     ).resolves.toEqual([]);
 
     const survived = {
@@ -762,7 +800,7 @@ describe("the gate's exit status", () => {
 
     const status = await main([], {
       root: twoWorkspaces(),
-      gate: async (_root, workspace) => {
+      gate: async (_root, workspace: { dir: string }) => {
         gated.push(workspace.dir);
 
         return { problems: [] };
@@ -779,7 +817,7 @@ describe("the gate's exit status", () => {
 
     const status = await main([], {
       root: twoWorkspaces(),
-      gate: async (_root, workspace) => {
+      gate: async (_root, workspace: { dir: string }) => {
         gated.push(workspace.dir);
 
         return {
@@ -801,7 +839,7 @@ describe("the gate's exit status", () => {
 
     const status = await main(["packages/b", "--", "--only", "b.ts:M1"], {
       root: twoWorkspaces(),
-      gate: async (_root, workspace, only) => {
+      gate: async (_root, workspace: { dir: string }, only) => {
         gated.push([workspace.dir, only]);
 
         return { problems: [] };
@@ -825,7 +863,7 @@ describe("the gate's exit status", () => {
         "packages/q/tests/oracles/gone.oracle.gaps.json":
           '{ "version": 1, "gaps": [] }\n',
       }),
-      gate: async (_root, workspace) => {
+      gate: async (_root, workspace: { dir: string }) => {
         gated.push(workspace.dir);
 
         return { problems: [] };
@@ -842,7 +880,7 @@ describe("the gate's exit status", () => {
 
     const status = await main(["packages/none"], {
       root: twoWorkspaces(),
-      gate: async (_root, workspace) => {
+      gate: async (_root, workspace: { dir: string }) => {
         gated.push(workspace.dir);
 
         return { problems: [] };

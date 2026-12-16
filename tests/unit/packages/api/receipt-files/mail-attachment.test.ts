@@ -127,7 +127,7 @@ function buildMailPayloadClient(giftDate: unknown) {
   });
 
   return {
-    from: tables.from,
+    from: (table: string) => tables.from(table),
     storage: {
       from: (bucket: string) => ({
         info: async (object: string) => ({
@@ -208,9 +208,10 @@ describe("receiptMailPayload gift_date Date handling", () => {
 
       expect("facts" in result, testCase.label).toBe(true);
 
-      if ("facts" in result && result.facts) {
-        expect(result.facts.giftDate, testCase.label).toBe(testCase.expected);
-      }
+      expect(result, testCase.label).toHaveProperty(
+        "facts.giftDate",
+        testCase.expected,
+      );
     }
   });
 

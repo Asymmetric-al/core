@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -62,84 +68,71 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
   }, 30_000);
 
   it("a persisted Replay Stripe event batch is retired without claiming items, and opens no provider_failed task", async () => {
-    const itemUpdates: Record<string, unknown>[] = [];
-    const batchUpdates: Record<string, unknown>[] = [];
+    const update = z.looseObject({ status: z.string() });
+    const itemUpdates: z.infer<typeof update>[] = [];
+    const batchUpdates: z.infer<typeof update>[] = [];
     const touched: string[] = [];
     let openItemsFailed = false;
 
-    const supabaseAdmin = {
-      from(table: string) {
-        touched.push(table);
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = pathname.slice("/rest/v1/".length);
 
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "stripe_replay",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk replay",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-              created_at: new Date().toISOString(),
-            },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              itemUpdates.push(payload);
+      touched.push(table);
 
-              if (payload.status === "failed") {
-                openItemsFailed = true;
-              }
-            } else {
-              batchUpdates.push(payload);
-            }
+      if (searchParams.has("limit")) {
+        throw new Error("Retired batches must not claim pending items.");
+      }
 
-            return builder;
-          },
-          limit(): never {
-            throw new Error("Retired batches must not claim pending items.");
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Record<string, unknown>[];
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            return Promise.resolve({
-              data: [
-                {
-                  id: "item_1",
-                  status: openItemsFailed ? "failed" : "pending",
-                  task_id: null,
-                  updated_at: new Date().toISOString(),
-                },
-              ],
-              error: null,
-            }).then(onfulfilled);
-          },
-        };
+      if (
+        table !== "contribution_operation_batch_items" &&
+        table !== "contribution_operation_batches"
+      ) {
+        throw new Error(`Unexpected table ${table}`);
+      }
 
-        return builder;
-      },
-    };
+      if (init?.method === "PATCH") {
+        const payload = await parsePostgrestJsonBody(init, update);
+
+        if (table === "contribution_operation_batch_items") {
+          itemUpdates.push(payload);
+
+          if (payload.status === "failed") {
+            openItemsFailed = true;
+          }
+        } else {
+          batchUpdates.push(payload);
+        }
+
+        return new Response(null, { status: 204 });
+      }
+
+      if (table === "contribution_operation_batches") {
+        return Response.json({
+          id: "batch_1",
+          operation: "stripe_replay",
+          source_surface: "bulk_action",
+          status: "running",
+          reason: "bulk replay",
+          confirmation_snapshot: { confirmationToken: "confirm_1" },
+          created_at: new Date().toISOString(),
+        });
+      }
+
+      return Response.json([
+        {
+          id: "item_1",
+          status: openItemsFailed ? "failed" : "pending",
+          task_id: null,
+          updated_at: new Date().toISOString(),
+        },
+      ]);
+    });
 
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
+      supabaseAdmin,
       tenantId: "tenant_1",
       batchId: "batch_1",
       actorProfileId: "actor_1",

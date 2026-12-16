@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -47,7 +48,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000b2";
 
 let rpc: ReturnType<typeof vi.fn<ReturnType<typeof answerWith>>>;
-let setHeader: ReturnType<typeof vi.fn>;
+let setHeader: ReturnType<typeof vi.fn<(name: string, value: string) => void>>;
 
 function answering(answer: ReturnType<typeof accepted>) {
   const call = Object.assign(Promise.resolve(answer), {
@@ -114,7 +115,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -177,7 +178,9 @@ describe.each([
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    for (const headers of [{}, { "x-asym-name-tenant": TB }]) {
+    const cases: Record<string, string>[] = [{}, { "x-asym-name-tenant": TB }];
+
+    for (const headers of cases) {
       const response = await accept(headers);
       await expect(response.json()).resolves.toMatchObject({
         redirectPath: `/${TA}`,

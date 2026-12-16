@@ -13,10 +13,12 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import versions from "../../../docs/ai/skills/babysit/versions.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
 const canonicalSkillRoot = path.join(repoRoot, "docs/ai/skills/babysit");
 const skillPath = path.join(canonicalSkillRoot, "SKILL.md");
-const versionsPath = path.join(canonicalSkillRoot, "versions.json");
 
 const upstreamMetadataPath = path.join(
   canonicalSkillRoot,
@@ -29,8 +31,8 @@ const refreshScriptPath = path.join(
 );
 
 function extractDependencyBlock(skill: string) {
-  const match = skill.match(
-    /### Babysitter SDK and CLI\n\n([\s\S]*?)\n\n### jq/,
+  const match = /### Babysitter SDK and CLI\n\n([\s\S]*?)\n\n### jq/.exec(
+    skill,
   );
 
   expect(match, "Babysitter dependency section").not.toBeNull();
@@ -39,14 +41,14 @@ function extractDependencyBlock(skill: string) {
 }
 
 function extractInstructionsBlock(skill: string) {
-  const match = skill.match(/## Instructions\n\n([\s\S]*?)\n?$/);
+  const match = /## Instructions\n\n([\s\S]*?)\n?$/.exec(skill);
   expect(match, "Babysitter instructions section").not.toBeNull();
 
   return match?.[1] ?? "";
 }
 
 function extractDependencyShell(dependencyBlock: string) {
-  const match = dependencyBlock.match(/```bash\n([\s\S]*?)\n```/);
+  const match = /```bash\n([\s\S]*?)\n```/.exec(dependencyBlock);
   expect(match, "Babysitter dependency shell block").not.toBeNull();
 
   return match?.[1] ?? "";
@@ -168,10 +170,6 @@ describe("babysit skill", () => {
   const dependencyShell = extractDependencyShell(dependencyBlock);
 
   it("resolves exactly the reviewed SDK pin with PLUGIN_ROOT unset", () => {
-    const versions = JSON.parse(readFileSync(versionsPath, "utf-8")) as {
-      sdkVersion: string;
-    };
-
     const result = runDocumentedResolver(dependencyShell, (skillRoot) => {
       writeFileSync(
         path.join(skillRoot, "versions.json"),
@@ -215,9 +213,10 @@ describe("babysit skill", () => {
   it("refreshes babysit from a5c-ai/babysitter-cursor main", () => {
     const refreshScript = readFileSync(refreshScriptPath, "utf-8");
 
-    const babysitterGroup = refreshScript.match(
-      /\{\n    name: "Babysitter Cursor",\n([\s\S]*?)\n    skillExtraCopies:/,
-    );
+    const babysitterGroup =
+      /\{\n {4}name: "Babysitter Cursor",\n([\s\S]*?)\n {4}skillExtraCopies:/.exec(
+        refreshScript,
+      );
 
     expect(babysitterGroup, "Babysitter Cursor GitHub group").not.toBeNull();
     expect(babysitterGroup?.[1]).toContain('ref: "main"');
@@ -230,21 +229,25 @@ describe("babysit skill", () => {
   it("requires the reviewed post-refresh adaptation and rejects drift", () => {
     const refreshScript = readFileSync(refreshScriptPath, "utf-8");
 
-    const upstreamBlockMatch = refreshScript.match(
-      /const BABYSIT_UPSTREAM_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_DEPENDENCY_BLOCK/,
-    );
+    const upstreamBlockMatch =
+      /const BABYSIT_UPSTREAM_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_DEPENDENCY_BLOCK/.exec(
+        refreshScript,
+      );
 
-    const coreBlockMatch = refreshScript.match(
-      /const BABYSIT_CORE_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK/,
-    );
+    const coreBlockMatch =
+      /const BABYSIT_CORE_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK/.exec(
+        refreshScript,
+      );
 
-    const upstreamInstructionsBlockMatch = refreshScript.match(
-      /const BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_INSTRUCTIONS_BLOCK/,
-    );
+    const upstreamInstructionsBlockMatch =
+      /const BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_INSTRUCTIONS_BLOCK/.exec(
+        refreshScript,
+      );
 
-    const coreInstructionsBlockMatch = refreshScript.match(
-      /const BABYSIT_CORE_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst POST_REFRESH_REPLACEMENTS/,
-    );
+    const coreInstructionsBlockMatch =
+      /const BABYSIT_CORE_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst POST_REFRESH_REPLACEMENTS/.exec(
+        refreshScript,
+      );
 
     expect(
       upstreamBlockMatch,
@@ -280,9 +283,10 @@ describe("babysit skill", () => {
       encodeForTemplateLiteral(instructionsBlock),
     );
 
-    const babysitReplacements = refreshScript.match(
-      /const POST_REFRESH_REPLACEMENTS = \[\n([\s\S]*?)\n  \{\n    skillName: "animation-vocabulary"/,
-    );
+    const babysitReplacements =
+      /const POST_REFRESH_REPLACEMENTS = \[\n([\s\S]*?)\n {2}\{\n {4}skillName: "animation-vocabulary"/.exec(
+        refreshScript,
+      );
 
     expect(
       babysitReplacements,
@@ -306,7 +310,7 @@ describe("babysit skill", () => {
     expect(babysitReplacements?.[1]).toContain(
       "replace: BABYSIT_CORE_DISCOVERY",
     );
-    expect(babysitReplacements?.[1].match(/required: true/g)).toHaveLength(3);
+    expect(babysitReplacements?.[1]?.match(/required: true/g)).toHaveLength(3);
     expect(refreshScript).toContain(
       "Required Core compatibility replacement is missing",
     );
@@ -340,29 +344,24 @@ describe("babysit skill", () => {
 
     const refreshScript = readFileSync(refreshScriptPath, "utf-8");
 
-    const upstreamDescription = refreshScript.match(
-      /const BABYSIT_UPSTREAM_DESCRIPTION =\n {2}"([^"]*)";/,
-    );
+    const upstreamDescription =
+      /const BABYSIT_UPSTREAM_DESCRIPTION =\n {2}"([^"]*)";/.exec(
+        refreshScript,
+      );
 
-    const coreDiscovery = refreshScript.match(
-      /const BABYSIT_CORE_DISCOVERY =\n {2}"([^"]*)";/,
+    const coreDiscovery = /const BABYSIT_CORE_DISCOVERY =\n {2}"([^"]*)";/.exec(
+      refreshScript,
     );
 
     expect(upstreamDescription, "reviewed upstream description").not.toBeNull();
     expect(upstreamDescription?.[1]).toContain("orchestrate");
     expect(coreDiscovery, "Core discovery metadata").not.toBeNull();
     expect(frontmatter).toContain(
-      coreDiscovery?.[1].replaceAll("\\n", "\n") ?? "<missing>",
+      coreDiscovery?.[1]?.replaceAll("\\n", "\n") ?? "<missing>",
     );
   });
 
   it("keeps lock and provenance hashes aligned with canonical bytes", () => {
-    const lock = JSON.parse(
-      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf-8"),
-    ) as {
-      skills: Record<string, { computedHash?: string; treeHash?: string }>;
-    };
-
     const computedHash = createHash("sha256")
       .update(readFileSync(skillPath))
       .digest("hex");

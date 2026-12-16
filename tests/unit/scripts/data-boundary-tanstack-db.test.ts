@@ -19,12 +19,12 @@ const PACKAGE_FILE = "packages/lib/browser.ts";
 
 describe("TanStack DB browser data boundary", () => {
   it("flags raw @supabase/supabase-js imports in regular app source", () => {
-    const violations = collectAppSupabaseViolationsFromSource(
-      REGULAR_FILE,
-      'import { createClient } from "@supabase/supabase-js";\n',
-    );
-
-    expect(violations).toEqual([
+    expect(
+      collectAppSupabaseViolationsFromSource(
+        REGULAR_FILE,
+        'import { createClient } from "@supabase/supabase-js";\n',
+      ),
+    ).toEqual([
       `${REGULAR_FILE}:1:import { createClient } from "@supabase/supabase-js";`,
     ]);
   });
@@ -162,7 +162,7 @@ describe("no product module makes a browser database client (AL-2671 N6 part 3a)
 const CLIENT_MODULE = "packages/ui/components/example.tsx";
 const USE_CLIENT = '"use client";\n\n';
 
-const FOLLOWED: Record<string, { file: string; source: string }> = {
+const FOLLOWED = {
   "createBrowserClient named on any line": {
     file: PACKAGE_FILE,
     source: "export const client = createBrowserClient(url, key);\n",

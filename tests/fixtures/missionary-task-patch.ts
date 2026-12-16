@@ -128,7 +128,7 @@ export async function exerciseMovedDonorPatch(
     } else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
 
-      const parties = await db.query(
+      const parties = await db.query<{ party_id: string }>(
         "select party_id from public.donors where id in ($1,$2)",
         [moved, replacement],
       );

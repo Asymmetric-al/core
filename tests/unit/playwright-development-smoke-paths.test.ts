@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,14 +29,18 @@ afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
   vi.clearAllMocks();
-  const root = realFs.mkdtempSync(join(tmpdir(), "core-smoke-alias-guard-"));
-  const workspace = join(root, "workspace");
+
+  const root = realFs.mkdtempSync(
+    path.join(tmpdir(), "core-smoke-alias-guard-"),
+  );
+
+  const workspace = path.join(root, "workspace");
   realFs.mkdirSync(workspace);
   realFs.writeFileSync(
-    join(workspace, "sentinel.txt"),
+    path.join(workspace, "sentinel.txt"),
     "workspace must survive",
   );
-  realFs.symlinkSync(root, join(workspace, "alias"), "junction");
+  realFs.symlinkSync(root, path.join(workspace, "alias"), "junction");
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(workspace);
 
   return {
@@ -45,7 +49,7 @@ function fixture() {
     close() {
       cwd.mockRestore();
       expect(
-        realFs.readFileSync(join(workspace, "sentinel.txt"), "utf-8"),
+        realFs.readFileSync(path.join(workspace, "sentinel.txt"), "utf-8"),
       ).toBe("workspace must survive");
       realFs.rmSync(root, { recursive: true, force: true });
     },
@@ -78,29 +82,29 @@ describe("smoke artifact canonical path safety", () => {
 
         const cases = {
           "output-equals-workspace": [
-            join(root, "report"),
-            join(workspace, "alias", "workspace"),
+            path.join(root, "report"),
+            path.join(workspace, "alias", "workspace"),
           ],
           "report-ancestor": [
-            join(workspace, "alias"),
-            join(workspace, "output"),
+            path.join(workspace, "alias"),
+            path.join(workspace, "output"),
           ],
           "same-new-target": [
-            join(root, "new-run"),
-            join(workspace, "alias", "new-run"),
+            path.join(root, "new-run"),
+            path.join(workspace, "alias", "new-run"),
           ],
           "nested-new-report": [
-            join(workspace, "alias", "new-output", "report"),
-            join(root, "new-output"),
+            path.join(workspace, "alias", "new-output", "report"),
+            path.join(root, "new-output"),
           ],
           "nested-new-output": [
-            join(root, "new-report"),
-            join(workspace, "alias", "new-report", "output"),
+            path.join(root, "new-report"),
+            path.join(workspace, "alias", "new-report", "output"),
           ],
-        };
+        } satisfies Record<typeof kind, [string, string]>;
 
         const [report, output] = cases[kind];
-        expect(() => runReporter(report!, output!)).toThrow(
+        expect(() => runReporter(report, output)).toThrow(
           "Smoke report and test-output directories must be separate run directories.",
         );
         expect(mutations.remove).not.toHaveBeenCalled();
@@ -115,12 +119,13 @@ describe("smoke artifact canonical path safety", () => {
 
     try {
       expect(
-        assertSmokeArtifactDirectories(join(setup.workspace, "new-report"), [
-          join(setup.workspace, "alias", "new-output"),
-        ]),
+        assertSmokeArtifactDirectories(
+          path.join(setup.workspace, "new-report"),
+          [path.join(setup.workspace, "alias", "new-output")],
+        ),
       ).toEqual({
-        reportDirectory: join(setup.workspace, "new-report"),
-        outputDirectories: [join(setup.root, "new-output")],
+        reportDirectory: path.join(setup.workspace, "new-report"),
+        outputDirectories: [path.join(setup.root, "new-output")],
       });
       expect(mutations.remove).not.toHaveBeenCalled();
     } finally {
@@ -132,10 +137,17 @@ describe("smoke artifact canonical path safety", () => {
     const setup = fixture();
 
     try {
-      const dangling = join(setup.workspace, "dangling");
-      realFs.symlinkSync(join(setup.root, "missing"), dangling, "junction");
+      const dangling = path.join(setup.workspace, "dangling");
+      realFs.symlinkSync(
+        path.join(setup.root, "missing"),
+        dangling,
+        "junction",
+      );
       expect(() =>
-        runReporter(join(setup.workspace, "report"), join(dangling, "output")),
+        runReporter(
+          path.join(setup.workspace, "report"),
+          path.join(dangling, "output"),
+        ),
       ).toThrow();
       expect(mutations.remove).not.toHaveBeenCalled();
     } finally {
@@ -147,10 +159,10 @@ describe("smoke artifact canonical path safety", () => {
     const setup = fixture();
 
     try {
-      const output = join(setup.workspace, "new-output");
+      const output = path.join(setup.workspace, "new-output");
 
       const reporter = new SafeReporter({
-        outputFolder: join(setup.workspace, "report"),
+        outputFolder: path.join(setup.workspace, "report"),
       });
 
       reporter.onBegin(

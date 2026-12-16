@@ -91,12 +91,11 @@ describe("renderer qualification role overlap contract", () => {
     const input = buildFixtureContestInput();
     input.roles = {
       ...input.roles,
-      candidate_operators: Object.fromEntries(
-        Object.keys(input.roles.candidate_operators).map((candidateId) => [
-          candidateId,
-          "operator-only",
-        ]),
-      ) as QualificationRoles["candidate_operators"],
+      candidate_operators: {
+        "P18-R-P": "operator-only",
+        "P18-R-T": "operator-only",
+        "P18-R-C": "operator-only",
+      },
     };
     assignFinalApprover(input, "operator-only");
 
@@ -154,16 +153,15 @@ describe("renderer qualification role overlap contract", () => {
     const input = buildFixtureContestInput();
     input.roles = {
       ...input.roles,
-      candidate_operators: Object.fromEntries(
-        Object.keys(input.roles.candidate_operators).map((candidateId) => [
-          candidateId,
-          "operator-only",
-        ]),
-      ) as QualificationRoles["candidate_operators"],
+      candidate_operators: {
+        "P18-R-P": "operator-only",
+        "P18-R-T": "operator-only",
+        "P18-R-C": "operator-only",
+      },
     };
-    (input.roles.candidate_operators as unknown as Record<string, string>)[
-      "P18-R-X"
-    ] = "operator-decoy";
+    Object.assign(input.roles.candidate_operators, {
+      "P18-R-X": "operator-decoy",
+    });
     assignFinalApprover(input, "operator-only");
 
     expect(roleIssueCodes(input)).toContain("role_collision");

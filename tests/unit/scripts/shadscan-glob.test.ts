@@ -13,6 +13,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   scannerArguments,
@@ -104,6 +105,14 @@ describe("Shadscan Windows glob discovery", () => {
         path.join(os.tmpdir(), "core-shadscan-glob-"),
       );
 
+      if (
+        !path
+          .resolve(fixture)
+          .startsWith(path.join(os.tmpdir(), "core-shadscan-glob-"))
+      ) {
+        throw new Error("Unexpected fixture directory");
+      }
+
       try {
         for (const file of [
           "app/page.tsx",
@@ -152,13 +161,31 @@ describe("Shadscan Windows glob discovery", () => {
         );
         const vendorBefore = readFileSync(cliRequire.resolve("tinyglobby"));
 
-        const result = JSON.parse(
-          execFileSync(process.execPath, scannerArguments(binary, fixture), {
-            env: scannerEnvironment(),
-            encoding: "utf-8",
-            timeout: 10_000,
-          }),
-        );
+        const result = z
+          .looseObject({
+            native: z.array(z.string()),
+            posix: z.array(z.string()),
+            single: z.array(z.string()),
+            other: z.array(z.string()),
+            syncExport: z.string(),
+            options: z.looseObject({
+              followSymbolicLinks: z.boolean(),
+              ignore: z.array(z.string()),
+            }),
+          })
+          .parse(
+            JSON.parse(
+              execFileSync(
+                process.execPath,
+                scannerArguments(binary, fixture),
+                {
+                  env: scannerEnvironment(),
+                  encoding: "utf-8",
+                  timeout: 10_000,
+                },
+              ),
+            ),
+          );
 
         expect(result.native).toEqual(result.posix);
 
@@ -205,14 +232,6 @@ describe("Shadscan Windows glob discovery", () => {
           vendorBefore,
         );
       } finally {
-        if (
-          !path
-            .resolve(fixture)
-            .startsWith(path.join(os.tmpdir(), "core-shadscan-glob-"))
-        ) {
-          throw new Error("Unexpected fixture directory");
-        }
-
         rmSync(fixture, { recursive: true, force: true });
       }
     },

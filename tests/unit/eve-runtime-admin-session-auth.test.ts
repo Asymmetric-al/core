@@ -36,15 +36,17 @@ const network = vi.hoisted(() => {
 
 const sessionOwnership = vi.hoisted(() => {
   class EveRouteAuthError extends Error {
-    constructor(
-      readonly reason: string,
-      readonly status: 401 | 403 | 503,
-    ) {
+    readonly reason: string;
+    readonly status: 401 | 403 | 503;
+    constructor(reason: string, status: 401 | 403 | 503) {
       super(reason);
+      this.reason = reason;
+      this.status = status;
     }
   }
 
-  const authorizeEveAdminRouteRequest = vi.fn();
+  const authorizeEveAdminRouteRequest =
+    vi.fn<(request: Request) => Promise<object>>();
 
   return {
     authorizeEveAdminRouteRequest,
@@ -92,6 +94,12 @@ async function frontWrite(options: {
         )
       : options.stamp;
 
+  const stampHeaders: Record<string, string> = {};
+
+  if (stamp !== null) {
+    stampHeaders[FRONT_STAMP_HEADER] = stamp;
+  }
+
   return new Request(STAFF_SESSION_URL, {
     method: options.method ?? "POST",
     headers: {
@@ -100,7 +108,7 @@ async function frontWrite(options: {
       "content-type": "application/json",
       origin: options.origin ?? FRONT,
       [FRONT_ORIGIN_HEADER]: stampOrigin,
-      ...(stamp === null ? {} : { [FRONT_STAMP_HEADER]: stamp }),
+      ...stampHeaders,
       ...options.headers,
     },
     body: WRITE_BODY,
@@ -126,7 +134,7 @@ afterAll(() => {
 });
 
 describe("Eve runtime admin session auth", () => {
-  it.each([
+  it.each<Record<string, string>>([
     { origin: "https://admin.example.test", "content-type": "text/plain" },
     { "content-type": "application/json" },
   ])("checks cookie writes before session ownership: %j", async (headers) => {
@@ -136,7 +144,7 @@ describe("Eve runtime admin session auth", () => {
         host: "admin.example.test",
         ...headers,
         cookie: "session=fixture",
-      } as Record<string, string>,
+      },
     });
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
@@ -410,16 +418,20 @@ describe("Human Eve sessions require the direct operations host and retain only 
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_STAMP_KEY", key);
 
-      const request = new Request(STAFF_SESSION_URL, {
-        method,
-        headers: {
-          host: "staff.example.test",
-          cookie: "session=fixture",
-          origin: "https://staff.example.test",
-          ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        },
-        ...(method === "POST" ? { body: WRITE_BODY } : {}),
+      const headers = new Headers({
+        host: "staff.example.test",
+        cookie: "session=fixture",
+        origin: "https://staff.example.test",
       });
+
+      const init: RequestInit = { method, headers };
+
+      if (method === "POST") {
+        headers.set("content-type", "application/json");
+        init.body = WRITE_BODY;
+      }
+
+      const request = new Request(STAFF_SESSION_URL, init);
 
       await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
         name: "ForbiddenError",
@@ -499,7 +511,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
 
     assert.isDefined(call);
 
-    const forwarded = call[0] as Request;
+    const [forwarded] = call;
 
     expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
     expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);

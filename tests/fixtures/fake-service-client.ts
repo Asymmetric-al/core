@@ -110,8 +110,8 @@ export function fakeServiceClient(
 
       const profileIds = args.p_profile_ids as string[] | null;
       const userIds = args.p_user_ids as string[] | null;
-      const role = (args.p_role ?? null) as string | null;
-      const tenantAdmin = (args.p_tenant_admin ?? null) as boolean | null;
+      const role = args.p_role ?? null;
+      const tenantAdmin = args.p_tenant_admin ?? null;
       const after = (args.p_after_membership_id ?? null) as string | null;
       const limit = Math.min(Math.max(Number(args.p_limit ?? 1000), 1), 1000);
       const profiles = data.tables.profiles ?? [];
@@ -184,19 +184,19 @@ function directoryRows(data: FakeServiceData, tenantId: string) {
       return {
         membership_id: m.id,
         user_id: m.user_id,
-        profile_id: (profile?.id as string | undefined) ?? null,
+        profile_id: profile?.id ?? null,
         display_name:
           text(profile?.display_name) ??
           text(profile?.full_name) ??
           text(
             [profile?.first_name, profile?.last_name].filter(Boolean).join(" "),
           ),
-        email: (profile?.email as string | undefined) ?? null,
+        email: profile?.email ?? null,
         role: m.role,
         staff_role: m.staff_role,
         is_tenant_admin: m.is_tenant_admin,
         updated_at: m.updated_at ?? "2026-11-23T00:00:00.000Z",
-      } as Row;
+      };
     });
 }
 

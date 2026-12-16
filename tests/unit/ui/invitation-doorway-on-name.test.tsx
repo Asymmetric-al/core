@@ -29,10 +29,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
   fetchSpy.mockResolvedValueOnce(
-    new Response(JSON.stringify({ tenant_id: TENANT }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    }),
+    Response.json(
+      { tenant_id: TENANT },
+      {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      },
+    ),
   );
 });
 

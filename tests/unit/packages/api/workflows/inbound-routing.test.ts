@@ -35,6 +35,7 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
     body_retrieval_attempts: 1,
     attachment_retrieval_status: "available",
     attachment_retrieval_attempts: 1,
+    attachments_retrieved_at: null,
     conversation_id: null,
     support_message_id: null,
     ...overrides,
@@ -170,7 +171,10 @@ function createRoutingClientMock(tables: RoutingTables) {
         p_reason?: string;
         p_candidate_inbox_ids?: string[];
       } = {},
-    ) => {
+    ): Promise<{
+      data: { id: string; created: boolean } | null;
+      error: { code: string; message: string } | null;
+    }> => {
       if (fn === "inbound_email_ensure_routing_review") {
         writes.push({
           table: "support_inbound_routing_reviews",

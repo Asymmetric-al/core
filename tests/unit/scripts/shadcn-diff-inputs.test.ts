@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
+import { z } from "zod";
 
 import { shadcnResolutionChanged } from "../../../scripts/verify/ci-preflight-shadcn.mjs";
 import {
@@ -32,7 +33,9 @@ afterEach(() => {
 });
 
 // The root manifest as the CLI and Bun see it; each case changes one part.
-function manifest(extra: Record<string, unknown> = {}) {
+function manifest(
+  extra: Record<string, string | string[] | Record<string, string>> = {},
+) {
   return JSON.stringify(
     {
       name: "give-hope",
@@ -54,7 +57,14 @@ function manifest(extra: Record<string, unknown> = {}) {
 
 type Lock = {
   lockfileVersion: number;
-  workspaces: Record<string, Record<string, unknown>>;
+  workspaces: Record<
+    "" | "apps/admin" | "packages/ui",
+    {
+      name: string;
+      dependencies: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }
+  >;
   overrides?: Record<string, string>;
   packages: Record<string, unknown[]>;
 };
@@ -250,8 +260,16 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
     const text = readFileSync("bun.lock", "utf-8");
 
     const edit = (key: string, index: number, value: string) => {
-      const parsed = JSON.parse(text.replaceAll(/,(\s*[}\]])/g, "$1"));
-      parsed.packages[key][index] = value;
+      const source: unknown = JSON.parse(text.replaceAll(/,(\s*[}\]])/g, "$1"));
+
+      const parsed = z
+        .looseObject({ packages: z.record(z.string(), z.array(z.unknown())) })
+        .parse(source);
+
+      expect(parsed).toStrictEqual(source);
+      const entry = parsed.packages[key];
+      assert.isDefined(entry);
+      entry[index] = value;
 
       return JSON.stringify(parsed, null, 2);
     };
@@ -284,10 +302,13 @@ describe("the tsconfig extends chain the CLI follows", () => {
         "tooling/typescript-config/base.json",
       ]),
     );
-    const baseline = JSON.parse(readFileSync(SHADCN_REVIEW_BASELINE, "utf-8"));
-    expect(shadcnDiffInputs(baseline)).toEqual(
-      expect.arrayContaining(chain as string[]),
+    assert.isNotNull(chain);
+
+    const baseline: unknown = JSON.parse(
+      readFileSync(SHADCN_REVIEW_BASELINE, "utf-8"),
     );
+
+    expect(shadcnDiffInputs(baseline)).toEqual(expect.arrayContaining(chain));
     expect(
       shadcnDiffInputs(baseline, { tsconfigChain: ["x/base.json"] }),
     ).toContain("x/base.json");
@@ -295,7 +316,9 @@ describe("the tsconfig extends chain the CLI follows", () => {
     expect(shadcnDiffInputs(baseline, { tsconfigChain: null })).toBeNull();
   });
 
-  function project(files: Record<string, unknown>) {
+  function project(
+    files: Record<string, { name?: string; extends?: string | string[] }>,
+  ) {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-shadcn-tsconfig-"));
     created.push(root);
 

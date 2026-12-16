@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -5,24 +11,20 @@ import {
   evaluateEmailConsentRecord,
 } from "../../../../../packages/api/src/email/consent";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import type { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Donor = {
+  id?: string;
   tenant_id: string;
   email: string | null;
   email_normalized: string | null;
   party_id: string | null;
-  do_not_email: boolean;
-  do_not_contact: boolean;
+  do_not_email: boolean | "bad";
+  do_not_contact: boolean | "bad";
 };
 
 type AccountLink = { tenant_id: string; user_id: string; party_id: string };
 
 type ConsentRow = Donor | AccountLink;
-
-type ConsentQuery = StrictTableQuery<ConsentRow>;
-
-type Settled = Awaited<ConsentQuery>;
 
 const TYPED = "Shared@Example.org";
 const KEY = "shared@example.org";
@@ -69,65 +71,7 @@ const ELSEWHERE = {
   ],
 };
 
-function afterEachRead(query: ConsentQuery, after: () => void) {
-  const settle = query.then.bind(query);
-  query.then = <A = Settled, B = never>(
-    resolve?: ((value: Settled) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> => {
-    const settled = settle();
-    after();
-
-    return settled.then(resolve, reject);
-  };
-
-  return query;
-}
-
 const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
-
-function withoutRetiredColumns(query: ConsentQuery, filtered: string[]) {
-  function check(column: string) {
-    filtered.push(column);
-
-    if (RETIRED_DONOR_COLUMNS.has(column)) {
-      throw new Error(`column donors.${column} does not exist (42703)`);
-    }
-  }
-
-  function checked<Args extends unknown[]>(
-    filter: (column: string, ...args: Args) => ConsentQuery,
-  ) {
-    return (column: string, ...args: Args) => {
-      check(column);
-
-      return filter(column, ...args);
-    };
-  }
-
-  query.eq = checked(query.eq.bind(query));
-  query.neq = checked(query.neq.bind(query));
-  query.is = checked(query.is.bind(query));
-  query.in = checked(query.in.bind(query));
-  query.not = checked(query.not.bind(query));
-
-  return query;
-}
-
-function suppressionRead(failing: boolean) {
-  const result = failing
-    ? { data: null, error: UNAVAILABLE }
-    : { data: [], error: null };
-
-  const chain = {
-    select: () => chain,
-    eq: () => chain,
-    ilike: () => chain,
-    limit: () => Promise.resolve(result),
-  };
-
-  return chain;
-}
 
 const donorFilters: string[] = [];
 
@@ -143,41 +87,79 @@ function database(world: World, hooks: Hooks) {
     hooks.failing ? { failures: { [hooks.failing]: UNAVAILABLE } } : {},
   );
 
-  return {
-    rpc: async (name: string, args: { raw?: string; p_email?: string }) => {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = pathname.split("/").at(-1);
+
+    if (!name) {
+      throw new Error(`Unexpected request ${pathname}`);
+    }
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
       if (hooks.failing === name) {
-        return { data: null, error: UNAVAILABLE };
+        return Response.json(UNAVAILABLE, { status: 400 });
       }
 
       if (name === "normalize_email" || name === "mail_suppression_key") {
-        return { data: keyOf(args.raw), error: null };
+        const { raw } = await parsePostgrestJsonBody(
+          init,
+          z.object({ raw: z.string() }),
+        );
+
+        return Response.json(keyOf(raw));
       }
 
       if (name === "login_ids_at_address") {
-        return {
-          data: (world.logins ?? [])
-            .filter((login) => keyOf(login.email) === keyOf(args.p_email))
+        const { p_email } = await parsePostgrestJsonBody(
+          init,
+          z.object({ p_email: z.string() }),
+        );
+
+        return Response.json(
+          (world.logins ?? [])
+            .filter((login) => keyOf(login.email) === keyOf(p_email))
             .map((login) => login.id),
-          error: null,
-        };
+        );
       }
 
-      return { data: null, error: { message: `unexpected ${name}` } };
-    },
-    from(table: string) {
-      if (table === "email_suppressions") {
-        return suppressionRead(hooks.failing === table);
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    if (name === "email_suppressions") {
+      return hooks.failing === name
+        ? Response.json(UNAVAILABLE, { status: 400 })
+        : Response.json([]);
+    }
+
+    const query = tables.from(name);
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "limit") {
+        query.limit(Number(filter));
+      } else {
+        if (name === "donors") {
+          donorFilters.push(column);
+
+          if (RETIRED_DONOR_COLUMNS.has(column)) {
+            throw new Error(`column donors.${column} does not exist (42703)`);
+          }
+        }
+
+        if (!filter.startsWith("eq.")) {
+          throw new Error(`Unexpected donor filter ${filter}`);
+        }
+
+        query.eq(column, filter.slice(3));
       }
+    }
 
-      const query = afterEachRead(tables.from(table), () =>
-        hooks.afterRead?.(table),
-      );
+    const { data, error } = await query;
+    hooks.afterRead?.(name);
 
-      return table === "donors"
-        ? withoutRetiredColumns(query, donorFilters)
-        : query;
-    },
-  };
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
 }
 
 const LINKED_LOGIN = {
@@ -193,7 +175,7 @@ function consentInput(
   hooks: Hooks = {},
 ) {
   return {
-    supabaseAdmin: database(world, hooks) as never,
+    supabaseAdmin: database(world, hooks),
     tenantId: "tenant-1",
     email: TYPED,
     everyDonorAtAddress: true,

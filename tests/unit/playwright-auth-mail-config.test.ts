@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
 import { loadWorkflowDocument } from "./helpers/workflow-yaml";
-import type { WorkflowStep } from "./helpers/workflow-yaml";
+import { isString } from "./helpers/workflow-values";
 import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 /**
@@ -23,19 +23,21 @@ import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 const { default: config } = await import("../../playwright.auth-mail.config");
 
-type Server = {
-  command: string;
-  url: string;
-  env?: Record<string, string>;
-};
+function serversOf(loaded: typeof config) {
+  const servers = Array.isArray(loaded.webServer)
+    ? loaded.webServer
+    : [loaded.webServer];
 
-function serversOf(loaded: typeof config): Server[] {
-  return (
-    Array.isArray(loaded.webServer) ? loaded.webServer : [loaded.webServer]
-  ) as Server[];
+  return servers.map((serverConfig) => {
+    assert.isDefined(serverConfig);
+    const { url } = serverConfig;
+    assert.isDefined(url);
+
+    return { ...serverConfig, url };
+  });
 }
 
-function server(app: string, loaded: typeof config = config): Server {
+function server(app: string, loaded: typeof config = config) {
   const servers = serversOf(loaded);
   const found = servers.find((s) => s.command.includes(`apps/${app} `));
 
@@ -52,17 +54,21 @@ function uploadedPaths(): string[] {
   for (const file of readdirSync(".github/workflows").filter((name) =>
     /\.ya?ml$/.test(name),
   )) {
-    const document = loadWorkflowDocument(`.github/workflows/${file}`) as {
-      jobs?: Record<string, { steps?: WorkflowStep[] }>;
-    };
+    const document = loadWorkflowDocument(`.github/workflows/${file}`);
 
     for (const job of Object.values(document.jobs ?? {})) {
       for (const step of job.steps ?? []) {
-        if (!String(step.uses ?? "").startsWith("actions/upload-artifact")) {
+        if (!(step.uses ?? "").startsWith("actions/upload-artifact")) {
           continue;
         }
 
-        for (const line of String(step.with?.path ?? "").split(/\r?\n/)) {
+        const uploadPath = step.with?.path ?? "";
+
+        if (!isString(uploadPath)) {
+          throw new TypeError("Expected a workflow upload path");
+        }
+
+        for (const line of uploadPath.split(/\r?\n/)) {
           const entry = line.trim();
 
           if (entry && !entry.startsWith("!")) {
@@ -92,12 +98,26 @@ test("summarizes a timed-out mail case with its project and a local-stack rerun"
     vi.stubEnv("VITEST_WORKER_ID", undefined);
     vi.resetModules();
     const { default: mail } = await import("../../playwright.auth-mail.config");
-    const reporters = mail.reporter as [string][];
+    const reporters = mail.reporter;
+
+    if (!Array.isArray(reporters)) {
+      throw new TypeError("Expected a list of mail reporters");
+    }
+
     expect(reporters.map(([name]) => path.basename(name))).toEqual([
       "list",
       "guarded-failure-summary.cjs",
     ]);
-    const Reporter = createRequire(import.meta.url)(reporters[1]![0]);
+    const summaryReporter = reporters[1];
+    assert.isDefined(summaryReporter);
+    const reporterFile = summaryReporter[0];
+    expect(reporterFile).toBe(
+      path.resolve("scripts/ci/guarded-failure-summary.cjs"),
+    );
+
+    const { default: Reporter } =
+      await import("../../scripts/ci/guarded-failure-summary.cjs");
+
     const reporter = new Reporter();
     const file = "tests/e2e/auth-session-cookie.spec.ts";
     await reporter.onBegin(

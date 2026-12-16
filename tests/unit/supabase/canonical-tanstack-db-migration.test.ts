@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const migrationPath = fileURLToPath(
   new URL(
@@ -34,12 +34,12 @@ describe("canonical TanStack DB Supabase migration", () => {
   });
 
   it("keeps finance and server-only tables out of the realtime allowlist", () => {
-    const realtimeBlockMatch = migrationSql.match(
-      /FOREACH realtime_table IN ARRAY ARRAY\[[\s\S]*?\]/,
-    );
+    const realtimeBlockMatch =
+      /FOREACH realtime_table IN ARRAY ARRAY\[[\s\S]*?\]/.exec(migrationSql);
 
     expect(realtimeBlockMatch).not.toBeNull();
-    const realtimeBlock = realtimeBlockMatch![0];
+    assert.isNotNull(realtimeBlockMatch);
+    const realtimeBlock = realtimeBlockMatch[0];
 
     expect(realtimeBlock).not.toContain("donations");
     expect(realtimeBlock).not.toContain("donors");
@@ -91,12 +91,14 @@ describe("canonical TanStack DB Supabase migration", () => {
   });
 
   it("replaces the demo public read policy on visible tables with an explicit role-targeted policy", () => {
-    const visibleBlockMatch = migrationSql.match(
-      /FOREACH visible_table IN ARRAY ARRAY\[[\s\S]*?END \$\$;/,
-    );
+    const visibleBlockMatch =
+      /FOREACH visible_table IN ARRAY ARRAY\[[\s\S]*?END \$\$;/.exec(
+        migrationSql,
+      );
 
     expect(visibleBlockMatch).not.toBeNull();
-    const visibleBlock = visibleBlockMatch![0];
+    assert.isNotNull(visibleBlockMatch);
+    const visibleBlock = visibleBlockMatch[0];
 
     // Stale demo-wide anon reads must not survive next to the new policies.
     expect(visibleBlock).toContain(

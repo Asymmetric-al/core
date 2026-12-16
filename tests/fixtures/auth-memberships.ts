@@ -13,6 +13,10 @@ export function membershipsForRole(
   role: string | null | undefined,
   tenantId: string,
 ): AuthMembership[] {
+  if (role === null || role === undefined) {
+    return [];
+  }
+
   switch (role) {
     case "admin":
     case "super_admin": {

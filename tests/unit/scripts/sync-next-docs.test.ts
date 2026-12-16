@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 import {
   FALLBACK_DIRECTORY,
@@ -367,21 +367,25 @@ describe("committed Next.js fallback", () => {
       return;
     }
 
-    expect(installed).not.toBeNull();
-    expect(existsSync(installed!.docsRoot)).toBe(true);
+    assert.isNotNull(installed);
+    expect(existsSync(installed.docsRoot)).toBe(true);
   });
 
   it.runIf(installed !== null && existsSync(installed.docsRoot))(
     "matches the docs bundled with the installed next package",
     async () => {
+      assert.isNotNull(installed);
+      const version: unknown = installed.version;
+      assert.isString(version);
+
       const result = await runNextDocsSync({
-        installedRoot: installed!.docsRoot,
+        installedRoot: installed.docsRoot,
         fallbackRoot: path.join(repo, FALLBACK_DIRECTORY),
-        version: installed!.version,
+        version,
         write: false,
       });
 
-      expect(result.message).toContain(installed!.version);
+      expect(result.message).toContain(version);
       expect(
         {
           changed: result.changed,

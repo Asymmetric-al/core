@@ -13,7 +13,7 @@ function loadHistory(
   operationRows: { id: string; created_at: string }[],
   auditLogRows: { id: string; created_at: string }[],
 ) {
-  const sessionClient = strictTableClient({
+  const tables = {
     donations: [
       {
         id: DONATION,
@@ -87,7 +87,10 @@ function loadHistory(
         created_at: "2026-06-01T00:00:00.000Z",
       },
     ],
-  });
+  };
+
+  const sessionClient =
+    strictTableClient<(typeof tables)[keyof typeof tables][number]>(tables);
 
   return loadContributionDetailFromSupabase({
     sessionClient: sessionClient as never,

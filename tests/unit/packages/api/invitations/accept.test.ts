@@ -1,3 +1,4 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../../packages/api/src/invitations/accept";
@@ -40,7 +41,7 @@ function jsonPost(body: unknown, contentType = "application/json") {
   return new NextRequest("https://admin.example.test/api/invitations/accept", {
     method: "POST",
     headers: { "content-type": contentType },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: isText(body) ? body : JSON.stringify(body),
   });
 }
 

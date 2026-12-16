@@ -200,7 +200,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a step with continue-on-error in a job ci-gate needs", () => {
       const problems = problemsAfter((w) => {
-        const entry = jobOf(w, CI, "test-unit").steps![0];
+        const entry = jobOf(w, CI, "test-unit").steps?.[0];
         assert.isDefined(entry);
         entry["continue-on-error"] = true;
       });
@@ -213,7 +213,7 @@ describe("requiredCheckProblems (fixtures)", () => {
     it("continue-on-error: false is allowed", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "migrate")["continue-on-error"] = false;
-        const entry1 = jobOf(w, CII, "migrate").steps![2];
+        const entry1 = jobOf(w, CII, "migrate").steps?.[2];
         assert.isDefined(entry1);
         entry1["continue-on-error"] = false;
       });
@@ -227,7 +227,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       "a smoke step ending in %s",
       (tail) => {
         const problems = problemsAfter((w) => {
-          const entry2 = jobOf(w, CII, "smoke").steps![0];
+          const entry2 = jobOf(w, CII, "smoke").steps?.[0];
           assert.isDefined(entry2);
           entry2.run = `bun run start ${tail}`;
         });
@@ -240,7 +240,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a swallowed line inside a multi-line real-stack step", () => {
       const problems = problemsAfter((w) => {
-        const entry3 = jobOf(w, CII, "migrate").steps![2];
+        const entry3 = jobOf(w, CII, "migrate").steps?.[2];
         assert.isDefined(entry3);
         entry3.run =
           "set -e\nbun x vitest run tests/unit/a.realstack.test.ts || true\necho done";
@@ -278,7 +278,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       "bun run start; exit '0'",
     ])("a smoke step running %j", (run) => {
       const problems = problemsAfter((w) => {
-        const entry4 = jobOf(w, CII, "smoke").steps![0];
+        const entry4 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry4);
         entry4.run = run;
       });
@@ -306,7 +306,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       "bun run start\nexit 0",
     ])("a smoke step running %j is allowed", (run) => {
       const problems = problemsAfter((w) => {
-        const entry5 = jobOf(w, CII, "smoke").steps![0];
+        const entry5 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry5);
         entry5.run = run;
       });
@@ -329,7 +329,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       ["!always()", `\${{ !always() }}`],
     ])("a real-stack step with %s never runs", (_label, condition) => {
       const problems = problemsAfter((w) => {
-        const entry6 = jobOf(w, CII, "migrate").steps![2];
+        const entry6 = jobOf(w, CII, "migrate").steps?.[2];
         assert.isDefined(entry6);
         entry6.if = condition;
       });
@@ -341,7 +341,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a step that never runs in a job ci-gate needs", () => {
       const problems = problemsAfter((w) => {
-        const entry7 = jobOf(w, CI, "test-unit").steps![0];
+        const entry7 = jobOf(w, CI, "test-unit").steps?.[0];
         assert.isDefined(entry7);
         entry7.if = false;
       });
@@ -355,7 +355,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       // The fixture's lint pair runs on pull requests or on pushes, and the
       // migrate reject step runs only on fork pull requests.
       const problems = problemsAfter((w) => {
-        const entry8 = jobOf(w, CII, "smoke").steps![0];
+        const entry8 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry8);
         entry8.if = "always()";
       });
@@ -427,7 +427,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("ci-gate needs a job but never reads its result", () => {
       const problems = problemsAfter((w) => {
-        const step = jobOf(w, CI, "ci-gate").steps![0];
+        const step = jobOf(w, CI, "ci-gate").steps?.[0];
         assert.isDefined(step);
         step.env = {
           CI_RESULTS: `{"plan":"\${{ needs.compilation-plan.result }}","unit":"\${{ needs.test-unit.result }}"}`,
@@ -452,7 +452,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       ],
     ])("e2e-smoke-gate %s", (_label, run) => {
       const problems = problemsAfter((w) => {
-        const step = jobOf(w, CII, "e2e-smoke-gate").steps![0];
+        const step = jobOf(w, CII, "e2e-smoke-gate").steps?.[0];
         assert.isDefined(step);
 
         assert.isDefined(step.run);
@@ -475,7 +475,7 @@ describe("requiredCheckProblems (fixtures)", () => {
     // reads every result but blocks a healthy merge.
     it("e2e-smoke-gate fails even when every job it gates succeeded", () => {
       const problems = problemsAfter((w) => {
-        const step = jobOf(w, CII, "e2e-smoke-gate").steps![0];
+        const step = jobOf(w, CII, "e2e-smoke-gate").steps?.[0];
         assert.isDefined(step);
         step.run = `${String(step.run)}\nexit 1`;
       });

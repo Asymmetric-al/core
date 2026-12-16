@@ -2,14 +2,17 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   escalateEveStrictAutoMerge,
   inspectEveStrictAutoMerge,
   mergeEveStrictAutoMerge,
 } from "../../packages/eve-runtime/src/github/strict-auto-merge";
 import { eveStrictAutoMergeRunId } from "../../packages/eve-runtime/src/github/strict-auto-merge-tool-runtime";
+import { isString } from "../../packages/eve-runtime/src/value-guards";
 import type { EveStrictAutoMergeEvidence } from "@asym/api/eve/strict-auto-merge";
+
+const textHeaders = { "content-type": "text/plain;charset=UTF-8" };
 
 vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
   resolveEveGithubInstallationToken: vi.fn(async () => "test-token"),
@@ -78,50 +81,84 @@ describe("Eve runtime strict auto-merge", () => {
 
   it("rejects an issue link whose number only shares the branch issue prefix", async () => {
     const fetchMock = vi.fn(async (request: string | URL | Request) => {
-      const url = String(request);
+      const url = request instanceof Request ? request.url : request.toString();
 
       if (url.endsWith("/pulls/900")) {
-        return new Response(
-          JSON.stringify({
+        return Response.json(
+          {
             base: { ref: "develop" },
             body: "Closes #4320",
             head: { ref: "eve/issue-432-strict-auto-merge", sha: HEAD_SHA },
             mergeable: true,
             mergeable_state: "clean",
             state: "open",
-          }),
-          { status: 200 },
+          },
+          {
+            status: 200,
+            headers: textHeaders,
+          },
         );
       }
 
       if (url.includes("/pulls/900/files?")) {
-        return new Response(JSON.stringify([]), { status: 200 });
-      }
-
-      if (url.endsWith("/issues/432")) {
-        return new Response(JSON.stringify({ number: 432 }), { status: 200 });
-      }
-
-      if (url.endsWith("/branches/develop/protection")) {
-        return new Response(JSON.stringify({}), { status: 200 });
-      }
-
-      if (url.endsWith("/rules/branches/develop")) {
-        return new Response(JSON.stringify([]), { status: 200 });
-      }
-
-      if (url.includes(`/commits/${HEAD_SHA}/check-runs?`)) {
-        return new Response(JSON.stringify({ check_runs: [] }), {
+        return Response.json([], {
           status: 200,
+          headers: textHeaders,
         });
       }
 
+      if (url.endsWith("/issues/432")) {
+        return Response.json(
+          { number: 432 },
+          {
+            status: 200,
+            headers: textHeaders,
+          },
+        );
+      }
+
+      if (url.endsWith("/branches/develop/protection")) {
+        return Response.json(
+          {},
+          {
+            status: 200,
+            headers: textHeaders,
+          },
+        );
+      }
+
+      if (url.endsWith("/rules/branches/develop")) {
+        return Response.json([], {
+          status: 200,
+          headers: textHeaders,
+        });
+      }
+
+      if (url.includes(`/commits/${HEAD_SHA}/check-runs?`)) {
+        return Response.json(
+          { check_runs: [] },
+          {
+            status: 200,
+            headers: textHeaders,
+          },
+        );
+      }
+
       if (url.includes(`/commits/${HEAD_SHA}/status?`)) {
-        return new Response(JSON.stringify({ statuses: [] }), { status: 200 });
+        return Response.json(
+          { statuses: [] },
+          {
+            status: 200,
+            headers: textHeaders,
+          },
+        );
       }
 
       if (url.includes("/pulls/900/reviews?")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+        return Response.json([], {
+          status: 200,
+          headers: textHeaders,
+        });
       }
 
       throw new Error(`Unexpected GitHub request: ${url}`);
@@ -269,16 +306,20 @@ describe("Eve runtime strict auto-merge", () => {
   });
 
   it("sends one expected-SHA merge request without a bypass parameter", async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            merged: true,
-            message: "merged",
-            sha: "c".repeat(40),
-          }),
-          { status: 200 },
-        ),
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      Response.json(
+        {
+          merged: true,
+          message: "merged",
+          sha: "c".repeat(40),
+        },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
     );
 
     vi.stubGlobal("fetch", fetchMock);
@@ -300,9 +341,15 @@ describe("Eve runtime strict auto-merge", () => {
       }),
     ).resolves.toMatchObject({ merged: true, resourceId: "c".repeat(40) });
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/pulls/900/merge");
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const init = fetchMock.mock.calls[0]?.[1];
+    assert.isDefined(init);
+
+    if (!isString(init.body)) {
+      throw new TypeError("Expected the merge request to have a JSON body");
+    }
+
     expect(init.method).toBe("PUT");
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(init.body)).toEqual({
       merge_method: "merge",
       sha: HEAD_SHA,
     });
@@ -347,16 +394,20 @@ describe("Eve runtime strict auto-merge", () => {
   });
 
   it("makes the human escalation comment idempotent for one head SHA", async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify([
-            {
-              body: `Already escalated <!-- eve:strict-auto-merge:900:${HEAD_SHA} -->`,
-            },
-          ]),
-          { status: 200 },
-        ),
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      Response.json(
+        [
+          {
+            body: `Already escalated <!-- eve:strict-auto-merge:900:${HEAD_SHA} -->`,
+          },
+        ],
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
     );
 
     vi.stubGlobal("fetch", fetchMock);

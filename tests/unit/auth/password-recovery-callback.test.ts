@@ -102,12 +102,13 @@ describe("password recovery callback", () => {
     // Relative: the browser stays on the host the email link returned to,
     // whatever host the server's request URL names.
     expect(response.headers.get("location")).toBe("/forgot-password/reset");
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-recovery-fixture-auth-token",
-        value: expect.stringContaining("base64-"),
-      }),
-    );
+    expect(
+      fixture.writes.some(
+        ({ name, value }) =>
+          name === "sb-recovery-fixture-auth-token" &&
+          value.includes("base64-"),
+      ),
+    ).toBe(true);
     expect(fetch).toHaveBeenCalledOnce();
     expectPrivate(response);
   });

@@ -1,3 +1,4 @@
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -357,21 +358,25 @@ describe("admin/crm/detail/gift-history", () => {
       isInlineContributionActionType(candidate.actionType),
     )) {
       expect(
-        row.inlineActions.entries.find(
+        defined(row.inlineActions).entries.find(
           (entry) => entry.actionType === detailEntry.actionType,
         ),
       ).toEqual(detailEntry);
     }
 
-    expect(row.inlineActions.nextBestActionType).toBe("resend_receipt");
-    expect(
-      row.inlineActions.entries.find(
-        (entry) => entry.actionType === "approve_staged_gift",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/not awaiting finance review/i),
-    });
+    expect(defined(row.inlineActions).nextBestActionType).toBe(
+      "resend_receipt",
+    );
+
+    const approval = defined(row.inlineActions).entries.find(
+      (entry) => entry.actionType === "approve_staged_gift",
+    );
+
+    expect(approval).toMatchObject({ available: false });
+    expect(approval).toHaveProperty(
+      "blockedReason",
+      expect.stringMatching(/not awaiting finance review/i),
+    );
     expect(row.twentyRecordId).toBe(failedStagedGift.twenty_record_id);
   });
 
@@ -390,7 +395,9 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     expect(
-      row.inlineActions.entries.find((entry) => entry.actionType === "refund"),
+      defined(row.inlineActions).entries.find(
+        (entry) => entry.actionType === "refund",
+      ),
     ).toMatchObject({
       actionType: "refund",
       available: false,
@@ -429,7 +436,7 @@ describe("admin/crm/detail/gift-history", () => {
       expect(row.amountCents).toBe(amount);
       expect(row.shared.amountCents).toBe(amount);
       expect(
-        row.inlineActions.entries.find(
+        defined(row.inlineActions).entries.find(
           (entry) => entry.actionType === "refund",
         ),
       ).toMatchObject({ available: false, blockedReason });
@@ -456,7 +463,7 @@ describe("admin/crm/detail/gift-history", () => {
       ],
     });
 
-    const refundEntry = row.inlineActions.entries.find(
+    const refundEntry = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "refund",
     );
 
@@ -510,7 +517,7 @@ describe("admin/crm/detail/gift-history", () => {
       ],
     });
 
-    const refundEntry = row.inlineActions.entries.find(
+    const refundEntry = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "refund",
     );
 
@@ -540,7 +547,7 @@ describe("admin/crm/detail/gift-history", () => {
       (entry) => entry.actionType === "refund",
     );
 
-    const inlineRefund = row.inlineActions.entries.find(
+    const inlineRefund = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "refund",
     );
 
@@ -571,30 +578,38 @@ describe("admin/crm/detail/gift-history", () => {
 
     // Workflow actions stay visible with reasons instead of disappearing,
     // and never call the donation itself invalid.
-    const approveEntry = row.inlineActions.entries.find(
+    const approveEntry = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "approve_staged_gift",
     );
 
-    expect(approveEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
-    });
+    expect(approveEntry).toMatchObject({ available: false });
+    expect(approveEntry).toHaveProperty(
+      "blockedReason",
+      expect.stringMatching(/no staged gift/i),
+    );
+    expect(approveEntry).toHaveProperty(
+      "nextStep",
+      expect.stringMatching(/valid/i),
+    );
     expect(approveEntry?.blockedReason).not.toMatch(
       /invalid|missing donation/i,
     );
 
-    const receiptEntry = row.inlineActions.entries.find(
+    const receiptEntry = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "resend_receipt",
     );
 
-    expect(receiptEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
-    });
+    expect(receiptEntry).toMatchObject({ available: false });
+    expect(receiptEntry).toHaveProperty(
+      "blockedReason",
+      expect.stringMatching(/no staged gift/i),
+    );
+    expect(receiptEntry).toHaveProperty(
+      "nextStep",
+      expect.stringMatching(/valid/i),
+    );
 
-    const refundEntry = row.inlineActions.entries.find(
+    const refundEntry = defined(row.inlineActions).entries.find(
       (entry) => entry.actionType === "refund",
     );
 
@@ -622,9 +637,11 @@ describe("admin/crm/detail/gift-history", () => {
     // replay are request-capable actions and do not require direct-execution
     // capabilities.
     expect(
-      row.inlineActions.entries.map((entry) => entry.actionType).sort(),
+      defined(row.inlineActions)
+        .entries.map((entry) => entry.actionType)
+        .sort(),
     ).toEqual(["amount_correction", "fund_correction"]);
-    expect(row.inlineActions.nextBestActionType).toBeNull();
+    expect(defined(row.inlineActions).nextBestActionType).toBeNull();
     expect(row.twentyRecordId).toBeNull();
   });
 });

@@ -11,6 +11,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+const progressReport = z.looseObject({
+  status: z.string(),
+  finishedAt: z.string().optional(),
+});
 
 let directory: string;
 let statusFile: string;
@@ -81,7 +87,9 @@ export default async function setup(){
   expect(prior.status, prior.stderr).toBe(0);
   expect(existsSync(sentinel)).toBe(true);
   expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-  expect(JSON.parse(readFileSync(statusFile, "utf-8")).status).toBe("passed");
+  expect(
+    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
+  ).toBe("passed");
 });
 
 afterEach(() => {
@@ -89,7 +97,11 @@ afterEach(() => {
     if (process.platform === "win32") {
       child.kill("SIGKILL");
     } else {
-      process.kill(-child.pid!, "SIGKILL");
+      if (child.pid === undefined) {
+        throw new Error("Missing child process ID");
+      }
+
+      process.kill(-child.pid, "SIGKILL");
     }
   }
 
@@ -108,8 +120,10 @@ test("invalidates the previous PASS before a global setup hang can be hard-kille
     detached: process.platform !== "win32",
   });
 
+  const running = child;
+
   const closed = new Promise<void>((resolve) => {
-    child!.once("exit", () => resolve());
+    running.once("exit", () => resolve());
   });
 
   await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
@@ -120,12 +134,20 @@ test("invalidates the previous PASS before a global setup hang can be hard-kille
   if (process.platform === "win32") {
     child.kill("SIGKILL");
   } else {
-    process.kill(-child.pid!, "SIGKILL");
+    if (child.pid === undefined) {
+      throw new Error("Missing child process ID");
+    }
+
+    process.kill(-child.pid, "SIGKILL");
   }
 
   await closed;
   expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-  const status = JSON.parse(readFileSync(statusFile, "utf-8"));
+
+  const status = progressReport.parse(
+    JSON.parse(readFileSync(statusFile, "utf-8")),
+  );
+
   expect(status).toMatchObject({
     status: "running",
     phase: "setup",
@@ -155,6 +177,8 @@ test("finalizes an early global setup error as failed with unknown inventory", (
     finishedAttempts: 0,
     globalErrors: 1,
   });
-  expect(JSON.parse(contents).finishedAt).toEqual(expect.any(String));
+  expect(progressReport.parse(JSON.parse(contents)).finishedAt).toEqual(
+    expect.any(String),
+  );
   expect(contents).not.toContain("confidential");
 }, 20_000);

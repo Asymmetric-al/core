@@ -17,12 +17,9 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const WORKFLOW = ".github/workflows/api-contract.yml";
 
 /** The `with:` options of the first actions/checkout step of `job`. */
-export function checkoutOptions(
-  workflow: string,
-  job: string,
-): Record<string, string> {
+export function checkoutOptions(workflow: string, job: string) {
   const lines = workflow.replaceAll("\r\n", "\n").split("\n");
-  const start = lines.findIndex((line) => line === `  ${job}:`);
+  const start = lines.indexOf(`  ${job}:`);
 
   if (start === -1) {
     throw new Error(`no job ${job}`);
@@ -56,7 +53,10 @@ export function checkoutOptions(
     const option = /^\s+([\w-]+):\s*(\S.*?)\s*(?:#.*)?$/.exec(line);
 
     if (option) {
-      options[option[1]!] = option[2]!;
+      const [, key, value] = option;
+      assert.isDefined(key);
+      assert.isDefined(value);
+      options[key] = value;
     }
   }
 

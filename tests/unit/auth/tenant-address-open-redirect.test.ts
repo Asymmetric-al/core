@@ -1,5 +1,12 @@
+import { isValidElement } from "react";
+import { resolveAsyncElement } from "../helpers/resolve-async-element";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SignedInAssignments } from "../../../packages/auth/context";
+import type { ActiveAssignment } from "../../../packages/auth/principal/types";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
@@ -40,7 +47,9 @@ const EVIL = [
 /** An href the browser resolves on the app's own origin, with nothing a parser strips or turns into a slash. */
 function expectSameOrigin(href: string | null | undefined) {
   expect(href).toBeTypeOf("string");
-  const value = href as string;
+  assert.isDefined(href);
+  assert.isNotNull(href);
+  const value = href;
   expect(value.startsWith("/"), value).toBe(true);
   expect(/^[/\\]{2}/.test(value), value).toBe(false);
   expect(/[\\\t\n\r]/.test(value), value).toBe(false);
@@ -58,23 +67,20 @@ function expectSameOrigin(href: string | null | undefined) {
   expect(/^[/\\]{2}/.test(decoded), `${value} decoded`).toBe(false);
 }
 
-const state = vi.hoisted(() => ({
-  signedIn: null as unknown,
-  userId: null as string | null,
-  rows: [] as unknown[],
-}));
+interface ChooserFixture {
+  signedIn: SignedInAssignments | null;
+  userId: string | null;
+  rows: unknown[];
+}
 
-vi.mock("server-only", () => ({}));
+const state = vi.hoisted((): ChooserFixture => ({
+  signedIn: null,
+  userId: null,
+  rows: [],
+}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
 }));
 
 // `redirectInTenant` reads the request's address prefix; these pages and
@@ -120,7 +126,7 @@ const { proxy: missionaryProxy } =
 function assignment(
   tenantId: string,
   membershipRole: "staff" | "missionary",
-  staffRole: string | null,
+  staffRole: ActiveAssignment["staffRole"],
   n: number,
 ) {
   return {
@@ -168,32 +174,40 @@ async function openChooser(
   Page: typeof AdminChooserPage,
   next: string,
 ): Promise<{ redirectedTo: string } | { hrefs: string[] }> {
-  const element = Page({ searchParams: Promise.resolve({ next }) }) as {
-    props: {
-      children: { type: (p: unknown) => Promise<unknown>; props: unknown };
-    };
-  };
-
-  const choices = element.props.children;
-
   try {
-    const rendered = (await choices.type(choices.props)) as {
-      props: {
-        children: {
-          props: { organizations: { options: { href: string }[] }[] };
-        };
-      };
-    };
+    const rendered = await resolveAsyncElement(
+      Page({ searchParams: Promise.resolve({ next }) }),
+    );
+
+    if (!isValidElement(rendered)) {
+      throw new Error("Expected the signed-in document");
+    }
+
+    const { children } = z
+      .object({ children: z.unknown() })
+      .parse(rendered.props);
+
+    if (!isValidElement(children)) {
+      throw new Error("Expected the organization chooser");
+    }
+
+    const { organizations } = z
+      .object({
+        organizations: z.array(
+          z.object({ options: z.array(z.object({ href: z.string() })) }),
+        ),
+      })
+      .parse(children.props);
 
     return {
-      hrefs: rendered.props.children.props.organizations.flatMap((o) =>
-        o.options.map((option) => option.href),
+      hrefs: organizations.flatMap((organization) =>
+        organization.options.map((option) => option.href),
       ),
     };
   } catch (error) {
-    const to = (error as { to?: string }).to;
+    if (isRedirectError(error)) {
+      const to = getURLFromRedirectError(error);
 
-    if (typeof to === "string") {
       return { redirectedTo: to };
     }
 
@@ -274,10 +288,12 @@ describe.each([
       const opened = await openChooser(Page, next);
       expect("hrefs" in opened).toBe(true);
 
-      if ("hrefs" in opened) {
-        expect(opened.hrefs.length).toBeGreaterThan(1);
-        opened.hrefs.forEach(expectSameOrigin);
+      if (!("hrefs" in opened)) {
+        throw new Error("Expected organization choices");
       }
+
+      expect(opened.hrefs.length).toBeGreaterThan(1);
+      opened.hrefs.forEach(expectSameOrigin);
     },
   );
 });
@@ -304,8 +320,8 @@ describe.each([
       );
 
       const location = response.headers.get("location");
-      expect(location).not.toBeNull();
-      const url = new URL(location!, "http://localhost:3330");
+      assert.isNotNull(location);
+      const url = new URL(location, "http://localhost:3330");
       expect(url.origin).toBe("http://localhost:3330");
       const next = url.searchParams.get("next");
       // What sign-in returns to is only ever what safeNextParam lets through.
@@ -333,11 +349,11 @@ describe.each([
       );
 
       const location = response.headers.get("location");
-      expect(location).not.toBeNull();
-      expect(new URL(location!, "http://localhost:3330").origin).toBe(
+      assert.isNotNull(location);
+      expect(new URL(location, "http://localhost:3330").origin).toBe(
         "http://localhost:3330",
       );
-      expectSameOrigin(new URL(location!, "http://localhost:3330").pathname);
+      expectSameOrigin(new URL(location, "http://localhost:3330").pathname);
     },
   );
 });

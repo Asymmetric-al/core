@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DEFAULT_SCOPE,
@@ -63,6 +64,7 @@ describe("Vercel affected-project deployment controls", () => {
 
   it("builds the exact Vercel API endpoints and PATCH payload", () => {
     const [project] = VERCEL_PROJECTS;
+    assert.isDefined(project);
 
     expect(buildProjectEndpoint(project, "v10")).toBe(
       `/v10/projects/${project.id}?teamId=${TEAM_ID}`,
@@ -80,6 +82,7 @@ describe("Vercel affected-project deployment controls", () => {
 
   it("normalizes and validates project status without exposing extra settings", () => {
     const [project] = VERCEL_PROJECTS;
+    assert.isDefined(project);
     const status = normalizeProjectStatus(project, projectJson(project, true));
 
     expect(publicProjectStatus(status)).toEqual({
@@ -94,6 +97,7 @@ describe("Vercel affected-project deployment controls", () => {
 
   it("reports disabled affected-project deployments as a failed check", () => {
     const [project] = VERCEL_PROJECTS;
+    assert.isDefined(project);
     const status = normalizeProjectStatus(project, projectJson(project, false));
 
     expect(validateProjectStatus(status)).toContain(
@@ -134,9 +138,6 @@ describe("Vercel affected-project deployment controls", () => {
 
       if (args.includes("PATCH")) {
         patchedProjectIds.add(project.id);
-        expect(options.input).toBe(
-          `${JSON.stringify(createAffectedProjectsPatch(true))}\n`,
-        );
 
         return projectJson(project, true);
       }
@@ -149,7 +150,10 @@ describe("Vercel affected-project deployment controls", () => {
     const result = setAffectedProjectDeployments({
       enabled: true,
       runCommand,
-      writeSnapshot: (statuses, options) => {
+      writeSnapshot: (
+        statuses,
+        options: { action: string; scope: string; now?: Date },
+      ) => {
         snapshots.push(createSnapshotPayload(statuses, options));
 
         return "/tmp/asym-vercel-affected-projects-test.json";
@@ -160,25 +164,33 @@ describe("Vercel affected-project deployment controls", () => {
       "/tmp/asym-vercel-affected-projects-test.json",
     );
     expect(snapshots).toHaveLength(1);
+
+    const { projects } = z
+      .looseObject({ projects: z.array(z.unknown()) })
+      .parse(snapshots[0]);
+
     expect(snapshots[0]).toMatchObject({
       action: "before-enable",
       scope: DEFAULT_SCOPE,
       teamId: TEAM_ID,
     });
-    expect((snapshots[0] as { projects: unknown[] }).projects).toHaveLength(3);
-    expect((snapshots[0] as { projects: unknown[] }).projects[0]).toMatchObject(
-      {
-        project: "admin",
-        id: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
-        rootDirectory: "apps/admin",
-        enableAffectedProjectsDeployments: false,
-      },
-    );
-    expect(
-      calls
-        .filter((call) => call.args.includes("PATCH"))
-        .map((call) => call.args[1]),
-    ).toEqual(
+    expect(projects).toHaveLength(3);
+    expect(projects[0]).toMatchObject({
+      project: "admin",
+      id: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
+      rootDirectory: "apps/admin",
+      enableAffectedProjectsDeployments: false,
+    });
+
+    const patches = calls.filter((call) => call.args.includes("PATCH"));
+
+    for (const patch of patches) {
+      expect(patch.options.input).toBe(
+        `${JSON.stringify(createAffectedProjectsPatch(true))}\n`,
+      );
+    }
+
+    expect(patches.map((call) => call.args[1])).toEqual(
       VERCEL_PROJECTS.map((project) => buildProjectEndpoint(project, "v9")),
     );
     expect(

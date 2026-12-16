@@ -1,11 +1,31 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isObjectValue } from "../../../packages/auth/guards";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const state = vi.hoisted(() => ({
-  resolveRows: [] as Record<string, unknown>[],
+type LookupRow = { tenant_id: string; site_id: string; generation: number } & (
+  | { surfaces: readonly string[]; state: "ready" | "active"; is_home: boolean }
+  | { release_id: string; listed: boolean }
+);
+
+interface ProbeFixture {
+  resolveRows: LookupRow[];
+  resolveCalls: number;
+  sessionReads: number;
+}
+
+const state = vi.hoisted((): ProbeFixture => ({
+  resolveRows: [],
   resolveCalls: 0,
   sessionReads: 0,
 }));
@@ -107,7 +127,12 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     expect(res.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
       signed.expectedDigest,
     );
-    const body = (await res.json()) as Record<string, unknown>;
+    const body: unknown = await res.json();
+
+    if (!isObjectValue(body)) {
+      throw new Error("Expected a probe response object");
+    }
+
     expect(body).toEqual({ digest: signed.expectedDigest });
     expect(Object.keys(body)).toEqual(["digest"]);
     expect(state.resolveCalls).toBe(0);
@@ -156,10 +181,10 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       ["wrong-key", wrongKey.header],
       ["malformed", "v1.not-a-probe"],
     ] as const) {
-      const headers: Record<string, string> = { host: HOST };
+      const headers = new Headers({ host: HOST });
 
       if (header !== null) {
-        headers[DOMAIN_PROBE_HEADER] = header;
+        headers.set(DOMAIN_PROBE_HEADER, header);
       }
 
       const res = await donorProxy(
@@ -442,12 +467,9 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       now,
     });
 
-    expect(verified.ok).toBe(true);
-
-    if (verified.ok) {
-      expect(verified.digest).toBe(probeA.expectedDigest);
-      expect(verified.digest).not.toBe(probeB.expectedDigest);
-    }
+    assert.isTrue(verified.ok);
+    expect(verified.digest).toBe(probeA.expectedDigest);
+    expect(verified.digest).not.toBe(probeB.expectedDigest);
   });
 
   it("A4: refuses claimed and ready non-active custom hosts with 404 no-store before auth across all three proxies when CORE_SERVE_UNDER_PATHS is unset or 0, while the donor app alone answers the signed probe now that the admin probe is gone", async () => {

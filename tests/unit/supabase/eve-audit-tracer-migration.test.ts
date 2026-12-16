@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 const migration = readFileSync(
-  resolve(
+  path.resolve(
     process.cwd(),
     "supabase/migrations/20260718000904_eve_audit_tracer.sql",
   ),

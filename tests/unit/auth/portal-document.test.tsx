@@ -19,19 +19,11 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const reload = vi.hoisted(() => ({ reloadDocument: vi.fn() }));
 
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual =
+    await importOriginal<typeof import("@asym/database/document-reload")>();
 
   return { ...actual, ...reload };
 });
-
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return { ...actual, ...reload };
-  },
-);
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "00000000-0000-4000-8000-0000000000d1";
@@ -68,11 +60,11 @@ function donorContext(overrides: Partial<AuthContext> = {}): AuthContext {
   };
 }
 
-afterEach(cleanup);
-
 // The bounded reload's claim lives in session storage: no case inherits
 // another's (check of the fix lists, JR11).
 beforeEach(() => window.sessionStorage.clear());
+
+afterEach(cleanup);
 
 describe("readPortalDocumentScope", () => {
   it("scopes a donor portal document to the person's resolved donor membership", async () => {

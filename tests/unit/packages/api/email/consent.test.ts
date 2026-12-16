@@ -1,3 +1,4 @@
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { describe, expect, it, vi } from "vitest";
 
 import { evaluateEmailConsent } from "../../../../../packages/api/src/email/consent";
@@ -24,26 +25,29 @@ function buildClient(handlers: Record<string, () => TableResult>) {
         : { data: null, error: { message: `unexpected ${name}` } },
     ),
     from: vi.fn((table: string) => {
-      if (!handlers[table]) {
+      const handler = handlers[table];
+
+      if (!handler) {
         throw new Error(`Unexpected table in mock: ${table}`);
       }
 
-      calls[table] ??= { eq: [], ilike: [] };
+      const record = calls[table] ?? { eq: [], ilike: [] };
+      calls[table] = record;
 
       const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn((...args: unknown[]) => {
-          calls[table].eq.push(args);
+          record.eq.push(args);
 
           return chain;
         }),
         ilike: vi.fn((...args: unknown[]) => {
-          calls[table].ilike.push(args);
+          record.ilike.push(args);
 
           return chain;
         }),
         limit: vi.fn(() => {
-          const settled = Promise.resolve(handlers[table]());
+          const settled = Promise.resolve(handler());
 
           return Object.assign(settled, { maybeSingle: vi.fn(() => settled) });
         }),
@@ -293,8 +297,8 @@ describe("evaluateEmailConsent", () => {
     });
 
     expect(decision).toEqual({ allowed: true });
-    expect(calls.donors.eq).toContainEqual(["id", "donor-1"]);
-    expect(calls.donors.eq).toContainEqual(["tenant_id", "tenant-1"]);
+    expect(defined(calls.donors).eq).toContainEqual(["id", "donor-1"]);
+    expect(defined(calls.donors).eq).toContainEqual(["tenant_id", "tenant-1"]);
   });
 
   it("resolves donor consent by tenant + email (escaped) when no donorId is given", async () => {
@@ -314,8 +318,8 @@ describe("evaluateEmailConsent", () => {
     });
 
     expect(decision).toEqual({ allowed: false, reason: "do_not_email" });
-    expect(calls.donors.eq).toContainEqual(["tenant_id", "tenant-1"]);
-    expect(calls.donors.ilike).toContainEqual([
+    expect(defined(calls.donors).eq).toContainEqual(["tenant_id", "tenant-1"]);
+    expect(defined(calls.donors).ilike).toContainEqual([
       "email",
       "ada\\_lovelace@example.com",
     ]);

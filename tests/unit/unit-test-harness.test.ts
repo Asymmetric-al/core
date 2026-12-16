@@ -27,10 +27,7 @@ describe("unit test harness", () => {
   it("enables clearMocks in vitest config", () => {
     const testConfig = vitestConfig.test;
 
-    const clearMocks =
-      testConfig && typeof testConfig === "object" && "clearMocks" in testConfig
-        ? testConfig.clearMocks
-        : undefined;
+    const clearMocks = testConfig?.clearMocks;
 
     expect(clearMocks).toBe(true);
   });
@@ -38,10 +35,7 @@ describe("unit test harness", () => {
   it("runs the operator Console's app-local unit tests, not its Playwright specs", () => {
     const testConfig = vitestConfig.test;
 
-    const include =
-      testConfig && typeof testConfig === "object" && "include" in testConfig
-        ? testConfig.include
-        : undefined;
+    const include = testConfig?.include;
 
     expect(include).toContain("apps/factory-console/tests/**/*.test.ts");
     expect(

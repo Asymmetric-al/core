@@ -29,11 +29,9 @@ describe("MCP legacy HTTP discovery", () => {
         throw new McpRpcError(-32_601, undefined, 404);
       }
 
-      if (method === "initialize") {
-        return { protocolVersion: "2025-11-25", capabilities: { tools: {} } };
-      }
-
-      return undefined;
+      return method === "initialize"
+        ? { protocolVersion: "2025-11-25", capabilities: { tools: {} } }
+        : undefined;
     });
 
     await expect(createMcpSession({ request })).resolves.toMatchObject({

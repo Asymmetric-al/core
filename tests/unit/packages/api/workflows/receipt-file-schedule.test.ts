@@ -1,7 +1,8 @@
+import { z } from "zod";
 import { InngestTestEngine } from "@inngest/test";
 
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 const adminClient = vi.hoisted(() => ({
@@ -19,7 +20,7 @@ const adminClient = vi.hoisted(() => ({
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: (name: string) => {
-    expect(name).toBe("receipt_file_schedule");
+    assert.strictEqual(name, "receipt_file_schedule");
 
     return adminClient;
   },
@@ -92,18 +93,26 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
         method: "PUT",
         headers: { "x-vercel-protection-bypass": "local-test-proof" },
       }),
+      undefined,
     );
 
     expect(response.status, await response.text()).toBe(200);
-    expect(captured).toContainEqual(
-      expect.objectContaining({
-        functions: expect.arrayContaining([
-          expect.objectContaining({
-            id: expect.stringMatching(/receipt-file-schedule$/),
-          }),
-        ]),
-      }),
-    );
+
+    const registration = z.object({
+      functions: z.array(z.unknown()),
+    });
+
+    const scheduled = z.object({
+      id: z.string().regex(/receipt-file-schedule$/),
+    });
+
+    const functions = captured.flatMap((payload) => {
+      const parsed = registration.safeParse(payload);
+
+      return parsed.success ? parsed.data.functions : [];
+    });
+
+    expect(functions.some((fn) => scheduled.safeParse(fn).success)).toBe(true);
   });
 });
 

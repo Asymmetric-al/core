@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
 
 import {
   LEGACY_COLUMNS,
@@ -35,7 +35,7 @@ type Reader = {
 };
 
 type Case = {
-  columns: object | null;
+  columns: typeof CATALOG | null;
   file: string;
   label: string;
   line: number;
@@ -65,7 +65,7 @@ const RETIRED: readonly Pair[] = Object.entries(
   })),
 );
 
-const KEPT_WITH_COLUMN: Readonly<Record<string, Relation>> = {
+const KEPT_WITH_COLUMN = {
   missionary_id: relation("public", "donations"),
   profile_id: relation("public", "notification_queue"),
   role: relation("authz", "memberships"),
@@ -344,8 +344,11 @@ const INNER_READS: readonly {
   },
 ];
 
+const catalogColumns = new Map(Object.entries(CATALOG));
+
 const renamed = (t: Relation, column: string, w: Wrapper, body: string) => {
-  const names = CATALOG[t.name as keyof typeof CATALOG];
+  const names = catalogColumns.get(t.name);
+  assert.isDefined(names);
   const list = names.map((_name, index) => `c${index + 1}`).join(", ");
 
   return `WITH m(${list}) AS (${body}) SELECT m.c${names.indexOf(column) + 1}${w.into} FROM m;`;
@@ -424,18 +427,31 @@ const QUOTED_ALIAS_READERS: readonly {
 
 const KNOWN_LIMITS: readonly { label: string; limit: string }[] = [];
 
-const ALL_OWNERS: Readonly<Record<string, readonly string[]>> = {
-  missionary_id: [
-    "donors",
-    "follower_requests",
-    "follows",
-    "missionary_tasks",
-    "posts",
-  ],
-  profile_id: ["donors", "missionaries"],
-  role: ["profiles"],
-  tenant_id: ["profiles"],
-};
+const ALL_OWNERS = new Map(
+  Object.entries({
+    missionary_id: [
+      "donors",
+      "follower_requests",
+      "follows",
+      "missionary_tasks",
+      "posts",
+    ],
+    profile_id: ["donors", "missionaries"],
+    role: ["profiles"],
+    tenant_id: ["profiles"],
+  }),
+);
+
+function ownersFor(statement: Statement) {
+  if (statement.target === "every retired table") {
+    const owners = ALL_OWNERS.get(statement.pair.column);
+    assert.isDefined(owners);
+
+    return owners;
+  }
+
+  return statement.pair.retired ? [statement.pair.table.name] : [];
+}
 
 const expand = (statements: readonly Statement[]): Case[] =>
   statements.flatMap((statement) =>
@@ -445,12 +461,7 @@ const expand = (statements: readonly Statement[]): Case[] =>
         file: wrapper.file,
         label: `${statement.label} / ${wrapper.label} / ${columns ? "catalog" : "no catalog"}`,
         line: wrapper.line,
-        owners:
-          statement.target === "every retired table"
-            ? ALL_OWNERS[statement.pair.column]
-            : statement.pair.retired
-              ? [statement.pair.table.name]
-              : [],
+        owners: ownersFor(statement),
         text: wrapper.wrap(statement.text(wrapper)),
       })),
     ),
@@ -491,18 +502,13 @@ const throughBody = (body: Body): Case[] =>
     ),
   );
 
-const inside = (
-  shapes: readonly {
-    label: string;
-    text: (t: Relation, column: string, w: Wrapper) => string;
-  }[],
-): Case[] =>
+const inside = (readers: readonly Reader[]): Case[] =>
   expand(
     [...RETIRED, ...KEPT].flatMap((pair) =>
-      shapes.map((shape) => ({
-        label: `${shape.label} / ${pairLabel(pair)}`,
+      readers.map((reader) => ({
+        label: `${reader.label} / ${pairLabel(pair)}`,
         pair,
-        text: (w: Wrapper) => shape.text(pair.table, pair.column, w),
+        text: (w: Wrapper) => reader.text(pair.table, pair.column, w),
       })),
     ),
   );
@@ -653,7 +659,11 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     ({ column, table, retired }) => {
       const expected = retired ? [table.name] : [];
 
-      const check = (statement: string, w: Wrapper, columns: object | null) => {
+      const check = (
+        statement: string,
+        w: Wrapper,
+        columns: typeof CATALOG | null,
+      ) => {
         const sql = w
           .wrap(statement)
           .replace("SET search_path TO ''", "SET search_path TO public, authz");

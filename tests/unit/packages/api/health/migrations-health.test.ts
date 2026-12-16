@@ -413,10 +413,7 @@ describe("migration health route", () => {
           );
         },
       ]) {
-        const { deps: d } = deps(
-          { data: healthyData },
-          { readCmsPool: readCmsPool as never },
-        );
+        const { deps: d } = deps({ data: healthyData }, { readCmsPool });
 
         const { body } = await call(createMigrationHealthHandler("admin", d));
         expect(body).toMatchObject({ cmsPool: "unavailable" });

@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, expect, test } from "vitest";
+import { z } from "zod";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const config = readFileSync(path.join(root, "openspec/config.yaml"), "utf-8");
@@ -64,7 +65,10 @@ function setup() {
 
     expect(result.stdout.trim(), result.stderr).not.toBe("");
 
-    return { status: result.status, data: JSON.parse(result.stdout) };
+    return {
+      status: result.status,
+      data: z.record(z.string(), z.unknown()).parse(JSON.parse(result.stdout)),
+    };
   }
 
   function instructions(operation: string) {
@@ -78,9 +82,7 @@ test("provides scoped guidance and separate acceptance checks without changing t
   const { instructions, tasksFile } = setup();
   const tasks = readFileSync(tasksFile, "utf-8");
 
-  const action = (id: string) => [
-    expect.objectContaining({ id, mode: "auto" }),
-  ];
+  const action = (id: string) => [{ id, mode: "auto" }];
 
   expect(instructions("apply")).toMatchObject({
     status: 0,
@@ -116,30 +118,31 @@ test("exposes configuration errors even when the operation read succeeds, and re
       lifecycleError: { issues: [expect.stringContaining("unknown.hook")] },
     },
   });
-  expect(run("validate", "--all", "--strict")).toMatchObject({
-    status: 1,
-    data: {
-      items: expect.arrayContaining([
-        expect.objectContaining({ id: "lifecycle", valid: false }),
-      ]),
-    },
-  });
+  const invalid = run("validate", "--all", "--strict");
+  expect(invalid.status).toBe(1);
+  expect(invalid.data.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "lifecycle", valid: false }),
+    ]),
+  );
   writeFileSync(configFile, config);
-  expect(run("validate", "--all", "--strict")).toMatchObject({
-    status: 0,
-    data: {
-      items: expect.arrayContaining([
-        expect.objectContaining({ id: "lifecycle", valid: true }),
-      ]),
-    },
-  });
+  const valid = run("validate", "--all", "--strict");
+  expect(valid.status).toBe(0);
+  expect(valid.data.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "lifecycle", valid: true }),
+    ]),
+  );
 });
 
 test("exposes a lifecycle error on the completion read and again on resume until repaired", () => {
   const { tasksFile, configFile, instructions } = setup();
-  expect(instructions("apply").data.lifecycle.completed[0].id).toBe(
-    "review-handoff",
-  );
+
+  const lifecycle = z
+    .object({ completed: z.array(z.object({ id: z.string() })) })
+    .parse(instructions("apply").data.lifecycle);
+
+  expect(lifecycle.completed[0]?.id).toBe("review-handoff");
   writeFileSync(
     tasksFile,
     "- [x] 1.1 First slice\n- [x] 1.2 Remaining slice\n",

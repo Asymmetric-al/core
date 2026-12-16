@@ -259,7 +259,7 @@ async function writeTenantFixture(
 /** Removes the fixture's rows; returns what it could not remove. */
 export async function removeTenantFixture(
   db: pg.Client,
-  fixture: TenantFixture,
+  fixture: Pick<TenantFixture, "tenantId" | "userId">,
 ): Promise<string[]> {
   const problems: string[] = [];
 

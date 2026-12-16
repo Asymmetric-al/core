@@ -10,7 +10,17 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, test, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+const progressReport = z.looseObject({
+  status: z.string(),
+  finishedAt: z.string().optional(),
+});
+
+const resultsReport = z.object({
+  stats: z.object({ expected: z.number(), unexpected: z.number() }),
+});
 
 test("retains incomplete progress after a hard kill and replaces the previous finalized verdict", async () => {
   const directory = mkdtempSync(
@@ -83,7 +93,11 @@ reporter: [
     expect(completed.status, completed.stderr).toBe(0);
     expect(existsSync(sentinel)).toBe(true);
     expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-    const finalized = JSON.parse(readFileSync(statusFile, "utf-8"));
+
+    const finalized = progressReport.parse(
+      JSON.parse(readFileSync(statusFile, "utf-8")),
+    );
+
     expect(finalized).toMatchObject({
       status: "passed",
       totalTests: 1,
@@ -92,8 +106,9 @@ reporter: [
     expect(finalized.finishedAt).toEqual(expect.any(String));
     expect(existsSync(path.join(report, "index.html"))).toBe(true);
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
-        .expected,
+      resultsReport.parse(
+        JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")),
+      ).stats.expected,
     ).toBe(1);
 
     child = spawn(process.execPath, args, {
@@ -103,8 +118,10 @@ reporter: [
       detached: process.platform !== "win32",
     });
 
+    const running = child;
+
     const closed = new Promise<void>((resolve) => {
-      child!.once("exit", () => resolve());
+      running.once("exit", () => resolve());
     });
 
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
@@ -115,12 +132,18 @@ reporter: [
     if (process.platform === "win32") {
       child.kill("SIGKILL");
     } else {
-      process.kill(-child.pid!, "SIGKILL");
+      assert.isDefined(child.pid);
+
+      process.kill(-child.pid, "SIGKILL");
     }
 
     await closed;
     expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-    const interrupted = JSON.parse(readFileSync(statusFile, "utf-8"));
+
+    const interrupted = progressReport.parse(
+      JSON.parse(readFileSync(statusFile, "utf-8")),
+    );
+
     expect(interrupted).toMatchObject({
       status: "running",
       totalTests: 2,
@@ -164,15 +187,18 @@ reporter: [
     });
     expect(failureContent).not.toContain("confidential");
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
-        .unexpected,
+      resultsReport.parse(
+        JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")),
+      ).stats.unexpected,
     ).toBe(1);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
       if (process.platform === "win32") {
         child.kill("SIGKILL");
       } else {
-        process.kill(-child.pid!, "SIGKILL");
+        assert.isDefined(child.pid);
+
+        process.kill(-child.pid, "SIGKILL");
       }
     }
 
@@ -268,7 +294,9 @@ test("survives HTML folder removal and a hard kill during report finalization wi
     });
 
     expect(completed.status, completed.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(statusFile, "utf-8"))).toMatchObject({
+    expect(
+      progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))),
+    ).toMatchObject({
       status: "passed",
       finishedAttempts: 1,
     });
@@ -279,8 +307,10 @@ test("survives HTML folder removal and a hard kill during report finalization wi
       detached: process.platform !== "win32",
     });
 
+    const running = child;
+
     const closed = new Promise<void>((resolve) => {
-      child!.once("exit", () => resolve());
+      running.once("exit", () => resolve());
     });
 
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
@@ -296,12 +326,18 @@ test("survives HTML folder removal and a hard kill during report finalization wi
     if (process.platform === "win32") {
       child.kill("SIGKILL");
     } else {
-      process.kill(-child.pid!, "SIGKILL");
+      assert.isDefined(child.pid);
+
+      process.kill(-child.pid, "SIGKILL");
     }
 
     await closed;
     expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
-    const unfinished = JSON.parse(readFileSync(statusFile, "utf-8"));
+
+    const unfinished = progressReport.parse(
+      JSON.parse(readFileSync(statusFile, "utf-8")),
+    );
+
     expect(unfinished).toMatchObject({
       status: "running",
       phase: "reporting",
@@ -316,7 +352,9 @@ test("survives HTML folder removal and a hard kill during report finalization wi
       if (process.platform === "win32") {
         child.kill("SIGKILL");
       } else {
-        process.kill(-child.pid!, "SIGKILL");
+        assert.isDefined(child.pid);
+
+        process.kill(-child.pid, "SIGKILL");
       }
     }
 

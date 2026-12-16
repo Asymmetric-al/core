@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import ts from "typescript";
+import { isText, isObjectValue } from "../../../packages/auth/guards";
 
 export const AUTH_LINKS = "packages/api/src/auth/auth-links.ts";
 export const ADDRESS_CHANGE = "packages/api/src/auth/address-change.ts";
@@ -82,14 +83,20 @@ const PROVIDER_SELF = /\/auth\/v1\/user(?![A-Za-z0-9_])/;
 const PROTECTED = [AUTH_LINKS, ADDRESS_CHANGE, PRODUCERS];
 const SEED = "supabase/seed.sql";
 
+function scriptKind(file: string) {
+  if (file.endsWith(".tsx")) {
+    return ts.ScriptKind.TSX;
+  }
+
+  if (file.endsWith(".jsx")) {
+    return ts.ScriptKind.JSX;
+  }
+
+  return /\.(js|mjs|cjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+}
+
 function parse(file: string, text: string): ts.SourceFile {
-  const kind = file.endsWith(".tsx")
-    ? ts.ScriptKind.TSX
-    : file.endsWith(".jsx")
-      ? ts.ScriptKind.JSX
-      : /\.(js|mjs|cjs)$/.test(file)
-        ? ts.ScriptKind.JS
-        : ts.ScriptKind.TS;
+  const kind = scriptKind(file);
 
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
 }
@@ -285,7 +292,7 @@ function callMayWriteAddress(
 function enclosingCall(
   node: ts.Node,
 ): ts.CallExpression | ts.NewExpression | null {
-  for (let at: ts.Node = node; at.parent; at = at.parent) {
+  for (let at: ts.Node = node; at.parent !== undefined; at = at.parent) {
     const parent = at.parent;
 
     if (
@@ -304,7 +311,11 @@ function enclosingCall(
 }
 
 function insideFunction(node: ts.Node, name: string): boolean {
-  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+  for (
+    let at: ts.Node | undefined = node.parent;
+    at !== undefined;
+    at = at.parent
+  ) {
     if (ts.isFunctionDeclaration(at) && at.name?.text === name) {
       return true;
     }
@@ -499,9 +510,17 @@ function assignsEmail(statement: string, keyword: RegExp): boolean {
 
     const part = statement.slice(item, at);
 
-    const equals = [...part].findIndex(
-      (char, index) => char === "=" && top[item + index],
-    );
+    let equals = -1;
+    let index = 0;
+
+    for (const char of part) {
+      if (char === "=" && top[item + index]) {
+        equals = index;
+        break;
+      }
+
+      index += 1;
+    }
 
     if (equals > 0 && /\bemail\b/.test(part.slice(0, equals))) {
       return true;
@@ -533,7 +552,13 @@ function withoutSqlComments(sql: string): string {
       pair === "--" ? sql.indexOf("\n", at) : sql.indexOf("*/", at + 2);
 
     kept.push(sql.slice(from, at), " ");
-    from = close === -1 ? sql.length : pair === "--" ? close : close + 2;
+
+    if (close === -1) {
+      from = sql.length;
+    } else {
+      from = pair === "--" ? close : close + 2;
+    }
+
     at = from - 1;
   }
 
@@ -581,7 +606,7 @@ function sqlSites(file: string, text: string): string[] {
 }
 
 function leaves(value: unknown): string[] {
-  if (typeof value === "string") {
+  if (isText(value)) {
     return [value];
   }
 
@@ -589,33 +614,35 @@ function leaves(value: unknown): string[] {
     return value.flatMap(leaves);
   }
 
-  if (value && typeof value === "object") {
+  if (isObjectValue(value)) {
     return Object.values(value).flatMap(leaves);
   }
 
   return [];
 }
 
-function subpathMap(exports: unknown): Record<string, unknown> {
-  if (exports && typeof exports === "object" && !Array.isArray(exports)) {
-    const map = exports as Record<string, unknown>;
+function subpathMap(exports: unknown): Map<string, unknown> {
+  if (isObjectValue(exports) && !Array.isArray(exports)) {
+    const entries = Object.entries(exports);
 
-    if (Object.keys(map).some((key) => key.startsWith("."))) {
-      return map;
+    if (entries.some(([key]) => key.startsWith("."))) {
+      return new Map(entries);
     }
   }
 
-  return exports === null || exports === undefined ? {} : { ".": exports };
+  return exports === null || exports === undefined
+    ? new Map<string, unknown>()
+    : new Map([[".", exports]]);
 }
 
 function exportTargets(exports: unknown, subpath: string): string[] {
   const map = subpathMap(exports);
 
-  if (subpath in map) {
-    return leaves(map[subpath]);
+  if (map.has(subpath)) {
+    return leaves(map.get(subpath));
   }
 
-  return Object.keys(map).flatMap((key) => {
+  return [...map.keys()].flatMap((key) => {
     const star = key.indexOf("*");
 
     if (star === -1) {
@@ -635,7 +662,7 @@ function exportTargets(exports: unknown, subpath: string): string[] {
 
     const middle = subpath.slice(prefix.length, subpath.length - suffix.length);
 
-    return leaves(map[key]).map((target) => target.replace("*", middle));
+    return leaves(map.get(key)).map((target) => target.replace("*", middle));
   });
 }
 
@@ -711,12 +738,14 @@ function moduleSpecs(source: ts.SourceFile): Spec[] {
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
 
-      if (clause?.isTypeOnly) {
+      if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) {
         return;
       }
 
       if (!clause) {
-        return add(node.moduleSpecifier, "import");
+        add(node.moduleSpecifier, "import");
+
+        return;
       }
 
       if (clause.name) {
@@ -797,7 +826,9 @@ function exportedProtected(sources: Sources): string[] {
   const found: string[] = [];
 
   for (const info of sources.packages) {
-    for (const target of leaves(subpathMap(info.exports))) {
+    for (const target of [...subpathMap(info.exports).values()].flatMap(
+      leaves,
+    )) {
       const full = path.posix.normalize(path.posix.join(info.dir, target));
 
       if (target.includes("*")) {
@@ -957,8 +988,9 @@ export function loginAddressViolations(sources: Sources): string[] {
     const locals = refs
       .filter((ref) => ref.from === ADDRESS_CHANGE && ref.target === AUTH_LINKS)
       .flatMap((ref) => ref.bindings)
-      .filter((binding) => binding.imported === "setLoginAddress")
-      .map((binding) => binding.local);
+      .flatMap((binding) =>
+        binding.imported === "setLoginAddress" ? [binding.local] : [],
+      );
 
     const uses = locals.flatMap((local) => bindingReferences(change, local));
     const [use] = uses;

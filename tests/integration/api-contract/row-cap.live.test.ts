@@ -39,8 +39,8 @@ describeLive("the Data API row cap", (stack) => {
   });
 
   afterAll(async () => {
-    if (db) {
-      const problems = b ? await removeTenantFixture(db, b) : [];
+    if (db !== undefined) {
+      const problems = b === undefined ? [] : await removeTenantFixture(db, b);
       await db.end();
       expect(problems, "fixture cleanup").toEqual([]);
     }

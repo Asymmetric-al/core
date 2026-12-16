@@ -76,7 +76,10 @@ test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
   );
 });
 
-const table = (name: string, over: Record<string, unknown> = {}) => ({
+const table = (
+  name: string,
+  over: { tenant?: boolean; policies?: number; owner_bypass?: boolean } = {},
+) => ({
   table: name,
   tenant: true,
   rls: true,
@@ -92,7 +95,13 @@ const definer = (
   fn: string,
   owner = "postgres",
   bypass = true,
-  over: Record<string, unknown> = {},
+  over: {
+    search_path?: string | null;
+    anon_execute?: boolean;
+    public_execute?: boolean;
+    authenticated_execute?: boolean;
+    volatility?: string;
+  } = {},
 ) => ({
   function: fn,
   schema: fn.split(".")[0],
@@ -124,8 +133,19 @@ BEGIN
 END;
 `;
 
+type CommandOverrides = {
+  owner?: string;
+  authenticated?: boolean;
+  service_role?: boolean;
+  definer?: boolean;
+  public_execute?: boolean;
+  anon?: boolean;
+  body?: string;
+  language?: string;
+};
+
 /** A command-schema function row; compliant worker entry point by default. */
-const command = (fn: string, over: Record<string, unknown> = {}) => ({
+const command = (fn: string, over: CommandOverrides = {}) => ({
   function: fn,
   schema: fn.split(".")[0],
   owner: "tenant_guard",
@@ -140,7 +160,7 @@ const command = (fn: string, over: Record<string, unknown> = {}) => ({
 });
 
 /** A compliant human entry point row. */
-const human = (fn: string, over: Record<string, unknown> = {}) =>
+const human = (fn: string, over: CommandOverrides = {}) =>
   command(fn, {
     authenticated: true,
     service_role: false,
@@ -149,7 +169,7 @@ const human = (fn: string, over: Record<string, unknown> = {}) =>
   });
 
 /** A compliant platform command row. */
-const platformCommand = (fn: string, over: Record<string, unknown> = {}) =>
+const platformCommand = (fn: string, over: CommandOverrides = {}) =>
   command(fn, {
     owner: "postgres",
     authenticated: true,
@@ -158,12 +178,18 @@ const platformCommand = (fn: string, over: Record<string, unknown> = {}) =>
     ...over,
   });
 
+type WrapperOverrides = {
+  definer?: boolean;
+  search_path?: string | null;
+  authenticated?: boolean;
+  service_role?: boolean;
+  public_execute?: boolean;
+  anon?: boolean;
+  language?: string;
+};
+
 /** A function outside the command schemas whose body calls into them; compliant service-key wrapper by default. */
-const wrapper = (
-  fn: string,
-  body: string,
-  over: Record<string, unknown> = {},
-) => ({
+const wrapper = (fn: string, body: string, over: WrapperOverrides = {}) => ({
   function: fn,
   schema: fn.split(".")[0],
   definer: false,
@@ -918,7 +944,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
 });
 
 describe("evaluateTenantRlsCatalog: definers authenticated may execute outside the command schemas (R-W7 MF2)", () => {
-  const signedIn = (fn: string, over: Record<string, unknown> = {}) =>
+  const signedIn = (fn: string, over: Parameters<typeof definer>[3] = {}) =>
     definer(fn, "postgres", true, { authenticated_execute: true, ...over });
 
   const judge = (
@@ -1501,7 +1527,12 @@ describe("evaluateTenantRlsCatalog: service_role's table privileges and schema C
     over: { kind?: string; column?: string | null } = {},
   ) => ({ relation, column: null, kind: "r", privilege, ...over });
 
-  const reviewed = (entry: Record<string, unknown>) => ({
+  const reviewed = (entry: {
+    relation?: string;
+    column?: string;
+    schema?: string;
+    privilege: string;
+  }) => ({
     reason: "fixture",
     reviewed_by: "x",
     ...entry,
@@ -2037,7 +2068,16 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
   const policy = (
     tableName: string,
     using: string | null,
-    over: Record<string, unknown> = {},
+    over: {
+      policy?: string;
+      cmd?: string;
+      roles?: string[];
+      using?: string | null;
+      check?: string | null;
+      granted?: boolean;
+      permissive?: boolean;
+      writable?: boolean;
+    } = {},
   ) => ({
     table: tableName,
     policy: `${tableName} read`,
@@ -2483,7 +2523,7 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
   it("fails a FOR ALL policy that is not a plain deny where no signed-in role holds a write privilege", () => {
     const T_STAFF = `(${T} AND ${STAFF})`;
 
-    const all = (over: Record<string, unknown>) =>
+    const all = (over: Parameters<typeof policy>[2]) =>
       policy("donors", T_STAFF, { policy: "all", cmd: "ALL", ...over });
 
     expect(codes(run([all({ check: T_STAFF, writable: false })]))).toEqual([
@@ -3122,7 +3162,8 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       throw new Error(`no opening delimiter in ${name}`);
     }
 
-    const tag = opening[1]!;
+    const tag = opening[1];
+    assert.isDefined(tag);
     const start = opening.index + opening[0].length;
     const end = definition.indexOf(tag, start);
 
@@ -4626,7 +4667,7 @@ describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_g
 
   const reviewed = entryBoundaries.reviewedEveOperatorOpening;
 
-  const opening = (over: Record<string, unknown> = {}) =>
+  const opening = (over: CommandOverrides = {}) =>
     command(OPENING, {
       owner: "postgres",
       definer: false,

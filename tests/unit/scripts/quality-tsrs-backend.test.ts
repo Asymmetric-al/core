@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import path from "node:path";
 
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -24,30 +24,31 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 import { toolFailure } from "../../../tooling/quality/lint.mts";
 
-const realBackend = join(root, "node_modules/.bin", bin("tsrs-lint"));
+const realBackend = path.join(root, "node_modules/.bin", bin("tsrs-lint"));
 const rule = "typescript(no-floating-promises)";
+const lintReport = z.looseObject({ diagnostics: z.array(z.unknown()) });
 let directory: string;
 let source: string;
 let recorder: string;
 let record: string;
 
 beforeAll(() => {
-  directory = mkdtempSync(join(root, ".tmp-quality-tsrs-"));
-  source = join(directory, "promise.ts");
+  directory = mkdtempSync(path.join(root, ".tmp-quality-tsrs-"));
+  source = path.join(directory, "promise.ts");
   writeFileSync(
     source,
     "export const readValue = (): Promise<number> => Promise.resolve(42);\n\nreadValue();\n",
   );
   writeFileSync(
-    join(directory, "plain.js"),
+    path.join(directory, "plain.js"),
     '/* eslint-disable no-debugger */\ndebugger;\nPromise.resolve(42);\nReflect.get({}, "field");\n',
   );
   writeFileSync(
-    join(directory, "casts.ts"),
+    path.join(directory, "casts.ts"),
     'export const narrowed = (value: string | undefined): string => value as string;\nexport const parsed = JSON.parse("1") as number;\n',
   );
   writeFileSync(
-    join(directory, "voids.ts"),
+    path.join(directory, "voids.ts"),
     [
       "export function discard(effect: () => void): void {",
       "  void effect();",
@@ -65,7 +66,7 @@ beforeAll(() => {
     ].join("\n"),
   );
   writeFileSync(
-    join(directory, "tsconfig.json"),
+    path.join(directory, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
         strict: true,
@@ -78,34 +79,34 @@ beforeAll(() => {
       files: ["promise.ts", "plain.js", "casts.ts", "voids.ts"],
     }),
   );
-  record = join(directory, "backend-calls.jsonl");
+  record = path.join(directory, "backend-calls.jsonl");
   writeFileSync(record, "");
 
-  const recordingScript = join(
+  const recordingScript = path.join(
     root,
     "tests/fixtures/quality/record-backend.cjs",
   );
 
-  let target = join(directory, "record-backend.cjs");
+  let target = path.join(directory, "record-backend.cjs");
   recorder = target;
 
   if (process.platform === "win32") {
-    const modules = join(directory, "node_modules");
-    target = join(modules, "tsrs/bin/tsrs-lint");
-    recorder = join(modules, ".bin/tsrs-lint.exe");
-    mkdirSync(dirname(target), { recursive: true });
-    mkdirSync(dirname(recorder), { recursive: true });
+    const modules = path.join(directory, "node_modules");
+    target = path.join(modules, "tsrs/bin/tsrs-lint");
+    recorder = path.join(modules, ".bin/tsrs-lint.exe");
+    mkdirSync(path.dirname(target), { recursive: true });
+    mkdirSync(path.dirname(recorder), { recursive: true });
     copyFileSync(realBackend, recorder);
     copyFileSync(
-      join(dirname(realBackend), "tsrs-lint.bunx"),
-      join(dirname(recorder), "tsrs-lint.bunx"),
+      path.join(path.dirname(realBackend), "tsrs-lint.bunx"),
+      path.join(path.dirname(recorder), "tsrs-lint.bunx"),
     );
   }
 
   copyFileSync(recordingScript, target);
   chmodSync(target, 0o755);
   writeFileSync(
-    join(dirname(target), "settings.json"),
+    path.join(path.dirname(target), "settings.json"),
     JSON.stringify({ backend: realBackend, record }),
   );
 });
@@ -114,7 +115,7 @@ afterAll(() => removeFixture(root, directory));
 
 const locations = [
   { name: "repository root", cwd: root },
-  { name: "workspace", cwd: join(root, "apps/factory-console") },
+  { name: "workspace", cwd: path.join(root, "apps/factory-console") },
   { name: "outside repository", cwd: tmpdir() },
 ];
 
@@ -127,15 +128,15 @@ test.each(locations)(
         "--typed",
         "--format",
         "json",
-        cwd === tmpdir() ? source : relative(cwd, source),
+        cwd === tmpdir() ? source : path.relative(cwd, source),
       ],
       cwd,
     );
 
     expect(result.status, result.output).toBe(1);
-    expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
-      expect.objectContaining({ code: rule }),
-    );
+    expect(
+      lintReport.parse(JSON.parse(result.stdout)).diagnostics,
+    ).toContainEqual(expect.objectContaining({ code: rule }));
   },
 );
 
@@ -153,19 +154,27 @@ test.each(locations)(
     );
 
     expect(result.status, result.output).toBe(1);
-    expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
-      expect.objectContaining({ code: rule }),
-    );
+    expect(
+      lintReport.parse(JSON.parse(result.stdout)).diagnostics,
+    ).toContainEqual(expect.objectContaining({ code: rule }));
 
     const calls = readFileSync(record, "utf-8")
       .slice(previous)
       .trim()
       .split("\n");
 
-    expect(calls.map((line) => JSON.parse(line))).toContainEqual({
-      args: expect.arrayContaining(["headless"]),
-      fast: "0",
+    const invocation = z.strictObject({
+      args: z.array(z.string()),
+      fast: z.string(),
     });
+
+    const recorded = calls.map((line) => invocation.parse(JSON.parse(line)));
+
+    expect(
+      recorded.some(
+        ({ args, fast }) => fast === "0" && args.includes("headless"),
+      ),
+    ).toBe(true);
   },
 );
 
@@ -181,7 +190,7 @@ test(
         "--typed",
         "--format",
         "json",
-        join(directory, "casts.ts"),
+        path.join(directory, "casts.ts"),
       ]);
     } finally {
       vi.unstubAllEnvs();
@@ -209,7 +218,7 @@ test(
       "--typed",
       "--format",
       "json",
-      join(directory, "voids.ts"),
+      path.join(directory, "voids.ts"),
     ]);
 
     expect(result).toMatchObject({ status: 1 });
@@ -247,17 +256,17 @@ test(
   "treats a rejected tsconfig as a tool failure even alongside a finding",
   { timeout },
   () => {
-    const invalid = join(directory, "invalid");
+    const invalid = path.join(directory, "invalid");
     mkdirSync(invalid);
     writeFileSync(
-      join(invalid, "tsconfig.json"),
+      path.join(invalid, "tsconfig.json"),
       JSON.stringify({
         compilerOptions: { allowJs: true, types: [] },
         files: ["issue.ts", "other.js"],
       }),
     );
-    writeFileSync(join(invalid, "other.js"), "export const value = 1;\n");
-    const issue = join(invalid, "issue.ts");
+    writeFileSync(path.join(invalid, "other.js"), "export const value = 1;\n");
+    const issue = path.join(invalid, "issue.ts");
     writeFileSync(issue, "debugger;\n");
     const result = invoke(["--typed", "--format", "json", issue]);
     expect(result.output).toContain("typescript(tsconfig-error)");
@@ -274,11 +283,11 @@ test(
       "--typed",
       "--format",
       "json",
-      join(directory, "plain.js"),
+      path.join(directory, "plain.js"),
     ]);
 
     expect(result.status, result.output).toBe(1);
-    expect(JSON.parse(result.stdout).diagnostics).toEqual(
+    expect(lintReport.parse(JSON.parse(result.stdout)).diagnostics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: "eslint(no-debugger)" }),
         expect.objectContaining({ code: "anti-slop(no-reflect-get)" }),
@@ -293,7 +302,7 @@ test("reports an absent selected backend as tool failure", { timeout }, () => {
     ["--typed", source],
     root,
     launcher,
-    join(directory, "absent-tsrs-lint"),
+    path.join(directory, "absent-tsrs-lint"),
   );
 
   expect(result.status, result.output).toBe(2);
@@ -325,7 +334,7 @@ test.each([
   { timeout },
   ({ format }) => {
     const result = invoke(
-      ["--typed", ...format, join(directory, "plain.js"), source],
+      ["--typed", ...format, path.join(directory, "plain.js"), source],
       root,
       launcher,
       process.execPath,
@@ -399,7 +408,7 @@ test("does not match a backend message quoted in a source snippet", () => {
 
 test("runs the pinned TSRS version", { timeout }, () => {
   const result = spawnSync(
-    join(root, "node_modules/.bin", bin("tsrs")),
+    path.join(root, "node_modules/.bin", bin("tsrs")),
     ["--version"],
     { encoding: "utf-8", shell: false, timeout: timeout - 10_000 },
   );
@@ -410,6 +419,6 @@ test("runs the pinned TSRS version", { timeout }, () => {
 
 test("has no alternate type-aware backend installed", { timeout }, () => {
   for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"]) {
-    expect(existsSync(join(root, "node_modules", name))).toBe(false);
+    expect(existsSync(path.join(root, "node_modules", name))).toBe(false);
   }
 });

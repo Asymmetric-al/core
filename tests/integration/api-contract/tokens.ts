@@ -43,7 +43,7 @@ export type AuthUserRow = {
  * and `user_metadata` come from the row's raw metadata, which is where
  * `authz.current_tenant_id()` reads `app_metadata.tenant_id`.
  */
-export function claimsForAuthUser(user: AuthUserRow): JwtClaims {
+export function claimsForAuthUser(user: AuthUserRow) {
   return {
     sub: user.id,
     role: "authenticated",

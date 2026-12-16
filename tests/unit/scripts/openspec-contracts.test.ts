@@ -10,7 +10,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import {
   contractDigest,
@@ -48,7 +48,7 @@ describe("OpenSpec binding contract views", () => {
         ],
         { repoRoot: root, write: true },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Invalid capability: ../invalid");
     await expect(
       access(path.join(root, "openspec/contracts/tenants.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
@@ -80,11 +80,19 @@ describe("OpenSpec binding contract views", () => {
         }),
       ).rejects.toThrow(/missing|misidentified/i);
 
-      if (existing) {
-        await expect(readFile(file, "utf-8")).resolves.toBe(before);
-      } else {
-        await expect(access(file)).rejects.toThrow();
-      }
+      const after = await readFile(file, "utf-8").catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT"
+        ) {
+          return null;
+        }
+
+        throw error;
+      });
+
+      expect(after).toBe(before);
     },
   );
 
@@ -140,7 +148,9 @@ describe("OpenSpec binding contract views", () => {
 
     const line = compact
       .split("\n")
-      .find((value) => value.startsWith("Every clause"))!;
+      .find((value) => value.startsWith("Every clause"));
+
+    assert.isDefined(line);
 
     await expect(
       verifyContractReferences(
@@ -152,8 +162,8 @@ describe("OpenSpec binding contract views", () => {
   });
 
   it("detects semantic changes in inline code, list scope, and fenced indentation", () => {
-    const digest = (body: string) =>
-      contractDigest("tenants", "Exact bytes", body);
+    const digest = (text: string) =>
+      contractDigest("tenants", "Exact bytes", text);
 
     expect(digest("The system MUST emit `a  b`.")).not.toBe(
       digest("The system MUST emit `a b`."),

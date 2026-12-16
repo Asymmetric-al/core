@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
@@ -20,12 +21,32 @@ const state = vi.hoisted(() => ({
   document: null as WorkDocument | null,
   github: null as GitHub | null,
   output: null as Output | null,
-  guard: vi.fn(),
-  run: vi.fn(),
-  publish: vi.fn(),
-  remoteHead: vi.fn(),
-  decide: vi.fn(),
-  remove: vi.fn(),
+  guard:
+    vi.fn<
+      (
+        ...args: unknown[]
+      ) => Promise<ReturnType<typeof ready> | ReturnType<typeof refused>>
+    >(),
+  run: vi.fn<
+    (...args: unknown[]) => Promise<{
+      status: string;
+      exitCode?: number;
+      cleanupConfirmed?: boolean;
+      stdout: string;
+      stderr: string;
+    }>
+  >(),
+  publish:
+    vi.fn<(...args: unknown[]) => Promise<{ code: number; stderr: string }>>(),
+  remoteHead: vi.fn<(...args: unknown[]) => Promise<string>>(),
+  decide: vi.fn<
+    (...args: unknown[]) => {
+      verdict: string;
+      reasons: string[];
+      integrate?: boolean;
+    }
+  >(),
+  remove: vi.fn<(...args: unknown[]) => void>(),
   events: [] as string[],
 }));
 
@@ -349,13 +370,15 @@ describe("fresh storage on the actual publication caller", () => {
   });
 
   it("awaits the final re-probe then performs the existing verified outbox publication", async () => {
-    let release: (value: unknown) => void = () => {};
+    let release: (value: ReturnType<typeof ready>) => void = () => {};
 
     state.guard.mockResolvedValueOnce(ready()).mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
+        new Promise<ReturnType<typeof ready> | ReturnType<typeof refused>>(
+          (resolve) => {
+            release = resolve;
+          },
+        ),
     );
     const running = publish();
     await vi.waitFor(() => expect(state.guard).toHaveBeenCalledTimes(2));
@@ -381,16 +404,22 @@ describe("storage immediately before readiness writer effects", () => {
     });
     state.guard.mockResolvedValue(refused("STORAGE_INODES_LOW"));
     await expect(readiness()).rejects.toBe(EXIT);
-    expect(state.output).toMatchObject({
-      verdict: "BLOCKED",
-      reason: expect.stringContaining("STORAGE_INODES_LOW"),
-    });
+    expect(state.output).toMatchObject({ verdict: "BLOCKED" });
+    expect(state.output?.reason).toEqual(
+      expect.stringContaining("STORAGE_INODES_LOW"),
+    );
     expect(state.run).not.toHaveBeenCalled();
-    expect(state.round?.ledger.write).toHaveBeenCalledWith(
-      "readiness",
-      expect.objectContaining({
-        storage: expect.objectContaining({ code: "STORAGE_INODES_LOW" }),
+    const writes = present(state.round).ledger.write.mock.calls;
+
+    const storageRefusal = z.tuple([
+      z.literal("readiness"),
+      z.object({
+        storage: z.object({ code: z.literal("STORAGE_INODES_LOW") }),
       }),
+    ]);
+
+    expect(writes.some((args) => storageRefusal.safeParse(args).success)).toBe(
+      true,
     );
   });
 
@@ -401,15 +430,17 @@ describe("storage immediately before readiness writer effects", () => {
       reasons: ["base behind"],
     });
     state.run.mockRejectedValue(WRITER);
-    let release: (value: unknown) => void = () => {};
+    let release: (value: ReturnType<typeof ready>) => void = () => {};
 
     state.guard.mockImplementation(
       () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
+        new Promise<ReturnType<typeof ready> | ReturnType<typeof refused>>(
+          (resolve) => {
+            release = resolve;
+          },
+        ),
     );
-    const running = readiness().catch((error) => error);
+    const running = readiness();
     await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
     expect(state.run).not.toHaveBeenCalled();
     expect(state.guard).toHaveBeenCalledWith(
@@ -420,7 +451,7 @@ describe("storage immediately before readiness writer effects", () => {
       }),
     );
     release(ready());
-    await expect(running).resolves.toBe(WRITER);
+    await expect(running).rejects.toBe(WRITER);
     expect(state.run).toHaveBeenCalledWith(
       state.round,
       expect.objectContaining({
@@ -436,10 +467,8 @@ describe("storage immediately before readiness writer effects", () => {
   ])("refuses %s inside the final merge lane and releases it", async (code) => {
     state.guard.mockResolvedValue(refused(code));
     await expect(readiness()).rejects.toBe(EXIT);
-    expect(state.output).toMatchObject({
-      verdict: "BLOCKED",
-      reason: expect.stringContaining(code),
-    });
+    expect(state.output).toMatchObject({ verdict: "BLOCKED" });
+    expect(state.output?.reason).toEqual(expect.stringContaining(code));
     expect(state.github?.merge).not.toHaveBeenCalled();
     expect(state.round?.archon.put).toHaveBeenLastCalledWith(
       "core/merge-lane",
@@ -481,10 +510,10 @@ describe("storage immediately before readiness writer effects", () => {
         status,
       };
       await expect(readiness()).rejects.toBe(EXIT);
-      expect(state.output).toMatchObject({
-        verdict: "BLOCKED",
-        reason: expect.stringContaining("reconciliation"),
-      });
+      expect(state.output).toMatchObject({ verdict: "BLOCKED" });
+      expect(state.output?.reason).toEqual(
+        expect.stringContaining("reconciliation"),
+      );
       expect(state.guard).not.toHaveBeenCalled();
       expect(state.github?.merge).not.toHaveBeenCalled();
       expect(state.round?.archon.put).toHaveBeenLastCalledWith(

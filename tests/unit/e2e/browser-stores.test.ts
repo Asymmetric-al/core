@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { readBrowserStores } from "../../e2e/helpers/browser-stores";
 
@@ -44,14 +44,19 @@ function fakeIndexedDb(databases: Record<string, DatabaseSpec>) {
     databases: async () =>
       Object.keys(databases).map((name) => ({ name, version: 1 })),
     open: (name: string) => {
-      const spec = databases[name]!;
+      const spec = databases[name];
+      assert.isDefined(spec);
 
       return settle(spec.fails, {
         objectStoreNames: Object.keys(spec.stores),
         transaction: () => ({
           objectStore: (store: string) => ({
-            getAll: () =>
-              settle(spec.stores[store]!.fails, spec.stores[store]!.rows),
+            getAll: () => {
+              const contents = spec.stores[store];
+              assert.isDefined(contents);
+
+              return settle(contents.fails, contents.rows);
+            },
           }),
         }),
         close: () => undefined,

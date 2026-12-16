@@ -25,7 +25,10 @@ async function proveWithdrawal() {
   await db.connect();
 
   try {
-    const marker = await db.query("SELECT platform.environment_kind() AS kind");
+    const marker = await db.query<{ kind: string | null }>(
+      "SELECT platform.environment_kind() AS kind",
+    );
+
     assert.equal(marker.rows[0]?.kind, "disposable");
 
     const report = await runLoad(

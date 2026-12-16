@@ -1,6 +1,18 @@
 // @vitest-environment jsdom
+import type { SignedInAssignments } from "../../../packages/auth/context";
+import type { ActiveAssignment } from "../../../packages/auth/principal/types";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement } from "react";
 
@@ -11,19 +23,16 @@ import type { ReactElement } from "react";
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 
-const state = vi.hoisted(() => ({ signedIn: null as unknown }));
+interface ChooserFixture {
+  signedIn: SignedInAssignments | null;
+}
 
-vi.mock("server-only", () => ({}));
+const state = vi.hoisted((): ChooserFixture => ({
+  signedIn: null,
+}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
 }));
 
 // `redirectInTenant` reads the request's address prefix; these pages and
@@ -79,7 +88,7 @@ let rowNumber = 0;
 function row(
   tenantId: string,
   membershipRole: "staff" | "missionary",
-  staffRole: string | null,
+  staffRole: ActiveAssignment["staffRole"],
 ) {
   rowNumber += 1;
 
@@ -115,9 +124,9 @@ async function redirectOf(
 
     return null;
   } catch (error) {
-    const to = (error as { to?: string }).to;
+    if (isRedirectError(error)) {
+      const to = getURLFromRedirectError(error);
 
-    if (typeof to === "string") {
       return to;
     }
 
@@ -249,7 +258,9 @@ describe("when the person's organizations cannot be read", () => {
 
       const href = screen
         .getByRole("link", { name: "Try again" })
-        .getAttribute("href")!;
+        .getAttribute("href");
+
+      assert.isNotNull(href);
 
       const url = new URL(href, "https://app.test");
       expect(url.origin).toBe("https://app.test");

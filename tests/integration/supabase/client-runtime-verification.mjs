@@ -56,7 +56,7 @@ function bounded(operation, label) {
 
   return Promise.race([
     operation,
-    new Promise((_, reject) => {
+    new Promise((resolve, reject) => {
       timer = setTimeout(() => {
         failedCheck = label;
         reject(new Error(label));

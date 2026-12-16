@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { PayloadClipboardGuard } from "../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -16,8 +24,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth }),
 }));
 
-vi.mock("@supabase/ssr", async (original) => ({
-  ...(await original<typeof import("@supabase/ssr")>()),
+vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({ auth }),
 }));
 
@@ -81,39 +88,39 @@ describe.each(["missionary", "donor"] as const)(
             "CORE_APP_BASE_PATH",
             mode === "1" && app === "missionary" ? "/missionary" : "",
           );
-          const route = await mounts[app][way]();
           const origin = "https://tenant.asymmetric.al";
 
-          const response =
-            way === "demo" || way === "signout"
-              ? await (
-                  route as typeof import("../../../packages/api/src/auth/signout")
-                ).POST(
-                  new Request(`${origin}/api/auth/${way}`, {
-                    method: "POST",
-                    headers: { origin, "content-type": "application/json" },
-                    body: JSON.stringify({ role: app }),
-                  }),
-                )
-              : await (
-                  route as typeof import("../../../packages/api/src/auth/callback")
-                ).GET(new Request(`${origin}/auth/callback?code=fixture`));
+          const posting = way === "demo" || way === "signout";
 
-          expect(response.status).toBe(
-            "GET" in route && way !== "demo" ? 307 : 200,
-          );
+          const response = posting
+            ? await (
+                await mounts[app][way]()
+              ).POST(
+                new Request(`${origin}/api/auth/${way}`, {
+                  method: "POST",
+                  headers: { origin, "content-type": "application/json" },
+                  body: JSON.stringify({ role: app }),
+                }),
+              )
+            : await (
+                await mounts[app][way]()
+              ).GET(new Request(`${origin}/auth/callback?code=fixture`));
+
+          expect(response.status).toBe(posting ? 200 : 307);
 
           const mark = response.headers
             .getSetCookie()
             .find((value) => value.startsWith("asym_clipboard_reset="));
 
+          const reset: unknown = expect.stringMatching(
+            /^asym_clipboard_reset=1; Path=\/; SameSite=lax$/i,
+          );
+
+          expect(mark).toEqual(mode === "1" ? reset : undefined);
+
           if (mode === "1") {
-            expect(mark).toMatch(
-              /^asym_clipboard_reset=1; Path=\/; SameSite=lax$/i,
-            );
-            document.cookie = mark!;
-          } else {
-            expect(mark).toBeUndefined();
+            assert.isDefined(mark);
+            document.cookie = mark;
           }
 
           render(<PayloadClipboardGuard />);
