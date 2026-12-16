@@ -91,6 +91,7 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
   it("reads with a session client that sends the resolved tenant and assignment (D-18, AL-2671 N6 PR 1: the client names its cookie from the request's own address)", async () => {
     const { requests } = comments();
     expect((await readComments()).status).toBe(200);
+    expect(requests[0]?.method).toBe("GET");
     expect(requests.map((req) => new URL(req.url).pathname)).toEqual([
       "/auth/v1/user",
       "/rest/v1/profiles",
