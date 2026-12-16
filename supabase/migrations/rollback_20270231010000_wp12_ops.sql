@@ -255,5 +255,7 @@ BEGIN ATOMIC
     ORDER BY w.sort_at NULLS FIRST, w.id);
 END;
 DROP FUNCTION public.recurring_event_types();
+DROP FUNCTION private.recurring_require_sendable(uuid, uuid, uuid);
+DROP FUNCTION private.recurring_resend_cancel(uuid, uuid);
 
 COMMIT;

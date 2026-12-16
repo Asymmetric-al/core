@@ -106,6 +106,7 @@ DECLARE
   v_line uuid;
   v_setup uuid;
   v_answer jsonb;
+  v_rev integer;
 BEGIN
   c := private.lock_recurring_cohort(p_tenant,p_user_id,p_group);
   SELECT * INTO STRICT g FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group;
@@ -121,6 +122,16 @@ BEGIN
        OR (op.req_params->>'revision')::integer IS DISTINCT FROM p_rev+1 THEN
       RAISE EXCEPTION 'Request key reused' USING ERRCODE='40001';
     END IF;
+    IF p_kind='cancel_subscription' THEN
+      PERFORM private.recurring_resend_cancel(p_tenant,c.id);
+      SELECT * INTO STRICT op FROM public.recurring_provider_ops WHERE tenant_id=p_tenant AND id=op.id;
+    ELSE
+      PERFORM private.recurring_require_sendable(p_tenant,c.id,op.id);
+    END IF;
+  ELSIF p_kind='cancel_subscription' AND g.status='stop_pending' THEN
+    SELECT * INTO STRICT op FROM public.recurring_provider_ops
+      WHERE tenant_id=p_tenant AND id=private.recurring_resend_cancel(p_tenant,c.id);
+    v_rev := g.revision;
   ELSE
     IF g.revision<>p_rev OR g.status NOT IN ('active','past_due') THEN
       RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
@@ -130,8 +141,16 @@ BEGIN
         AND provider_account_id=c.provider_account_id AND livemode=c.livemode;
     v_idem := 'rec:'||p_group;
     v_request := v_request || jsonb_build_object('sub_id',v_sub);
+    IF p_kind<>'cancel_subscription' THEN
+      PERFORM private.recurring_require_sendable(p_tenant,c.id,NULL);
+    END IF;
     IF p_kind='update_item_amount' THEN
       v_line := (p_change->>'line_id')::uuid;
+      IF (SELECT t.amount_cents FROM public.recurring_line_terms t
+           WHERE t.tenant_id=p_tenant AND t.group_id=p_group AND t.line_id=v_line
+           ORDER BY t.version_num DESC LIMIT 1) = (p_change->>'cents')::bigint THEN
+        RAISE EXCEPTION 'Amount unchanged' USING ERRCODE='22023';
+      END IF;
       v_fee := (p_change->>'fee')::bigint;
       v_effective := private.recurring_next_date(p_tenant,c.id);
       SELECT max(term_rev)+1 INTO v_term FROM public.recurring_line_terms WHERE tenant_id=p_tenant AND group_id=p_group;
@@ -191,7 +210,7 @@ BEGIN
     FROM public.recurring_provider_ops WHERE tenant_id=p_tenant AND cohort_id=c.id
     RETURNING * INTO op;
   END IF;
-  v_answer := jsonb_build_object('outcome',op.status,'group_id',p_group,'revision',p_rev+1,'op_id',op.id);
+  v_answer := jsonb_build_object('outcome',op.status,'group_id',p_group,'revision',COALESCE(v_rev,p_rev+1),'op_id',op.id);
   IF p_kind='update_item_amount' THEN
     RETURN v_answer||jsonb_build_object('term_rev',op.req_params->'term_rev','effective_date',op.req_params->'effective_date','new_total_cents',op.req_params->'new_total_cents');
   ELSIF p_kind='cancel_subscription' THEN
@@ -406,4 +425,10 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) TO authenticated;
+
+UPDATE public.field_policies
+   SET visible = true
+ WHERE tenant_id IS NULL
+   AND surface = 'donor'
+   AND (record_type, field_key) IN (('recurring_groups', 'status'), ('recurring_groups', 'revision'), ('recurring_invoices', 'status'));
 COMMIT;

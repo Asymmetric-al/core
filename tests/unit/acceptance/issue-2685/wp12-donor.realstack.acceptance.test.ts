@@ -485,7 +485,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         expect(
           (
             await db.query(
-              "select status, attempts, send_deadline, park_reason, next_at <= now() as due from public.recurring_provider_ops where id=$1",
+              "select status, attempts, send_deadline, park_reason, next_at <= clock_timestamp() as due from public.recurring_provider_ops where id=$1",
               [cancel.id],
             )
           ).rows[0],

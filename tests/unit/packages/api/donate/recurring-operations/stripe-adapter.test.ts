@@ -1,4 +1,3 @@
-import Stripe from "../../../../../../packages/api/node_modules/stripe";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -264,9 +263,8 @@ it("refuses a card change at once unless the stored setup succeeded for the gift
     [{ ...cardChange, setup_intent_id: undefined }, verifiedSetup],
     [
       cardChange,
-      new Stripe.errors.StripeInvalidRequestError({
-        message: "No such setupintent",
-        type: "invalid_request_error",
+      Object.assign(new Error("No such setupintent"), {
+        type: "StripeInvalidRequestError",
         code: "resource_missing",
         statusCode: 404,
       }),

@@ -49,6 +49,59 @@ RETURN ARRAY['invoice.created','invoice.finalized','invoice.paid','invoice.payme
 REVOKE ALL ON FUNCTION public.recurring_event_types() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.recurring_event_types() TO service_role;
 
+CREATE FUNCTION private.recurring_resend_cancel(p_tenant uuid, p_cohort uuid)
+RETURNS uuid LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  c record;
+  op public.recurring_provider_ops%ROWTYPE;
+BEGIN
+  SELECT x.ctrl_state, b.status AS binding_status
+    INTO c
+    FROM public.recurring_cohorts x
+    JOIN public.payment_account_bindings b ON b.tenant_id=x.tenant_id AND b.id=x.binding_id
+   WHERE x.tenant_id=p_tenant AND x.id=p_cohort
+     FOR NO KEY UPDATE OF x;
+  SELECT o.* INTO op FROM public.recurring_provider_ops o
+   WHERE o.tenant_id=p_tenant AND o.cohort_id=p_cohort AND o.request_kind='cancel_subscription'
+   ORDER BY o.cohort_seq DESC LIMIT 1
+     FOR NO KEY UPDATE;
+  IF op.id IS NULL OR c.ctrl_state IS DISTINCT FROM 'managed' OR c.binding_status='disconnected' THEN
+    RAISE EXCEPTION 'recurring_cancel_unsendable' USING ERRCODE='55000';
+  END IF;
+  IF op.status IN ('dead_letter','refused','abandoned','parked') THEN
+    UPDATE public.recurring_provider_ops
+       SET status='queued', attempts=0, next_at=clock_timestamp(), sent_at=NULL, send_deadline=NULL,
+           lease_at=NULL, parked_at=NULL, park_reason=NULL, last_error=NULL, updated_at=clock_timestamp()
+     WHERE tenant_id=p_tenant AND id=op.id;
+  END IF;
+  RETURN op.id;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.recurring_resend_cancel(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_resend_cancel(uuid, uuid) TO tenant_guard;
+
+CREATE FUNCTION private.recurring_require_sendable(p_tenant uuid, p_cohort uuid, p_op uuid)
+RETURNS void LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+BEGIN
+  IF EXISTS (SELECT FROM public.recurring_provider_ops o
+              WHERE o.tenant_id=p_tenant AND o.id=p_op
+                AND o.status IN ('dead_letter','refused','abandoned','parked'))
+     OR EXISTS (SELECT FROM public.recurring_provider_ops o
+                 WHERE o.tenant_id=p_tenant AND o.cohort_id=p_cohort
+                   AND o.request_kind<>'disable_invoice_auto_advance'
+                   AND o.cohort_seq<COALESCE((SELECT x.cohort_seq FROM public.recurring_provider_ops x
+                                               WHERE x.tenant_id=p_tenant AND x.id=p_op), o.cohort_seq+1)
+                   AND (o.status='parked'
+                        OR (o.unknown_out AND o.status IN ('dead_letter','refused','abandoned')))) THEN
+    RAISE EXCEPTION 'recurring_change_unsendable' USING ERRCODE='55000';
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.recurring_require_sendable(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_require_sendable(uuid, uuid, uuid) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -135,11 +188,18 @@ BEGIN
      WHERE prior.tenant_id=p_tenant_id AND prior.cohort_id=op.cohort_id
        AND prior.cohort_seq<op.cohort_seq AND prior.request_kind<>'disable_invoice_auto_advance'
        AND (prior.status IN ('queued','sending','retry_wait','parked') OR prior.unknown_out)
-       AND NOT (supersedes AND prior.status<>'sending' AND (prior.status='parked' OR prior.unknown_out))
+       AND NOT (supersedes AND prior.status<>'sending')
   ) THEN
     UPDATE public.recurring_provider_ops SET next_at=ts+interval '5 minutes',updated_at=ts
      WHERE tenant_id=p_tenant_id AND id=p_op;
     RETURN jsonb_build_object('outcome','blocked','op_id',p_op);
+  END IF;
+
+  IF supersedes THEN
+    UPDATE public.recurring_provider_ops SET status='abandoned',updated_at=ts
+     WHERE tenant_id=p_tenant_id AND cohort_id=op.cohort_id AND cohort_seq<op.cohort_seq
+       AND request_kind IN ('update_item_amount','set_payment_method')
+       AND status IN ('queued','retry_wait') AND sent_at IS NULL;
   END IF;
 
   SELECT * INTO STRICT leg FROM public.recurring_execution_legs
@@ -179,6 +239,8 @@ BEGIN
        WHERE b.tenant_id=p_tenant_id AND b.leg_id=leg.id AND b.is_current
          AND v.group_id=op.group_id AND v.term_rev=rev AND v.amount_cents<>b.active_cents;
       request := request || jsonb_build_object('items',items,'currency',lower(ctx.currency));
+    ELSIF op.request_kind='set_payment_method' THEN
+      request := request || jsonb_build_object('customer_id',ctx.customer_id);
     END IF;
   END IF;
 

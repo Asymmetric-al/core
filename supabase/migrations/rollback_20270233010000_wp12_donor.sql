@@ -147,4 +147,10 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_recurring(uuid, uuid, integer, text) TO authenticated;
+
+UPDATE public.field_policies
+   SET visible = false
+ WHERE tenant_id IS NULL
+   AND surface = 'donor'
+   AND (record_type, field_key) IN (('recurring_groups', 'status'), ('recurring_groups', 'revision'), ('recurring_invoices', 'status'));
 COMMIT;

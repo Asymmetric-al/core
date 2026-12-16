@@ -240,10 +240,19 @@ BEGIN
   END IF;
 
   IF v_group.status = 'stop_pending' THEN
-    SELECT o.id INTO v_op
-      FROM public.recurring_provider_ops AS o
-     WHERE o.tenant_id = v_ctx.tenant_id
-       AND o.idem_key = v_idem;
+    SELECT c.* INTO v_cohort
+      FROM public.recurring_cohorts AS c
+     WHERE c.tenant_id = v_ctx.tenant_id
+       AND c.group_id = v_group.id
+     ORDER BY c.created_at DESC, c.id DESC
+     LIMIT 1
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'recurring_control_lost' USING ERRCODE = '55000';
+    END IF;
+
+    v_op := private.recurring_resend_cancel(v_ctx.tenant_id, v_cohort.id);
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'already_stopping', 'group_id', v_group.id, 'status', v_group.status,

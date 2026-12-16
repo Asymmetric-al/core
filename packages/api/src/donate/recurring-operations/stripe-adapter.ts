@@ -30,6 +30,27 @@ type Request = {
   idempotencyKey?: string;
 };
 
+const unverified = {
+  result: "refused",
+  errorCode: "setup_unverified",
+} as const satisfies RecurringProviderAnswer;
+
+function missingSetup(error: unknown) {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const { type, statusCode } = error as {
+    type?: unknown;
+    statusCode?: unknown;
+  };
+
+  return (
+    type === "StripeInvalidRequestError" &&
+    (statusCode === 400 || statusCode === 404)
+  );
+}
+
 function check(condition: unknown): asserts condition {
   if (!condition) {
     throw new Error("stripe_unconfirmed");
@@ -271,7 +292,50 @@ export function createStripeRecurringAdapter({
     }),
     setPaymentMethod: operation(async (input) => {
       const id = subscriptionId.parse(input.params.sub_id);
-      const pm = paymentMethodId.parse(input.params.pm_id);
+      const requested = paymentMethodId.safeParse(input.params.pm_id);
+      const customer = customerId.safeParse(input.params.customer_id);
+      const intent = setupId.safeParse(input.params.setup_intent_id);
+
+      if (!requested.success || !customer.success || !intent.success) {
+        return unverified;
+      }
+
+      let setup: Stripe.SetupIntent;
+
+      try {
+        setup = await call(
+          input,
+          (s, o) =>
+            s.setupIntents.retrieve(
+              intent.data,
+              { expand: ["payment_method"] },
+              o,
+            ),
+          "",
+        );
+      } catch (error) {
+        if (missingSetup(error)) {
+          return unverified;
+        }
+
+        throw error;
+      }
+
+      const method = setup.payment_method;
+
+      if (
+        setup.id !== intent.data ||
+        setup.status !== "succeeded" ||
+        setup.customer !== customer.data ||
+        !method ||
+        typeof method === "string" ||
+        method.customer !== customer.data ||
+        method.id !== requested.data
+      ) {
+        return unverified;
+      }
+
+      const pm = paymentMethodId.parse(method.id);
 
       const sub = await call(input, (s, o) =>
         s.subscriptions.update(
