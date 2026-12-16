@@ -558,6 +558,82 @@ describe("staff monthly gifts", () => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
 
+  const covered = {
+    ...gift,
+    amount_cents: 5210,
+    lines: [
+      { ...gift.lines[0], amount_cents: 5000 },
+      {
+        line_id: second,
+        label: "Processing costs",
+        amount_cents: 210,
+        is_fee_cover: true,
+      },
+    ],
+    cases: [{ ...held.cases[0], expected_cents: 5180, paid_cents: 5080 }],
+  };
+
+  it("shows the collected fee cover as fixed and submits only the balance to the ordinary destination", async () => {
+    const fee = { line_id: second, amount_cents: 180 };
+
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        page([
+          { ...covered, cases: [{ ...covered.cases[0], fee_cover: fee }] },
+        ]),
+      )
+      .mockResolvedValueOnce(Response.json({ result: adopted }))
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetch);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.queryByLabelText(/Amount for Processing costs/)).toBeNull();
+    expect(screen.getByText(/fee cover.*\$1\.80/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Amount for General").getAttribute("value"),
+    ).toBe("49.00");
+    enter("Reason to adopt", "Checked invoice");
+    enter("Amount for General", "50.80");
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toContain("$49.00");
+    expect(fetch).toHaveBeenCalledOnce();
+    enter("Amount for General", "49");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({
+      lines: [{ line_id: first, amount_cents: 4900 }, fee],
+      reason: "Checked invoice",
+    });
+  });
+
+  it.each([
+    ["legacy", undefined],
+    ["unverified", "unverified"],
+    ["wrong line", { line_id: first, amount_cents: 180 }],
+    ["no ordinary balance", { line_id: second, amount_cents: 5080 }],
+  ] as const)(
+    "keeps %s fee cover in review without offering adoption",
+    async (_, fee) => {
+      const fetch = vi.fn().mockResolvedValueOnce(
+        page([
+          {
+            ...covered,
+            cases: [{ ...covered.cases[0], fee_cover: fee }],
+          },
+        ]),
+      );
+
+      await open(fetch);
+      await screen.findByText(/paid \$50\.80/i);
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull();
+      expect(screen.getByText(/fee cover.*review/i)).toBeTruthy();
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
   it("links amount errors, checks the total, omits an excluded line and refreshes the hub after adoption", async () => {
     const fetch = vi
       .fn()
