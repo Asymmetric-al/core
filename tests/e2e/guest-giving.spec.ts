@@ -1559,6 +1559,55 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     );
   });
 
+  test("a signed-in donor can give once after monthly checkout needs an account link", async ({
+    page,
+  }) => {
+    await withDonorLogin(
+      "monthly-link",
+      null,
+      async (email, password, loginId) => {
+        await joinAsDonor(db, loginId, world.tenants.A);
+        await answerIntake(page, world.accounts.A1);
+        const posts = donatePosts(page);
+        await signInOnCore(
+          page,
+          email,
+          password,
+          `/checkout?fund_id=${world.funds.A1}&amount=31&frequency=monthly`,
+        );
+
+        const monthly = page.getByRole("checkbox", { name: "Give monthly" });
+        await expect(monthly).toBeChecked();
+        await page.getByLabel("First name").fill("Morgan");
+        await page.getByLabel("Last name").fill("Donor");
+        await waitForChallenge(page);
+        const reply = page.waitForResponse("**/api/donate/recurring");
+        await page.getByRole("button", { name: "Give $31.00 monthly" }).click();
+        expect((await reply).status()).toBe(403);
+        await expect(page.getByRole("alert")).toContainText(
+          "linked donor account",
+        );
+        expect((await stubLog(page)).confirms).toHaveLength(0);
+
+        await monthly.click();
+        await expect(monthly).not.toBeChecked();
+        await waitForChallenge(page);
+        await page
+          .getByRole("button", { name: "Give $31.00", exact: true })
+          .click();
+        await expect(page.getByText(WORDS.received)).toBeVisible();
+        expect(posts).toHaveLength(2);
+        expect(posts[0]).toMatchObject({
+          cadence: "monthly",
+          mode: "signed_in",
+        });
+        expect(posts[1]).not.toHaveProperty("cadence");
+        expect(posts[1]!.key).not.toBe(posts[0]!.key);
+        expect((await stubLog(page)).confirms).toHaveLength(1);
+      },
+    );
+  });
+
   test("a signed-in giver with no donor account in the designation's organization is told so on Core's donor name and offered the guest gift on the organization's website, with no form, no request to give and no payment (AL-2671 N5 part 2 PR 2, owner ruling 1)", async ({
     page,
   }) => {
