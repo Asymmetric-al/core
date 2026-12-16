@@ -78,7 +78,7 @@ function hasDuplicateKeys(json: string) {
         .trimStart()
         .startsWith(":")
     ) {
-      const key: string = JSON.parse(token);
+      const key = text.parse(JSON.parse(token));
       const keys = objects.at(-1);
 
       if (keys?.has(key)) {

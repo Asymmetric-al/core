@@ -99,7 +99,7 @@ export const importRowErrorSchema: z.ZodType<ImportRowError> = z.object({
 });
 
 export const importStatusSchema: z.ZodType<Status> = z.object({
-  batch_id: z.string().uuid(),
+  batch_id: z.uuid(),
   state: importBatchStateSchema,
   phase: importPhaseSchema.nullable(),
   cursor: z.number().int().nonnegative(),
@@ -113,12 +113,12 @@ export const importStatusSchema: z.ZodType<Status> = z.object({
 });
 
 export const importUploadSchema: z.ZodType<Upload> = z.object({
-  batch_id: z.string().uuid(),
+  batch_id: z.uuid(),
   object_key: z.string().min(1),
 });
 
 export const importClaimSchema: z.ZodType<Claim> = z.object({
-  batch_id: z.string().uuid(),
+  batch_id: z.uuid(),
   phase: importPhaseSchema,
   attempt: z.number().int().positive(),
   byte_offset: z.number().int().nonnegative(),

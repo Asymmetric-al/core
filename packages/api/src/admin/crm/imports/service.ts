@@ -14,7 +14,7 @@ import type {
   SignedUpload,
 } from "./contract";
 
-const batch = { p_batch_id: z.string().uuid() };
+const batch = { p_batch_id: z.uuid() };
 const reason = { ...batch, p_reason: z.string().trim().min(1) };
 
 const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
@@ -23,7 +23,7 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
     z.strictObject({
       method: z.literal("issue_import_upload"),
       args: z.strictObject({
-        p_request_id: z.string().uuid(),
+        p_request_id: z.uuid(),
         p_source: z.string().regex(IMPORT_SLUG_PATTERN),
       }),
     }),
@@ -56,7 +56,7 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
 export function readImport(db: HumanImports, query: URLSearchParams) {
   const args = z
     .strictObject({
-      batch_id: z.string().uuid(),
+      batch_id: z.uuid(),
       after: z
         .string()
         .regex(/^\d+$/)
