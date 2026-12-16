@@ -1584,7 +1584,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         const reply = page.waitForResponse("**/api/donate/recurring");
         await page.getByRole("button", { name: "Give $31.00 monthly" }).click();
         expect((await reply).status()).toBe(403);
-        await expect(page.getByRole("alert")).toContainText(
+        await expect(page.locator("form").getByRole("alert")).toContainText(
           "linked donor account",
         );
         expect((await stubLog(page)).confirms).toHaveLength(0);
