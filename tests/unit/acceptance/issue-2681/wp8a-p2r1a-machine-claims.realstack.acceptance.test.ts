@@ -1,3 +1,4 @@
+import { isString } from "../../helpers/workflow-values";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -466,7 +467,7 @@ describe.skipIf(!ADMIN_URL)(
           r6parked.case_id === storedCase,
           r3.outcome,
           r3.case_id === storedCase,
-          typeof storedCase,
+          isString(storedCase),
         ];
 
         const r7 = await guardIntake(db, fx.A);
@@ -590,7 +591,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toEqual({
           1: ["queued", 0, false, null, 5],
           2: "linked",
-          3: [true, "parked", true, "string"],
+          3: [true, "parked", true, true],
           4: "held",
           5: "not_due",
           6: [

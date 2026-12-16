@@ -1,3 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { isString } from "../../helpers/workflow-values";
 import { NextRequest } from "next/server";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -5,7 +11,16 @@ import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { storedMailLink } from "./wp8b-3-auth-mail-sources";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -136,28 +151,60 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/env", async (importActual) => {
-  const actual = await importActual<typeof import("@asym/env")>();
-
-  return {
-    ...actual,
-    serverEnv: new Proxy(actual.serverEnv, {
-      get(target, key) {
-        if (key === "RESEND_API_KEY") {
-          return "fixture-not-a-key";
-        }
-
-        if (key === "RESEND_WEBHOOK_SECRET") {
-          return "fixture-not-a-secret";
-        }
-
-        const value: unknown = Reflect.get(target, key);
-
-        return value;
-      },
-    }),
-  };
+vi.hoisted(() => {
+  vi.stubEnv("RESEND_API_KEY", "fixture-not-a-key");
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", "fixture-not-a-secret");
 });
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+function suppressionReader(client: ReturnType<typeof serviceClient>) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected Supabase origin");
+      }
+
+      const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        init?.method !== "POST" ||
+        searchParams.size !== 0 ||
+        !name ||
+        !["mail_suppression_key"].includes(name)
+      ) {
+        throw new Error(`Unexpected RPC request ${pathname}`);
+      }
+
+      const params = readRow(await new Response(init.body).json());
+      const { data, error } = await client.rpc(name, params);
+
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
+
+      return Response.json(data);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  });
+}
 
 function compareEventIds(left: unknown, right: unknown) {
   const a = String(left);
@@ -475,12 +522,15 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         cause: "inbound_domain_unproved",
       });
       await connect(owner, domain, "fixture-shared");
+
+      const message: unknown = expect.objectContaining({
+        resend_email_id: mine,
+        to_recipients: [],
+        cc_recipients: must(shared[0]).cc,
+      });
+
       expect(rpc).toHaveBeenCalledWith("mail_inbound_store", {
-        p_message: expect.objectContaining({
-          resend_email_id: mine,
-          to_recipients: [],
-          cc_recipients: must(shared[0]).cc,
-        }),
+        p_message: message,
       });
       expect(listReceivedMock).toHaveBeenCalledWith(
         "fixture-shared",
@@ -713,7 +763,7 @@ test.runIf(ADMIN_URL)(
 
         const label = JSON.stringify(raw);
 
-        const invalidEncoding = typeof raw === "string" && raw.includes("\0");
+        const invalidEncoding = isString(raw) && raw.includes("\0");
 
         const expectedData = matched
           ? { stored: true, tenant_id: owner }
@@ -853,7 +903,7 @@ test.runIf(ADMIN_URL)(
         );
 
         const verifyDistinctAddress = async () => {
-          const key = await suppressionKey(reader as never, address);
+          const key = await suppressionKey(suppressionReader(reader), address);
 
           const canonicalAlias =
             label === "surrounding space" || label === "display name";
@@ -866,7 +916,7 @@ test.runIf(ADMIN_URL)(
         }
 
         const verifyMatchedAddress = async () => {
-          const key = await suppressionKey(reader as never, address);
+          const key = await suppressionKey(suppressionReader(reader), address);
           expect.soft(before.rewritten, label).toBe(key);
           await expect(
             compare(readText(before.rewritten), address, label),
@@ -1242,7 +1292,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
+        const error = new Error("Unexpected external fetch in realstack test");
+
+        transportFailures.push(error);
+        throw error;
       });
       vi.stubEnv(
         "RESEND_ENCRYPTION_KEY",
@@ -1340,7 +1393,7 @@ describe.skipIf(!ADMIN_URL)(
             evaluateConsent: (request) =>
               evaluateEmailConsentRecord({
                 ...request,
-                supabaseAdmin: noKey as never,
+                supabaseAdmin: suppressionReader(noKey),
                 messageType: "transactional",
                 hardSuppressionsOnly: true,
               }),
@@ -2234,10 +2287,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(written).toBe(key);
-        await expect(suppressionKey(c as never, spelling)).resolves.toBe(
+        await expect(
+          suppressionKey(suppressionReader(c), spelling),
+        ).resolves.toBe(written);
+        await expect(suppressionKey(suppressionReader(c), key)).resolves.toBe(
           written,
         );
-        await expect(suppressionKey(c as never, key)).resolves.toBe(written);
       }
 
       await expect(

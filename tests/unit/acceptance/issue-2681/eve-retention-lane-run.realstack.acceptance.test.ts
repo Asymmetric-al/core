@@ -18,8 +18,14 @@ import {
 import type { LaneOrg } from "./eve-retention-lane-harness";
 import { runEveRetentionExpiry } from "../../../../packages/api/src/eve/retention/control";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 import { readRow } from "./postgres-result";
 
 const expectedCount: unknown = expect.any(Number);
@@ -49,34 +55,49 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    function runClient(removed: string[], failing: Set<string>) {
+    function runClient(unexpected: string[]) {
       const service = serviceClient(ADMIN_URL);
 
-      return {
-        ...service,
-        rpc: (name: string, params?: Parameters<typeof service.rpc>[1]) =>
-          name === "expired_eve_launch_manifests"
-            ? Promise.resolve({ data: [], error: null })
-            : service.rpc(name, params),
-        storage: {
-          from: (bucket: string) => ({
-            remove: async (paths: string[]) => {
-              const path = `${bucket}/${paths.join(",")}`;
+      const procedures = new Set([
+        "expired_eve_replay_artifacts",
+        "claim_eve_replay_artifact_expiry",
+        "finalize_eve_replay_artifact_expiry",
+        "release_eve_replay_artifact_deletion",
+        "expired_eve_retention_records",
+        "expired_eve_notification_records",
+        "expire_eve_notification_record",
+        "expire_eve_audit_event",
+        "expire_eve_run_summary",
+        "expire_eve_unowned_retention_records",
+        "expired_eve_launch_manifests",
+      ]);
 
-              if ([...failing].some((id) => path.includes(id))) {
-                return {
-                  data: null,
-                  error: { message: "storage refused", status: 403 },
-                };
-              }
+      return createFakeSupabaseClient(async (input, init) => {
+        const { origin, pathname, search } = postgrestRequestUrl(input);
+        const name = pathname.slice("/rest/v1/rpc/".length);
 
-              removed.push(path);
+        if (
+          origin !== FAKE_SUPABASE_URL ||
+          init?.method !== "POST" ||
+          search ||
+          !pathname.startsWith("/rest/v1/rpc/") ||
+          !procedures.has(name)
+        ) {
+          unexpected.push(pathname);
+          throw new Error("Unexpected retention request");
+        }
 
-              return { data: [], error: null };
-            },
-          }),
-        },
-      } as unknown as AdminSupabaseClient;
+        if (name === "expired_eve_launch_manifests") {
+          return Response.json([]);
+        }
+
+        const params = await parsePostgrestJsonBody(init, jsonObjectSchema);
+        const { data, error } = await service.rpc(name, params);
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(data);
+      });
     }
 
     it("one run expires, in each organization, exactly the artifacts and records whose time ended and that no hold of their organization covers, removes no record of a held organization, and writes no lifecycle row without an organization", async () => {
@@ -101,13 +122,35 @@ describe.skipIf(!ADMIN_URL)(
       const unowned = await unownedLifecycleCount(db);
 
       const removed: string[] = [];
+      const unexpected: string[] = [];
 
       const result = await runEveRetentionExpiry({
-        auth: {} as AuthenticatedContext,
+        auth: {
+          isAuthenticated: true,
+          tenantId: a.tenant,
+          userId: a.profile,
+          profileId: a.profile,
+          email: `lane-${a.tenant.slice(0, 8)}@example.test`,
+          role: "donor",
+          memberships: membershipsForRole("donor", a.tenant),
+        },
         limit: 500,
         platformOperator: true,
-        supabaseAdmin: runClient(removed, new Set([failingA])),
+        supabaseAdmin: runClient(unexpected),
+        removeStorageObject: async (bucket, key) => {
+          const path = `${bucket}/${key}`;
+
+          if (path.includes(failingA)) {
+            return { error: { message: "storage refused", status: 403 } };
+          }
+
+          removed.push(path);
+
+          return { error: null };
+        },
       });
+
+      expect(unexpected).toEqual([]);
 
       expect(removed).toContain(
         `eve-replay-artifacts/${a.tenant}/${a.profile}/${artifactA}.json`,

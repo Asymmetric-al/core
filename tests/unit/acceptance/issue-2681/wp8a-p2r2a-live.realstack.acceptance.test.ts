@@ -27,45 +27,22 @@ import {
 } from "./wp8a-p2r2a-harness";
 import { attempt, refusal } from "./wp8a-p2r1a-harness";
 
-import type * as AuthContext from "@asym/auth/context";
 import { readRow, readRows } from "./postgres-result";
 
-vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: vi.fn() }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/money/settlement", () => ({
-  resolveTenantSettlementCurrency: vi.fn(),
-}));
+const unexpectedFetch = vi.fn(() => {
+  throw new Error("a test of the live build tried to reach the network");
+});
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => {
-      throw new Error("a test of the live build tried to reach the network");
-    }),
-  );
+  vi.stubGlobal("fetch", unexpectedFetch);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (unexpectedFetch.mock.calls.length > 0) {
+    throw new Error("the live build attempted an external request");
+  }
 });
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

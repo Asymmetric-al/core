@@ -200,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(days).toBeGreaterThan(179.9);
           expect(days).toBeLessThan(180.1);
+          const expiresAt: unknown = expect.any(String);
           await expect(
             lifecycleOf(db, [readText(json.artifactId)]),
           ).resolves.toEqual([
@@ -211,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
               target_id: json.artifactId,
               detail: {
                 category: "replay_artifact",
-                expiresAt: expect.any(String),
+                expiresAt,
               },
             },
           ]);

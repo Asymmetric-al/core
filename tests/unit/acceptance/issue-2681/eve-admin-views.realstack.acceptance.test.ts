@@ -1,5 +1,18 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -14,10 +27,20 @@ import type { LaneOrg } from "./eve-retention-lane-harness";
 import { loadEveGovernanceAdminView } from "../../../../packages/api/src/eve/governance/store";
 import { loadEveRetentionAdminView } from "../../../../packages/api/src/eve/retention/store";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { readRow, readText } from "./postgres-result";
+import { readInteger, readRow, readText } from "./postgres-result";
 
 const MONTH = 30 * 86_400;
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -44,8 +67,87 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const service = () =>
-      serviceClient(ADMIN_URL) as unknown as AdminSupabaseClient;
+    const service = () => {
+      const client = serviceClient(ADMIN_URL);
+
+      return createFakeSupabaseClient(async (input, init) => {
+        try {
+          const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+          if (origin !== FAKE_SUPABASE_URL) {
+            throw new Error("Unexpected Supabase origin");
+          }
+
+          const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+          if (
+            init?.method !== "GET" ||
+            !table ||
+            ![
+              "eve_governance_state",
+              "eve_run_summaries",
+              "eve_retention_categories",
+              "eve_replay_artifacts",
+              "eve_retention_holds",
+              "eve_retention_lifecycle_events",
+            ].includes(table)
+          ) {
+            throw new Error(`Unexpected view request ${pathname}`);
+          }
+
+          const counted = new Headers(init.headers)
+            .get("prefer")
+            ?.includes("count=exact");
+
+          const query = client
+            .from(table)
+            .select(
+              readText(searchParams.get("select")),
+              counted ? { count: "exact" } : {},
+            );
+
+          for (const [field, value] of searchParams) {
+            if (field === "select") {
+              continue;
+            }
+
+            if (field === "order" && /^[a-z_]+\.(asc|desc)$/.test(value)) {
+              query.order(readText(value.split(".")[0]), {
+                ascending: value.endsWith(".asc"),
+              });
+            } else if (field === "limit" && /^\d+$/.test(value)) {
+              query.limit(Number.parseInt(value, 10));
+            } else if (value.startsWith("eq.")) {
+              query.eq(field, value.slice(3));
+            } else if (value.startsWith("neq.")) {
+              query.neq(field, value.slice(4));
+            } else {
+              throw new Error(`Unexpected view filter ${field}`);
+            }
+          }
+
+          const answer = await query;
+
+          if (answer.error !== null) {
+            return Response.json(answer.error, { status: 400 });
+          }
+
+          const headers = new Headers();
+
+          if (counted) {
+            headers.set(
+              "Content-Range",
+              `*/${readInteger(readRow(answer).count)}`,
+            );
+          }
+
+          return Response.json(answer.data, { headers });
+        } catch (error) {
+          transportFailures.push(error);
+          throw error;
+        }
+      });
+    };
 
     it("R1: the governance view returns only the runs of the caller's organization, newest first, and a run with no organization to neither", async () => {
       const a = await retentionOrg(db, "Governance view A");

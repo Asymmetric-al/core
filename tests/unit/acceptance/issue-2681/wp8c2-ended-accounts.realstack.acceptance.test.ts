@@ -159,7 +159,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           A,
           reply(target, [payment(paymentIntent(), page.created_gte - 100)]),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow("22023 comparison_target_changed");
       await expect(
         tail(A, reply(target, [payment(pi, page.created_gte - 3600)])),
       ).resolves.toMatchObject({ outcome: "recorded" });
@@ -242,19 +242,27 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           payment_intent: pi,
         });
 
-        if (!attached) {
-          await expect(
-            tail(A, reply(target, [payment(pi, first.created_gte - 3600)])),
-          ).resolves.toMatchObject({ outcome: "recorded" });
-          expect(
-            (
+        const recorded = attached
+          ? undefined
+          : await tail(
+              A,
+              reply(target, [payment(pi, first.created_gte - 3600)]),
+            );
+
+        expect(attached ? recorded : readRow(recorded).outcome).toBe(
+          attached ? undefined : "recorded",
+        );
+
+        const unresolved = attached
+          ? undefined
+          : (
               await db.query(
                 "select id from public.payment_event_cases where tenant_id=$1 and payment_object_id=$2 and resolved_at is null",
                 [A.tenant, pi],
               )
-            ).rows,
-          ).toEqual([{ id: caseId }]);
-        }
+            ).rows;
+
+        expect(unresolved).toEqual(attached ? undefined : [{ id: caseId }]);
 
         await end(A, "31 days");
         await expect(tail(A)).resolves.toMatchObject({ outcome: "expired" });
@@ -344,7 +352,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const foreign = await moneyRows(db, B.tenant);
       await expect(
         tail(A, { ...reply(a, []), account: B.account }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("22023 comparison_account_changed");
       await expect(tail(A, reply(b, []))).resolves.toMatchObject({
         outcome: "stale",
       });

@@ -239,19 +239,19 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           ).rows[0],
         ).frozen;
 
-      let issuedFile;
+      const installed = readBoolean(readRow(fileTable.rows[0]).installed);
 
-      if (readBoolean(readRow(fileTable.rows[0]).installed)) {
-        const ready = await db.query(
-          `update public.gift_receipt_files set status='ready',pending_reason=null,
+      const ready = installed
+        ? await db.query(
+            `update public.gift_receipt_files set status='ready',pending_reason=null,
           rendered_at=now(),sha256=encode(sha256(convert_to('fixture PDF bytes','UTF8')),'hex'),byte_size=17
           where facts_id=$1`,
-          [issued.id],
-        );
+            [issued.id],
+          )
+        : undefined;
 
-        expect(ready.rowCount).toBe(1);
-        issuedFile = await file();
-      }
+      expect(ready?.rowCount).toBe(installed ? 1 : undefined);
+      const issuedFile = installed ? readRow(await file()) : undefined;
 
       const key = randomUUID();
 
@@ -274,9 +274,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).resolves.toMatchObject({ ok: false, code: "40001" });
       await expect(priorFacts()).resolves.toEqual(issued);
 
-      if (issuedFile) {
-        await expect(file()).resolves.toEqual(issuedFile);
-      }
+      const afterReplay = installed ? readRow(await file()) : undefined;
+      expect(afterReplay).toEqual(issuedFile);
 
       expect(
         (
@@ -863,7 +862,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).toBe(1);
       await db.query("select public.gift_receipt_file_claim(25)");
 
-      const sealed = await db.query<{ id: string }>(
+      const sealed = await db.query(
         `insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind,created_at)
          values($1,$2,'email',clock_timestamp()) returning id`,
         [A.tenant, intake.donationId],

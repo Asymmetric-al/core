@@ -1,3 +1,9 @@
+import {
+  isBoolean,
+  isNumber,
+  isObject,
+  isString,
+} from "../../helpers/workflow-values";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -214,12 +220,36 @@ function pageGuard(label: string, expectedRows: number, take: number) {
   };
 }
 
+function reportFieldType(value: unknown) {
+  if (value === null) {
+    return "null";
+  }
+
+  if (isObject(value)) {
+    return "object";
+  }
+
+  if (isNumber(value)) {
+    return "number";
+  }
+
+  if (isString(value)) {
+    return "string";
+  }
+
+  if (isBoolean(value)) {
+    return "boolean";
+  }
+
+  throw new TypeError("Expected a JSON field in the giving report");
+}
+
 function numbersIn(value: unknown): number[] {
-  if (typeof value === "number") {
+  if (isNumber(value)) {
     return [value];
   }
 
-  if (value !== null && typeof value === "object") {
+  if (isObject(value)) {
     return Object.values(value).flatMap(numbersIn);
   }
 
@@ -2124,7 +2154,7 @@ describe.skipIf(!ADMIN_URL)(
           Object.fromEntries(
             Object.entries(value)
               .sort(([a], [b]) => (a < b ? -1 : 1))
-              .map(([k, v]) => [k, v === null ? "null" : typeof v]),
+              .map(([k, v]) => [k, reportFieldType(v)]),
           );
 
         expect(typed(env)).toEqual({

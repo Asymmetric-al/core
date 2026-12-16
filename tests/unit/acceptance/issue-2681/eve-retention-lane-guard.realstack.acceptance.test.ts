@@ -86,10 +86,12 @@ const LANE = [
   UNOWNED,
 ];
 
+const expectedText: unknown = expect.any(String);
+
 const RECORD_DETAIL = {
-  retentionCategory: expect.any(String),
-  recordCreatedAt: expect.any(String),
-  retentionExpiresAt: expect.any(String),
+  retentionCategory: expectedText,
+  recordCreatedAt: expectedText,
+  retentionExpiresAt: expectedText,
 };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

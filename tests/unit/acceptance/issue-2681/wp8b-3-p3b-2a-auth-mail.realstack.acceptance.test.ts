@@ -1182,7 +1182,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const part = provider();
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps: mailDeps(ADMIN_URL, part.send),
         limit: 200,
       });
@@ -1197,7 +1197,7 @@ describe.skipIf(!ADMIN_URL)(
         [readRow(record).id],
       );
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps: mailDeps(ADMIN_URL, provider().send),
         limit: 200,
       });

@@ -81,27 +81,19 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
+vi.hoisted(() => {
+  const stackUrl = process.env.WP8A_REST_IT_URL;
+  const stackKey = process.env.WP8A_REST_IT_SERVICE_KEY;
 
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP8A_REST_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP8A_REST_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+  if (stackUrl && stackKey) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", stackUrl);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", stackKey);
+  }
 });
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -25,6 +26,7 @@ import {
   laneSender,
   pauseLaneOrgs,
   removeLaneOrgs,
+  serviceClient,
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
@@ -49,56 +51,13 @@ const http = vi.hoisted(() => ({
   status: 200,
 }));
 
-vi.mock("@asym/database/supabase/admin", async () => {
-  const harness = await import("./wp8b-3-p3-harness");
-
-  return {
-    getAdminClient: () => {
-      const client = harness.serviceClient(
-        process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
-      );
-
-      return {
-        client: {
-          ...client,
-          rpc: async (
-            name: string,
-            params: NonNullable<Parameters<typeof client.rpc>[1]> = {},
-          ) =>
-            name === "claim_eve_notification_record" &&
-            http.faults.has(String(params.p_notification_id))
-              ? {
-                  data: null,
-                  error: { message: "connection reset by peer" },
-                }
-              : await client.rpc(name, params),
-        },
-        error: null,
-      };
-    },
-  };
+vi.hoisted(() => {
+  if (process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "notification-test-client");
+    vi.stubEnv("RESEND_BASE_URL", "https://api.resend.com");
+  }
 });
-
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: vi.fn(async () => ({
-    source: "persisted",
-    releaseEnabled: true,
-    emergencyOff: false,
-    killSwitchState: {
-      all_automation: false,
-      active_runs: false,
-      github_actions: false,
-      production_writes: false,
-      sandbox_networking: false,
-      dynamic_workflows: false,
-      model_policy_changes: false,
-      force_approval: false,
-    },
-    policyStatus: "ready",
-    stateVersion: 7,
-    updatedAt: new Date().toISOString(),
-  })),
-}));
 
 const consults = vi.hoisted(() => ({
   calls: [] as {
@@ -108,32 +67,6 @@ const consults = vi.hoisted(() => ({
     tenantId: string;
   }[],
   refused: new Set<string>(),
-}));
-
-vi.mock("@asym/api/eve/approval-budget", () => ({
-  executeEveRuntimePolicyConsult: vi.fn(
-    async (input: {
-      identity: { actorId: string; tenantId: string };
-      sessionId: string;
-      targetKey: string;
-    }) => {
-      consults.calls.push({
-        actorId: input.identity.actorId,
-        sessionId: input.sessionId,
-        targetKey: input.targetKey,
-        tenantId: input.identity.tenantId,
-      });
-      const refused = consults.refused.has(input.identity.tenantId);
-
-      return {
-        actionId: "engineering.notification.deliver",
-        decision: refused ? "pause" : "allow",
-        reason: refused ? "budget_exhausted" : "operational_policy_allowed",
-        trustZone: "engineering",
-        writeClass: "operational",
-      };
-    },
-  ),
 }));
 
 async function provider(input: RequestInfo | URL, init?: RequestInit) {
@@ -160,6 +93,205 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
       headers: { "content-type": "application/json" },
     },
   );
+}
+
+const transportFailures: unknown[] = [];
+
+async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    const url = new URL(input instanceof Request ? input.url : input);
+
+    if (
+      init?.method === "POST" &&
+      (url.href === `${WEBHOOK}?wait=true` ||
+        url.href === "https://api.resend.com/emails")
+    ) {
+      return await provider(input, init);
+    }
+
+    if (
+      url.origin !== "https://example.supabase.co" ||
+      new Headers(init?.headers).get("apikey") !== "notification-test-client"
+    ) {
+      throw new Error("Unexpected sweep client");
+    }
+
+    const client = serviceClient(ADMIN_URL);
+    const { pathname, searchParams } = url;
+    const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (rpc && init?.method === "POST" && searchParams.size === 0) {
+      const params = readRow(await new Response(init.body).json());
+
+      if (rpc === "read_eve_governance_for_worker") {
+        return Response.json({
+          release_enabled: true,
+          emergency_off: false,
+          kill_switch_state: {
+            all_automation: false,
+            active_runs: false,
+            github_actions: false,
+            production_writes: false,
+            sandbox_networking: false,
+            dynamic_workflows: false,
+            model_policy_changes: false,
+            force_approval: false,
+          },
+          policy_status: "ready",
+          policy_summary: null,
+          state_version: 7,
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      if (rpc === "consult_eve_runtime_budget_policy") {
+        const tenantId = readText(params.p_tenant_id);
+
+        if (params.p_action_id !== "engineering.notification.deliver") {
+          throw new Error("Unexpected notification action");
+        }
+
+        consults.calls.push({
+          actorId: readText(params.p_actor_id),
+          sessionId: readText(params.p_session_id),
+          targetKey: readText(params.p_target_key),
+          tenantId,
+        });
+
+        const refused = consults.refused.has(tenantId);
+
+        return Response.json({
+          actionId: "engineering.notification.deliver",
+          decision: refused ? "pause" : "allow",
+          reason: refused ? "budget_exhausted" : "operational_policy_allowed",
+          trustZone: "engineering",
+          writeClass: "operational",
+        });
+      }
+
+      if (
+        rpc === "claim_eve_notification_record" &&
+        http.faults.has(readText(params.p_notification_id))
+      ) {
+        return Response.json(
+          { message: "connection reset by peer" },
+          { status: 400 },
+        );
+      }
+
+      if (
+        ![
+          "due_eve_notification_records",
+          "claim_eve_notification_record",
+          "read_eve_notification_worker_context",
+          "tenant_member_profiles",
+          "complete_eve_notification_attempt",
+          "defer_eve_notification_attempt",
+          "mail_suppression_key",
+          "mail_delivery_open_anchored",
+          "mail_delivery_claim_anchored",
+          "mail_delivery_settle_anchored",
+          "mail_delivery_repair_anchored",
+          "record_mail_suppression_audit",
+        ].includes(rpc)
+      ) {
+        throw new Error(`Unexpected notification RPC ${rpc}`);
+      }
+
+      const { data, error } = await client.rpc(rpc, params);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (
+      init?.method === "POST" &&
+      searchParams.size === 0 &&
+      (table === "eve_session_ownership" || table === "eve_audit_events")
+    ) {
+      const row = z
+        .record(z.string(), z.json())
+        .parse(await new Response(init.body).json());
+
+      const { data, error } = await client.from(table).insert(row);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+
+    if (
+      !table ||
+      init?.method !== "GET" ||
+      ![
+        "eve_session_ownership",
+        "profiles",
+        "eve_notification_recipient_configs",
+        "eve_notification_records",
+        "tenant_email_settings",
+        "email_suppressions",
+      ].includes(table)
+    ) {
+      throw new Error(`Unexpected notification read ${pathname}`);
+    }
+
+    const query = client
+      .from(table)
+      .select(readText(searchParams.get("select")));
+
+    for (const [field, value] of searchParams) {
+      if (field === "select" || field === "offset" || field === "limit") {
+        continue;
+      }
+
+      if (value.startsWith("eq.")) {
+        query.eq(field, value.slice(3));
+      } else if (field === "email" && value === "not.is.null") {
+        query.not(field, "is", null);
+      } else if (field === "order" && value === "profile_id.asc") {
+        query.order("profile_id");
+      } else if (field === "id" && /^in\.\([0-9a-f,-]+\)$/.test(value)) {
+        query.in(field, value.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected notification filter ${field}`);
+      }
+    }
+
+    const offset = searchParams.get("offset");
+    const limit = searchParams.get("limit");
+
+    if (limit !== null || offset !== null) {
+      if (
+        limit === null ||
+        !/^\d+$/.test(limit) ||
+        (offset !== null && !/^\d+$/.test(offset))
+      ) {
+        throw new Error("Invalid notification bounds");
+      }
+
+      const count = Number.parseInt(limit, 10);
+
+      if (offset === null) {
+        query.limit(count);
+      } else {
+        const start = Number.parseInt(offset, 10);
+
+        query.range(start, start + count - 1);
+      }
+    }
+
+    const { data, error } = await query;
+
+    return error === null
+      ? Response.json(data)
+      : Response.json(error, { status: 400 });
+  } catch (error) {
+    transportFailures.push(error);
+    throw error;
+  }
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -218,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
       vi.stubEnv("EVE_DISCORD_WEBHOOK_URL", WEBHOOK);
-      vi.stubGlobal("fetch", vi.fn(provider));
+      vi.stubGlobal("fetch", sweepRequest);
     });
 
     afterEach(() => {
@@ -228,6 +360,13 @@ describe.skipIf(!ADMIN_URL)(
       consults.calls.length = 0;
       consults.refused.clear();
       vi.useRealTimers();
+
+      if (transportFailures.length > 0) {
+        throw new AggregateError(
+          transportFailures.splice(0),
+          "Unexpected notification traffic",
+        );
+      }
     });
 
     afterAll(async () => {

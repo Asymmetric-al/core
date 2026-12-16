@@ -1,9 +1,15 @@
+import { getAdminClient } from "@asym/database/supabase/admin";
+import {
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
   afterAll,
+  afterEach,
   assert,
   beforeAll,
   describe,
@@ -34,21 +40,207 @@ import type {
   ReceiptFileJobClient,
   ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
-import { readRow, readRowId, readRows, readText } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-const h = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "donor-receipt-public");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "donor-receipt-service");
+});
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+function receiptRequests(
+  service: ReturnType<typeof serviceClient>,
+  storage: ReturnType<typeof memoryBucket>["storage"],
+  login: () => Staff,
+): typeof fetch {
+  return async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected Supabase origin");
+      }
+
+      const credentials = new Headers(init?.headers);
+      const user = login();
+
+      if (
+        credentials.get("apikey") === "donor-receipt-public" &&
+        credentials.get("authorization") === "Bearer donor-receipt-session"
+      ) {
+        if (init?.method === "GET" && pathname === "/auth/v1/user") {
+          return Response.json({
+            id: user.user,
+            aud: "authenticated",
+            email: null,
+          });
+        }
+
+        if (
+          init?.method === "GET" &&
+          pathname === "/rest/v1/profiles" &&
+          searchParams.get("user_id") === `eq.${user.user}` &&
+          searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: user.user });
+        }
+
+        if (
+          init?.method === "POST" &&
+          pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: user.assignment,
+              user_id: user.user,
+              tenant_id: user.tenant,
+              role: "donor",
+              staff_role: null,
+              is_tenant_admin: false,
+              updated_at: "2026-11-01T00:00:00Z",
+            },
+          ]);
+        }
+      }
+
+      if (credentials.get("apikey") !== "donor-receipt-service") {
+        throw new Error(`Unexpected receipt session request ${pathname}`);
+      }
+
+      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        init?.method === "GET" &&
+        table &&
+        [
+          "profiles",
+          "account_links",
+          "donors",
+          "gift_receipt_facts",
+          "gift_receipt_files",
+          "funds",
+          "missionaries",
+          "parties",
+        ].includes(table)
+      ) {
+        const query = service
+          .from(table)
+          .select(readText(searchParams.get("select")));
+
+        for (const [field, value] of searchParams) {
+          if (field === "select") {
+            continue;
+          }
+
+          if (field === "limit" && /^\d+$/.test(value)) {
+            query.limit(Number.parseInt(value, 10));
+          } else if (field === "order" && /^[a-z_]+\.(asc|desc)$/.test(value)) {
+            query.order(readText(value.split(".")[0]), {
+              ascending: value.endsWith(".asc"),
+            });
+          } else if (value.startsWith("eq.")) {
+            query.eq(field, value.slice(3));
+          } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
+            query.in(field, value.slice(4, -1).split(","));
+          } else {
+            throw new Error(`Unexpected receipt lookup ${field}`);
+          }
+        }
+
+        const answer =
+          credentials.get("accept") === "application/vnd.pgrst.object+json"
+            ? await query.single()
+            : await query;
+
+        return answer.error === null
+          ? Response.json(answer.data)
+          : Response.json(answer.error, { status: 400 });
+      }
+
+      const object = /^\/storage\/v1\/object\/(info\/)?gift-files\/(.+)$/.exec(
+        pathname,
+      );
+
+      if (!object || searchParams.size !== 0) {
+        throw new Error(`Unexpected receipt object ${pathname}`);
+      }
+
+      const bucket = storage.from("gift-files");
+      const key = decodeURIComponent(readText(object[2]));
+
+      if (object[1] && init?.method === "GET") {
+        const { data, error } = await bucket.info(key);
+
+        return error
+          ? Response.json(error, { status: 404 })
+          : Response.json(data);
+      }
+
+      if (init?.method === "GET") {
+        const { data, error } = await bucket.download(key);
+
+        return error
+          ? Response.json(error, { status: 404 })
+          : new Response(data);
+      }
+
+      const headers = new Headers(init?.headers);
+
+      if (
+        init?.method !== "POST" ||
+        !(init.body instanceof Uint8Array) ||
+        headers.get("content-type") !== "application/pdf" ||
+        headers.get("x-upsert") !== "false"
+      ) {
+        throw new Error("Expected a non-overwriting receipt PDF upload");
+      }
+
+      const encoded = headers.get("x-metadata");
+      const metadata: Record<string, string> = {};
+
+      if (encoded !== null) {
+        const fields = readRow(
+          JSON.parse(Buffer.from(encoded, "base64").toString("utf-8")),
+        );
+
+        for (const [name, value] of Object.entries(fields)) {
+          metadata[name] = readText(value);
+        }
+      }
+
+      const { data, error } = await bucket.upload(key, init.body, { metadata });
+
+      return error
+        ? Response.json(error, { status: 409 })
+        : Response.json({ Key: `gift-files/${data.path}` });
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the frozen receipt database",
@@ -164,35 +356,20 @@ describe.skipIf(!ADMIN_URL)(
     let otherFileId: string;
     const users: string[] = [];
 
-    const adminClient = () => ({
-      ...serviceClient(ADMIN_URL),
-      storage: bucket.storage,
-    });
+    const service = serviceClient(ADMIN_URL);
 
     async function download() {
-      h.getAdminClient.mockReturnValue({ client: adminClient(), error: null });
-      h.getAuthContext.mockResolvedValue({
-        isAuthenticated: true,
-        userId: donorLogin.user,
-        email: null,
-        tenantId: donorLogin.tenant,
-        role: "donor",
-        profileId: donorLogin.user,
-        memberships: [
-          {
-            tenantId: donorLogin.tenant,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignmentDenial: null,
-      });
-
       const response = await GET_DONOR_RECEIPT_FILE(
         new NextRequest(
           `https://donor.example.test/api/donor/receipt-files/${postedGiftId}`,
+          {
+            headers: {
+              authorization: "Bearer donor-receipt-session",
+              "x-asym-role-class": "donor",
+              "x-asym-tenant": donorLogin.tenant,
+              "x-asym-assignment": donorLogin.assignment,
+            },
+          },
         ),
         { params: Promise.resolve({ postedGiftId }) },
       );
@@ -202,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         status: response.status,
         etag: response.headers.get("etag"),
-        length: response.headers.get("content-length"),
+        contentLength: response.headers.get("content-length"),
         bytes,
       };
     }
@@ -313,6 +490,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     beforeAll(async () => {
+      vi.stubGlobal(
+        "fetch",
+        receiptRequests(service, bucket.storage, () => donorLogin),
+      );
       await db.connect();
       await db.query("BEGIN");
 
@@ -393,10 +574,14 @@ describe.skipIf(!ADMIN_URL)(
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       const claimed: string[] = [];
-      const service = adminClient();
+      const admin = getAdminClient();
+
+      if (!admin.client) {
+        throw new Error(admin.error);
+      }
 
       const client: ReceiptFileJobClient = {
-        storage: service.storage as unknown as ReceiptFileJobClient["storage"],
+        storage: admin.client.storage,
         rpc: async (fn, args) => {
           const answer = await service.rpc(fn, args);
 
@@ -488,7 +673,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.status).toBe(200);
       expect(sha(first.bytes)).toBe(issuedSha);
       expect(first.etag).toBe(`"${issuedSha}"`);
-      expect(first).toHaveLength(String(readRow(issued.files[0]).byte_size));
+      expect(first.contentLength).toBe(
+        String(readInteger(readRow(issued.files[0]).byte_size)),
+      );
       expect(text(first.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 

@@ -22,7 +22,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
-import { readRow, readRows, readRowId } from "./postgres-result";
+import { readCommand, readRow, readRows, readRowId } from "./postgres-result";
 
 function isText(value: unknown): value is string {
   return typeof value === "string";
@@ -194,8 +194,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT guards_service");
 
       try {
-        const result = await db.query<{ r: Outcome }>(sql, params);
-        const r = firstRow(result.rows, "service call").r;
+        const result = await db.query(sql, params);
+        const r = readCommand(firstRow(result.rows, "service call"));
         await db.query("RELEASE SAVEPOINT guards_service");
 
         return r;
@@ -223,12 +223,12 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      const result = await db.query<{ id: string }>(
+      const result = await db.query(
         "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
         [tenant],
       );
 
-      return firstRow(result.rows, "payment provider account").id;
+      return readRowId(firstRow(result.rows, "payment provider account"));
     }
 
     async function rowsOf(sql: string, tenant: string) {
@@ -469,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       if (!Array.isArray(r.opened)) {
-        throw new Error(`Expected opened array, got ${typeof r.opened}`);
+        throw new TypeError("Expected opened array");
       }
 
       return new Set(r.opened.map((c) => String(recordOf(c).reversal_id)));

@@ -87,27 +87,19 @@ const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
+vi.hoisted(() => {
+  const stackUrl = process.env.WP8A_REST_IT_URL;
+  const stackKey = process.env.WP8A_REST_IT_SERVICE_KEY;
 
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP8A_REST_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP8A_REST_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+  if (stackUrl && stackKey) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", stackUrl);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", stackKey);
+  }
 });
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
@@ -906,9 +898,56 @@ describe.skipIf(!ready)(
 
         const charge = {
           id: "ch_fixture_a4",
+          object: "charge",
           amount: 7210,
+          amount_captured: 7210,
           amount_refunded: 0,
-        };
+          application: null,
+          application_fee: null,
+          application_fee_amount: null,
+          balance_transaction: null,
+          billing_details: {
+            address: null,
+            email: null,
+            name: null,
+            phone: null,
+            tax_id: null,
+          },
+          calculated_statement_descriptor: null,
+          captured: true,
+          created: 1_700_000_000,
+          currency: "usd",
+          customer: null,
+          description: null,
+          disputed: false,
+          failure_balance_transaction: null,
+          failure_code: null,
+          failure_message: null,
+          fraud_details: null,
+          livemode: false,
+          metadata: {},
+          on_behalf_of: null,
+          outcome: null,
+          paid: true,
+          payment_intent: null,
+          payment_method: null,
+          payment_method_details: null,
+          receipt_email: null,
+          receipt_number: null,
+          receipt_url: null,
+          refunded: false,
+          review: null,
+          shipping: null,
+          source: null,
+          source_transfer: null,
+          statement_descriptor: null,
+          statement_descriptor_suffix: null,
+          status: "succeeded",
+          transfer_data: null,
+          transfer_group: null,
+        } satisfies Parameters<
+          typeof reconcileStripeRefundLifecycle
+        >[0]["refund"]["charge"];
 
         const create = vi.fn().mockRejectedValue({
           type: "StripeInvalidRequestError",
@@ -986,7 +1025,7 @@ describe.skipIf(!ready)(
           const outcome = await reconcileAgedClaimedContributionRefundAttempt({
             supabaseAdmin,
             attempt,
-            stripe: stripe as never,
+            stripe,
           });
 
           const stored = await read();
@@ -1264,7 +1303,21 @@ describe.skipIf(!ready)(
             reconcileStripeRefundLifecycle({
               supabaseAdmin,
               tenantId,
-              refund: { ...pending, status: "canceled" } as never,
+              refund: {
+                ...pending,
+                object: "refund",
+                status: "canceled",
+                amount: 100,
+                balance_transaction: null,
+                charge: charge.id,
+                created: 1_700_000_000,
+                currency: "usd",
+                payment_intent: null,
+                reason: null,
+                receipt_number: null,
+                source_transfer_reversal: null,
+                transfer_reversal: null,
+              },
               stripe,
             });
 

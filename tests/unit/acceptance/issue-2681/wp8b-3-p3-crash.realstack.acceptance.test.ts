@@ -1,7 +1,16 @@
 import { Client } from "pg";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -31,6 +40,17 @@ function must<T>(value: T | null | undefined): T {
 
   return value;
 }
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected receipt provider request",
+    );
+  }
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -70,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps,
         limit: 200,
       });
@@ -125,7 +145,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
+        const error = new Error("Unexpected external fetch in realstack test");
+
+        transportFailures.push(error);
+        throw error;
       });
       replay = await openMailReplay(ADMIN_URL);
       db = new Client({ connectionString: replay.url });
@@ -171,7 +194,18 @@ describe.skipIf(!ADMIN_URL)(
 
         const fetcher = vi
           .spyOn(globalThis, "fetch")
-          .mockImplementation(async (_url, init) => {
+          .mockImplementation(async (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+
+            if (
+              url !== "https://api.resend.com/emails" ||
+              init?.method !== "POST"
+            ) {
+              const error = new Error("Expected a Resend email submission");
+              transportFailures.push(error);
+              throw error;
+            }
+
             const payload = readRow(JSON.parse(readText(init?.body)));
             keys.push(new Headers(init?.headers).get("Idempotency-Key"));
             from.push(payload.from);
@@ -521,7 +555,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const p = provider([accepted()]);
       await runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps: mailDeps(replay.url, p.send),
       });
       const calls = callsFor(p, s);

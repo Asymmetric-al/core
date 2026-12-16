@@ -1,7 +1,20 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,7 +36,6 @@ import type { LaneOrg } from "./eve-retention-lane-harness";
 import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import {
   readBoolean,
   readInteger,
@@ -31,6 +43,17 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -201,26 +224,52 @@ describe.skipIf(!ADMIN_URL)(
 
       return expireEveReplayArtifacts({
         limit: 10,
-        supabaseAdmin: {
-          ...client,
-          rpc: async (
-            name: string,
-            params?: Parameters<typeof client.rpc>[1],
-          ) => {
-            const answer = await client.rpc(name, params);
+        removeStorageObject: (bucket, path) =>
+          storage.from(bucket).remove([path]),
+        supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
+          try {
+            const { origin, pathname, searchParams } =
+              postgrestRequestUrl(input);
 
-            return name === "expired_eve_replay_artifacts" &&
-              Array.isArray(answer.data)
-              ? {
-                  ...answer,
-                  data: readRows(answer.data).filter((row) =>
+            if (origin !== FAKE_SUPABASE_URL) {
+              throw new Error("Unexpected Supabase origin");
+            }
+
+            const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+            if (
+              init?.method !== "POST" ||
+              searchParams.size !== 0 ||
+              !name ||
+              ![
+                "expired_eve_replay_artifacts",
+                "claim_eve_replay_artifact_expiry",
+                "finalize_eve_replay_artifact_expiry",
+                "release_eve_replay_artifact_deletion",
+              ].includes(name)
+            ) {
+              throw new Error(`Unexpected RPC request ${pathname}`);
+            }
+
+            const params = readRow(await new Response(init.body).json());
+            const { data, error } = await client.rpc(name, params);
+
+            if (error) {
+              return Response.json(error, { status: 400 });
+            }
+
+            return Response.json(
+              name === "expired_eve_replay_artifacts" && Array.isArray(data)
+                ? readRows(data).filter((row) =>
                     artifacts.includes(readText(row.id)),
-                  ),
-                }
-              : answer;
-          },
-          storage: { from: storage.from },
-        } as unknown as AdminSupabaseClient,
+                  )
+                : data,
+            );
+          } catch (error) {
+            transportFailures.push(error);
+            throw error;
+          }
+        }),
       });
     };
 

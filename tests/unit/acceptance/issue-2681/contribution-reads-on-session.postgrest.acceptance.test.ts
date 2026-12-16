@@ -78,12 +78,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
-
 test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
   () => expect(ready).toBe(true),

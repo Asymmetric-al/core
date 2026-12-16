@@ -15,7 +15,7 @@ import {
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
-import { readRows } from "./postgres-result";
+import { readBoolean, readRows } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";
 
@@ -25,38 +25,43 @@ vi.mock("@asym/database/supabase/admin", async () => {
   const harness = await import("./wp8b-3-p3-harness");
 
   return {
-    getAdminClient: () => ({
-      client: harness.serviceClient(
+    getAdminClient: () => {
+      const service = harness.serviceClient(
         process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
-      ),
-      error: null,
-    }),
+      );
+
+      return {
+        client: {
+          ...service,
+          rpc: (name: string, params?: Parameters<typeof service.rpc>[1]) =>
+            name === "read_eve_governance_for_worker"
+              ? Promise.resolve({
+                  data: {
+                    release_enabled: true,
+                    emergency_off: false,
+                    kill_switch_state: OPEN_SWITCHES,
+                    policy_status: "ready",
+                    policy_summary: null,
+                    state_version: 7,
+                    updated_at: new Date().toISOString(),
+                  },
+                  error: null,
+                })
+              : service.rpc(name, params),
+        },
+        error: null,
+      };
+    },
   };
 });
 
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: vi.fn(async () => ({
-    source: "persisted",
-    releaseEnabled: true,
-    emergencyOff: false,
-    killSwitchState: {
-      all_automation: false,
-      active_runs: false,
-      github_actions: false,
-      production_writes: false,
-      sandbox_networking: false,
-      dynamic_workflows: false,
-      model_policy_changes: false,
-      force_approval: false,
-    },
-    policyStatus: "ready",
-    stateVersion: 7,
-    updatedAt: new Date().toISOString(),
-  })),
-}));
-
 async function discord(input: RequestInfo | URL) {
-  http.calls.push(String(input instanceof Request ? input.url : input));
+  const url = String(input instanceof Request ? input.url : input);
+  http.calls.push(url);
+
+  if (url !== `${WEBHOOK}?wait=true`) {
+    throw new Error("Unexpected notification destination");
+  }
 
   return Response.json(
     { id: `discord-${randomUUID()}` },
@@ -107,19 +112,22 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, left],
       );
 
-    const waitsForWindow = async (id: string) =>
-      (
-        await db.query<{ waits: boolean | null }>(
-          `SELECT r.next_attempt_at > pg_catalog.clock_timestamp()
+    const waitsForWindow = async (id: string) => {
+      const result = await db.query(
+        `SELECT r.next_attempt_at > pg_catalog.clock_timestamp()
                   AND (extract(epoch FROM r.next_attempt_at)::numeric % b.window_seconds) < 5 AS waits
              FROM public.eve_notification_records AS r,
                   public.eve_operational_budgets AS b
             WHERE r.id = $1
               AND b.scope_type = 'expensive_feature'
               AND b.scope_id = 'operator-notifications'`,
-          [id],
-        )
-      ).rows[0]?.waits;
+        [id],
+      );
+
+      const waits = readRows(result.rows)[0]?.waits;
+
+      return waits === null || waits === undefined ? waits : readBoolean(waits);
+    };
 
     beforeAll(async () => {
       await db.connect();

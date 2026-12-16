@@ -32,9 +32,10 @@ import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import {
   holdInboundForInactiveTenant,
   recordInboundProcessingFailure,
+  routeReadyInboundEmail,
 } from "../../../../packages/api/src/workflows/adapters/inbound-email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../packages/api/src/workflows/events";
-import { inboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
+import { createInboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
 import type {
   WorkflowDispatchInput,
@@ -110,25 +111,16 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../packages/api/src/admin/support-hub/inbound-router",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
-    >()),
-    routeInboundToSupportHub: wire.route,
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/workflows/adapters/inbound-routing",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/workflows/adapters/inbound-routing")
-    >()),
-    resolveInboundRouteDecision: wire.decide,
-  }),
-);
+const inboundEmailProcessing = createInboundEmailProcessing({
+  routeReadyInboundEmail: (client, target, route, decide, getWorkerClient) =>
+    routeReadyInboundEmail(
+      client,
+      target,
+      route ?? wire.route,
+      decide ?? wire.decide,
+      getWorkerClient,
+    ),
+});
 
 const running = new Set<Promise<unknown>>();
 
@@ -681,9 +673,8 @@ describe.skipIf(!ADMIN_URL)(
           source: "fixture",
         });
 
-        const router = await vi.importActual<
-          typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
-        >("../../../../packages/api/src/admin/support-hub/inbound-router");
+        const router =
+          await import("../../../../packages/api/src/admin/support-hub/inbound-router");
 
         wire.route.mockImplementationOnce(async (message) => {
           await status(held, "closed");
@@ -716,9 +707,8 @@ describe.skipIf(!ADMIN_URL)(
         [mail.id],
       );
 
-      const router = await vi.importActual<
-        typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
-      >("../../../../packages/api/src/admin/support-hub/inbound-router");
+      const router =
+        await import("../../../../packages/api/src/admin/support-hub/inbound-router");
 
       wire.decide.mockResolvedValue({
         kind: "inbox",

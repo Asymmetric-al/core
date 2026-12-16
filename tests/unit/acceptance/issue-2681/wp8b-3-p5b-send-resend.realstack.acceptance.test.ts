@@ -1,7 +1,21 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -58,6 +72,189 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+type ReceiptData = {
+  from: ReturnType<typeof serviceClient>["from"];
+  rpc: (
+    name: string,
+    args: ReturnType<typeof readRow>,
+  ) => Promise<{ data: unknown; error: unknown }>;
+  storage?: ReturnType<typeof receiptFiles>["storage"];
+};
+
+function receiptClient(client: ReceiptData) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected Supabase origin");
+      }
+
+      const object = /^\/storage\/v1\/object\/(info\/)?gift-files\/(.+)$/.exec(
+        pathname,
+      );
+
+      if (
+        object &&
+        client.storage &&
+        init?.method === "GET" &&
+        !searchParams.size
+      ) {
+        const bucket = client.storage.from("gift-files");
+        const key = decodeURIComponent(readText(object[2]));
+
+        if (object[1]) {
+          const { data, error } = await bucket.info(key);
+
+          return error
+            ? Response.json(error, { status: 404 })
+            : Response.json(data);
+        }
+
+        const { data } = await bucket.download(key);
+
+        return data
+          ? new Response(data)
+          : Response.json(
+              { statusCode: "404", message: "File not found" },
+              { status: 404 },
+            );
+      }
+
+      if (pathname.startsWith("/rest/v1/rpc/")) {
+        const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+        if (
+          init?.method !== "POST" ||
+          searchParams.size !== 0 ||
+          !name ||
+          ![
+            "mail_receipt_clock",
+            "mail_delivery_open_anchored",
+            "mail_delivery_claim_anchored",
+            "mail_delivery_settle_anchored",
+            "mail_delivery_repair_anchored",
+            "receipt_resend_authorized",
+            "record_mail_suppression_audit",
+          ].includes(name)
+        ) {
+          throw new Error(`Unexpected RPC request ${pathname}`);
+        }
+
+        const params = readRow(await new Response(init.body).json());
+        const { data, error } = await client.rpc(name, params);
+
+        if (error !== null) {
+          return Response.json(error, { status: 400 });
+        }
+
+        return Response.json(data);
+      }
+
+      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        init?.method !== "GET" ||
+        !table ||
+        ![
+          "staged_gifts",
+          "contribution_adjustments",
+          "donors",
+          "profiles",
+          "account_links",
+          "posted_gifts",
+          "email_send_logs",
+          "gift_receipt_facts",
+          "gift_receipt_files",
+          "funds",
+          "missionaries",
+          "parties",
+          "contribution_receipt_delivery_policies",
+        ].includes(table)
+      ) {
+        throw new Error(`Unexpected receipt request ${pathname}`);
+      }
+
+      const query = client
+        .from(table)
+        .select(readText(searchParams.get("select")));
+
+      for (const [field, value] of searchParams) {
+        if (field === "select") {
+          continue;
+        }
+
+        if (field === "order") {
+          for (const term of value.split(",")) {
+            if (!/^[a-z_]+\.(asc|desc)$/.test(term)) {
+              throw new Error("Expected receipt sort direction");
+            }
+
+            query.order(readText(term.split(".")[0]), {
+              ascending: term.endsWith(".asc"),
+            });
+          }
+        } else if (field === "limit" && /^\d+$/.test(value)) {
+          query.limit(Number.parseInt(value, 10));
+        } else if (value.startsWith("eq.")) {
+          query.eq(field, value.slice(3));
+        } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
+          query.in(field, value.slice(4, -1).split(","));
+        } else {
+          throw new Error(`Unexpected receipt filter ${field}`);
+        }
+      }
+
+      const single =
+        new Headers(init.headers).get("accept") ===
+        "application/vnd.pgrst.object+json";
+
+      const answer = single ? await query.single() : await query;
+
+      if (answer.error !== null) {
+        return Response.json(answer.error, { status: 400 });
+      }
+
+      if (table === "gift_receipt_facts" && Array.isArray(answer.data)) {
+        return Response.json(
+          answer.data.map((value: unknown) => {
+            const row = readRow(value);
+            const date = row.gift_date;
+
+            if (!(date instanceof Date)) {
+              return row;
+            }
+
+            const day = [
+              date.getFullYear(),
+              String(date.getMonth() + 1).padStart(2, "0"),
+              String(date.getDate()).padStart(2, "0"),
+            ].join("-");
+
+            return { ...row, gift_date: day };
+          }),
+        );
+      }
+
+      return Response.json(answer.data);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  });
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -70,7 +267,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   let files: ReturnType<typeof receiptFiles>;
   beforeAll(async () => {
     vi.stubGlobal("fetch", () => {
-      throw new Error("Unexpected external request");
+      const error = new Error("Unexpected external request");
+
+      transportFailures.push(error);
+      throw error;
     });
     replay = await openMailReplay(ADMIN_URL);
     db = new Client({ connectionString: replay.url });
@@ -113,15 +313,16 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ) => Promise<Response>;
 
     return await route({
-      supabaseAdmin: client() as never,
+      supabaseAdmin: receiptClient(client()),
       auth: {
         isAuthenticated: true,
         role: "admin",
+        email: null,
         tenantId: gift.tenantId,
         userId: "finance",
         profileId: "finance",
         memberships: membershipsForRole("admin", gift.tenantId),
-      } as never,
+      },
       requestId: "receipt-download",
       routeContext: {
         params: Promise.resolve({ contributionId: gift.donationId }),
@@ -157,7 +358,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const mail = mailDeps(replay.url, sink.send);
 
     const send = () =>
-      sendStagedGiftReceipt({ ...a, supabaseAdmin: store as never, mail });
+      sendStagedGiftReceipt({
+        ...a,
+        supabaseAdmin: receiptClient(store),
+        mail,
+      });
 
     await Promise.all([send(), send()]);
     expect(sink.calls).toHaveLength(1);
@@ -184,7 +389,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       sendStagedGiftReceipt({
         ...a,
         tenantId: b.tenantId,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
         mail,
       }),
     ).rejects.toThrow("Staged gift not found.");
@@ -197,7 +402,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const sink = provider();
 
     const send = (mail: ReturnType<typeof mailDeps>) =>
-      sendStagedGiftReceipt({ ...gift, supabaseAdmin: store as never, mail });
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: receiptClient(store),
+        mail,
+      });
 
     const mail = mailDeps(replay.url, sink.send);
     files.projections.set(
@@ -253,7 +462,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const send = () =>
       sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
         mail,
       });
 
@@ -319,7 +528,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       const { submission } = await rebuildStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
       });
 
       expect(submission).not.toBeNull();
@@ -395,7 +604,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           (
             await sendStagedGiftReceipt({
               ...gift,
-              supabaseAdmin: recovering as never,
+              supabaseAdmin: receiptClient(recovering),
               mail,
             })
           ).status,
@@ -416,7 +625,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       const replayed = await sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: recovering as never,
+        supabaseAdmin: receiptClient(recovering),
         mail,
       });
 
@@ -548,7 +757,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       const sending = sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: interleaved as never,
+        supabaseAdmin: receiptClient(interleaved),
         mail,
       });
 
@@ -612,7 +821,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const mail = mailDeps(replay.url, sink.send);
       await sendStagedGiftReceipt({
         ...delivered,
-        supabaseAdmin: client() as never,
+        supabaseAdmin: receiptClient(client()),
         mail,
       });
       expect(sink.calls).toHaveLength(1);
@@ -1011,13 +1220,13 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await sendStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: store as never,
+      supabaseAdmin: receiptClient(store),
       mail,
     });
 
     const x = await rebuildStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: store as never,
+      supabaseAdmin: receiptClient(store),
     });
 
     expect(x.submission).toBeTruthy();
@@ -1064,7 +1273,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const old = await sendStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: store as never,
+      supabaseAdmin: receiptClient(store),
       mail,
     });
 
@@ -1118,7 +1327,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const child = await sendStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: interleaved as never,
+      supabaseAdmin: receiptClient(interleaved),
       mail,
       resendOf: must(old.sendLogId),
     });
@@ -1141,7 +1350,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await sendStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: client() as never,
+      supabaseAdmin: receiptClient(client()),
       mail: mailDeps(replay.url, sink.send),
     });
 
@@ -1241,7 +1450,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const send = (parent?: string) =>
       sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
         mail: mailDeps(replay.url, sink.send),
         resendOf: parent,
       });
@@ -1339,7 +1548,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const send = (rpc = store.rpc) =>
         sendStagedGiftReceipt({
           ...gift,
-          supabaseAdmin: { ...store, rpc } as never,
+          supabaseAdmin: receiptClient({ ...store, rpc }),
           mail: mailDeps(replay.url, sink.send),
         });
 
@@ -1487,7 +1696,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await sendStagedGiftReceipt({
       ...gift,
-      supabaseAdmin: {
+      supabaseAdmin: receiptClient({
         ...store,
         rpc: async (
           name: string,
@@ -1499,7 +1708,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
           return await store.rpc(name, args);
         },
-      } as never,
+      }),
       mail: mailDeps(replay.url, provider([refused()]).send),
     });
 
@@ -1572,7 +1781,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const send = (resendOf?: string) =>
       sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: capturing as never,
+        supabaseAdmin: receiptClient(capturing),
         mail: mailDeps(replay.url, sink.send),
         resendOf,
       });
@@ -1650,7 +1859,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const send = (resendOf?: string) =>
       sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
         mail,
         resendOf,
       });
@@ -1713,7 +1922,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const b = await sendStagedGiftReceipt({
       ...other,
-      supabaseAdmin: store as never,
+      supabaseAdmin: receiptClient(store),
       mail,
     });
 
@@ -1735,7 +1944,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       sendStagedGiftReceipt({
         ...other,
         resendOf,
-        supabaseAdmin: store as never,
+        supabaseAdmin: receiptClient(store),
         mail: { ...mail, ...overrides },
       });
 
@@ -1828,7 +2037,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       stagedGiftId: gift.gift,
       snapshotId,
       content,
-      supabaseAdmin: store as never,
+      supabaseAdmin: receiptClient(store),
       mail: mailDeps(replay.url, sink.send),
     };
 

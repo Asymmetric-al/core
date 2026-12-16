@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -21,17 +27,18 @@ import type {
   WorkflowDispatchInput,
   WorkflowDispatchResult,
 } from "../../../../packages/api/src/workflows/dispatch";
-import { readRow, readRowId, readRows } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const wire = vi.hoisted(() => ({
-  client: undefined as unknown,
   dispatch:
     vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
   verify: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: wire.client, error: null }),
 }));
 
 vi.mock("@asym/email", async (original) => ({
@@ -40,6 +47,8 @@ vi.mock("@asym/email", async (original) => ({
 }));
 
 vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dispatch-test-client");
   vi.stubEnv("RESEND_WEBHOOK_SECRET", "local-fixture");
   vi.stubEnv("RESEND_API_KEY", "local-fixture");
 });
@@ -57,6 +66,191 @@ vi.mock(
     dispatchWorkflowEvent: wire.dispatch,
   }),
 );
+
+const releaseUnavailable = new Error("release unavailable");
+
+const transportFailures: unknown[] = [];
+
+function dispatchTransport(
+  resolve: () => ReturnType<typeof serviceClient>,
+): typeof fetch {
+  return async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected dispatch origin");
+      }
+
+      const client = resolve();
+
+      if (pathname.startsWith("/rest/v1/rpc/")) {
+        const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+        if (
+          init?.method !== "POST" ||
+          searchParams.size !== 0 ||
+          !name ||
+          ![
+            "acquire_workflow_work_claim",
+            "release_workflow_work_claim",
+            "record_workflow_dispatch_outcome",
+            "mail_inbound_store",
+            "mail_delivery_apply_event",
+            "mark_tenant_email_settings_inbound_proven",
+          ].includes(name)
+        ) {
+          throw new Error(`Unexpected RPC request ${pathname}`);
+        }
+
+        const params = readRow(await new Response(init.body).json());
+        const { data, error } = await client.rpc(name, params);
+
+        if (error) {
+          return Response.json(error, { status: 400 });
+        }
+
+        return Response.json(data);
+      }
+
+      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        !table ||
+        ![
+          "workflow_dispatch_requests",
+          "email_inbound_messages",
+          "tenants",
+          "tenant_email_settings",
+        ].includes(table)
+      ) {
+        throw new Error(`Unexpected dispatch table ${pathname}`);
+      }
+
+      const query = client.from(table);
+      const headers = new Headers(init?.headers);
+      const counted = headers.get("prefer")?.includes("count=exact");
+      const select = searchParams.get("select");
+
+      if (
+        init?.method === "POST" &&
+        table === "workflow_dispatch_requests" &&
+        searchParams.get("on_conflict") === "tenant_id,idempotency_key" &&
+        headers.get("prefer")?.includes("resolution=ignore-duplicates")
+      ) {
+        query.upsert(
+          z
+            .record(z.string(), z.json())
+            .parse(await new Response(init.body).json()),
+          { onConflict: "tenant_id,idempotency_key", ignoreDuplicates: true },
+        );
+      } else if (
+        init?.method === "PATCH" &&
+        (table === "workflow_dispatch_requests" ||
+          table === "email_inbound_messages")
+      ) {
+        query.update(
+          z
+            .record(z.string(), z.json())
+            .parse(await new Response(init.body).json()),
+          counted ? { count: "exact" } : {},
+        );
+      } else if (init?.method !== "GET" || !select) {
+        throw new Error(`Unexpected dispatch operation on ${table}`);
+      }
+
+      if (select !== null) {
+        query.select(select);
+      }
+
+      for (const [field, value] of searchParams) {
+        if (
+          field === "select" ||
+          (field === "on_conflict" && init.method === "POST")
+        ) {
+          continue;
+        }
+
+        if (field === "order") {
+          for (const term of value.split(",")) {
+            if (!/^[a-z_]+\.(asc|desc)$/.test(term)) {
+              throw new Error("Expected dispatch sort direction");
+            }
+
+            query.order(readText(term.split(".")[0]), {
+              ascending: term.endsWith(".asc"),
+            });
+          }
+        } else if (field === "limit" && /^\d+$/.test(value)) {
+          query.limit(Number.parseInt(value, 10));
+        } else if (value.startsWith("eq.")) {
+          query.eq(field, value.slice(3));
+        } else if (value.startsWith("neq.")) {
+          query.neq(field, value.slice(4));
+        } else if (value.startsWith("lte.")) {
+          query.lte(field, value.slice(4));
+        } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
+          query.in(field, value.slice(4, -1).split(","));
+        } else if (value === "is.null") {
+          query.is(field, null);
+        } else if (value === "not.is.null") {
+          query.not(field, "is", null);
+        } else {
+          throw new Error(`Unexpected dispatch filter ${field}`);
+        }
+      }
+
+      const single =
+        headers.get("accept") === "application/vnd.pgrst.object+json";
+
+      const returning =
+        table === "workflow_dispatch_requests" &&
+        init.method !== "GET" &&
+        select !== null;
+
+      let answer;
+
+      if (single) {
+        answer = await query.single();
+      } else if (returning) {
+        answer = await query.maybeSingle();
+      } else {
+        answer = await query;
+      }
+
+      if (answer.error !== null) {
+        return Response.json(answer.error, { status: 400 });
+      }
+
+      const responseHeaders = new Headers();
+
+      if (counted) {
+        responseHeaders.set(
+          "content-range",
+          `*/${readInteger(readRow(answer).count)}`,
+        );
+      }
+
+      if (returning && !single) {
+        return Response.json(answer.data === null ? [] : [answer.data], {
+          headers: responseHeaders,
+        });
+      }
+
+      return Response.json(answer.data, { headers: responseHeaders });
+    } catch (error) {
+      if (error !== releaseUnavailable) {
+        transportFailures.push(error);
+      }
+
+      throw error;
+    }
+  };
+}
+
+function dispatchClient(client: ReturnType<typeof serviceClient>) {
+  return createFakeSupabaseClient(dispatchTransport(() => client));
+}
 
 const running = new Set<Promise<unknown>>();
 
@@ -82,6 +276,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   let replay: Awaited<ReturnType<typeof openMailReplay>>;
   let db: Client;
   let client: ReturnType<typeof serviceClient>;
+  let webhookClient: ReturnType<typeof serviceClient>;
 
   const owners = [randomUUID(), randomUUID()] as const;
   beforeAll(async () => {
@@ -89,7 +284,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     db = new Client({ connectionString: replay.url });
     await db.connect();
     client = serviceClient(replay.url);
-    wire.client = client;
+    webhookClient = client;
+    vi.stubGlobal(
+      "fetch",
+      dispatchTransport(() => webhookClient),
+    );
 
     for (const tenant of owners) {
       const domain = `${tenant}.example`;
@@ -128,12 +327,20 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     while (running.size > 0) {
       await Promise.allSettled(running);
     }
+
+    if (transportFailures.length > 0) {
+      throw new AggregateError(
+        transportFailures.splice(0),
+        "Unexpected dispatch requests",
+      );
+    }
   });
 
   afterAll(async () => {
     try {
       await db?.end();
     } finally {
+      vi.unstubAllGlobals();
       await replay?.close();
     }
   });
@@ -193,7 +400,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   });
 
   const recoveryScan = tracked(runDispatchRecoveryScan);
-  const scan = () => recoveryScan({ client: client as never });
+  const scan = () => recoveryScan({ client: dispatchClient(client) });
 
   const sent = () =>
     wire.dispatch.mock.calls.map(([call]: [WorkflowDispatchInput]) => [
@@ -214,7 +421,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     "a scan that acquired its claim after another handoff completed rechecks the ledger",
     tracked(async () => {
       const mail = await store(owners[0]);
-      await createOrReuseDispatchRequest(client as never, {
+      await createOrReuseDispatchRequest(dispatchClient(client), {
         tenantId: mail.tenant,
         productArea: "email",
         workflowName: "email/inbound-email.process.requested",
@@ -237,7 +444,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         },
       };
 
-      const stale = recoveryScan({ client: staleClient as never });
+      const stale = recoveryScan({ client: dispatchClient(staleClient) });
 
       try {
         await Promise.race([
@@ -327,11 +534,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       const mail = await store(owners[0]);
       const ended = caseEnded.promise;
       const atStore = Promise.withResolvers<undefined>();
-      wire.client = {
+      webhookClient = {
         ...client,
         rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
           if (name === "mail_inbound_store") {
-            wire.client = client;
+            webhookClient = client;
             atStore.resolve(undefined);
             await ended;
           }
@@ -461,7 +668,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           )
         ).rowCount,
       ).toBe(2);
-      const one = () => recoveryScan({ client: client as never }, { limit: 1 });
+
+      const one = () =>
+        recoveryScan({ client: dispatchClient(client) }, { limit: 1 });
 
       for (const [index, mail] of pair.entries()) {
         await expect(one()).resolves.toMatchObject({
@@ -509,7 +718,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         .spyOn(client, "rpc")
         .mockImplementation(async (name, args) => {
           if (name === "release_workflow_work_claim") {
-            throw new Error("release unavailable");
+            throw releaseUnavailable;
           }
 
           return await rpc(name, args);
@@ -561,7 +770,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         messages.push(await store(owners[i % 2 === 0 ? 0 : 1]));
       }
 
-      const due = await createOrReuseDispatchRequest(client as never, {
+      const due = await createOrReuseDispatchRequest(dispatchClient(client), {
         tenantId: owners[0],
         productArea: "workflows",
         workflowName: "workflows/smoke.requested",
@@ -708,7 +917,7 @@ test.runIf(ADMIN_URL)(
       await expect(pointer(linked.id)).resolves.toBe(request);
       await expect(
         runDispatchRecoveryScan({
-          client: serviceClient(replay.url) as never,
+          client: dispatchClient(serviceClient(replay.url)),
         }),
       ).resolves.toMatchObject({
         scanned: 0,

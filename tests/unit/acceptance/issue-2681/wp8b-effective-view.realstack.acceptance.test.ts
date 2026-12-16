@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { buildMailDependencies } from "../../../../packages/api/src/email/gateway-core";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -73,31 +73,6 @@ function must<T>(value: T | null | undefined): T {
 
   return value;
 }
-
-const mail = vi.hoisted(() => vi.fn<typeof import("@asym/email").sendEmail>());
-
-vi.mock("@asym/email", () => ({ sendEmail: mail }));
-
-vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
-  readSystemTenantSender: async (tenantId: string) => ({
-    id: tenantId,
-    tenant_id: tenantId,
-    is_connected: true,
-    domain_authenticated: true,
-    resend_api_key_encrypted: encryptResendApiKey("fixture"),
-    default_from_email: "receipts@example.test",
-    default_from_name: "Receipt fixture",
-    reply_to_email: null,
-  }),
-}));
-
-beforeAll(() => {
-  vi.stubEnv("RESEND_ENCRYPTION_KEY", randomUUID());
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
-});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -4361,9 +4336,22 @@ describe.skipIf(!ADMIN_URL)(
           state.stagedGift.tenant_id = fx.A.tenant;
           state.stagedGift.donation_id = legacyDonationId;
 
-          const dispatch = (snapshotId: string) =>
-            sendLegacySnapshotReceiptFixture({
-              supabaseAdmin: receiptClient(state),
+          const mail = vi.fn<typeof import("@asym/email").sendEmail>();
+
+          const dispatch = (snapshotId: string) => {
+            const supabaseAdmin = receiptClient(state);
+
+            return sendLegacySnapshotReceiptFixture({
+              supabaseAdmin,
+              mail: {
+                ...buildMailDependencies(supabaseAdmin, async () => ({
+                  apiKey: "fixture",
+                  fromEmail: "receipts@example.test",
+                  fromName: "Receipt fixture",
+                  replyToEmail: null,
+                })),
+                sendEmail: mail,
+              },
               tenantId: fx.A.tenant,
               stagedGiftId: readText(state.stagedGift.id),
               snapshotId,
@@ -4385,6 +4373,7 @@ describe.skipIf(!ADMIN_URL)(
                 generatedAt: new Date().toISOString(),
               },
             });
+          };
 
           const accepted = new Set<string>();
           mail.mockImplementation(async (_credential, message) => {

@@ -540,11 +540,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           }),
         );
 
-        if (park) {
-          await expect(cases(A)).resolves.toMatchObject([
-            { task: open.task, resolution: "matched", status: "completed" },
-          ]);
-        }
+        const resolved = park ? await cases(A) : [];
+        expect(resolved).toMatchObject(
+          park
+            ? [{ task: open.task, resolution: "matched", status: "completed" }]
+            : [],
+        );
 
         await expect(
           post(readStagedGift(await giftOf(db, gift.donationId)).id),
@@ -770,6 +771,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await left.query("begin");
         await right.query("begin");
 
+        let waiting: boolean;
+        let lockAcquired: boolean | undefined;
+        let arrivedTask: unknown;
+
         if (mode === "case lock") {
           await right.query(
             `select pg_advisory_xact_lock(hashtextextended(
@@ -779,7 +784,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           );
           const pid = await pidOf(left);
           const result = reduce(second, got.attempt, left);
-          const waiting = await blockedBy(db, pid);
+          waiting = await blockedBy(db, pid);
 
           const lock = await attempt(
             right,
@@ -790,8 +795,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           await right.query("commit");
           await result;
           await left.query("commit");
-          expect(waiting).toBe(true);
-          expect(lock.ok).toBe(true);
+          lockAcquired = lock.ok;
         } else {
           await reduce(second, got.attempt, left);
           const pid = await pidOf(right);
@@ -802,13 +806,18 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             [id, next.attempt],
           );
 
-          const waiting = await blockedBy(db, pid);
+          waiting = await blockedBy(db, pid);
           await left.query("commit");
           const arrived = await result;
           await right.query("commit");
-          expect(waiting).toBe(true);
-          expect(arrived.task_id).toBe((await fields(second)).task);
+          arrivedTask = arrived.task_id;
         }
+
+        expect(waiting).toBe(true);
+        expect(lockAcquired).toBe(mode === "case lock" ? true : undefined);
+        expect(arrivedTask).toBe(
+          mode === "case lock" ? undefined : (await fields(second)).task,
+        );
 
         await expect(openTasks(A)).resolves.toHaveLength(1);
         await expect(cases(A)).resolves.toHaveLength(2);

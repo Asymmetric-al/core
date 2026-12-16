@@ -261,9 +261,10 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-        const claimTypes = [
-          typeof claimed.lease_expires_at,
-          typeof claimed.send_deadline,
+        const leaseExpiresAt = claimed.lease_expires_at;
+        const sendDeadline = claimed.send_deadline;
+
+        const claimValues = [
           claimed.livemode,
           claimed.provider_account,
           claimed.request_kind,
@@ -288,10 +289,7 @@ describe.skipIf(!ADMIN_URL)(
         const scheduled = await report(db, b.operationId, 1, unknown());
         keys.retry_scheduled = keysOf(scheduled);
 
-        const types = {
-          claimed: claimTypes,
-          retry_scheduled: typeof scheduled.next_attempt_at,
-        };
+        const nextAttempt = scheduled.next_attempt_at;
 
         keys.not_due = keysOf(await claim(db, b.operationId));
 
@@ -371,19 +369,17 @@ describe.skipIf(!ADMIN_URL)(
           unknown_anchor: ["operation_id", "outcome"],
           report_unknown_anchor: ["operation_id", "outcome"],
         });
-        expect(types).toEqual({
-          claimed: [
-            "string",
-            "string",
-            false,
-            fx.A.account,
-            "create_payment",
-            true,
-            true,
-            `gift:${a.donationId}:create_payment`,
-          ],
-          retry_scheduled: "string",
-        });
+        expect(leaseExpiresAt).toBeTypeOf("string");
+        expect(sendDeadline).toBeTypeOf("string");
+        expect(nextAttempt).toBeTypeOf("string");
+        expect(claimValues).toEqual([
+          false,
+          fx.A.account,
+          "create_payment",
+          true,
+          true,
+          `gift:${a.donationId}:create_payment`,
+        ]);
 
         const h = await guardIntake(db, fx.A);
         await claim(db, h.operationId);

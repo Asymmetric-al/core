@@ -1,7 +1,7 @@
+import { requiredFixture } from "./wp8a-rest1-harness";
 import { readBoolean, readRow, readRows } from "./postgres-result";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { EventEmitter } from "node:events";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -123,8 +123,11 @@ describe.skipIf(!ADMIN_URL)(
           fund: s.fund,
         });
 
-        const [a1, a9, a14] = await donors(fx.A, [1, 9, 14]);
-        const [b4] = await donors(fx.B, [4]);
+        const a = await donors(fx.A, [1, 9, 14]);
+        const a1 = requiredFixture(a[0]);
+        const a9 = requiredFixture(a[1]);
+        const a14 = requiredFixture(a[2]);
+        const b4 = requiredFixture((await donors(fx.B, [4]))[0]);
         await give(fx.A, usd(fx.A), [
           { donor: a1, day: "2026-01-05", amount: 1050 },
           { donor: a9, day: "2026-01-20", amount: 2075 },
@@ -195,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
       argv: string[],
       hooks: { stopAfter?: number; sleep?: () => Promise<void> } = {},
     ) {
-      const signals = new EventEmitter();
+      const signals = new EventTarget();
       const lines: string[] = [];
       const real = databaseRunner(ADMIN_URL, process.env);
       let batches = 0;
@@ -215,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
               batches += 1;
 
               if (batches === hooks.stopAfter) {
-                signals.emit("SIGINT");
+                signals.dispatchEvent(new Event("SIGINT"));
               }
             }
 
@@ -224,7 +227,10 @@ describe.skipIf(!ADMIN_URL)(
           log: (l: string) => lines.push(l),
           error: (l: string) => lines.push(l),
           sleep: hooks.sleep ?? (async () => undefined),
-          signals,
+          signals: {
+            on: signals.addEventListener.bind(signals),
+            off: signals.removeEventListener.bind(signals),
+          },
         },
       );
 

@@ -1,7 +1,21 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   asHumanInTx,
@@ -33,7 +47,6 @@ import {
 } from "../../../../packages/api/src/eve/notifications/store";
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 const ENDED = {
@@ -41,6 +54,17 @@ const ENDED = {
   deliveryIn: -2 * 86_400,
   retentionIn: -86_400,
 };
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -53,8 +77,82 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
 
-    const supabaseAdmin = () =>
-      serviceClient(ADMIN_URL) as unknown as AdminSupabaseClient;
+    const supabaseAdmin = (
+      ids?: string[],
+      list = "due_eve_notification_records",
+    ) => {
+      const client = serviceClient(ADMIN_URL);
+
+      return createFakeSupabaseClient(async (input, init) => {
+        try {
+          const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+          if (origin !== FAKE_SUPABASE_URL) {
+            throw new Error("Unexpected Supabase origin");
+          }
+
+          if (
+            init?.method === "GET" &&
+            pathname === "/rest/v1/eve_notification_records" &&
+            searchParams.size === 2 &&
+            searchParams.get("select") === "tenant_id"
+          ) {
+            const id = searchParams.get("id");
+
+            if (!id?.startsWith("eq.")) {
+              throw new Error("Expected notification id");
+            }
+
+            const { data, error } = await client
+              .from("eve_notification_records")
+              .select("tenant_id")
+              .eq("id", id.slice(3));
+
+            return error === null
+              ? Response.json(data)
+              : Response.json(error, { status: 400 });
+          }
+
+          const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+          if (
+            init?.method !== "POST" ||
+            searchParams.size !== 0 ||
+            !name ||
+            ![
+              "due_eve_notification_records",
+              "expired_eve_notification_records",
+              "claim_eve_notification_record",
+              "expire_eve_notification_record",
+              "complete_eve_notification_attempt",
+              "defer_eve_notification_attempt",
+            ].includes(name)
+          ) {
+            throw new Error(`Unexpected RPC request ${pathname}`);
+          }
+
+          const params = readRow(await new Response(init.body).json());
+          const { data, error } = await client.rpc(name, params);
+
+          if (error) {
+            return Response.json(error, { status: 400 });
+          }
+
+          return Response.json(
+            ids && name === list && Array.isArray(data)
+              ? data.filter((anchor: unknown) => {
+                  const { id } = readRow(anchor);
+
+                  return ids.some((candidate) => candidate === id);
+                })
+              : data,
+          );
+        } catch (error) {
+          transportFailures.push(error);
+          throw error;
+        }
+      });
+    };
 
     const org = async (
       label: string,
@@ -109,34 +207,6 @@ describe.skipIf(!ADMIN_URL)(
       const ids = notificationIds(data);
 
       return mine.filter((id) => ids.includes(id));
-    };
-
-    const listedOnly = (
-      ids: string[],
-      list = "due_eve_notification_records",
-    ) => {
-      const inner = serviceClient(ADMIN_URL);
-
-      return {
-        ...inner,
-        rpc: async (
-          name: string,
-          params: Parameters<typeof inner.rpc>[1] = {},
-        ) => {
-          const answer = await inner.rpc(name, params);
-
-          return name === list && Array.isArray(answer.data)
-            ? {
-                ...answer,
-                data: answer.data.filter((anchor: unknown) => {
-                  const { id } = readRow(anchor);
-
-                  return ids.some((candidate) => candidate === id);
-                }),
-              }
-            : answer;
-        },
-      } as unknown as AdminSupabaseClient;
     };
 
     const move = (id: string, column: string, seconds: number) =>
@@ -384,7 +454,7 @@ describe.skipIf(!ADMIN_URL)(
         const result = await Promise.race([
           claimDueEveNotificationRecords({
             limit: 50,
-            supabaseAdmin: listedOnly([held, free]),
+            supabaseAdmin: supabaseAdmin([held, free]),
           }),
           new Promise<"waited">((resolve) => {
             setTimeout(() => resolve("waited"), 4000);
@@ -609,7 +679,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const second = expireEveNotificationRecords({
           limit: 1000,
-          supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
+          supabaseAdmin: supabaseAdmin(
+            [id],
+            "expired_eve_notification_records",
+          ),
         }).finally(() => {
           settled = true;
         });
@@ -671,7 +744,7 @@ describe.skipIf(!ADMIN_URL)(
         const result = await Promise.race([
           claimDueEveNotificationRecords({
             limit: 50,
-            supabaseAdmin: listedOnly([kept, gone]),
+            supabaseAdmin: supabaseAdmin([kept, gone]),
           }),
           new Promise<"waited">((resolve) => {
             setTimeout(() => resolve("waited"), 4000);
@@ -968,6 +1041,7 @@ describe.skipIf(!ADMIN_URL)(
           { tenant: c.tenant, id: cEnded },
         ].sort((x, y) => x.id.localeCompare(y.id));
 
+        const timestamp: unknown = expect.any(String);
         expect(lifecycle).toEqual(
           expected.map(({ tenant, id }) => ({
             tenant_id: tenant,
@@ -975,8 +1049,8 @@ describe.skipIf(!ADMIN_URL)(
             target_id: id,
             detail: {
               retentionCategory: "notification_record",
-              recordCreatedAt: expect.any(String),
-              retentionExpiresAt: expect.any(String),
+              recordCreatedAt: timestamp,
+              retentionExpiresAt: timestamp,
             },
           })),
         );

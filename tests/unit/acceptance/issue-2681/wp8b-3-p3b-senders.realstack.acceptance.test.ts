@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps,
         limit: 200,
       });

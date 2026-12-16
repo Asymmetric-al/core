@@ -305,14 +305,17 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
           const pi = paymentIntent();
 
-          if (kind === "paid_after_abandon") {
-            const abandoned = await db.query(
-              "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
-              [intake.donationId],
-            );
+          const abandoned =
+            kind === "paid_after_abandon"
+              ? await db.query(
+                  "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
+                  [intake.donationId],
+                )
+              : undefined;
 
-            expect(abandoned.rowCount).toBe(1);
-          }
+          expect(abandoned?.rowCount).toBe(
+            kind === "paid_after_abandon" ? 1 : undefined,
+          );
 
           for (let i = 0; i < 2; i++) {
             const event = await storeEvent(db, A, {
@@ -468,6 +471,8 @@ describe.skipIf(!ADMIN_URL)(
           const stage = await giftOf(db, intake.donationId);
           expect(stage?.id).toBeDefined();
 
+          let hasPostedGift = false;
+
           if (reason === "posted_gift_stage_mismatch") {
             const revision = await db.query(
               "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
@@ -487,8 +492,13 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-            expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
+            hasPostedGift = Object.hasOwn(
+              readRow(posted.rows[0]?.result),
+              "posted_gift_id",
+            );
           }
+
+          expect(hasPostedGift).toBe(reason === "posted_gift_stage_mismatch");
 
           await db.query("SET LOCAL session_replication_role = replica");
 
@@ -575,34 +585,26 @@ describe.skipIf(!ADMIN_URL)(
             caller.tenant,
           );
 
+          let revoked;
+
           if (state === "expired session") {
-            expect(
-              (
-                await db.query(
-                  "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
-                  [session],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
+              [session],
+            );
           } else if (state === "suspended organization") {
-            expect(
-              (
-                await db.query(
-                  "UPDATE public.tenants SET status='suspended' WHERE id=$1",
-                  [caller.tenant],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+              [caller.tenant],
+            );
           } else {
-            expect(
-              (
-                await db.query(
-                  "UPDATE authz.memberships SET is_active=false WHERE id=$1",
-                  [caller.assignment],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE authz.memberships SET is_active=false WHERE id=$1",
+              [caller.assignment],
+            );
           }
+
+          expect(revoked.rowCount).toBe(1);
 
           await db.query(
             "SELECT set_config('request.jwt.claims',$1,true),set_config('request.headers',$2,true)",

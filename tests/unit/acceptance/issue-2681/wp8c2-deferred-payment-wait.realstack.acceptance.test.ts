@@ -335,105 +335,107 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await expect(cases(A)).resolves.toEqual([]);
     }));
 
-  it.each(["refund", "dispute"] as const)(
-    "recovers a linked %s staged during a lost final ordinary lease just once",
-    (kind) =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db);
+  async function recoverLinked(kind: "refund" | "dispute") {
+    const { A } = await seedTwoTenants(db);
 
-        const gift = await intake(A);
-        const pi = paymentIntent();
+    const gift = await intake(A);
+    const pi = paymentIntent();
 
-        await recordReference(db, gift.donationId, pi);
+    await recordReference(db, gift.donationId, pi);
 
-        const e = await defer(A, pi, kind, {
-          status: kind === "refund" ? "succeeded" : "lost",
-        });
+    const e = await defer(A, pi, kind, {
+      status: kind === "refund" ? "succeeded" : "lost",
+    });
 
-        await age(e, 7);
-        await expect(claim(e)).resolves.toMatchObject({
-          claimed: true,
-          attempt: 8,
-        });
-        const stage = await stageLinkedGift(A, pi, gift.donationId);
-        await expect(claim(e)).resolves.toMatchObject({
-          claimed: false,
-          terminal: false,
-        });
-        await expect(post(stage)).resolves.toMatchObject({
-          waiting_on: "deferred_event",
-        });
-        await age(e);
-        await expect(claim(e)).resolves.toMatchObject({
-          claimed: false,
-          terminal: true,
-        });
-        await expect(fields(e)).resolves.toMatchObject({
-          attempts: 8,
-          task: e.task,
-          task_status: "open",
-        });
-        await expect(due([e.id])).resolves.toEqual([e.id]);
-        await expect(claim(e)).resolves.toMatchObject({
-          claimed: true,
-          attempt: 9,
-        });
-        await expect(reduce(e, 8)).rejects.toThrow(/55000/);
-        expect((await reduce(e, 9)).outcome).toBe("applied");
-        await expect(fields(e)).resolves.toMatchObject({
-          status: "processed",
-          attempts: 9,
-          budget: 9,
-          recovery: "9",
-        });
-        await expect(cases(A)).resolves.toEqual([]);
-        await expect(due([e.id])).resolves.toEqual([]);
-        await expect(claim(e)).resolves.toMatchObject({
-          claimed: false,
-          terminal: true,
-        });
+    await age(e, 7);
+    await expect(claim(e)).resolves.toMatchObject({
+      claimed: true,
+      attempt: 8,
+    });
+    const stage = await stageLinkedGift(A, pi, gift.donationId);
+    await expect(claim(e)).resolves.toMatchObject({
+      claimed: false,
+      terminal: false,
+    });
+    await expect(post(stage)).resolves.toMatchObject({
+      waiting_on: "deferred_event",
+    });
+    await age(e);
+    await expect(claim(e)).resolves.toMatchObject({
+      claimed: false,
+      terminal: true,
+    });
+    await expect(fields(e)).resolves.toMatchObject({
+      attempts: 8,
+      task: e.task,
+      task_status: "open",
+    });
+    await expect(due([e.id])).resolves.toEqual([e.id]);
+    await expect(claim(e)).resolves.toMatchObject({
+      claimed: true,
+      attempt: 9,
+    });
+    await expect(reduce(e, 8)).rejects.toThrow(/55000/);
+    expect((await reduce(e, 9)).outcome).toBe("applied");
+    await expect(fields(e)).resolves.toMatchObject({
+      status: "processed",
+      attempts: 9,
+      budget: 9,
+      recovery: "9",
+    });
+    await expect(cases(A)).resolves.toEqual([]);
+    await expect(due([e.id])).resolves.toEqual([]);
+    await expect(claim(e)).resolves.toMatchObject({
+      claimed: false,
+      terminal: true,
+    });
 
-        if (kind === "refund") {
-          await expect(
-            amounts(A),
-            "D-18 AL-2681 net initial posting: recovered pre-post refund emits one net initial v1 fact with no gross predecessor",
-          ).resolves.toMatchObject({
-            posted: 10_000,
-            refunded: 4000,
-            entries: ["refund_reversal:-4000"],
-            facts: [6000],
-          });
-          expect(
-            (
-              await db.query(
-                "select facts_version, fact_reason, total_amount_cents::int total from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
-                [A.tenant],
-              )
-            ).rows,
-          ).toEqual([
-            { facts_version: 1, fact_reason: "initial", total: 6000 },
-          ]);
-        } else {
-          await expect(disputes(A)).resolves.toMatchObject([
-            {
-              dispute_id: e.objectId,
-              status: "lost",
-              cents: 1327,
-              loss_posted: false,
-            },
-          ]);
-          expect((await amounts(A)).posted).toBeNull();
-          expect(
-            (
-              await db.query(
-                "select reason from public.staged_gift_holds where staged_gift_id=$1 and resolved_at is null",
-                [stage],
-              )
-            ).rows,
-          ).toEqual([{ reason: "dispute_review" }]);
-        }
-      }),
-  );
+    return { A, e, stage };
+  }
+
+  it("recovers a linked refund staged during a lost final ordinary lease just once", () =>
+    inTx(db, async () => {
+      const { A } = await recoverLinked("refund");
+      await expect(
+        amounts(A),
+        "D-18 AL-2681 net initial posting: recovered pre-post refund emits one net initial v1 fact with no gross predecessor",
+      ).resolves.toMatchObject({
+        posted: 10_000,
+        refunded: 4000,
+        entries: ["refund_reversal:-4000"],
+        facts: [6000],
+      });
+      expect(
+        (
+          await db.query(
+            "select facts_version, fact_reason, total_amount_cents::int total from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+            [A.tenant],
+          )
+        ).rows,
+      ).toEqual([{ facts_version: 1, fact_reason: "initial", total: 6000 }]);
+    }));
+
+  it("recovers a linked dispute staged during a lost final ordinary lease just once", () =>
+    inTx(db, async () => {
+      const { A, e, stage } = await recoverLinked("dispute");
+      await expect(disputes(A)).resolves.toMatchObject([
+        {
+          dispute_id: e.objectId,
+          status: "lost",
+          cents: 1327,
+          loss_posted: false,
+        },
+      ]);
+      expect((await amounts(A)).posted).toBeNull();
+      expect(
+        (
+          await db.query(
+            "select reason from public.staged_gift_holds where staged_gift_id=$1 and resolved_at is null",
+            [stage],
+          )
+        ).rows,
+      ).toEqual([{ reason: "dispute_review" }]);
+    }));
 
   it.each(["refund", "dispute"] as const)(
     "does not invent new evidence after losing a final %s claim with a stage already present",
@@ -560,35 +562,46 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           [gift.donationId],
         );
 
-        if (timing === "duplicate success") {
-          const duplicate = await storeEvent(db, A, { pi, amount: 10_000 });
-          await expect(work(db, duplicate.id)).resolves.toMatchObject({
-            outcome: "no_change",
-          });
-          expect(
-            (
+        const duplicate =
+          timing === "duplicate success"
+            ? await storeEvent(db, A, { pi, amount: 10_000 })
+            : undefined;
+
+        const reduction = duplicate ? await work(db, duplicate.id) : undefined;
+        expect(reduction?.outcome).toBe(
+          timing === "duplicate success" ? "no_change" : undefined,
+        );
+
+        const observation = duplicate
+          ? (
               await db.query(
                 `select p.processing_outcome->>'staged_gift_id' as stage, o.effect_kind
             from public.stripe_connect_events p left join public.payment_observations o
             on p.id=o.event_id and p.tenant_id=o.tenant_id where p.id=$1`,
                 [duplicate.id],
               )
-            ).rows,
-          ).toEqual([{ stage: null, effect_kind: null }]);
-        }
+            ).rows
+          : undefined;
 
-        if (timing === "missing creator link") {
-          expect(
-            (
-              await db.query(
-                `update public.stripe_connect_events p set processed_at=clock_timestamp(),
+        expect(observation).toEqual(
+          timing === "duplicate success"
+            ? [{ stage: null, effect_kind: null }]
+            : undefined,
+        );
+
+        const removed =
+          timing === "missing creator link"
+            ? (
+                await db.query(
+                  `update public.stripe_connect_events p set processed_at=clock_timestamp(),
             processing_outcome=processing_outcome-'staged_gift_id' from public.payment_observations o
             where p.id=o.event_id and p.tenant_id=o.tenant_id and o.donation_id=$1 and o.effect_kind='succeeded'`,
-                [gift.donationId],
-              )
-            ).rowCount,
-          ).toBe(1);
-        }
+                  [gift.donationId],
+                )
+              ).rowCount
+            : undefined;
+
+        expect(removed).toBe(timing === "missing creator link" ? 1 : undefined);
 
         await db.query(
           `update public.stripe_connect_events set process_attempts=8,next_attempt_at=now()-interval '1 minute',
@@ -657,18 +670,27 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         if (when !== "inside") {
           await age(e, 7);
           await drain(e);
-          await expect(due([e.id])).resolves.toEqual([]);
-          await expect(cases(A)).resolves.toHaveLength(
-            when === "after" ? 1 : 0,
-          );
         }
+
+        const pending = when === "inside" ? undefined : await due([e.id]);
+        expect(pending).toEqual(when === "inside" ? undefined : []);
+
+        const reviews = when === "inside" ? undefined : await cases(A);
+        const reviewCount = when === "after" ? 1 : 0;
+        expect(reviews?.length).toBe(
+          when === "inside" ? undefined : reviewCount,
+        );
+
+        let payment;
 
         if (when === "bound before success") {
           const success = await storeEvent(db, A, { pi, amount: 10_000 });
-          expect((await work(db, success.id)).outcome).toBe("applied");
+          payment = await work(db, success.id);
         } else {
-          expect((await pay(db, gift, pi)).outcome.outcome).toBe("applied");
+          payment = (await pay(db, gift, pi)).outcome;
         }
+
+        expect(payment.outcome).toBe("applied");
 
         const stage = readStagedGift(await giftOf(db, gift.donationId));
         await expect(
@@ -714,17 +736,18 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           /changed no money|review and post/i,
         );
 
-        if (when === "after") {
-          const resolutionTime: unknown = expect.any(Date);
+        const resolutionTime: unknown = expect.any(Date);
 
-          await expect(cases(A)).resolves.toMatchObject([
-            {
-              status: "completed",
-              resolved_at: resolutionTime,
-              resolved_by: null,
-            },
-          ]);
-        }
+        const completed: unknown = expect.objectContaining({
+          status: "completed",
+          resolved_at: resolutionTime,
+          resolved_by: null,
+        });
+
+        const resolutions = when === "after" ? await cases(A) : undefined;
+        expect(resolutions).toStrictEqual(
+          when === "after" ? [completed] : undefined,
+        );
 
         await expect(claim(e)).resolves.toMatchObject({
           claimed: false,

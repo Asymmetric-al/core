@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
@@ -345,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
         sleep?: () => Promise<void>;
       } = {},
     ) {
-      const signals = new EventEmitter();
+      const signals = new EventTarget();
       const lines: string[] = [];
       const real = databaseRunner(ADMIN_URL, process.env);
       let batches = 0;
@@ -366,7 +365,7 @@ describe.skipIf(!ADMIN_URL)(
 
             if (rebuilds) {
               if (batches === stopAfter) {
-                signals.emit("SIGINT");
+                signals.dispatchEvent(new Event("SIGINT"));
               }
 
               await hooks.after?.(batches);
@@ -377,7 +376,10 @@ describe.skipIf(!ADMIN_URL)(
           log: (l: string) => lines.push(l),
           error: (l: string) => lines.push(l),
           sleep: hooks.sleep ?? (async () => undefined),
-          signals,
+          signals: {
+            on: signals.addEventListener.bind(signals),
+            off: signals.removeEventListener.bind(signals),
+          },
         },
       );
 

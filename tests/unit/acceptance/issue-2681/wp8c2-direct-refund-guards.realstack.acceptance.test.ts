@@ -297,9 +297,8 @@ describe.skipIf(!ADMIN_URL)(
             "contributions.run_refunds",
           );
 
-          if (mode) {
-            expect((await setPolicy(f.admin, mode)).ok).toBe(true);
-          }
+          const policy = mode ? await setPolicy(f.admin, mode) : undefined;
+          expect(policy?.ok).toBe(mode ? true : undefined);
 
           await role(db, null);
           expect(

@@ -112,11 +112,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     const { pi } = await pay(db, intake);
     const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-    if (post) {
-      await expect(
-        rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
-      ).resolves.toMatchObject({ outcome: "posted" });
-    }
+    const posted = post
+      ? await rpc("select public.auto_post_staged_gift($1) r", [gift.id])
+      : undefined;
+
+    expect(posted?.outcome).toBe(post ? "posted" : undefined);
 
     return {
       A,
@@ -480,9 +480,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           return e;
         });
 
-        if (variant === "sent") {
-          await expect(correctionLinks()).resolves.toEqual(successor);
-        }
+        const beforeRelease =
+          variant === "sent" ? await correctionLinks() : undefined;
+
+        expect(beforeRelease).toEqual(
+          variant === "sent" ? successor : undefined,
+        );
 
         release.resolve(undefined);
         await sending.catch(() => undefined);
@@ -673,7 +676,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             ),
         );
 
-      if (variant !== "pending") {
+      const pending = variant === "pending";
+      let readyCount: number | null | undefined;
+
+      if (!pending) {
         await refund();
 
         const ready = await db.query(
@@ -681,8 +687,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           [f.A.tenant],
         );
 
-        expect(ready.rowCount).toBe(0);
+        readyCount = ready.rowCount;
       }
+
+      expect(readyCount).toBe(pending ? undefined : 0);
 
       const delivery = sendStagedGiftReceipt({
         supabaseAdmin: {
@@ -726,13 +734,29 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               throw new Error("Initial receipt did not reach claim");
             }),
           ]);
-          expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
-          await refund();
-          expect.soft((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
-            status: "not_sent",
-            error_code: "receipt_superseded",
-          });
         }
+
+        const beforeRefund = pending
+          ? (await recordsOf(db, f.A.tenant))[0]
+          : undefined;
+
+        expect(beforeRefund?.status).toBe(pending ? "pending" : undefined);
+
+        if (pending) {
+          await refund();
+        }
+
+        const held = pending ? [(await recordsOf(db, f.A.tenant))[0]] : [];
+        expect.soft(held).toMatchObject(
+          pending
+            ? [
+                {
+                  status: "not_sent",
+                  error_code: "receipt_superseded",
+                },
+              ]
+            : [],
+        );
       } finally {
         gate.resolve(undefined);
       }

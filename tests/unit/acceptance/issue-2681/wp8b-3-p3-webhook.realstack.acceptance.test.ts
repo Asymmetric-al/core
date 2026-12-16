@@ -1,11 +1,13 @@
 import type { JsonObject } from "@asym/database/types";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
+import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
   afterAll,
+  afterEach,
   assert,
   beforeAll,
   describe,
@@ -34,28 +36,21 @@ import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
-const { verifyMock, admin } = vi.hoisted<{
-  verifyMock: ReturnType<typeof vi.fn>;
-  admin: { client: ReturnType<typeof serviceClient> | null };
-}>(() => ({
-  verifyMock: vi.fn(),
-  admin: { client: null },
-}));
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 
-vi.mock("@asym/email", () => ({
-  verifyResendWebhookSignature: verifyMock,
-}));
+const signingKey = vi.hoisted(() => {
+  const key = Buffer.from("fixture-not-a-secret");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://mail-replay.example.test");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "local-mail-replay");
+  vi.stubEnv("RESEND_API_KEY", "fixture-not-a-key");
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", `whsec_${key.toString("base64")}`);
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: admin.client, error: null }),
-}));
+  return key;
+});
 
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    RESEND_API_KEY: "fixture-not-a-key",
-    RESEND_WEBHOOK_SECRET: "fixture-not-a-secret",
-  },
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const MARK = { asym_record: "1" };
 
@@ -120,19 +115,24 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const deliver = async (event: unknown, svixId = `evt_${randomUUID()}`) => {
-      verifyMock.mockReturnValueOnce({ success: true, event });
+      const body = JSON.stringify(event);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+
+      const signature = createHmac("sha256", signingKey)
+        .update(`${svixId}.${timestamp}.${body}`)
+        .digest("base64");
 
       const response = await POST(
-        new Request("https://example.test/api/email/webhooks/resend", {
+        new NextRequest("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "svix-id": svixId,
-            "svix-timestamp": "1700000000",
-            "svix-signature": "v1,fixture",
+            "svix-timestamp": timestamp,
+            "svix-signature": `v1,${signature}`,
           },
-          body: JSON.stringify(event),
-        }) as never,
+          body,
+        }),
       );
 
       return {
@@ -170,16 +170,45 @@ describe.skipIf(!ADMIN_URL)(
         [id, status],
       );
 
+    const unexpected: string[] = [];
+
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
-      });
+      const transport: typeof fetch = async (input, init) => {
+        const request = new Request(input, init);
+
+        if (
+          request.method !== "POST" ||
+          request.url !==
+            "https://mail-replay.example.test/rest/v1/rpc/mail_delivery_apply_event"
+        ) {
+          unexpected.push(request.method);
+          throw new Error("Unexpected external fetch in realstack test");
+        }
+
+        const args = jsonObjectSchema.parse(await request.json());
+
+        const { data, error } = await serviceClient(replay.url).rpc(
+          "mail_delivery_apply_event",
+          args,
+        );
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(data);
+      };
+
+      vi.stubGlobal("fetch", transport);
       replay = await openMailReplay(ADMIN_URL);
       db = new Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
-      admin.client = serviceClient(replay.url);
     }, MAIL_PART_WAIT_MS);
+
+    afterEach(() => {
+      if (unexpected.length > 0) {
+        throw new Error("Unexpected external fetch in realstack test");
+      }
+    });
 
     afterAll(async () => {
       vi.unstubAllGlobals();
@@ -277,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       const p = provider();
       await runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps: mailDeps(replay.url, p.send),
         limit: 200,
       });

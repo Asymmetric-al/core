@@ -205,18 +205,17 @@ describe.skipIf(!ADMIN_URL)(
               });
             }
 
-            if (target === "parked") {
-              expect(
-                (
-                  await guardUpdate(
+            const parked =
+              target === "parked"
+                ? await guardUpdate(
                     db,
                     fx.A.tenant,
                     "UPDATE public.donation_saga_outbox SET status = 'parked' WHERE id = $1",
                     [op],
                   )
-                ).ok,
-              ).toBe(true);
-            }
+                : undefined;
+
+            expect(parked?.ok).toBe(target === "parked" ? true : undefined);
 
             await ageIntake(db, intake.donationId, 8);
             await expect(sweep(intake.donationId)).resolves.toMatchObject({
