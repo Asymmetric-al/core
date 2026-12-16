@@ -531,7 +531,7 @@ describe.skipIf(!ADMIN_URL)(
         review_reason: "held",
       });
 
-      return holdsOf(db, invoice.staged_gift_id as string);
+      return await holdsOf(db, invoice.staged_gift_id as string);
     }
 
     it("one invoice delivered twice, and two delivered out of order, yield exactly one gift each", () =>
