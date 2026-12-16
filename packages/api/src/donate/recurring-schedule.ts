@@ -11,6 +11,7 @@ export function previewMonthlySchedule(
 
   const local = new Intl.DateTimeFormat("en-US", {
     timeZone: givingTz,
+    era: "short",
     year: "numeric",
     month: "numeric",
     day: "numeric",
@@ -19,13 +20,17 @@ export function previewMonthlySchedule(
   const part = (type: "year" | "month" | "day") =>
     Number(local.find((p) => p.type === type)?.value);
 
-  const year = part("year");
+  const year = local.some((p) => p.type === "era" && p.value === "BC")
+    ? 1 - part("year")
+    : part("year");
+
   const month = part("month");
   const day = part("day");
 
   function dateAt(offset: number) {
-    const end = new Date(Date.UTC(year, month + offset, 0));
+    const end = new Date(0);
 
+    end.setUTCFullYear(year, month + offset, 0);
     end.setUTCDate(Math.min(day, end.getUTCDate()));
 
     return end.toISOString().slice(0, 10);

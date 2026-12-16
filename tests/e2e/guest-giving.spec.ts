@@ -349,9 +349,11 @@ function configReads(page: Page) {
 function donatePosts(page: Page) {
   const posts: DonatePost[] = [];
   page.on("request", (request: Request) => {
+    const { pathname } = new URL(request.url());
+
     if (
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/donate"
+      (pathname === "/api/donate" || pathname === "/api/donate/recurring")
     ) {
       posts.push(
         donatePostSchema.parse(JSON.parse(request.postData() ?? "{}")),
@@ -1306,7 +1308,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           carried,
         );
         const monthly = page.getByRole("checkbox", { name: "Give monthly" });
+
+        const anonymous = page.getByRole("checkbox", {
+          name: "Give anonymously to the missionary and the public",
+        });
+
         await expect(monthly).toBeChecked();
+        await anonymous.check();
         await expect(
           page.getByText(/^By giving monthly, you authorize/),
         ).toBeVisible();
@@ -1316,6 +1324,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         expect(posts).toHaveLength(0);
         await monthly.click();
         await expect(monthly).not.toBeChecked();
+        await expect(anonymous).toBeChecked();
         await expect(
           page.getByText(/^By giving monthly, you authorize/),
         ).toHaveCount(0);
@@ -1341,6 +1350,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           surface: "donor_account",
           lines: [{ missionaryId: world.workers.named, amountCents: 2950 }],
           coverFees: true,
+          isAnonymous: true,
           contact: { email },
           sourceSiteId: world.sites.siteA,
         });

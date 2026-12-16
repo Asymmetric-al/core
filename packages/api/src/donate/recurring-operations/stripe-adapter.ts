@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { z } from "zod";
 
 import {
   accountId,
@@ -35,6 +36,28 @@ function requestTimeout(input: Request) {
     Math.min(input.timeoutMs, input.remainingMs?.() ?? input.timeoutMs),
   );
 }
+
+function withDeadline(input: RecurringProviderRequest) {
+  if (input.remainingMs) {
+    return input;
+  }
+
+  const deadline = performance.now() + input.timeoutMs;
+
+  return { ...input, remainingMs: () => deadline - performance.now() };
+}
+
+const scheduledCreation = creation.extend({
+  anchor_date: z.iso.date(),
+  recovering: z.boolean().default(false),
+});
+
+const staleSchedule = {
+  result: "refused",
+  errorCode: "schedule_changed",
+} as const satisfies RecurringProviderAnswer;
+
+const maxItems = 20;
 
 const unverified = {
   result: "refused",
@@ -73,7 +96,7 @@ function price(product: string, currency: string, cents: number) {
 }
 
 function bindings(
-  sub: Stripe.Subscription,
+  rows: Stripe.SubscriptionItem[],
   items: { line_id: string; amount_cents: number; item_id?: string }[],
   product: string,
   currency: string,
@@ -81,7 +104,7 @@ function bindings(
   const seen = new Set<string>();
 
   return items.map((line) => {
-    const item = sub.items.data.find((entry) =>
+    const item = rows.find((entry) =>
       line.item_id
         ? entry.id === line.item_id
         : entry.metadata.asym_line === line.line_id,
@@ -129,7 +152,7 @@ export function createStripeRecurringAdapter({
 }): RecurringProviderAdapter & RecurringInvoiceReader & RecurringSetupAdapter {
   const key = assertStripeTestModeKey(secretKey);
 
-  async function call<T extends { livemode: boolean }>(
+  async function sendRequest<T>(
     input: Request,
     invoke: (stripe: Stripe, options: Stripe.RequestOptions) => Promise<T>,
     idempotencyKey = input.idempotencyKey,
@@ -158,11 +181,74 @@ export function createStripeRecurringAdapter({
       ...(idempotencyKey ? { idempotencyKey } : {}),
     };
 
-    const result = await invoke(stripe, options);
+    return await invoke(stripe, options);
+  }
+
+  async function call<T extends { livemode: boolean }>(
+    input: Request,
+    invoke: (stripe: Stripe, options: Stripe.RequestOptions) => Promise<T>,
+    idempotencyKey = input.idempotencyKey,
+  ) {
+    const result = await sendRequest(input, invoke, idempotencyKey);
 
     check(result.livemode === false);
 
     return result;
+  }
+
+  async function subscriptionItems(input: Request, sub: Stripe.Subscription) {
+    if (!sub.items.has_more) {
+      check(sub.items.data.length <= maxItems);
+
+      return sub.items.data;
+    }
+
+    const subscription = subscriptionId.parse(sub.id);
+    const rows: Stripe.SubscriptionItem[] = [];
+    const seen = new Set<string>();
+
+    while (rows.length < maxItems) {
+      const cursor = rows.at(-1)?.id;
+
+      const page = await sendRequest(
+        input,
+        (s, o) =>
+          s.subscriptionItems.list(
+            {
+              subscription,
+              limit: maxItems,
+              ...(cursor ? { starting_after: cursor } : {}),
+            },
+            o,
+          ),
+        "",
+      ).catch(() => null);
+
+      check(
+        page &&
+          typeof page.has_more === "boolean" &&
+          page.data.length > 0 &&
+          rows.length + page.data.length <= maxItems,
+      );
+
+      for (const entry of page.data) {
+        const id = itemId.parse(entry.id);
+
+        check(
+          entry.subscription === subscription &&
+            entry.price.livemode === false &&
+            !seen.has(id),
+        );
+        seen.add(id);
+        rows.push(entry);
+      }
+
+      if (!page.has_more) {
+        return rows;
+      }
+    }
+
+    throw new Error("stripe_unconfirmed");
   }
 
   function operation(
@@ -185,13 +271,22 @@ export function createStripeRecurringAdapter({
   }
 
   return {
-    createSubscription: operation(async (input) => {
-      const req = creation.parse(input.params);
+    createSubscription: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = scheduledCreation.parse(input.params);
+
+      const stale = () =>
+        !req.recovering &&
+        new Date().toISOString().slice(0, 10) !== req.anchor_date;
 
       check(
         input.idempotencyKey === `rec:${req.group_id}:create_subscription` &&
           new Set(req.items.map((i) => i.line_id)).size === req.items.length,
       );
+
+      if (stale()) {
+        return staleSchedule;
+      }
 
       const product =
         req.recurring_product_id ??
@@ -205,6 +300,10 @@ export function createStripeRecurringAdapter({
           ).id,
         );
 
+      if (stale()) {
+        return staleSchedule;
+      }
+
       const customer =
         req.customer_id ??
         customerId.parse(
@@ -216,6 +315,10 @@ export function createStripeRecurringAdapter({
             )
           ).id,
         );
+
+      if (stale()) {
+        return staleSchedule;
+      }
 
       const sub = await call(input, (s, o) =>
         s.subscriptions.create(
@@ -243,11 +346,16 @@ export function createStripeRecurringAdapter({
 
       check(
         sub.customer === customer &&
-          sub.items.data.length === req.items.length &&
-          !sub.items.has_more &&
+          Number.isSafeInteger(sub.billing_cycle_anchor) &&
+          new Date(sub.billing_cycle_anchor * 1000)
+            .toISOString()
+            .slice(0, 10) === req.anchor_date &&
           invoice &&
           typeof invoice !== "string",
       );
+
+      const rows = await subscriptionItems(input, sub);
+      check(rows.length === req.items.length);
 
       const pi = invoice.payments?.data.find(
         (entry) => entry.payment.payment_intent,
@@ -262,10 +370,11 @@ export function createStripeRecurringAdapter({
         latestInvoiceId: invoiceId.parse(invoice.id),
         paymentIntentId: typeof pi === "string" ? pi : (pi?.id ?? null),
         status: sub.status,
-        items: bindings(sub, req.items, product, req.currency),
+        items: bindings(rows, req.items, product, req.currency),
       };
     }),
-    updateItemAmount: operation(async (input) => {
+    updateItemAmount: operation(async (given) => {
+      const input = withDeadline(given);
       const req = change.parse(input.params);
 
       const sub = await call(input, (s, o) =>
@@ -287,11 +396,17 @@ export function createStripeRecurringAdapter({
       );
 
       check(sub.id === req.sub_id);
+      const rows = await subscriptionItems(input, sub);
 
       return {
         result: "succeeded",
         providerObjectId: sub.id,
-        items: bindings(sub, req.items, req.recurring_product_id, req.currency),
+        items: bindings(
+          rows,
+          req.items,
+          req.recurring_product_id,
+          req.currency,
+        ),
       };
     }),
     setPaymentMethod: operation(async (input) => {

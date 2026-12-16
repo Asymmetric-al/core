@@ -34,7 +34,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     await db.end();
   });
 
-  async function fixture() {
+  async function fixture(anchorDate = new Date().toISOString().slice(0, 10)) {
     const { A, B } = await seedTwoTenants(db);
     const group = randomUUID();
     const cohort = randomUUID();
@@ -50,6 +50,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       `INSERT INTO public.recurring_cohorts (tenant_id,id,group_id,binding_id,provider_account_id,livemode,ctrl_state,cohort_rev)
       VALUES ($1,$2,$3,$4,$5,false,'managed',1)`,
       [A.tenant, cohort, group, A.binding, A.account],
+    );
+    await db.query(
+      `INSERT INTO public.recurring_schedule_epochs
+       (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
+       VALUES ($1,$2,1,'monthly','UTC',$3,extract(day FROM $3::date),$3)`,
+      [A.tenant, cohort, anchorDate],
     );
     await db.query(
       `INSERT INTO public.recurring_execution_legs (tenant_id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,is_current)
@@ -206,6 +212,33 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       });
     }));
 
+  it("carries the frozen date to a delayed first send and distinguishes an unsent retry from an uncertain one", () =>
+    inTx(db, async () => {
+      const anchor_date = "2024-02-29";
+      const { op } = await fixture(anchor_date);
+      const first = await claim(op);
+      expect(first.request).toMatchObject({ anchor_date, recovering: false });
+      await report(op, 1, {
+        result: "not_performed",
+        errorCode: "lease_budget_spent",
+      });
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+        [op],
+      );
+      const unsent = await claim(op);
+      expect(unsent.request).toEqual(first.request);
+      await report(op, 2, { result: "unknown", errorCode: "stripe_timeout" });
+      await db.query(
+        "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
+        [op],
+      );
+      const retry = await claim(op);
+      expect(retry.request).toEqual({ ...first.request, recovering: true });
+      expect(retry.idem_key).toBe(first.idem_key);
+      expect(retry.send_deadline).toBe(first.send_deadline);
+    }));
+
   it("retains the original key across a lost lease and parks an unresolved outcome outside the safe send window", () =>
     inTx(db, async () => {
       const { op, success } = await fixture();
@@ -221,7 +254,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       expect(await claim(op)).toMatchObject({
         attempt: 2,
         idem_key: first.idem_key,
-        request: first.request,
+        request: { ...first.request, recovering: true },
         send_deadline: first.send_deadline,
       });
       expect(await report(op, 1, success)).toMatchObject({
