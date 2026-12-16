@@ -29,6 +29,21 @@ describe("public release load report", () => {
     expect(p95([])).toBeNull();
   });
 
+  it("fails both latency budgets when the percentile samples are missing", () => {
+    const missing: number[] = [];
+    missing.length = 1;
+
+    const report = makeReport(
+      { ...sample(), pageMs: missing, imageMs: missing },
+      budgets,
+    );
+
+    expect(report.passed).toBe(false);
+    expect(report.breaches).toEqual(["page TTFB", "image TTFB"]);
+    expect(report.page.p95TtfbMs).toBeNull();
+    expect(report.image.p95TtfbMs).toBeNull();
+  });
+
   it("counts unexpected statuses, timeout and refusal exactly once each", () => {
     const counts = emptyCounts();
 

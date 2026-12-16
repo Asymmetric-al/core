@@ -50,9 +50,9 @@ export function p95(values: number[]) {
     return null;
   }
 
-  return [...values].sort((a, b) => a - b)[
-    Math.ceil(values.length * 0.95) - 1
-  ]!;
+  const sorted = [...values].sort((a, b) => a - b);
+
+  return sorted[Math.ceil(values.length * 0.95) - 1] ?? null;
 }
 
 export type Samples = {
