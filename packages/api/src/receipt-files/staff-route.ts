@@ -302,7 +302,7 @@ async function inspectStorageProjection(
     throw new Error("The stored receipt file is missing.");
   }
 
-  const printed = data.metadata?.receiptProjection;
+  const printed: unknown = data.metadata?.receiptProjection;
 
   if (
     !projectionPermitted(

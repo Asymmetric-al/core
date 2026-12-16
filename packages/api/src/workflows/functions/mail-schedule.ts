@@ -64,7 +64,7 @@ export const mailSchedule = inngest.createFunction(
   async () => await mailScheduleHandler(),
 );
 
-function resendRef(data: JsonObject, eventId: string | undefined) {
+function resendRef(data: unknown, eventId: string | undefined) {
   const envelope = receiptResendEvent.safeParse(data);
 
   if (
